@@ -1,5 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { rings, rushAt } from './flight.js';
+import { capacity } from './flight.js';
+import { wildLimit } from './flock.js';
 
 const tau = 2 * Math.PI;
 const { sin, cos } = Math;
@@ -8,8 +9,7 @@ const { sin, cos } = Math;
 // behind the shoulders on each downstroke, and glide between wingbeats.
 function swallow() {
   const xyz = [],
-    colors = [],
-    tips = [];
+    colors = [];
   const ivory = 0xfffce4,
     gold = 0xffbd57,
     amber = 0xdc7140;
@@ -64,19 +64,21 @@ function swallow() {
       feather[0] += s * (j < 8 ? 0.075 : 0);
       feather[1] -= j > 4 && j < 8 ? 0.05 : 0;
       facet(ridge, next, feather, j > 6 ? gold : ivory);
-      if (j === ribs.length - 1) tips.push(xyz.length / 3 - 1);
       facet(ridge, edge(a, 0.94), feather, j > 6 ? amber : j % 2 ? 0xffdfa2 : 0xffedbe);
       facet(edge(a, 0.94), edge(a, 1), feather, j > 5 ? ink : shade);
     }
   }
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(xyz, 3).setUsage(THREE.DynamicDrawUsage)
+  );
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   const bird = new THREE.Mesh(
     geo,
     new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })
   );
-  function flap(t, beat, surge) {
+  function flap(t, beat, tuck) {
     const pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
       const x = xyz[i * 3],
@@ -84,108 +86,164 @@ function swallow() {
         z = xyz[i * 3 + 2];
       const arm = Math.max(0, Math.abs(x) - 0.17);
       if (!arm) continue;
-      const angle = (0.1 + 0.38 * beat * sin(t * 8.4 - arm * 0.66 - z * 0.51)) * Math.min(1, arm * 2);
+      const angle =
+        (0.1 + 0.38 * beat * sin(t * 8.4 - arm * 0.66 - z * 0.51)) * Math.min(1, arm * 2);
       // Fold the primaries back in the dive, then snap open and glide.
       pos.setXYZ(
         i,
-        Math.sign(x) * (0.17 + arm * cos(angle) * (1 - 0.52 * surge)),
-        y + arm * (sin(angle) - 0.21 * surge),
-        z + arm * surge * 0.84
+        Math.sign(x) * (0.17 + arm * cos(angle) * (1 - 0.52 * tuck)),
+        y + arm * (sin(angle) - 0.21 * tuck),
+        z + arm * tuck * 0.84
       );
     }
     pos.needsUpdate = true;
   }
-  return { bird, flap, tips };
+  return { bird, flap };
 }
 
-// One draw per flock. Each instance carries a wing phase and its own attitude.
-function silhouettes(scene, count, distant) {
+// Project a soft shadow below each bird. The same instance positions feed
+// the two draws, including the moment a free bird crosses into the flock.
+function shadows(scene, offset, uniforms) {
   const geometry = new THREE.InstancedBufferGeometry();
-  const shape = [];
+  geometry.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)
+  );
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  geometry.setAttribute('offset', offset);
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.ShaderMaterial({
+      uniforms,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      vertexShader: `
+      attribute vec4 offset;
+      uniform sampler2D noiseMap;
+      uniform vec2 origin;
+      uniform float mapSize;
+      varying vec2 point;
+      void main() {
+        point = position.xy;
+        vec2 at = offset.xz + vec2(-.26,.61)*offset.y;
+        float high = texture2D(noiseMap,(at+origin)/mapSize+vec2(.5+.5/512.)).g;
+        float y = max(0.,(high-.615)*26.) + .36;
+        vec2 q = at + point*vec2(1.64,.98)*offset.w;
+        gl_Position = projectionMatrix*viewMatrix*vec4(q.x,y,q.y,1.);
+      }`,
+      fragmentShader: `
+      varying vec2 point;
+      uniform float dusk;
+      void main() {
+        float mask = max(0.,1.-dot(point,point));
+        gl_FragColor = vec4(.008,.045,.11,(.21-.085*dusk)*mask*mask);
+      }`,
+    })
+  );
+  mesh.material.forceSinglePass = true;
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+  return mesh;
+}
+
+// The geometry, with separate leading edges and forked tails, is shared by
+// every bird in a draw. Only two vec4s change per bird, even in a large turn.
+function silhouettes(scene, count, role, uniforms) {
+  const geometry = new THREE.InstancedBufferGeometry();
+  const shape = [],
+    tones = [];
+  function tri(a, b, c, tone) {
+    shape.push(...a, ...b, ...c);
+    tones.push(tone, tone, tone);
+  }
   for (const s of [-1, 1]) {
-    shape.push(
-      0,
-      0,
-      -0.36,
-      s * 0.49,
-      0.17,
-      -0.27,
-      0,
-      0,
-      0.16,
-      0,
-      0,
-      0.16,
-      s * 0.49,
-      0.17,
-      -0.27,
-      s * 0.58,
-      0.055,
-      0.09,
-      s * 0.49,
-      0.17,
-      -0.27,
-      s * 1.08,
-      0,
-      0.28,
-      s * 0.58,
-      0.055,
-      0.09,
-      0,
-      0.01,
-      -0.1,
-      s * 0.15,
-      -0.04,
-      0.08,
-      s * 0.22,
-      -0.16,
-      0.6
-    );
+    const head = [0, 0, -0.51],
+      back = [0, 0.14, -0.23],
+      rump = [0, 0.04, 0.37];
+    const hip = [s * 0.135, -0.04, 0.13];
+    const elbow = [s * 0.57, 0.24, -0.34],
+      wrist = [s * 0.91, 0.16, -0.2];
+    const inner = [s * 0.5, 0.02, 0.16],
+      tip = [s * 1.22, 0.035, 0.44];
+    tri(head, back, hip, 0.46);
+    tri(back, hip, rump, 0.86);
+    tri(hip, [s * 0.265, -0.13, 0.79], rump, 0.43);
+    tri(back, elbow, hip, 1);
+    tri(elbow, hip, inner, 0.68);
+    tri(elbow, wrist, inner, 0.95);
+    tri(wrist, inner, tip, 0.48);
+    tri(wrist, [s * 1.09, 0.045, 0.119], tip, 0.09);
   }
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(shape, 3));
+  geometry.setAttribute('tone', new THREE.Float32BufferAttribute(tones, 1));
   for (const name of ['offset', 'pose']) {
     geometry.setAttribute(
       name,
-      new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4).setUsage(THREE.DynamicDrawUsage)
+      new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4).setUsage(
+        THREE.DynamicDrawUsage
+      )
     );
   }
   const material = new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
+    uniforms: { role: { value: role }, lightShift: uniforms?.dusk ?? { value: 0 } },
     vertexShader: `
       attribute vec4 offset, pose;
-      varying float shade, rim;
+      attribute float tone;
+      uniform float role, lightShift;
+      varying vec3 ink;
       mat2 turn(float a) { return mat2(cos(a),sin(a),-sin(a),cos(a)); }
       void main() {
         vec3 p = position;
-        p.y += abs(p.x) * pose.x;
-        p.x *= 1.-.38*pose.x*pose.x;
+        float arm = max(0.,abs(p.x)-.12);
+        p.y += arm * pose.x * (1.13-.23*arm);
+        p.x *= 1.-.36*pose.x*pose.x;
+        p.z += .24*arm*abs(pose.x);
         p.xy = turn(pose.y)*p.xy;
         p.xz = turn(pose.z)*p.xz;
-        shade = pose.w;
-        rim = smoothstep(.18,.9,abs(position.x));
+        float light = clamp(tone + pose.x*.13 + pose.y*.16,0.,1.);
+        if (role < .5) {
+          ink = mix(vec3(.035,.067,.131), vec3(.44,.32,.37),pose.w);
+        } else if (role < 1.5) {
+          ink = mix(vec3(.021,.038,.126),vec3(.26,.195,.283),light);
+          // Broaden the sunlit edge as the bird shrinks to a few pixels.
+          float rim = smoothstep(.66-.27*lightShift,.99-.26*lightShift,tone);
+          ink = mix(ink,vec3(.65,.21,.22),lightShift*.62);
+          ink = mix(ink,vec3(1.,.70,.34),rim*(.76+.24*pose.w));
+        } else {
+          ink = mix(vec3(.43,.21,.18),vec3(1.,.79,.43),smoothstep(.08,.48,light));
+          ink = mix(ink,vec3(1.,1.,.94),smoothstep(.38,.9,light));
+          ink = mix(ink,vec3(1.,.49,.055)+light*vec3(.21,.35,.30),pose.w);
+          ink = mix(ink, vec3(.75,.91,1.), lightShift*.38*light);
+        }
         gl_Position = projectionMatrix*modelViewMatrix*vec4(offset.xyz + p*offset.w,1.);
       }`,
     fragmentShader: `
-      varying float shade, rim;
-      void main() {
-        gl_FragColor = vec4(${
-          distant
-            ? 'mix(vec3(.035,.067,.131), vec3(.44,.32,.37),shade)'
-            : 'mix(vec3(.025,.055,.15),vec3(1.,.85,.5),shade+.34*rim*rim)'
-        },1.);
-      }`,
+      varying vec3 ink;
+      void main() { gl_FragColor = vec4(ink,1.); }`,
   });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.frustumCulled = false;
   scene.add(mesh);
+  const shadow = uniforms && shadows(scene, geometry.attributes.offset, uniforms);
   return {
     set(i, x, y, z, size, flap, bank, yaw, shade) {
       geometry.attributes.offset.setXYZW(i, x, y, z, size);
       geometry.attributes.pose.setXYZW(i, flap, bank, yaw, shade);
     },
     draw(n) {
+      if (shadow) {
+        shadow.visible = n > 0;
+        shadow.geometry.instanceCount = n;
+      }
+      mesh.visible = n > 0;
       geometry.instanceCount = n;
-      geometry.attributes.offset.needsUpdate = geometry.attributes.pose.needsUpdate = true;
+      for (const attr of [geometry.attributes.offset, geometry.attributes.pose]) {
+        attr.clearUpdateRanges();
+        attr.addUpdateRange(0, n * 4);
+        attr.needsUpdate = n > 0;
+      }
     },
   };
 }
@@ -194,7 +252,7 @@ function silhouettes(scene, count, distant) {
 // Sample its cross section once so each individual keeps its place in the curl.
 function migration(scene) {
   const count = 1050;
-  const wild = silhouettes(scene, count, true);
+  const wild = silhouettes(scene, count, 0);
   const samples = Array.from({ length: count }, (_, i) => {
     const a = Math.random() * tau,
       r = Math.random() ** 0.68;
@@ -206,7 +264,9 @@ function migration(scene) {
       phase: Math.random() * tau,
     };
   });
-  return (t, aspect) => {
+  return (t, camera, intro) => {
+    if (intro < 0.01) return wild.draw(0);
+    const aspect = camera.aspect;
     const width = Math.min(1, aspect * 0.87);
     for (let i = 0; i < count; i++) {
       const { u, v, w, scale, phase } = samples[i];
@@ -220,9 +280,9 @@ function migration(scene) {
       wild.set(
         i,
         x * depth * width,
-        11 + height * depth,
-        14 - depth,
-        size,
+        camera.position.y + height * depth,
+        camera.position.z - depth,
+        size * intro,
         0.69 * sin(12 * t + phase),
         0.44 * cos(p) + twist * 0.34,
         0.8 + 0.35 * sin(p),
@@ -233,236 +293,57 @@ function migration(scene) {
   };
 }
 
-function companions(scene) {
-  const flock = silhouettes(scene, rings * 10, false);
-  const birds = [];
-  function join(gate, n) {
-    for (let j = 0; j < n; j++) {
-      const side = birds.length % 2 === 0 ? 1 : -1;
-      const angle = (j / n - 0.4) * 1.8;
-      birds.push({
-        pos: new THREE.Vector3(gate.x + side * 1.8 * cos(angle), 9 + gate.y + 1.8 * sin(angle), -0.25),
-        vel: new THREE.Vector3(side * 8, 4 * sin(angle), 1.7),
-        force: new THREE.Vector3(),
-        side,
-        age: 0,
-        phase: Math.random() * tau,
-        size: 0.18 + Math.random() * 0.12,
-      });
-    }
-  }
-
-  function update(f, t, dt, aspect) {
-    const span = Math.min(1, aspect * 0.92);
-    for (let i = 0; i < birds.length; i++) {
-      const a = birds[i];
-      a.age += dt;
-      const u = i / Math.max(12, birds.length);
-      const sweep = u * 5 + a.side * 0.8 - t * 1.7;
-      const reach = 2.15 + span * (u * 5 + sin(sweep) * 0.83) * (1 - 0.6 * f.surge);
-      // A low pressure lane down the middle keeps the target in view.
-      const x = f.x * 0.83 + a.side * reach;
-      const y =
-        f.y * 0.8 +
-        8.35 +
-        sin(sweep) * (0.5 + u * 1.6) +
-        0.44 * sin(t * 2 + a.phase) +
-        f.bank * a.side * (1 - u) * 1.65;
-      const z = 2.3 + 1.3 * sin(a.phase) - u * 6;
-      a.force.set(x, y, z).sub(a.pos).multiplyScalar(8).addScaledVector(a.vel, -4.1);
-    }
-
-    // Equal and opposite local separation, cohesion and alignment.
-    for (let i = 0; i < birds.length; i++) {
-      const a = birds[i];
-      for (let j = 0; j < i; j++) {
-        const b = birds[j];
-        const d2 = a.pos.distanceToSquared(b.pos);
-        if (d2 > 5) continue;
-        const factor = 0.22 - (Math.max(0, 0.83 - d2) * 7) / (d2 + 0.15);
-        const dx = (b.pos.x - a.pos.x) * factor + (b.vel.x - a.vel.x) * 0.23;
-        const dy = (b.pos.y - a.pos.y) * factor + (b.vel.y - a.vel.y) * 0.23;
-        const dz = (b.pos.z - a.pos.z) * factor + (b.vel.z - a.vel.z) * 0.23;
-        a.force.x += dx;
-        a.force.y += dy;
-        a.force.z += dz;
-        b.force.x -= dx;
-        b.force.y -= dy;
-        b.force.z -= dz;
-      }
-    }
-    for (let i = 0; i < birds.length; i++) {
-      const a = birds[i];
-      a.vel.addScaledVector(a.force, dt).clampLength(0, 16);
-      a.pos.addScaledVector(a.vel, dt);
-      flock.set(
-        i,
-        a.pos.x,
-        a.pos.y,
-        a.pos.z,
-        a.size * Math.min(1, a.age * 4),
-        0.54 * sin(t * 11 + a.phase),
-        -a.vel.x * 0.085,
-        a.vel.x * 0.04,
-        Math.max(0, 1.42 - a.age * 1.25) +
-          0.045 * (1 + sin(a.phase)) +
-          (f.streak >= rushAt ? 0.44 * (1 + sin(t * 5 - i * 0.075)) : 0)
-      );
-    }
-    flock.draw(birds.length);
-  }
-  return {
-    join,
-    update,
-    reset() {
-      birds.length = 0;
-    },
-  };
-}
-
-// Two tapered strips, sampled in the moving frame at the outer wing joints.
-function ribbons(scene, tips) {
-  const length = 32;
-  const trail = new THREE.BufferGeometry();
-  const data = new THREE.BufferAttribute(new Float32Array(length * 4 * 3), 3);
-  const index = [],
-    uvs = [];
-  for (let j = 0; j < 2; j++)
-    for (let i = 0; i < length; i++) {
-      const a = 2 * (j * length + i);
-      uvs.push(0, i / length, 1, i / length);
-      if (i > 0) index.push(a - 2, a - 1, a, a, a - 1, a + 1);
-    }
-  trail.setIndex(index);
-  trail.setAttribute('position', data.setUsage(THREE.DynamicDrawUsage));
-  trail.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  const strips = new THREE.Mesh(
-    trail,
-    new THREE.ShaderMaterial({
-      uniforms: { power: { value: 0 } },
-      side: THREE.DoubleSide,
-      transparent: true,
-      depthWrite: false,
-      vertexShader: `varying vec2 coords;
-      void main() { coords=uv; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
-      fragmentShader: `varying vec2 coords;
-      uniform float power;
-      void main() {
-        float a = 1.-abs(coords.x*2.-1.);
-        vec3 light = mix(vec3(1.,.89,.56),vec3(.48,.98,1.),power);
-        gl_FragColor = vec4(light, pow(a,3.-power*2.)*pow(1.-coords.y,1.6-power*.88));
-      }`,
-    })
-  );
-  strips.frustumCulled = false;
-  scene.add(strips);
-  const tip = new THREE.Vector3();
-  return (bird, dt, cold, power) => {
-    strips.material.uniforms.power.value = power;
-    const attr = bird.geometry.attributes.position;
-    // Last primary on each wing.
-    for (let j = 0; j < 2; j++) {
-      tip
-        .fromBufferAttribute(attr, tips[j])
-        .applyQuaternion(bird.quaternion)
-        .multiplyScalar(bird.scale.x)
-        .add(bird.position);
-      const i0 = j * length * 2;
-      const shift = Math.min(length - 1, dt * 85);
-      for (let i = length - 1; i >= 0; i--) {
-        const k = i0 + i * 2;
-        // Fill in between the last two wing positions on slower frames.
-        const source = Math.max(0, i - shift);
-        const k1 = i0 + 2 * Math.floor(source);
-        const k2 = Math.min(k, k1 + 2);
-        const blend = source % 1;
-        const weight = cold ? 0 : Math.min(1, i / Math.max(0.001, shift));
-        const x = THREE.MathUtils.lerp(
-          tip.x,
-          THREE.MathUtils.lerp(data.getX(k1), data.getX(k2), blend),
-          weight
-        );
-        const y = THREE.MathUtils.lerp(
-          tip.y,
-          THREE.MathUtils.lerp(data.getY(k1), data.getY(k2), blend),
-          weight
-        );
-        const z = tip.z + i * 0.24;
-        data.setXYZ(k, x, y, z);
-        data.setXYZ(k + 1, x + (j ? -0.068 : 0.068) * (1 + power), y + 0.126 + power * 0.18, z);
-      }
-    }
-    data.needsUpdate = true;
-  };
-}
-
-// Short contrails stream past the edges during the wing tuck. The effect
-// lives in screen space so it never moves the player's aim or the horizon.
-function slipstream(scene) {
-  const lines = [];
-  for (let i = 0; i < 28; i++) {
-    const angle = i * 2.4;
-    const dx = cos(angle),
-      dy = sin(angle);
-    const edge = Math.max(Math.abs(dx), Math.abs(dy));
-    for (const end of [0, 1]) lines.push(dx / edge, dy / edge, end);
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
-  const power = { value: 0 };
-  const material = new THREE.ShaderMaterial({
-    uniforms: { power },
-    transparent: true,
-    depthWrite: false,
-    depthTest: false,
-    vertexShader: `
-      uniform float power;
-      varying float opacity;
-      void main() {
-        float seed = fract(position.x*7.1 + position.y*8.4);
-        float d = .39 + .42*seed + .72*(1.-power) + .29*position.z;
-        opacity = position.z * .68 * sin(power*3.14159);
-        gl_Position = vec4(position.xy*d,0.,1.);
-      }`,
-    fragmentShader: `
-      varying float opacity;
-      void main() { gl_FragColor = vec4(.9,1.,1.,opacity); }`,
-  });
-  const wind = new THREE.LineSegments(geometry, material);
-  wind.frustumCulled = false;
-  scene.add(wind);
-  return (surge) => {
-    wind.visible = surge > 0;
-    power.value = surge;
-  };
-}
-
-export function createBirds(scene) {
-  const { bird, flap, tips } = swallow();
-  const wild = migration(scene);
-  const followers = companions(scene);
-  const trails = ribbons(scene, tips);
-  const wind = slipstream(scene);
-  let cold = true;
+// The leading edges catch the light on each downstroke. A ripple travels
+// from the front to the back on a pickup, making the whole flock light up.
+export function createBirds(scene, uniforms) {
+  const { bird, flap } = swallow();
+  const sky = migration(scene);
+  const free = silhouettes(scene, wildLimit, 1, uniforms);
+  const flock = silhouettes(scene, capacity, 2, uniforms);
   scene.add(bird);
-  return {
-    join: followers.join,
-    reset() {
-      followers.reset();
-      cold = true;
-    },
-    update(f, t, dt, intro, aspect) {
-      const beat = 0.14 + 0.86 * Math.max(0, sin(t * 1.42)) + Math.abs(f.pitch);
-      const scale = Math.min(1, 0.46 + aspect * 0.57);
-      wind(f.surge);
-      bird.scale.setScalar(scale * (1 + intro * 0.35 - f.surge * 0.12));
-      bird.position.set(f.x, 9 + f.y + 0.065 * sin(t * 3), 0);
-      bird.rotation.set(f.pitch + 0.035 * sin(t * 3), -f.vx * 0.016, f.bank + 0.036 * sin(t * 2), 'YXZ');
-      flap(t, beat, sin(f.surge * Math.PI * 0.76));
-      trails(bird, dt, cold, f.streak >= rushAt ? 1 : f.surge);
-      cold = false;
-      followers.update(f, t, dt, aspect);
-      wild(t, aspect);
-    },
+
+  function drawBird(mesh, i, a, t, height, size, glow) {
+    const beat = 0.28 + 0.72 * Math.max(0, sin(t * 1.84 + a.phase));
+    const wing = 0.68 * beat * sin(t * 11.3 + a.phase * 3.1);
+    mesh.set(i, a.x, height + a.h, -a.y, a.size * size, wing, a.roll, a.yaw, glow);
+  }
+
+  return function update(f, camera, t, intro, sincePickup) {
+    sky(t, camera, intro);
+    const members = f.flock.members;
+    const first = members[0];
+    // Beyond this distance the original swallow is just one more member.
+    bird.visible = f.span < 34;
+    if (bird.visible) {
+      const detail = 1 - THREE.MathUtils.smoothstep(f.span, 11.8, 34);
+      const beat = 0.16 + 0.78 * Math.max(0, sin(t * 1.42));
+      bird.scale.setScalar(0.54 + 0.34 * detail + 0.28 * intro);
+      bird.position.set(first.x, f.altitude + first.h + 0.065 * sin(t * 3), -first.y);
+      bird.rotation.set(
+        0.035 * sin(t * 3) - 0.14 * Math.exp(-f.time * 2) * (1 - intro),
+        -Math.atan2(f.dx, f.dy),
+        f.bank + 0.036 * sin(t * 2),
+        'YXZ'
+      );
+      flap(t, beat, Math.abs(f.bank) * 0.42);
+    }
+    let n = 0;
+    for (let i = bird.visible ? 1 : 0; i < members.length; i++) {
+      const a = members[i];
+      const pulse = Math.max(0, 1 - Math.abs(sincePickup * 1.15 - a.u) * 6);
+      drawBird(flock, n++, a, t, f.altitude, 1, Math.max(0.62 * pulse, 1 - a.age * 1.6));
+    }
+    flock.draw(n);
+    n = 0;
+    for (const group of f.schools) {
+      const fade = f.fullAt ? Math.max(0, 1 - (f.time - f.fullAt) / 1.4) : 1;
+      const size =
+        Math.min(1, group.age * 2.2) * (1 - intro) * fade * (1 + uniforms.dusk.value * 0.16);
+      if (!size) continue;
+      for (const a of group.birds) {
+        drawBird(free, n++, a, t, f.altitude, size, 0.5 + 0.5 * sin(3 * t + a.phase));
+      }
+    }
+    free.draw(n);
   };
 }

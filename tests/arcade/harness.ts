@@ -13,9 +13,9 @@ export function mountGame(name: string) {
     hidden: false,
     body: { appendChild() {} },
     getElementById(id: string) {
-      if (!elements.has(id)) elements.set(id, {
+      if (!elements.has(id)) elements.set(id, Object.assign(new EventTarget(), {
         style: {}, textContent: '', classList: { add() {}, remove() {} },
-      });
+      }));
       return elements.get(id);
     },
     createElement() {

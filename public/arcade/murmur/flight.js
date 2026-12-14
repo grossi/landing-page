@@ -1,257 +1,190 @@
-export const rings = 24;
-export const radius = 2.18;
-export const routes = [
-  { name: 'Sunset Bay', goal: 90, speed: 18, window: 0.64 },
-  { name: 'Rosewater', goal: 135, speed: 21, window: 0.56 },
-  { name: 'Northern Lights', goal: 180, speed: 23, window: 0.49 },
-];
-export const rushAt = 3;
-const extent = { x: 6.5, y: 3.7 };
+import { createFlock, moveFlock, gather, seedBay } from './flock.js';
+
+export const goal = 1000;
+export const capacity = 3000;
+const tau = Math.PI * 2;
+const { sin, cos, atan2, exp, sqrt } = Math;
 const clamp = (x, limit) => Math.max(-limit, Math.min(limit, x));
 
-// Broad turns in the first stretch, then steeper climbs and quicker reversals.
-// Mirror the course and vary the altitude of each stretch between flights.
-function course(route) {
-  const gates = [];
-  const turns = [
-    [
-      [0, 0],
-      [0.48, 0.2],
-      [0.81, 0.53],
-      [0.35, 0.66],
-      [-0.29, 0.18],
-      [-0.78, -0.34],
-    ],
-    [
-      [-0.42, -0.68],
-      [0.23, -0.5],
-      [0.76, 0.12],
-      [0.55, 0.77],
-      [-0.2, 0.69],
-      [-0.86, 0.14],
-    ],
-    [
-      [-0.64, -0.75],
-      [0.27, -0.41],
-      [0.86, 0.55],
-      [0.03, 0.87],
-      [-0.78, 0.19],
-      [-0.37, -0.61],
-    ],
-    [
-      [0.51, -0.77],
-      [0.82, 0.15],
-      [-0.03, 0.79],
-      [-0.9, 0.05],
-      [-0.16, -0.76],
-      [0.56, 0.09],
-    ],
-  ];
-  const side = Math.random() < 0.5 ? -1 : 1;
-  let distance = 36;
-  for (const phrase of turns) {
-    const height = (Math.random() < 0.5 ? -1 : 1) * (0.88 + 0.2 * Math.random());
-    for (let [x, y] of phrase) {
-      const i = gates.length;
-      // Rosewater climbs and dives along a slalom. The night flight traces
-      // alternating figure eights, with a tighter turn on the return leg.
-      if (route === 1) {
-        x = 0.83 * Math.sin(i * 1.16);
-        y = 0.79 * Math.sin(i * 0.78);
-      } else if (route === 2) {
-        x = 0.8 * Math.sin(i * 0.85);
-        y = 0.82 * Math.sin(i * 1.7);
-      }
-      const homeX = x * extent.x * side,
-        homeY = y * extent.y * height;
-      gates.push({
-        x: homeX,
-        y: homeY,
-        homeX,
-        homeY,
-        distance,
-        phase: Math.random() * Math.PI * 2,
-        drift: i === 0 ? 0 : clamp(Math.max(0, (i - 5) / 18) + route * 0.22, 1),
-        dash: null,
-      });
-      distance += 42;
-    }
-  }
-  return gates;
+// The camera measures the short side of the viewport in world units. As the
+// flock grows in area, the distance you can see grows with its diameter.
+function field(count) {
+  return 11.8 + 5.1 * (sqrt(count) - 1);
 }
 
-// Later rings arc in the crosswind. Both drawing and scoring use the same
-// centre, sampled at the exact crossing even when we step past the plane.
-function drift(gate, distance) {
-  const angle = gate.phase + Math.max(0, gate.distance - distance) * 0.078;
-  gate.x = clamp(gate.homeX * (1 - gate.drift * 0.2) + gate.drift * 1.67 * Math.sin(angle), extent.x);
-  gate.y = clamp(gate.homeY * (1 - gate.drift * 0.2) + gate.drift * 0.87 * Math.cos(angle), extent.y);
-}
-
-export function newFlight(route = 0) {
-  return {
-    route,
+export function newFlight(random = Math.random) {
+  const f = {
     x: 0,
     y: 0,
-    vx: 0,
-    vy: 0,
+    time: 0,
+    heading: 0,
     bank: 0,
-    pitch: 0,
-    distance: 0,
-    gates: course(route),
-    next: 0,
-    birds: 1,
-    hits: 0,
-    perfect: 0,
-    streak: 0,
-    longest: 0,
-    surge: 0,
+    turn: 0,
+    look: 1,
+    dx: 0,
+    dy: 1,
+    speed: 11,
+    span: field(1),
+    altitude: 11.2,
+    random,
+    flock: createFlock(),
+    schools: [],
+    thousandAt: null,
+    fullAt: null,
   };
+  seedBay(f);
+  return f;
 }
 
-function speed(f) {
-  return (routes[f.route].speed + (16 * f.next) / rings) * (f.streak >= rushAt ? 1.1 : 1);
+function keyHeading(keys) {
+  const x = Number(!!(keys.ArrowRight || keys.KeyD)) - Number(!!(keys.ArrowLeft || keys.KeyA));
+  const y = Number(!!(keys.ArrowUp || keys.KeyW)) - Number(!!(keys.ArrowDown || keys.KeyS));
+  if (x || y) return atan2(x, y);
 }
 
-// The simulation and the ring shader share a single timing window. Each
-// release spends the attempt for this ring, even if the player goes early.
-export function dashWindow(f) {
-  const gate = f.gates[f.next];
-  if (!gate || gate.dash) return null;
-  if (f.next && f.distance - f.gates[f.next - 1].distance < 9) return null;
-  return gate.distance - f.distance <= speed(f) * routes[f.route].window ? 'blue' : 'early';
-}
-
-export function dash(f) {
-  const timing = dashWindow(f);
-  if (timing) {
-    f.gates[f.next].dash = timing;
-    f.surge = 1;
+// Input and map coordinates share a fixed compass. The camera pitches down
+// to reveal more of the coast, but neither its pitch nor the bird's roll can
+// rotate the flight controls.
+export function fly(f, input, dt) {
+  const start = f.flock.members.length;
+  if (input.pointerActive) {
+    const { x, y } = input.pointer;
+    if (x || y) f.heading = atan2(x, y);
+  } else {
+    f.heading = keyHeading(input.keys) ?? input.pendingHeading ?? f.heading;
   }
-  return timing;
-}
+  input.pendingHeading = undefined;
 
-export function fly(flight, input, dt, onCross) {
-  const f = flight;
-  const axis = (a, b) => Number(!!(input.keys[a] || input.keys[b]));
-  const dx = axis('ArrowRight', 'KeyD') - axis('ArrowLeft', 'KeyA');
-  const dy = axis('ArrowUp', 'KeyW') - axis('ArrowDown', 'KeyS');
-
-  // Short integration steps bound the spring response at low refresh rates.
-  const steps = Math.ceil(dt * 120);
+  // Even at full speed, do not move more than one wingspan between contacts.
+  const steps = Math.ceil(dt * 60);
   for (let i = 0; i < steps; i++) {
     const h = dt / steps;
-    const beforeX = f.x,
-      beforeY = f.y;
-    const steer = (v, error, direction) => {
-      if (input.pointerActive) {
-        // Critically damped pursuit with a speed limit on large swipes.
-        return v + (clamp(error * 12, 21) - v) * (1 - Math.exp(-40 * h));
+    f.time += h;
+    const bearing = atan2(f.dx, f.dy);
+    const arc = ((f.heading - bearing + 1.5 * tau) % tau) - Math.PI;
+    const rotation = clamp(arc * (1 - exp(-9 * h)), h * (3.6 + 1.5 * exp(-f.span / 80)));
+    f.dx = sin(bearing + rotation);
+    f.dy = cos(bearing + rotation);
+    f.look += (f.dy - f.look) * (1 - exp(-3 * h));
+    f.turn += (rotation / h - f.turn) * (1 - exp(-7 * h));
+    f.bank += (-clamp(f.turn * 0.3, 0.98) - f.bank) * (1 - exp(-8 * h));
+    f.span += (field(f.flock.members.length) - f.span) * (1 - exp(-1.48 * h));
+    f.speed = 8.2 + 0.22 * f.span;
+    f.altitude = 8.5 + 2.7 * exp(-f.time * 1.7) + 0.18 * (f.span - field(1));
+    f.x += f.dx * f.speed * h;
+    f.y += f.dy * f.speed * h;
+    moveFlock(f, h);
+    if (f.fullAt) {
+      // Let groups already in view glide out of sight after the final join.
+      if (f.time - f.fullAt > 1.4) f.schools.length = 0;
+      else
+        for (const g of f.schools)
+          for (const a of g.birds) {
+            a.x += (sin(a.yaw) - f.dx) * f.speed * h;
+            a.y += (cos(a.yaw) - f.dy) * f.speed * h;
+          }
+    } else {
+      gather(f, h, capacity);
+      const count = f.flock.members.length;
+      if (count >= goal && !f.thousandAt) f.thousandAt = f.time;
+      if (count === capacity) {
+        f.fullAt = f.time;
       }
-      return v + (direction * 11 - v) * (1 - Math.exp(-(direction ? 10 : 17) * h));
-    };
-    f.vx = steer(f.vx, input.pointer.x - f.x, dx);
-    f.vy = steer(f.vy, input.pointer.y - f.y, dy);
-    f.x = clamp(f.x + f.vx * h, extent.x);
-    f.y = clamp(f.y + f.vy * h, extent.y);
-    if (Math.abs(f.x) === extent.x) f.vx = 0;
-    if (Math.abs(f.y) === extent.y) f.vy = 0;
-    f.bank += (clamp(-f.vx * 0.067, 0.95) - f.bank) * (1 - Math.exp(-8 * h));
-    f.pitch += (clamp(f.vy * 0.042, 0.53) - f.pitch) * (1 - Math.exp(-9 * h));
-
-    const gate = f.gates[f.next];
-    const remaining = gate && gate.distance - f.distance;
-    const stride = speed(f) * h * (1 + 2.3 * f.surge ** 2);
-    f.surge = Math.max(0, f.surge - h / 0.42);
-    f.distance += stride;
-    if (!gate || f.distance < gate.distance) continue;
-    drift(gate, f.distance);
-    const t = remaining / stride;
-    const miss = Math.hypot(beforeX + (f.x - beforeX) * t - gate.x, beforeY + (f.y - beforeY) * t - gate.y);
-    const base = miss < radius * 0.46 ? 5 : miss <= radius ? 3 : 0;
-    f.streak = base && gate.dash === 'blue' ? f.streak + 1 : 0;
-    f.longest = Math.max(f.longest, f.streak);
-    const earned = f.streak >= rushAt ? base * 2 : f.streak ? base + 2 : base;
-    f.birds += earned;
-    if (earned) f.hits++;
-    if (base === 5) f.perfect++;
-    f.next++;
-    onCross(gate, earned);
+    }
   }
-  for (let i = f.next; i <= f.next + 1 && i < rings; i++) drift(f.gates[i], f.distance);
+  return f.flock.members.length - start;
 }
 
-const steeringKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyS', 'KeyA', 'KeyD'];
-
-// Touch uses relative motion, so a thumb can start anywhere without covering
-// the swallow. On desktop the bird follows the mouse in the flight plane.
-export function controls(window, flight, view, isPlaying, launch, onDash) {
+export function controls(host, view, isPlaying, launch) {
   const keys = {};
   const pointer = { x: 0, y: 0 };
   const input = {
     keys,
     pointer,
-    pointerDown: false,
     pointerActive: false,
+    pointerDown: false,
     touchDirection: 0,
     reset,
     dispose,
   };
-  let drag = null;
+  let thumb = null;
   function reset() {
     for (const key in keys) keys[key] = false;
     pointer.x = pointer.y = 0;
     input.pointerActive = input.pointerDown = false;
-    drag = null;
+    input.pendingHeading = undefined;
+    thumb = null;
   }
   function keyboard(e) {
-    if (!steeringKeys.includes(e.code) || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (
+      !['ArrowUp', 'ArrowDown', 'ArrowRight', 'ArrowLeft', 'KeyA', 'KeyW', 'KeyS', 'KeyD'].includes(
+        e.code
+      ) ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.altKey
+    )
+      return;
     e.preventDefault();
-    if (!isPlaying() && e.type === 'keydown' && !e.repeat) launch();
     keys[e.code] = e.type === 'keydown';
-    if (!e.repeat && keys[e.code]) {
-      input.touch = false;
+    if (e.type === 'keydown' && !e.repeat) {
+      if (!isPlaying()) launch();
       input.pointerActive = false;
-      drag = null;
+      // Preserve a tap whose keyup arrives before the next animation frame.
+      input.pendingHeading = keyHeading(keys);
+      thumb = null;
     }
   }
   function down(e) {
     if (e.isPrimary === false || e.button > 0 || e.target !== view.canvas) return;
     if (!isPlaying()) launch();
     input.pointerDown = true;
-    input.touch = e.pointerType !== 'mouse';
     if (e.pointerType === 'mouse') {
-      // Clicking times a dash. Keep the last aim if keys were steering.
-      if (input.pointerActive) move(e);
-    } else {
-      drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
-      pointer.x = flight.x;
-      pointer.y = flight.y;
-      input.pointerActive = true;
-      if (e.isTrusted) view.canvas.setPointerCapture(e.pointerId);
+      move(e);
+      return;
     }
+    // A floating origin lets a thumb reverse direction without dragging all
+    // the way back to the start of the gesture, even at the screen edge.
+    thumb = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    input.pointerActive = false;
+    if (e.isTrusted) view.canvas.setPointerCapture(e.pointerId);
   }
   function move(e) {
     if (!isPlaying() || e.isPrimary === false) return;
-    if (drag && e.pointerId === drag.id) {
-      const scale = 1.45 / view.pixels;
-      pointer.x = clamp(pointer.x + (e.clientX - drag.x) * scale, extent.x);
-      pointer.y = clamp(pointer.y - (e.clientY - drag.y) * scale, extent.y);
-      drag.x = e.clientX;
-      drag.y = e.clientY;
-    } else if (e.pointerType === 'mouse' && !drag && e.target === view.canvas) {
-      input.touch = false;
-      pointer.x = clamp((e.clientX - window.innerWidth / 2) / view.pixelsX, extent.x);
-      pointer.y = clamp((view.center - e.clientY) / view.pixelsY, extent.y);
+    if (thumb && e.pointerId === thumb.id) {
+      const x = e.clientX - thumb.x,
+        y = thumb.y - e.clientY;
+      const distance = Math.hypot(x, y);
+      if (distance < 5) return;
+      if (distance > 35) {
+        thumb.x = e.clientX - (x * 35) / distance;
+        thumb.y = e.clientY + (y * 35) / distance;
+      }
+      pointer.x = x;
+      pointer.y = y;
+    } else if (!thumb && e.pointerType === 'mouse' && e.target === view.canvas) {
+      const x = e.clientX - host.innerWidth * 0.5;
+      const y = view.center - e.clientY;
+      if (x * x + y * y < 64) return;
+      pointer.x = x;
+      pointer.y = y / view.foreshortening;
     } else return;
+    input.pendingHeading = undefined;
     input.pointerActive = true;
   }
   function up(e) {
-    if (drag && drag.id !== e.pointerId) return;
-    const fire = input.pointerDown && e.type === 'pointerup' && isPlaying();
-    drag = null;
+    if (thumb && e.pointerId !== thumb.id) return;
+    if (thumb) {
+      // A short flick may start and finish between consecutive frames.
+      if (input.pointerActive) input.pendingHeading = atan2(pointer.x, pointer.y);
+      input.pointerActive = false;
+    }
+    thumb = null;
     input.pointerDown = false;
-    if (fire) onDash?.();
+  }
+  function cancel(e) {
+    if (e.isPrimary === false || (thumb && e.pointerId !== thumb.id)) return;
+    reset();
   }
   const events = {
     keydown: keyboard,
@@ -259,15 +192,15 @@ export function controls(window, flight, view, isPlaying, launch, onDash) {
     pointerdown: down,
     pointermove: move,
     pointerup: up,
-    blur: reset,
-    pointercancel: reset,
-    touchcancel: reset,
     lostpointercapture: up,
+    blur: reset,
+    pointercancel: cancel,
+    touchcancel: reset,
   };
-  for (const [type, fn] of Object.entries(events)) window.addEventListener(type, fn);
+  for (const [type, fn] of Object.entries(events)) host.addEventListener(type, fn);
   function dispose() {
     reset();
-    for (const [type, fn] of Object.entries(events)) window.removeEventListener(type, fn);
+    for (const [type, fn] of Object.entries(events)) host.removeEventListener(type, fn);
   }
   return input;
 }
