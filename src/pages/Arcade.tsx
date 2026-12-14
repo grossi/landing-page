@@ -41,11 +41,11 @@ const demos: Demo[] = [
   {
     slug: 'murmur',
     title: 'MURMUR',
-    tagline: 'interactive murmuration',
+    tagline: 'a flock in flight',
     description:
-      'A flock of 1,100 boids swirls and breathes around a wander point. Fly into the cloud and it scatters off your hull, then reforms behind you.',
-    controls: 'mouse steers · hold = boost',
-    kind: 'simulation',
+      'Start as a lone swallow over a sunset bay. Brush past other birds to gather them, then steer a flock of thousands across the islands.',
+    controls: 'mouse, arrows or drag',
+    kind: 'game',
   },
   {
     slug: 'horizon',

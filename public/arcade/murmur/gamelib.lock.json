@@ -1,0 +1,31 @@
+{
+ "files": {
+  "assets/gamelib/call.mp3": {
+   "id": "mgjegkm7h",
+   "license": "Purchased pack (owner's asset drive): licensed for use in shipped games, not for redistribution as a sound library",
+   "role": "primary",
+   "sha256": "97405e5c6f49e08f0c19a3387d4bc1efc0bd9c287c99ca5666818b21936a61ed",
+   "size": 23001,
+   "via": "fetch"
+  },
+  "assets/gamelib/gust.mp3": {
+   "id": "4sd6zs9eq",
+   "license": "Purchased pack (owner's asset drive): licensed for use in shipped games, not for redistribution as a sound library",
+   "role": "primary",
+   "sha256": "e7087ffad8a8068856cf6e34e851f696785a94731e22c8d30d289de1c32c61e8",
+   "size": 20107,
+   "via": "fetch"
+  },
+  "assets/gamelib/surf.mp3": {
+   "id": "j8tbdzsqu",
+   "license": "Purchased pack (owner's asset drive): licensed for use in shipped games, not for redistribution as a sound library",
+   "role": "primary",
+   "sha256": "1240c45e09c9a489f949405dd8b6a30680ea4fc0de93482815fec04fad818b8c",
+   "size": 80501,
+   "via": "fetch"
+  }
+ },
+ "game": "murmur",
+ "server": "http://127.0.0.1:3795",
+ "version": 1
+}

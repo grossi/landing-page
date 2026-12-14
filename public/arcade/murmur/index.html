@@ -1,216 +1,415 @@
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-<link rel="icon" href="/logo98.png">
-<title>MURMUR</title>
-<style>
-  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-  canvas { display: block; }
-  .hud {
-    position: fixed; inset: 0; pointer-events: none; color: #fff;
-    font-family: ui-monospace, "SF Mono", Menlo, monospace;
-    user-select: none; -webkit-user-select: none;
-  }
-  .count { position: absolute; top: 18px; left: 20px; font-size: 15px; letter-spacing: .18em; }
-  .state { position: absolute; top: 42px; left: 20px; font-size: 12px; letter-spacing: .18em; opacity: .5; }
-  .title-line {
-    position: absolute; top: 26px; left: 0; right: 0; text-align: center;
-    font-size: 13px; letter-spacing: .5em; opacity: .8;
-  }
-  .hint  {
-    position: absolute; bottom: 26px; left: 0; right: 0; text-align: center;
-    font-size: 12px; letter-spacing: .28em; opacity: .45;
-  }
-</style>
-<div class="hud">
-  <div class="title-line">MURMUR</div>
-  <div class="count" id="count"></div>
-  <div class="state" id="state"></div>
-  <div class="hint">MOUSE STEERS &middot; FLY INTO THE FLOCK AND SCATTER IT &middot; IT ALWAYS REFORMS</div>
-</div>
-<script type="importmap">
-  { "imports": { "three": "/arcade/vendor/three.module.min.js" } }
-</script>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#10293a">
+  <title>MURMUR</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">
+    { "imports": { "three": "../vendor/three.module.min.js" } }
+  </script>
+</head>
+<body class="ready">
+  <canvas id="flight" aria-label="Fly close to other birds to grow your flock"></canvas>
+  <main>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <symbol id="swallow" viewBox="0 0 48 26">
+        <path d="M0 2Q14 2 24 13Q34 2 48 2Q35 7 30 15L25 17L28 24L24 21L20 24L23 17L18 15Q13 7 0 2"/>
+      </symbol>
+      <symbol id="arrow" viewBox="0 0 20 20">
+        <path d="M2 10H18M11 3l7 7-7 7" fill="none" stroke="currentColor" stroke-width="1.6"/>
+      </symbol>
+    </svg>
+    <nav aria-label="Game controls">
+      <button id="mute" aria-label="Mute sound" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M2 9H6L12 4V20L6 15H2Z"/>
+          <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2">
+            <path class="on" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>
+            <path class="off" d="M16 9l6 6M16 15l6-6"/>
+          </g>
+        </svg>
+      </button>
+      <button id="pause" aria-label="Pause flight">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h4v14H4zM12 3h4v14h-4z"/></svg>
+      </button>
+    </nav>
+    <section class="panel" id="start">
+      <div class="intro">
+        <svg class="mark" viewBox="0 0 200 26" aria-hidden="true">
+          <path d="M0 12L64 11.5L67 9L70 12L67 15L64 12.5ZM200 12L136 11.5L133 9L130 12L133 15L136 12.5Z"/>
+          <use href="#swallow" x="76" width="48" height="26"/>
+        </svg>
+        <h1>MURMUR</h1>
+        <p>Brush past birds to grow your flock.</p>
+      </div>
+      <div class="launch">
+        <button class="primary" id="launch">Take flight <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+        <p class="hint">
+          <span class="mouse">Steer with the mouse or arrow keys</span>
+          <span class="touch">Drag anywhere to steer</span>
+        </p>
+      </div>
+    </section>
+    <div id="hud">
+      <div class="score">
+        <svg viewBox="0 0 48 26" aria-label="Flock"><use href="#swallow"/></svg>
+        <span id="count">1</span><span id="gain"></span>
+      </div>
+      <button id="again" hidden>Fly again <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+      <div id="pace">
+        <div class="pace-label"><span id="progress"></span><span id="clock"></span></div>
+        <div class="track"><div id="distance"></div></div>
+      </div>
+    </div>
+    <div id="feedback" role="status">
+      <div id="milestone"></div><div id="caption"></div>
+    </div>
+    <section class="panel" id="rest">
+      <div class="label" id="current"></div>
+      <h2>Paused</h2>
+      <p>Fly close to other birds to gather them.<br>
+        <span class="mouse">Move the mouse or use the arrow keys to turn.</span>
+        <span class="touch">Drag anywhere to turn.</span>
+      </p>
+      <div id="record"></div>
+      <button class="primary" id="resume">Resume <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+      <div class="options">
+        <button id="retry">Start over</button>
+        <button id="home">Title screen</button>
+      </div>
+    </section>
+    <section class="panel" id="error">
+      <h2>Flight unavailable</h2>
+      <p>MURMUR needs WebGL 2. Enable hardware acceleration and reload.</p>
+      <a href="/arcade">Back to arcade</a>
+    </section>
+  </main>
 <script type="module">
 import * as THREE from 'three';
-import { createShipBody } from '../shared/ship.js';
-import { createInput, startLoop, setText } from '../shared/runtime.js';
+import { startLoop, setText } from '../shared/runtime.js';
+import { createBay } from './bay.js';
+import { createBirds } from './birds.js';
+import { newFlight, fly, controls, goal, capacity } from './flight.js';
+import { soundscape } from './sound.js';
 
-const flightEuler = new THREE.Euler();
-const inverseShip = new THREE.Quaternion();
-const DEMO = new URLSearchParams(location.search).has('demo');
+const el = (id) => document.getElementById(id);
+const demo = new URLSearchParams(location.search).has('demo');
+const canvas = el('flight');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+} catch (error) {
+  document.body.className = 'error';
+  throw error;
+}
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0x000000, 120, 340);
-const camera = new THREE.PerspectiveCamera(64, innerWidth / innerHeight, 0.5, 900);
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.setSize(innerWidth, innerHeight);
-document.body.appendChild(renderer.domElement);
-
-// ---- flock ----
-const N = 1100;
-const pos = new Float32Array(N * 3), vel = new Float32Array(N * 3);
-for (let i = 0; i < N; i++) {
-  const v = new THREE.Vector3().randomDirection().multiplyScalar(30 + Math.random() * 80);
-  pos[i * 3] = v.x; pos[i * 3 + 1] = v.y * 0.5; pos[i * 3 + 2] = v.z - 120;
-  vel[i * 3] = (Math.random() - 0.5) * 10;
-  vel[i * 3 + 1] = (Math.random() - 0.5) * 10;
-  vel[i * 3 + 2] = (Math.random() - 0.5) * 10;
-}
-// soft round sprite for each bird
-const spriteTex = (() => {
-  const c = document.createElement('canvas'); c.width = c.height = 64;
-  const g = c.getContext('2d');
-  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  grad.addColorStop(0, 'rgba(255,255,255,1)');
-  grad.addColorStop(0.35, 'rgba(255,255,255,.85)');
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
-  return new THREE.CanvasTexture(c);
-})();
-const flockGeo = new THREE.BufferGeometry();
-flockGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-const flock = new THREE.Points(flockGeo, new THREE.PointsMaterial({
-  color: 0xffffff, size: 2.6, map: spriteTex, transparent: true, opacity: 0.9,
-  sizeAttenuation: true, depthWrite: false, blending: THREE.AdditiveBlending
-}));
-flock.frustumCulled = false;
-scene.add(flock);
-
-// wander target the flock loosely follows
-const target = new THREE.Vector3(0, 0, -140);
-
-// stars
-{
-  const n = 500, sp = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    const v = new THREE.Vector3().randomDirection().multiplyScalar(500 + Math.random() * 250);
-    sp.set([v.x, v.y, v.z], i * 3);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(sp, 3));
-  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.3, transparent: true, opacity: 0.4, fog: false })));
-}
-// faint reference plane far below
-{
-  const positions = [];
-  for (let i = -8; i <= 8; i++) {
-    positions.push(i * 60, -160, -480, i * 60, -160, 480,
-      -480, -160, i * 60, 480, -160, i * 60);
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  scene.add(new THREE.LineSegments(geometry,
-    new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.07 })));
+const camera = new THREE.PerspectiveCamera(53.13, 1, 0.15, 2600);
+const bay = createBay(scene);
+const drawBirds = createBirds(scene, bay.uniforms);
+const audio = soundscape(window);
+const view = { canvas };
+let flight = newFlight();
+let state = demo ? 'demo' : 'ready';
+let time = 0,
+  intro = demo ? 0 : 1,
+  pitch = 0.16;
+let feedback = -10,
+  lastJoin = -10,
+  ripple = -10,
+  gained = 0,
+  demoNext = 0;
+let loop,
+  input,
+  disposed = false,
+  lost = false;
+const number = (n) => n.toLocaleString('en-US');
+const recordKeys = { [goal]: 'murmur.fastestThousand', [capacity]: 'murmur.fastestFullFlock' };
+const best = {};
+for (const target of [goal, capacity]) {
+  try {
+    const saved = Number(localStorage.getItem(recordKeys[target]));
+    if (saved > 0 && Number.isFinite(saved)) best[target] = saved;
+  } catch {}
 }
 
-// ship
-const ship = new THREE.Group();
-const body = createShipBody(THREE); // banked visually; ship carries the control frame
-ship.add(body);
-scene.add(ship);
-
-const countEl = document.getElementById('count'), stateEl = document.getElementById('state');
-setText(countEl, N + ' BIRDS');
-
-const input = createInput();
-const { keys, pointer } = input;
-
-const shipVel = new THREE.Vector3(), yawPitch = { yaw: Math.PI, pitch: 0 };
-const fwd = new THREE.Vector3(), tmp = new THREE.Vector3(), center = new THREE.Vector3();
-let t = 0;
-
-function tick(dt, now) {
-  t += dt;
-
-  // wander target drifts on slow lissajous
-  target.set(Math.sin(t * 0.11) * 150, Math.sin(t * 0.07) * 60, -140 + Math.cos(t * 0.09) * 150);
-
-  // ---- ship flight (drift-style, gentle) ----
-  let sx = pointer.x, sy = pointer.y;
-  let boost = input.pointerDown || keys.KeyW || keys.ArrowUp || keys.Space;
-  if (DEMO) {
-    // cruise through the flock's centre, then loop around
-    tmp.copy(center).sub(ship.position);
-    const local = tmp.applyQuaternion(inverseShip.copy(ship.quaternion).invert()).normalize();
-    if (local.z > 0) { sx = local.x >= 0 ? 0.7 : -0.7; sy = 0; }
-    else {
-      sx = Math.max(-0.7, Math.min(0.7, local.x * 1.8));
-      sy = Math.max(-0.7, Math.min(0.7, -local.y * 1.8));
-    }
-    boost = true;
-  }
-  yawPitch.yaw -= sx * 2.2 * dt;
-  yawPitch.pitch -= sy * 1.7 * dt;
-  yawPitch.pitch = Math.max(-1.3, Math.min(1.3, yawPitch.pitch));
-  ship.quaternion.setFromEuler(flightEuler.set(yawPitch.pitch, yawPitch.yaw, 0, 'YXZ'));
-  body.rotation.z += ((-sx * 0.9) - body.rotation.z) * Math.min(1, dt * 8);
-  fwd.set(0, 0, -1).applyQuaternion(ship.quaternion);
-  shipVel.lerp(tmp.copy(fwd).multiplyScalar(boost ? 55 : 26), Math.min(1, dt * 2.4));
-  ship.position.addScaledVector(shipVel, dt);
-  // soft leash
-  const rr = ship.position.length();
-  if (rr > 420) ship.position.multiplyScalar(1 - (rr - 420) / rr * Math.min(1, dt * 2));
-
-  // ---- boids (neighbor sampling: i checks i+1..i+7 ring) ----
-  const sxp = ship.position.x, syp = ship.position.y, szp = ship.position.z;
-  let scattered = 0;
-  center.set(0, 0, 0);
-  for (let i = 0; i < N; i++) {
-    const ix = i * 3;
-    let px = pos[ix], py = pos[ix + 1], pz = pos[ix + 2];
-    let vx = vel[ix], vy = vel[ix + 1], vz = vel[ix + 2];
-
-    let cx = 0, cy = 0, cz = 0, ax = 0, ay = 0, az = 0, sepx = 0, sepy = 0, sepz = 0;
-    for (let k = 1; k <= 7; k++) {
-      const j = ((i + k * 151) % N) * 3;
-      const dx = pos[j] - px, dy = pos[j + 1] - py, dz = pos[j + 2] - pz;
-      cx += dx; cy += dy; cz += dz;
-      ax += vel[j]; ay += vel[j + 1]; az += vel[j + 2];
-      const d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 < 36 && d2 > 0.001) { const w = 1 / d2; sepx -= dx * w; sepy -= dy * w; sepz -= dz * w; }
-    }
-    vx += (cx * 0.0034 + ax * 0.0045 + sepx * 3.2) * 60 * dt;
-    vy += (cy * 0.0034 + ay * 0.0045 + sepy * 3.2) * 60 * dt;
-    vz += (cz * 0.0034 + az * 0.0045 + sepz * 3.2) * 60 * dt;
-    // pull to wander target
-    vx += (target.x - px) * 0.028 * 60 * dt * 0.016;
-    vy += (target.y - py) * 0.028 * 60 * dt * 0.016;
-    vz += (target.z - pz) * 0.028 * 60 * dt * 0.016;
-    // flee the ship
-    const fx = px - sxp, fy = py - syp, fz = pz - szp;
-    const fd2 = fx * fx + fy * fy + fz * fz;
-    if (fd2 < 900) {
-      const fd = Math.sqrt(fd2) || 1, w = (1 - fd / 30) * 130 * dt;
-      vx += fx / fd * w; vy += fy / fd * w; vz += fz / fd * w;
-      scattered++;
-    }
-    // speed limits
-    const sp = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1;
-    const max = 30, min = 9;
-    if (sp > max) { vx *= max / sp; vy *= max / sp; vz *= max / sp; }
-    if (sp < min) { vx *= min / sp; vy *= min / sp; vz *= min / sp; }
-
-    px += vx * dt; py += vy * dt; pz += vz * dt;
-    pos[ix] = px; pos[ix + 1] = py; pos[ix + 2] = pz;
-    vel[ix] = vx; vel[ix + 1] = vy; vel[ix + 2] = vz;
-    center.x += px; center.y += py; center.z += pz;
-  }
-  center.multiplyScalar(1 / N);
-  flockGeo.attributes.position.needsUpdate = true;
-
-  setText(stateEl, scattered > 20 ? 'SCATTERING' : 'MURMURATION');
-
-  // chase camera
-  const camTarget = tmp.set(0, 2.4, 9).applyQuaternion(ship.quaternion).add(ship.position);
-  camera.position.lerp(camTarget, Math.min(1, dt * 5));
-  camera.quaternion.slerp(ship.quaternion, Math.min(1, dt * 6));
-  renderer.render(scene, camera);
+function duration(seconds) {
+  const ticks = Math.floor(seconds * 10);
+  return (
+    Math.floor(ticks / 600) +
+    ':' +
+    String(Math.floor(ticks / 10) % 60).padStart(2, '0') +
+    '.' +
+    (ticks % 10)
+  );
 }
-startLoop(tick);
 
-addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight;
+let slowFrames = 0,
+  fastFrames = 0;
+function adjustResolution(dt) {
+  // Use sustained frame times, so a single expensive frame (e.g. shader
+  // compilation) doesn't soften the picture. Steering always uses CSS pixels.
+  slowFrames = dt > 0.027 ? slowFrames + 1 : 0;
+  fastFrames = dt < 0.018 ? fastFrames + 1 : 0;
+  if (slowFrames < 12 && fastFrames < 180) return;
+  const factor = slowFrames ? 0.76 : 1.15;
+  const dpr = Math.min(view.maxDpr, Math.max(view.minDpr, view.dpr * factor));
+  if (Math.abs(dpr - view.dpr) > 0.01) {
+    view.dpr = dpr;
+    renderer.setPixelRatio(dpr);
+  }
+  slowFrames = fastFrames = 0;
+}
+
+function resize() {
+  const w = Math.max(1, innerWidth),
+    h = Math.max(1, innerHeight);
+  view.dpr = view.maxDpr = Math.min(devicePixelRatio, 1.75, Math.sqrt(2000000 / (w * h)));
+  view.minDpr = Math.max(view.maxDpr * 0.55, Math.min(1, Math.sqrt(600000 / (w * h))));
+  renderer.setPixelRatio(view.dpr);
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  if (!lost) draw();
+}
+
+function draw() {
+  const f = flight;
+  // The anchor moves from the first swallow to the whole flock. Leave a
+  // little play in the frame so that a rolling formation can still drift.
+  const wide = THREE.MathUtils.smoothstep(f.span, 20, 80);
+  const distance = (f.span * (1 - 0.05 * wide)) / Math.min(1, camera.aspect);
+  const anchor = THREE.MathUtils.lerp(0.53 + 0.055 * f.look, 0.516, wide);
+  const center = THREE.MathUtils.lerp(anchor, 0.68, intro);
+  camera.position.set(
+    f.flock.centerX * 0.84 * wide,
+    f.altitude + distance * Math.sin(pitch),
+    distance * Math.cos(pitch) - f.flock.centerY * 0.84 * wide
+  );
+  camera.rotation.x = -pitch;
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-});
+  camera.projectionMatrix.elements[9] = 2 * center - 1;
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  view.center = innerHeight * center;
+  view.foreshortening = Math.sin(pitch);
+  bay.update(camera, time, f);
+  drawBirds(f, camera, time, intro, time - ripple);
+  renderer.render(scene, camera);
+  if (state !== 'playing') return;
+  const count = f.flock.members.length;
+  const target = f.thousandAt ? capacity : goal;
+  setText(el('count'), number(count));
+  setText(el('progress'), f.fullAt ? 'Complete' : 'Goal ' + number(target));
+  setText(el('clock'), duration(f.fullAt ?? f.time));
+  el('distance').style.transform = 'scaleX(' + count / target + ')';
+  const age = time - lastJoin;
+  el('gain').style.opacity = String(1 - THREE.MathUtils.smoothstep(age, 0.46, 0.96));
+  el('gain').style.transform = 'translateY(' + -Math.min(age, 1) * 10 + 'px)';
+  el('again').hidden = !f.fullAt || f.time - f.fullAt < 3.4;
+  const show = time - feedback;
+  el('feedback').style.opacity = String(1 - THREE.MathUtils.smoothstep(show, 2.4, 3.35));
+}
+
+function celebrate(target, finish) {
+  const record = !best[target] || finish < best[target];
+  if (record) {
+    best[target] = finish;
+    try {
+      localStorage.setItem(recordKeys[target], String(finish));
+    } catch {}
+  }
+  setText(el('milestone'), number(target) + ' birds');
+  setText(
+    el('caption'),
+    record
+      ? 'New best · ' + duration(finish)
+      : duration(finish) + ' · Best ' + duration(best[target])
+  );
+  feedback = time;
+}
+
+function joined(n) {
+  const count = flight.flock.members.length;
+  gained = (time - lastJoin < 0.39 ? gained : 0) + n;
+  lastJoin = time;
+  if (time - ripple > 1.26) ripple = time;
+  setText(el('gain'), '+' + number(gained));
+  if (count >= goal && count - n < goal) celebrate(goal, flight.thousandAt);
+  if (flight.fullAt) celebrate(capacity, flight.fullAt);
+}
+
+// The arcade thumbnail flies silently through the same contact simulation.
+function guide() {
+  if (flight.time < demoNext) return;
+  demoNext = flight.time + 0.46;
+  let bestWeight = 0;
+  for (const g of flight.schools) {
+    const distance = Math.hypot(g.x, g.y);
+    const ahead = (g.x * flight.dx + g.y * flight.dy) / Math.max(0.01, distance);
+    const weight = ((1 + 0.55 * ahead) * Math.sqrt(g.birds.length)) / (distance + 1);
+    if (weight > bestWeight) {
+      bestWeight = weight;
+      input.pointer.x = g.x;
+      input.pointer.y = g.y;
+    }
+  }
+}
+
+function tick(dt) {
+  time += dt;
+  if (state === 'playing' || demo) {
+    adjustResolution(dt);
+    intro *= Math.exp(-dt * 3.2);
+    if (demo) guide();
+    const gain = fly(flight, input, dt);
+    const rise = 1 - Math.exp(-(flight.span - 11.8) / 85);
+    const tilt = 0.25 + 0.86 * rise + (1 - rise) * 0.154 * (1 - flight.look);
+    pitch += (tilt - pitch) * (1 - Math.exp(-dt * 2.7));
+    if (demo) {
+      if (flight.time > 65) reset();
+    } else {
+      if (gain) joined(gain);
+      audio.update(flight, gain);
+    }
+  }
+  draw();
+}
+
+function activate(next) {
+  if (disposed) return;
+  const takingOff = state === 'ready' && next === 'playing';
+  loop?.dispose();
+  if (!takingOff) input?.dispose();
+  state = next;
+  document.body.className = state;
+  if (state === 'paused') {
+    audio.rest();
+    return;
+  }
+  if (demo) input = { keys: {}, pointer: { x: 0, y: 1 }, pointerActive: true, dispose() {} };
+  else if (!takingOff) input = controls(window, view, () => state === 'playing', launch);
+  if (state === 'playing') audio.wake();
+  loop = startLoop(tick);
+}
+
+function reset() {
+  flight = newFlight();
+  intro = demo ? 0 : 1;
+  pitch = 0.16;
+  ripple = lastJoin = feedback = -10;
+  demoNext = 0;
+}
+
+function launch() {
+  if (!lost && !document.hidden && (state === 'ready' || state === 'paused')) activate('playing');
+}
+
+function pause() {
+  if (state !== 'playing') return;
+  const count = flight.flock.members.length;
+  setText(
+    el('current'),
+    number(count) + (count === 1 ? ' bird' : ' birds') + ' · ' + duration(flight.time)
+  );
+  const target = flight.thousandAt ? capacity : goal;
+  setText(
+    el('record'),
+    best[target]
+      ? 'Fastest to ' + number(target) + ' · ' + duration(best[target])
+      : 'How fast can you gather ' + number(target) + ' birds?'
+  );
+  activate('paused');
+}
+
+function click(e) {
+  const button = e.target.closest('button');
+  if (button && e.detail) button.blur();
+  if (button?.id === 'mute') {
+    el('mute').ariaPressed = String(audio.toggle());
+    if (state === 'playing') audio.wake();
+  } else if (lost) return;
+  else if (button?.id === 'pause') pause();
+  else if (button?.id === 'home' || button?.id === 'retry' || button?.id === 'again') {
+    audio.dispose();
+    reset();
+    activate(button.id === 'home' ? 'ready' : 'playing');
+  } else if (button) launch();
+}
+
+function key(e) {
+  if (e.metaKey || e.altKey || e.ctrlKey || e.repeat || lost) return;
+  if (e.code === 'Escape' || e.code === 'KeyP') {
+    if (state === 'paused') launch();
+    else pause();
+  } else if (e.code === 'Space' || e.code === 'Enter') {
+    if (e.target.tagName === 'BUTTON') return;
+    e.preventDefault();
+    if (state === 'playing') pause();
+    else launch();
+  }
+}
+
+function visibility() {
+  if (document.hidden) pause();
+}
+function hide(e) {
+  pause();
+  if (!e.persisted) dispose();
+}
+function contextLost(e) {
+  e.preventDefault();
+  if (lost) return;
+  lost = true;
+  pause();
+  loop?.dispose();
+  input?.dispose();
+  // Detach Three's disposal listeners while they still refer to the lost
+  // context. The CPU copies remain available for upload after restoration.
+  releaseScene();
+}
+function restored() {
+  lost = false;
+  bay.texture.needsUpdate = true;
+  resize();
+  if (state === 'ready' || demo) activate(state);
+}
+
+const events = { resize, pagehide: hide, blur: pause };
+// Touch browsers may first allow sound at the end of the launch gesture.
+function unlockSound() {
+  if (state === 'playing') audio.unlock();
+}
+if (!demo) Object.assign(events, { click, keydown: key, pointerup: unlockSound });
+
+function releaseScene() {
+  const resources = new Set([bay.texture]);
+  scene.traverse((object) => {
+    if (object.geometry) resources.add(object.geometry);
+    if (object.material) resources.add(object.material);
+  });
+  for (const resource of resources) resource.dispose();
+}
+
+function dispose() {
+  if (disposed) return;
+  disposed = true;
+  loop.dispose();
+  input.dispose();
+  audio.dispose();
+  for (const [name, fn] of Object.entries(events)) window.removeEventListener(name, fn);
+  document.removeEventListener('visibilitychange', visibility);
+  canvas.removeEventListener('webglcontextlost', contextLost);
+  canvas.removeEventListener('webglcontextrestored', restored);
+  if (!lost) releaseScene();
+  renderer.dispose();
+}
+
+for (const [name, fn] of Object.entries(events)) window.addEventListener(name, fn);
+document.addEventListener('visibilitychange', visibility);
+canvas.addEventListener('webglcontextlost', contextLost);
+canvas.addEventListener('webglcontextrestored', restored);
+resize();
+activate(state);
 </script>
+</body>
+</html>
