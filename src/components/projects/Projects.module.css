@@ -1,0 +1,754 @@
+.page {
+  --surface: #11121a;
+  --muted: #aaabba;
+  --accent: #bca6ff;
+  --line: #ffffff1c;
+  --display: 'Space Grotesk Variable', sans-serif;
+  --width: min(1192px, 90%);
+  min-height: 100vh;
+  background: #0b0b11;
+  color: #f6f6fb;
+  font:
+    500 16px/1.5 'DM Sans Variable',
+    sans-serif;
+  color-scheme: dark;
+}
+
+.page :is(button, select) {
+  cursor: pointer;
+}
+.page :focus-visible {
+  outline: 3px solid #dfcfff;
+  outline-offset: 5px;
+}
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.header {
+  position: sticky;
+  z-index: 5;
+  top: 0;
+  background: #0b0b11f5;
+  border-bottom: 1px solid var(--line);
+}
+.header nav,
+.content,
+.footer {
+  width: var(--width);
+  margin-inline: auto;
+}
+.header nav {
+  height: 74px;
+  display: flex;
+  align-items: center;
+  gap: clamp(1.5rem, 3vw, 2.5rem);
+}
+.header a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 100%;
+  color: var(--muted);
+  font-size: 0.93rem;
+  font-weight: 600;
+  text-transform: lowercase;
+}
+.header a > span::first-letter {
+  text-transform: uppercase;
+}
+.header .brand > span::first-letter {
+  text-transform: lowercase;
+}
+.header .brand {
+  margin-right: auto;
+  color: #f8f7ff;
+  gap: 12px;
+  font: bold 1.33rem/1 var(--display);
+  letter-spacing: -0.045em;
+}
+.brand svg {
+  color: var(--accent);
+}
+.header a[aria-current],
+.header a:hover {
+  color: #fff;
+}
+.header a[aria-current]::after {
+  content: '';
+  position: absolute;
+  bottom: -1px;
+  width: 100%;
+  height: 3px;
+  border-radius: 2px 2px 0 0;
+  background: var(--accent);
+}
+.header .github {
+  height: 24px;
+  border-left: 1px solid #ffffff2f;
+  padding-left: 32px;
+  font-size: 1.28rem;
+  color: white;
+}
+.header .github:hover {
+  color: var(--accent);
+}
+.content {
+  padding-block: 32px 64px;
+}
+.content section {
+  scroll-margin-top: 100px;
+}
+
+/* The sky bleeds to both edges. The stage keeps its proportions and footing. */
+.banner {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  min-height: clamp(385px, 34vw, 424px);
+  background:
+    linear-gradient(90deg, rgba(15, 10, 44, 0.48), rgba(15, 10, 44, 0.4) 29%, transparent 57%),
+    #241c52 url('../../data/images/showcase/moonrise-sky.webp') 63% center / cover;
+  border-radius: 24px;
+  box-shadow: inset 0 0 0 1px #fff2;
+}
+.tsuki {
+  position: absolute;
+  z-index: -1;
+  bottom: 0;
+  left: 72%;
+  transform: translateX(-50%);
+  height: 100%;
+  width: auto;
+  max-width: none;
+  pointer-events: none;
+}
+.pitch {
+  margin-left: 5%;
+  padding-block: 32px;
+  width: 45%;
+}
+.kicker {
+  display: flex;
+  gap: 0.5em;
+  align-items: center;
+  color: #ffdd83;
+  font: 700 0.72rem/1.4 var(--display);
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+}
+.kicker h2 {
+  font: inherit;
+}
+.kicker svg {
+  margin-right: 3px;
+}
+.wordmark {
+  width: clamp(225px, 22vw, 276px);
+  margin: 16px 0 14px -4px;
+  height: auto;
+}
+.pitch p {
+  font-size: clamp(1rem, 1.35vw, 1.1rem);
+  color: #f4f3ff;
+  text-wrap: balance;
+  letter-spacing: -0.01em;
+}
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  margin-top: 24px;
+}
+.play {
+  color: #261b0d;
+  background: #ffda72;
+  box-shadow:
+    0 2px 0 #d39341,
+    0 4px 23px #ffb73522;
+  border-radius: 12px;
+  font-size: 1rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 25px;
+}
+.play span::first-letter {
+  text-transform: uppercase;
+}
+.play:hover {
+  background: #ffe59c;
+}
+.play:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+.tech {
+  text-shadow: 0 1px 4px #17112d;
+  font: 600 0.875rem/1.5 var(--display);
+  color: #dbd7f8;
+}
+.tech span {
+  opacity: 0.67;
+  margin: 0 2px;
+}
+.outfits {
+  position: absolute;
+  bottom: 20px;
+  right: 20px;
+  display: flex;
+  align-items: center;
+  border: 1px solid #ffffff42;
+  border-radius: 999px;
+  background: #110e28aa;
+  backdrop-filter: blur(12px);
+}
+.outfits button {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  font-size: 19px;
+}
+.outfits button:hover {
+  background: #ffffff24;
+}
+.outfits > span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font: 600 0.84rem/1 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+.outfits span svg {
+  width: 17px;
+  height: 17px;
+}
+.toolbar,
+.filters,
+.filters button,
+.toolbar h1 {
+  display: flex;
+  align-items: center;
+}
+.toolbar {
+  justify-content: space-between;
+  margin-block: 44px 24px;
+  gap: 20px;
+}
+.toolbar h1 {
+  gap: 12px;
+  font: 700 clamp(2rem, 3.6vw, 2.75rem)/1.15 var(--display);
+  letter-spacing: -0.055em;
+}
+.toolbar h1 svg {
+  color: var(--accent);
+  width: 0.7em;
+}
+.filters {
+  gap: 6px;
+}
+.filters button {
+  gap: 8px;
+  font-size: 0.91rem;
+  font-weight: 600;
+  color: #babac8;
+  background: transparent;
+  padding: 10px 15px;
+  border-radius: 99px;
+}
+.filters button svg {
+  font-size: 17px;
+}
+.filters button:hover {
+  background: #ffffff0d;
+  color: white;
+}
+.filters button[aria-pressed='true'] {
+  background: #28223b;
+  color: #cebaff;
+}
+.dropdown {
+  display: none;
+}
+.gallery {
+  --gap: 24px;
+  display: grid;
+  gap: 36px;
+}
+.gallery section {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(26%, 1fr));
+  gap: var(--gap);
+}
+.card {
+  position: relative;
+  min-width: 0;
+}
+.frame {
+  position: relative;
+  aspect-ratio: 16/9;
+  background: var(--surface);
+  border-radius: 16px;
+  overflow: hidden;
+}
+.frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1px solid #ffffff20;
+}
+.frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.caption {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  padding: 14px 0 0 1px;
+}
+.caption > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.caption h3 {
+  font: 700 1.28rem/1.25 var(--display);
+  letter-spacing: -0.035em;
+}
+.caption p {
+  grid-row: 2;
+  color: var(--muted);
+  font-size: 0.94rem;
+  line-height: 1.5;
+  margin-top: 6px;
+}
+.kind {
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.6;
+  color: #c2c2ce;
+  text-transform: capitalize;
+  padding: 1px 7px;
+  background: #ffffff0c;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.go {
+  display: grid;
+  place-items: center;
+  grid-area: 1 / 2;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: #d5d5e1;
+  font-size: 20px;
+}
+/* Extend the one link to the whole card. */
+.go::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.card .go:focus-visible {
+  outline: none;
+}
+.card:has(:focus-visible) {
+  outline: 3px solid var(--accent);
+  outline-offset: 7px;
+  border-radius: 14px;
+}
+.card:hover .go {
+  background: #29233d;
+  color: var(--accent);
+}
+.card:hover h3 {
+  color: var(--accent);
+}
+.gallery section[id='web-and-apps'] .frame {
+  aspect-ratio: 16/10;
+}
+.fold {
+  height: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: linear-gradient(135deg, #1c3444, #68919b);
+  perspective: 780px;
+}
+.fold span {
+  width: 21%;
+  aspect-ratio: 0.78;
+  border: 5px solid #161a24;
+  outline: 2px solid #aebec9;
+  background: radial-gradient(
+    ellipse at right bottom,
+    #fccea4 12%,
+    #ec8f80 13%,
+    #af84cf 47%,
+    #4f6198 48%,
+    #242747
+  );
+  border-radius: 11% 0 0 11%;
+  transform-origin: right;
+  transform: rotateY(32deg) skewY(-4deg);
+  box-shadow: -7px 12px 20px #0b15244a;
+}
+.fold span + span {
+  transform-origin: left;
+  transform: rotateY(-32deg) skewY(4deg) scaleX(-1) translateX(-100%);
+}
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding: 26px 0 36px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.footer a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.footer a:hover {
+  color: white;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .frame img,
+  .play,
+  .go {
+    transition:
+      transform 0.25s,
+      background 0.25s;
+  }
+  .play:hover {
+    transform: translateY(-2px);
+  }
+  .card:hover img {
+    transform: scale(1.025);
+  }
+  .banner::after {
+    content: '';
+    pointer-events: none;
+    position: absolute;
+    top: 18%;
+    left: 48%;
+    width: 100px;
+    height: 2px;
+    opacity: 0;
+    border-radius: 100%;
+    background: linear-gradient(90deg, white, #c5d9ff80 15%, transparent);
+    filter: drop-shadow(0 0 4px #fff);
+  }
+  .banner:is(:hover, :focus-within)::after {
+    animation: meteor 1.1s ease-in;
+  }
+}
+@keyframes meteor {
+  from {
+    transform: rotate(-23deg) translateX(200%);
+  }
+  40% {
+    opacity: 1;
+  }
+  to {
+    transform: rotate(-23deg) translateX(-190%);
+    opacity: 0;
+  }
+}
+@media (max-width: 1040px) {
+  .filters {
+    gap: 2px;
+  }
+  .filters button {
+    padding-inline: 10px;
+    font-size: 0.875rem;
+  }
+  .gallery {
+    --gap: 18px;
+  }
+  .caption h3 {
+    font-size: 1.15rem;
+  }
+  .tsuki {
+    left: 73%;
+  }
+  .outfits {
+    right: 14px;
+    bottom: 14px;
+  }
+}
+@media (max-width: 920px) {
+  .filters {
+    display: none;
+  }
+  .dropdown {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .dropdown select {
+    appearance: none;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #191820;
+    color: #f1edff;
+    font:
+      600 0.9rem/1.25 'DM Sans Variable',
+      sans-serif;
+    padding: 12px 38px 12px 16px;
+  }
+  .dropdown svg {
+    position: absolute;
+    right: 13px;
+    pointer-events: none;
+    color: var(--accent);
+  }
+  .header nav {
+    height: 64px;
+  }
+  .banner {
+    min-height: 364px;
+  }
+  .tsuki {
+    height: min(46vw, 100%);
+  }
+  .wordmark {
+    width: 205px;
+  }
+  .actions {
+    gap: 14px;
+  }
+  .play {
+    padding: 12px 18px;
+  }
+  .tech {
+    font-size: 0.8rem;
+  }
+  .toolbar {
+    margin-block: 30px 20px;
+  }
+  .gallery {
+    gap: 28px;
+  }
+  .kind {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .header nav {
+    gap: 20px;
+  }
+  .header .github {
+    padding-left: 20px;
+  }
+  .header .brand {
+    font-size: 1.14rem;
+    gap: 8px;
+  }
+  .brand svg {
+    width: 27px;
+  }
+  .caption p {
+    grid-column: 1/-1;
+  }
+  .caption h3 {
+    font-size: 1rem;
+  }
+  .outfits {
+    bottom: 10px;
+    right: 10px;
+  }
+  .actions {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 680px) {
+  .page {
+    --width: min(92%, 500px);
+  }
+  .header nav {
+    gap: 16px;
+  }
+  .header .github {
+    display: none;
+  }
+  .header a {
+    font-size: 0.85rem;
+  }
+  .header .brand {
+    font-size: 1.02rem;
+    gap: 6px;
+  }
+  .brand svg {
+    width: 23px;
+  }
+  .content {
+    padding-block: 18px 40px;
+  }
+  .content section {
+    scroll-margin-top: 82px;
+  }
+  .banner::after {
+    display: none;
+  }
+  .banner {
+    --stage: clamp(222px, 63vw, 290px);
+    min-height: 0;
+    border-radius: 20px;
+    flex-direction: column;
+    padding-bottom: var(--stage);
+    background-image:
+      linear-gradient(180deg, #11093699, #180c3f88 48%, transparent 73%),
+      url('../../data/images/showcase/moonrise-sky.webp');
+    background-position:
+      center,
+      68% bottom;
+    background-size: cover;
+  }
+  .tsuki {
+    left: 50%;
+    height: var(--stage);
+  }
+  .pitch {
+    display: flex;
+    align-items: center;
+    flex-direction: column;
+    padding: 22px 14px 0;
+    margin: 0;
+    width: 100%;
+    text-align: center;
+  }
+  .kicker {
+    font-size: 0.64rem;
+  }
+  .wordmark {
+    margin: 10px auto;
+    width: clamp(166px, 46vw, 220px);
+  }
+  .pitch p {
+    max-width: 260px;
+    font-size: 0.96rem;
+  }
+  .actions {
+    margin-top: 16px;
+    gap: 16px;
+    justify-content: center;
+  }
+  .tech {
+    font-size: 0.8rem;
+  }
+  .play {
+    font-size: 0.94rem;
+    padding: 11px 20px;
+  }
+  .outfits {
+    justify-content: space-between;
+    inset: auto 12px 0;
+    height: var(--stage);
+    backdrop-filter: none;
+    background: transparent;
+    border: 0;
+  }
+  .outfits button,
+  .outfits > span {
+    border: 1px solid #ffffff45;
+    background: #110e28ac;
+    backdrop-filter: blur(10px);
+  }
+  .outfits button {
+    width: 44px;
+    height: 44px;
+  }
+  .outfits button:hover {
+    background: #2d2a54db;
+  }
+  .outfits > span {
+    align-self: end;
+    margin-bottom: 8px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    gap: 7px;
+  }
+  .outfits span svg {
+    width: 14px;
+    height: 14px;
+  }
+  .toolbar h1 {
+    gap: 9px;
+  }
+  .toolbar {
+    margin-block: 26px 17px;
+  }
+  .gallery,
+  .gallery section {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+  .frame {
+    border-radius: 14px;
+  }
+  .caption {
+    padding-top: 10px;
+  }
+  .caption h3 {
+    font-size: 1.2rem;
+  }
+  .caption p {
+    margin-top: 3px;
+  }
+  .kind {
+    display: inline;
+  }
+}
+@media (max-width: 390px) {
+  .header nav {
+    gap: 12px;
+  }
+  .header a {
+    font-size: 0.8rem;
+  }
+  .header .brand {
+    font-size: 0.94rem;
+  }
+  .toolbar {
+    gap: 8px;
+  }
+  .toolbar h1 {
+    font-size: 1.82rem;
+  }
+  .dropdown select {
+    font-size: 0.84rem;
+    padding-left: 13px;
+  }
+}
+@media (max-width: 350px) {
+  .brand span {
+    display: none;
+  }
+  .header nav {
+    gap: 18px;
+  }
+  .toolbar h1 svg {
+    display: none;
+  }
+  .actions {
+    gap: 12px;
+  }
+}

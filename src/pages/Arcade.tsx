@@ -1,12 +1,13 @@
 import { useEffect } from 'react';
-import { Link as RouterLink, useLocation } from 'react-router';
-import PageLayout from 'components/layout/PageLayout';
-import { monoFont as mono } from 'config/site';
-import { projectGroups, type Project } from 'data/projects';
-
-// A placeholder: the projects page's data in its plainest form, while five
-// layout mocks are compared. The chosen layout replaces this file's body.
-// Served at /projects and at /arcade, its old address.
+import { Link, useLocation } from 'react-router';
+import { FaGithub } from 'react-icons/fa';
+import { LuArrowUp } from 'react-icons/lu';
+import { isCurrentPage, navItems, socialLinks } from 'config/site';
+import HoppingHome from 'components/projects/HoppingHome';
+import ProjectGallery from 'components/projects/ProjectGallery';
+import '@fontsource-variable/dm-sans';
+import '@fontsource-variable/space-grotesk';
+import styles from 'components/projects/Projects.module.css';
 
 /** The element a URL fragment names, as written or percent-decoded. */
 function fragmentTarget(hash: string): HTMLElement | null {
@@ -21,72 +22,61 @@ function fragmentTarget(hash: string): HTMLElement | null {
   }
 }
 
-const ProjectLink = ({ project }: { project: Project }) => {
-  const { href, label } = project.link;
-  const name = `${label}: ${project.name}`;
-  if (href.startsWith('/') && !href.startsWith('/arcade/')) {
-    return (
-      <RouterLink to={href} aria-label={name}>
-        {label}
-      </RouterLink>
-    );
-  }
-  // Static arcade pages load as full pages; other sites open in a new tab.
-  return href.startsWith('/') ? (
-    <a href={href} aria-label={name}>
-      {label}
-    </a>
-  ) : (
-    <a href={href} target="_blank" rel="noopener noreferrer" aria-label={`${name} (opens in a new tab)`}>
-      {label} ↗
-    </a>
-  );
-};
-
 const Projects = () => {
-  const { hash } = useLocation();
+  const { hash, key, pathname } = useLocation();
 
   // The page is a lazy chunk, so the browser's own jump to /projects#arcade
   // happens before the section exists: do it once the page has rendered.
   useEffect(() => {
     fragmentTarget(hash)?.scrollIntoView();
-  }, [hash]);
+  }, [hash, key]);
 
   return (
-    <PageLayout>
+    <div id="top" className={styles.page}>
       <link rel="canonical" href="https://grossi.tech/projects" />
-      <h1 style={{ fontFamily: mono, fontSize: '28px', letterSpacing: '0.1em' }}>PROJECTS</h1>
-      {projectGroups.map((group) => (
-        <section key={group.id} id={group.id} style={{ marginTop: '40px', scrollMarginTop: '88px' }}>
-          <h2 style={{ fontFamily: mono, fontSize: '16px', letterSpacing: '0.12em' }}>{group.title}</h2>
-          <ul style={{ listStyle: 'none', padding: 0 }}>
-            {group.projects.map((project) => (
-              <li
-                key={project.slug}
-                data-project={project.slug}
-                style={{ display: 'flex', gap: '16px', alignItems: 'center', marginTop: '16px' }}
-              >
-                {project.image && (
-                  <img
-                    src={project.image.small.src}
-                    width={project.image.small.width / 4}
-                    height={project.image.small.height / 4}
-                    alt={project.image.alt}
-                    loading="lazy"
-                  />
-                )}
-                <div style={{ fontFamily: mono, fontSize: '14px' }}>
-                  <h3 style={{ display: 'inline', fontSize: '14px' }}>{project.name}</h3>{' '}
-                  <span style={{ color: '#a1a1aa' }}>[{project.kind}]</span>
-                  <p style={{ margin: 0, color: '#a1a1aa' }}>{project.line}</p>
-                  <ProjectLink project={project} />
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-    </PageLayout>
+      <title>Projects · Gabriel Rossi</title>
+      <header className={styles.header}>
+        <nav aria-label="Main">
+          <Link to="/" className={styles.brand} aria-label="grossi.tech home">
+            <svg width="32" height="26" viewBox="0 0 32 26" fill="currentColor" aria-hidden="true">
+              <path
+                fillRule="evenodd"
+                d="M6 0h3v3H6zm17 0h3v3h-3zM9 3h3v3h8V3h3v3h3v3h3v3h3v9h-3v-6h-3v7h-4v-3H10v3H6v-7H3v6H0v-9h3V9h3V6h3zm0 8v5h4v-5zm10 0v5h4v-5zM6 22v3H2v-3zm20 0h4v3h-4z"
+              />
+            </svg>
+            <span>grossi.tech</span>
+          </Link>
+          {navItems.map((item) => (
+            <Link
+              key={item.path}
+              to={item.path}
+              aria-current={isCurrentPage(item, pathname) ? 'page' : undefined}
+            >
+              <span>{item.name}</span>
+            </Link>
+          ))}
+          <a
+            className={styles.github}
+            href={socialLinks.github}
+            aria-label="Gabriel Rossi on GitHub (opens in a new tab)"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <FaGithub />
+          </a>
+        </nav>
+      </header>
+      <main className={styles.content}>
+        <HoppingHome />
+        <ProjectGallery key={key} />
+      </main>
+      <footer className={styles.footer}>
+        <span>Gabriel Rossi</span>
+        <a href="#top">
+          Back to top <LuArrowUp aria-hidden="true" />
+        </a>
+      </footer>
+    </div>
   );
 };
 

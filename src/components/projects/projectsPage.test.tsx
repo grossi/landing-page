@@ -27,6 +27,7 @@ afterEach(() => {
   root = undefined;
   host = undefined;
   scrollIntoView.mockClear();
+  vi.restoreAllMocks();
 });
 
 /** Mounts the whole app on a fresh navigation to `path`, as a deep link would. */
@@ -66,11 +67,11 @@ const unmount = () => {
   host = undefined;
 };
 
-describe('the projects page (placeholder)', () => {
+describe('the projects page', () => {
   it('renders every entry on /projects and on the old /arcade address', async () => {
     for (const path of ['/projects', '/arcade']) {
       const page = await openApp(path);
-      expect(page.querySelector('h1')?.textContent, path).toBe('PROJECTS');
+      expect(page.querySelector('h1')?.textContent, path).toBe('Projects');
       expect(
         [...page.querySelectorAll('[data-project]')].map((el) => el.getAttribute('data-project')),
         path,
@@ -83,7 +84,7 @@ describe('the projects page (placeholder)', () => {
   });
 
   it('points the PROJECTS nav entry at /projects and marks it current on both addresses', async () => {
-    for (const path of ['/projects', '/arcade']) {
+    for (const path of ['/projects', '/arcade', '/arcade/']) {
       const page = await openApp(path);
       const nav = [...page.querySelectorAll<HTMLAnchorElement>('a')].filter((a) => a.textContent === 'PROJECTS');
       expect(nav.length, path).toBeGreaterThan(0);
@@ -116,13 +117,16 @@ describe('the projects page (placeholder)', () => {
       expect(el.textContent, project.slug).toContain(project.line);
       const links = [...el.querySelectorAll('a')];
       expect(links.map((a) => a.getAttribute('href')), project.slug).toEqual([project.link.href]);
-      expect(links[0].textContent, project.slug).toContain(project.link.label);
+      expect(links[0].textContent?.toUpperCase(), project.slug).toContain(project.link.label);
       expect(links[0].getAttribute('aria-label'), project.slug).toContain(project.name);
       const img = el.querySelector('img');
       if (project.image) {
         expect(img?.getAttribute('src'), project.slug).toBe(project.image.small.src);
         expect(img?.getAttribute('alt'), project.slug).toBe(project.image.alt);
-        expect(img?.getAttribute('loading'), project.slug).toBe('lazy');
+        expect(img?.getAttribute('loading'), project.slug).toBe(
+          project.slug === 'hopping-home' ? 'eager' : 'lazy',
+        );
+        expect(img?.getAttribute('srcset'), project.slug).toContain(project.image.large.src);
         expect(img?.getAttribute('width'), project.slug).toBeTruthy();
         expect(img?.getAttribute('height'), project.slug).toBeTruthy();
       } else {
@@ -142,6 +146,58 @@ describe('the projects page (placeholder)', () => {
         expect(a.getAttribute('target'), project.slug).toBeNull();
       }
     }
+  });
+
+  it('previews six outfits in both directions without changing the demo destination', async () => {
+    const page = await openApp('/projects');
+    const demo = row(page, 'hopping-home');
+    const previous = demo.querySelector<HTMLButtonElement>('[aria-label="Previous outfit"]')!;
+    const next = demo.querySelector<HTMLButtonElement>('[aria-label="Next outfit"]')!;
+    const image = demo.querySelector('img')!;
+    const first = image.src;
+    const looks = new Set<string>();
+    for (let i = 0; i < 6; i++) {
+      looks.add(image.src);
+      expect(demo.querySelector('[aria-live]')?.textContent).toContain(`${i + 1} / 6`);
+      act(() => next.click());
+    }
+    expect(looks.size).toBe(6);
+    expect(image.src).toBe(first);
+    act(() => previous.click());
+    expect(image.alt).toContain('Black Cat');
+    expect(demo.querySelector('a')?.href).toBe('https://grossi.tech/arcade/hopping-home/');
+  });
+
+  it('keeps the gallery controls in sync and the featured demo available while filtering', async () => {
+    const page = await openApp('/arcade');
+    const cards = () => [...page.querySelectorAll('article')].map((el) => el.dataset.project);
+    const all = cards();
+    const button = (title: string) =>
+      [...page.querySelectorAll('button')].find((el) => el.textContent?.trim() === title)!;
+    const select = page.querySelector('select')!;
+    act(() => button('Prototypes').click());
+    expect(cards()).toEqual(['mossmage', 'emberwatch', 'tsukikage']);
+    expect(select.value).toBe('prototypes');
+    act(() => {
+      select.value = 'arcade';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(button('Arcade').getAttribute('aria-pressed')).toBe('true');
+    expect(cards()).toEqual(['meridian', 'hypertunnel', 'ephemeris']);
+    expect(row(page, 'hopping-home').querySelector('a')).toBeTruthy();
+    act(() => button('All').click());
+    expect(cards()).toEqual(all);
+  });
+
+  it('returns to the top when the Projects nav leaves a group link', async () => {
+    const scroll = vi.spyOn(window, 'scrollTo');
+    const page = await openApp('/arcade#prototypes');
+    expect(scroll).not.toHaveBeenCalled();
+    const current = page.querySelector<HTMLAnchorElement>('nav [aria-current="page"]')!;
+    await act(async () => current.click());
+    expect(window.location.pathname).toBe('/projects');
+    expect(window.location.hash).toBe('');
+    expect(scroll).toHaveBeenCalledWith(0, 0);
   });
 
   it('scrolls to the group named in the address on a fresh load', async () => {

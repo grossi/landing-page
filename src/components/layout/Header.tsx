@@ -12,7 +12,7 @@ import {
 import { Link as RouterLink, useLocation } from 'react-router';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FaBars, FaTimes } from 'react-icons/fa';
-import { monoFont } from 'config/site';
+import { isCurrentPage, monoFont, navItems } from 'config/site';
 
 const MotionBox = motion(Box);
 
@@ -21,26 +21,9 @@ const mono = {
   color: 'white',
 } as const;
 
-interface NavItem {
-  name: string;
-  path: string;
-  /** Other addresses that render the same page. */
-  aliases?: string[];
-}
-
-const navItems: NavItem[] = [
-  { name: 'EXPERIENCE', path: '/experience' },
-  { name: 'BLOG', path: '/blog' },
-  // /arcade is the projects page's old address and still renders it.
-  { name: 'PROJECTS', path: '/projects', aliases: ['/arcade'] },
-];
-
 const Header = () => {
   const location = useLocation();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-
-  const isActive = (item: NavItem) =>
-    location.pathname === item.path || (item.aliases ?? []).includes(location.pathname);
 
   return (
     <>
@@ -69,16 +52,16 @@ const Header = () => {
                 <RouterLink
                   key={item.path}
                   to={item.path}
-                  aria-current={isActive(item) ? 'page' : undefined}
+                  aria-current={isCurrentPage(item, location.pathname) ? 'page' : undefined}
                   style={{ textDecoration: 'none' }}
                 >
                   <Text
                     {...mono}
                     fontSize="12px"
                     letterSpacing=".22em"
-                    opacity={isActive(item) ? 1 : 0.55}
+                    opacity={isCurrentPage(item, location.pathname) ? 1 : 0.55}
                     borderBottom={
-                      isActive(item)
+                      isCurrentPage(item, location.pathname)
                         ? '1px solid rgba(255,255,255,.7)'
                         : '1px solid transparent'
                     }
@@ -126,7 +109,7 @@ const Header = () => {
                 <RouterLink
                   key={item.path}
                   to={item.path}
-                  aria-current={isActive(item) ? 'page' : undefined}
+                  aria-current={isCurrentPage(item, location.pathname) ? 'page' : undefined}
                   style={{ textDecoration: 'none' }}
                   onClick={() => setIsMobileMenuOpen(false)}
                 >
@@ -134,7 +117,7 @@ const Header = () => {
                     p={3}
                     borderRadius={0}
                     border={
-                      isActive(item)
+                      isCurrentPage(item, location.pathname)
                         ? '1px solid rgba(255,255,255,.35)'
                         : '1px solid transparent'
                     }
@@ -145,7 +128,7 @@ const Header = () => {
                       {...mono}
                       fontSize="12px"
                       letterSpacing=".22em"
-                      opacity={isActive(item) ? 1 : 0.55}
+                      opacity={isCurrentPage(item, location.pathname) ? 1 : 0.55}
                     >
                       {item.name}
                     </Text>
