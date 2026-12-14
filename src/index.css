@@ -1,6 +1,6 @@
 html {
   /* Reserve the scrollbar gutter on every page so the centered header
-     doesn't shift between scrolling pages and 100vh pages (Home). */
+     doesn't shift between scrolling pages and full-screen experiences. */
   scrollbar-gutter: stable;
 }
 

@@ -1,4 +1,4 @@
-/** The terminal design language's one typeface, shared by every page. */
+/** Typeface for the terminal pages. */
 export const monoFont = 'ui-monospace, "SF Mono", Menlo, monospace';
 
 export const socialLinks = {

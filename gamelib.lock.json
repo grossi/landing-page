@@ -1,0 +1,55 @@
+{
+ "files": {
+  "src/assets/home/citadel.webp": {
+   "id": "gwkebwkb9",
+   "license": null,
+   "role": "primary",
+   "sha256": "52c141160f98b55a074e992dd78ff645f022dc9a3424c6c389381d77b22b4c5a",
+   "size": 268964,
+   "via": "push"
+  },
+  "src/assets/home/crossing.webp": {
+   "id": "nt82vvndw",
+   "license": null,
+   "role": "primary",
+   "sha256": "ed64b3e1b24c3cd621d0ebc88c885544bafe6d0500aa3aeeef70174c7ea40f44",
+   "size": 278418,
+   "via": "push"
+  },
+  "src/assets/home/ember.webp": {
+   "id": "met9ru6cv",
+   "license": null,
+   "role": "primary",
+   "sha256": "426a550e3cbee6436cdcad11fb7c98c77fdcf1b76cbfb0ffa597f7e4a1f25ccf",
+   "size": 252666,
+   "via": "push"
+  },
+  "src/assets/home/hopping-home.webp": {
+   "id": "39wdnnbyy",
+   "license": null,
+   "role": "primary",
+   "sha256": "4fb49196796f79512771839d23175b44e7dfc8292c2868af2e4c8389526bc9e6",
+   "size": 60286,
+   "via": "push"
+  },
+  "src/assets/home/star-survival.webp": {
+   "id": "jtnuvjguw",
+   "license": null,
+   "role": "primary",
+   "sha256": "e99d9a7961b740fb6c1411c899dc0a163492b9663231c31d144c6c3f73000a24",
+   "size": 93050,
+   "via": "push"
+  },
+  "src/assets/home/tactia-pocket.webp": {
+   "id": "pyybw48yz",
+   "license": null,
+   "role": "primary",
+   "sha256": "551347196cdc17e9a9c3bcbed2b4cee5d92328472eb69f832b9fdaf26da462c0",
+   "size": 101972,
+   "via": "push"
+  }
+ },
+ "game": "grossi-tech",
+ "server": "http://127.0.0.1:3795",
+ "version": 1
+}
