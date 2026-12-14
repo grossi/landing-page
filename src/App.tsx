@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router';
+import { BrowserRouter, Route, Routes, useLocation, useNavigationType } from 'react-router';
 import Experience from 'pages/Experience';
 
 // Blog and the three.js pages are lazy so their chunks (markdown/syntax
@@ -39,11 +39,23 @@ class ChunkErrorBoundary extends React.Component<React.PropsWithChildren, ErrorB
   }
 }
 
+// A link from a long gallery should open its destination at the top.
+// Leave history restoration and links to named sections alone.
+function ScrollToTop() {
+  const location = useLocation();
+  const action = useNavigationType();
+  React.useLayoutEffect(() => {
+    if (action !== 'POP' && !location.hash) window.scrollTo(0, 0);
+  }, [action, location]);
+  return null;
+}
+
 function App() {
   return (
     <BrowserRouter>
       <ChunkErrorBoundary>
         <React.Suspense fallback={null}>
+          <ScrollToTop />
           <Routes>
             <Route path="/blog" element={<Blog />} />
             <Route path="/projects" element={<Projects />} />

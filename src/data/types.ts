@@ -18,7 +18,7 @@ export interface ImageFile {
   height: number;
 }
 
-/** A 16:10 screenshot in two sizes: 1280x800 and 640x400. */
+/** A 16:10 project image in two sizes: 1280x800 and 640x400. */
 export interface ProjectImage {
   alt: string;
   large: ImageFile;
@@ -42,7 +42,7 @@ export interface ProjectGroup {
   projects: Project[];
 }
 
-/** Builds the two sizes of one screenshot. */
+/** Builds the two sizes of one project image. */
 export const screenshot = (alt: string, large: string, small: string): ProjectImage => ({
   alt,
   large: { src: large, width: 1280, height: 800 },

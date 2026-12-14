@@ -1,6 +1,5 @@
-// The projects page's data, shared by every layout. Facts and links were
-// checked on 2026-11-27; images are screenshots taken that day of the live
-// page or of the game being played.
+// One entry per public project. Gallery images use the sites' own key art
+// and screenshots. The featured illustration uses the demo's Tsuki renders.
 //
 // Rules (data/projects.test.ts enforces them):
 // - An entry is a name, a kind, one line of at most 12 words, one link and
@@ -11,16 +10,18 @@
 
 import emberwatchLarge from 'data/images/emberwatch-1280.webp';
 import emberwatchSmall from 'data/images/emberwatch-640.webp';
-import hoshiLabsLarge from 'data/images/hoshi-labs-1280.webp';
-import hoshiLabsSmall from 'data/images/hoshi-labs-640.webp';
+import hoppingHomeLarge from 'data/images/showcase/hopping-home-1280.webp';
+import hoppingHomeSmall from 'data/images/showcase/hopping-home-640.webp';
+import hoshiLabsLarge from 'data/images/showcase/hoshi-labs-1280.webp';
+import hoshiLabsSmall from 'data/images/showcase/hoshi-labs-640.webp';
 import isuzuLarge from 'data/images/isuzu-portfolio-1280.webp';
 import isuzuSmall from 'data/images/isuzu-portfolio-640.webp';
 import mossmageLarge from 'data/images/mossmage-1280.webp';
 import mossmageSmall from 'data/images/mossmage-640.webp';
-import starSurvivalLarge from 'data/images/star-survival-1280.webp';
-import starSurvivalSmall from 'data/images/star-survival-640.webp';
-import tactiaLarge from 'data/images/tactia-pocket-1280.webp';
-import tactiaSmall from 'data/images/tactia-pocket-640.webp';
+import starSurvivalLarge from 'data/images/showcase/star-survival-1280.webp';
+import starSurvivalSmall from 'data/images/showcase/star-survival-640.webp';
+import tactiaLarge from 'data/images/showcase/tactia-pocket-1280.webp';
+import tactiaSmall from 'data/images/showcase/tactia-pocket-640.webp';
 import tsukikageLarge from 'data/images/tsukikage-1280.webp';
 import tsukikageSmall from 'data/images/tsukikage-640.webp';
 import { arcadeGames } from 'data/demos';
@@ -36,7 +37,27 @@ export type {
   ProjectLink,
 } from 'data/types';
 
-export const projectGroups: ProjectGroup[] = [
+export const hoppingHome = {
+  slug: 'hopping-home',
+  name: 'Hopping Home',
+  kind: 'demo',
+  line: 'Climb to the moon with Tsuki and her mochi mallet.',
+  // Vercel serves the demo from a separate project, even on the production domain.
+  link: { label: 'PLAY', href: 'https://grossi.tech/arcade/hopping-home/' },
+  image: screenshot(
+    'Tsuki in her Moon Rabbit outfit on a crystal ledge under a golden moon.',
+    hoppingHomeLarge,
+    hoppingHomeSmall,
+  ),
+} satisfies Project;
+
+export const featuredGroup = {
+  id: 'featured',
+  title: 'Featured',
+  projects: [hoppingHome],
+} satisfies ProjectGroup;
+
+export const galleryGroups: ProjectGroup[] = [
   {
     id: 'hoshi-labs',
     title: 'Hoshi Labs',
@@ -45,10 +66,10 @@ export const projectGroups: ProjectGroup[] = [
         slug: 'hoshi-labs',
         name: 'Hoshi Labs',
         kind: 'site',
-        line: 'My one-person game studio in Japan',
+        line: 'My one-person game studio in Japan.',
         link: { label: 'VISIT', href: 'https://hoshilabs.jp.net/en/' },
         image: screenshot(
-          'The Hoshi Labs website listing its games: Star Survival, Tactia Pocket, Yonkoma Yokochō and Yomikiri.',
+          'The Hoshi Labs star above a snowy mountain and pine forests at dusk.',
           hoshiLabsLarge,
           hoshiLabsSmall,
         ),
@@ -57,13 +78,13 @@ export const projectGroups: ProjectGroup[] = [
         slug: 'star-survival',
         name: 'Star Survival',
         kind: 'game',
-        line: 'One-thumb roguelike survivor where spells fire on their own',
+        line: 'Dodge the horde. Your spells fire on their own.',
         link: {
           label: 'GET',
           href: 'https://play.google.com/store/apps/details?id=net.jp.hoshilabs.starsurvival',
         },
         image: screenshot(
-          "Star Survival's page on the Hoshi Labs website: the title art of a young witch and a Google Play button.",
+          "A purple-haired witch holds a crystal staff beside the Star Survival logo.",
           starSurvivalLarge,
           starSurvivalSmall,
         ),
@@ -72,10 +93,10 @@ export const projectGroups: ProjectGroup[] = [
         slug: 'tactia-pocket',
         name: 'Tactia Pocket',
         kind: 'game',
-        line: 'A small party of heroes, a dungeon, one battle at a time',
+        line: 'Lead a dungeon raid, one turn at a time.',
         link: { label: 'VISIT', href: 'https://hoshilabs.jp.net/en/games/tactia-pocket/' },
         image: screenshot(
-          "Tactia Pocket's page on the Hoshi Labs website: title art of a party of heroes on a dungeon grid.",
+          "Heroes face goblins and skeletons in a torchlit dungeon beneath the Tactia Pocket logo.",
           tactiaLarge,
           tactiaSmall,
         ),
@@ -90,7 +111,7 @@ export const projectGroups: ProjectGroup[] = [
         slug: 'mossmage',
         name: 'Mossmage',
         kind: 'demo',
-        line: 'A mage, a grove and five minutes against the swarm',
+        line: 'One mage. Five minutes against the swarm.',
         link: { label: 'PLAY', href: 'https://game-prototypes-omega.vercel.app/games/01_mossmage/' },
         image: screenshot(
           'Mossmage being played: a small mage in a sunlit forest clearing, firing spells at dark creatures closing in.',
@@ -102,7 +123,7 @@ export const projectGroups: ProjectGroup[] = [
         slug: 'emberwatch',
         name: 'Emberwatch',
         kind: 'demo',
-        line: 'Turn-based squad tactics on a grid',
+        line: 'Turn-based squad tactics on a grid.',
         link: { label: 'PLAY', href: 'https://game-prototypes-omega.vercel.app/games/02_emberwatch/' },
         image: screenshot(
           'Emberwatch being played: three heroes on the left of a stone and grass grid, ice creatures on the right.',
@@ -114,7 +135,7 @@ export const projectGroups: ProjectGroup[] = [
         slug: 'tsukikage',
         name: 'Tsukikage',
         kind: 'demo',
-        line: 'Moonlit precision platformer: run, jump, dash, try again',
+        line: 'Run, jump and dash across moonlit platforms.',
         link: { label: 'PLAY', href: 'https://game-prototypes-omega.vercel.app/games/10_tsukikage/' },
         image: screenshot(
           'Tsukikage being played: a small figure on stone ledges under a full moon, with spikes and a star shard ahead.',
@@ -132,7 +153,7 @@ export const projectGroups: ProjectGroup[] = [
         slug: 'isuzu-portfolio',
         name: 'isuZu portfolio',
         kind: 'site',
-        line: "Illustrator's gallery, works and books, in Japanese and English",
+        line: "An illustrator’s gallery in Japanese and English.",
         link: { label: 'VISIT', href: 'https://isuzu.work/' },
         image: screenshot(
           "The isuZu portfolio's home page: a large illustration of two animal-eared girls with a basket of vegetables.",
@@ -144,7 +165,7 @@ export const projectGroups: ProjectGroup[] = [
         slug: 'fold-fix',
         name: 'FoldFix',
         kind: 'app',
-        line: 'Screen switching for first-generation Pixel Folds with a dead hinge sensor',
+        line: 'Switch screens on first-generation Pixel Folds with broken hinge sensors.',
         link: { label: 'SOURCE', href: 'https://github.com/grossi/fold-fix' },
       },
     ],
@@ -155,6 +176,8 @@ export const projectGroups: ProjectGroup[] = [
     projects: arcadeGames,
   },
 ];
+
+export const projectGroups: ProjectGroup[] = [featuredGroup, ...galleryGroups];
 
 /** Every entry, in page order. */
 export const projects: Project[] = projectGroups.flatMap((group) => group.projects);
