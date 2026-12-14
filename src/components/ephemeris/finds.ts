@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { FindId, Places } from 'components/ephemeris/survey';
 import { hashCoords, mulberry32 } from 'engine/core/rng';
 import { sectorCenter } from 'engine/core/sectorGrid';
-import { BOX, CYL, DODEC, ICO_MID, MAT_BRIGHT, MAT_DIM, MAT_RING, OCT, RING, wireMat } from 'engine/render/assets';
+import { BOX, CYL, DODEC, ICO_MID, OCT, RING, softSprite } from 'engine/render/assets';
 import type { ResourceTracker } from 'engine/render/resourceTracker';
 import { drawSectorHeader } from 'engine/world/sectorContent';
 
@@ -152,13 +152,34 @@ export interface FindObjects {
  * shape: a relay (an octahedron in a ring), a wreck (a broken spar and two
  * hull pieces), a bell (a dodecahedron inside two rings), a passenger (a
  * small octahedron and a box) and the late light (a lit sphere and a ring).
- * Geometry is shared and never disposed here; the two materials the bell and
- * the light fade are created for this mount and tracked, so the stage frees
- * them with everything else it owns.
+ * Only materials belong to the mount. The stage frees those on teardown.
  */
 export function buildFinds(tracker: ResourceTracker): FindObjects {
-  const bellMat = tracker.track(wireMat(0.25));
-  const lightMat = tracker.track(wireMat(0));
+  const brass = tracker.track(new THREE.MeshBasicMaterial({ color: 0xe9a35c }));
+  const lamp = tracker.track(new THREE.MeshBasicMaterial({ color: 0xfff4c4 }));
+  const hull = tracker.track(
+    new THREE.MeshStandardMaterial({ color: 0xb38566, roughness: 0.8, flatShading: true })
+  );
+  const bellMat = tracker.track(new THREE.MeshBasicMaterial({ color: 0xffc778, transparent: true }));
+  const lightMat = tracker.track(new THREE.MeshBasicMaterial({ color: 0x94faff, transparent: true }));
+  const halo = (size: number, color: number) => {
+    const sprite = new THREE.Sprite(
+      tracker.track(
+        new THREE.SpriteMaterial({
+          color,
+          map: softSprite,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
+      )
+    );
+    sprite.scale.setScalar(size);
+    return sprite;
+  };
+  const relayGlow = halo(480, 0xffab4a);
+  const bellGlow = halo(660, 0xff6530);
+  const lightGlow = halo(600, 0x67e4ff);
   const mesh = (geometry: THREE.BufferGeometry, material: THREE.Material, scale: number | Vec3) => {
     const m = new THREE.Mesh(geometry, material);
     if (typeof scale === 'number') m.scale.setScalar(scale);
@@ -167,47 +188,57 @@ export function buildFinds(tracker: ResourceTracker): FindObjects {
   };
 
   const relay = new THREE.Group();
-  const relayCore = mesh(OCT, MAT_BRIGHT, 80);
-  const relayRing = mesh(RING, MAT_RING, 68);
+  const relayCore = mesh(OCT, lamp, 80);
+  const relayRing = mesh(RING, brass, 68);
   relayRing.rotation.x = Math.PI / 2;
-  relay.add(relayCore, relayRing);
+  relay.add(relayCore, relayRing, relayGlow);
+  for (const side of [-1, 1]) {
+    const mast = mesh(CYL, brass, { x: 5, y: 104, z: 5 });
+    mast.position.y = side * 92;
+    const tip = mesh(OCT, lamp, 16);
+    tip.position.y = side * 150;
+    relay.add(mast, tip);
+  }
 
   const wreck = new THREE.Group();
-  const spar = mesh(CYL, MAT_DIM, { x: 24, y: 420, z: 24 });
+  const spar = mesh(CYL, hull, { x: 24, y: 420, z: 24 });
   spar.rotation.set(0.6, 0, 1.1);
-  const hullA = mesh(BOX, MAT_DIM, { x: 160, y: 70, z: 110 });
+  const hullA = mesh(BOX, hull, { x: 160, y: 70, z: 110 });
   hullA.position.set(-90, 35, 20);
   hullA.rotation.set(0.3, 0.8, 0);
-  const hullB = mesh(BOX, MAT_DIM, { x: 70, y: 120, z: 50 });
+  const hullB = mesh(BOX, hull, { x: 70, y: 120, z: 50 });
   hullB.position.set(120, -70, -35);
   hullB.rotation.set(1.2, 0.2, 0.4);
-  wreck.add(spar, hullA, hullB);
+  wreck.add(spar, hullA, hullB, halo(350, 0xf78232));
 
   const bell = new THREE.Group();
   const bellCore = mesh(DODEC, bellMat, 110);
   const bellRingA = mesh(RING, bellMat, 84);
   const bellRingB = mesh(RING, bellMat, 104);
   bellRingB.rotation.x = Math.PI / 2;
-  bell.add(bellCore, bellRingA, bellRingB);
+  bell.add(bellCore, bellRingA, bellRingB, bellGlow);
 
   const passenger = new THREE.Group();
-  const passengerCore = mesh(OCT, MAT_BRIGHT, 18);
-  const passengerBox = mesh(BOX, MAT_DIM, 14);
+  const passengerCore = mesh(OCT, lamp, 18);
+  const passengerBox = mesh(BOX, hull, 14);
   passengerBox.position.set(0, -16, 0);
-  passenger.add(passengerCore, passengerBox);
+  passenger.add(passengerCore, passengerBox, halo(240, 0x8df3ed));
 
   const light = new THREE.Group();
   const lightCore = mesh(ICO_MID, lightMat, 70);
   const lightRing = mesh(RING, lightMat, 60);
-  light.add(lightCore, lightRing);
+  light.add(lightCore, lightRing, lightGlow);
 
   let t = 0;
   return {
     groups: { relay, wreck, bell, passenger, light },
     update(dt, bellLit, lightLit) {
       t += dt;
+      relayGlow.material.opacity = 0.68 + 0.28 * Math.sin(t * 3);
+      bellGlow.material.opacity = bellLit;
+      lightGlow.material.opacity = lightLit;
       relayCore.rotation.y += dt * 0.8;
-      relayRing.rotation.z += dt * 0.3;
+      relayRing.rotation.x = 1.28 + 0.2 * Math.sin(t * 0.67);
       wreck.rotation.x += dt * 0.04;
       wreck.rotation.y += dt * 0.06;
       // the bell swings while it answers, and is a dim shape the rest of the loop

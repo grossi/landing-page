@@ -1,6 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Flex, Text } from '@chakra-ui/react';
-import Header from 'components/layout/Header';
+import { Link } from 'react-router';
+import {
+  LuArrowLeft,
+  LuArrowRight,
+  LuBookOpen,
+  LuCompass,
+  LuInfinity,
+  LuOrbit,
+  LuPlay,
+  LuRadar,
+  LuRadio,
+  LuRotateCcw,
+  LuVolume2,
+  LuVolumeX,
+  LuX,
+} from 'react-icons/lu';
 import {
   createEphemeris,
   type EphemerisGame,
@@ -14,111 +28,15 @@ import {
   FINDS,
   forgetLog,
   readCharted,
-  withMemory,
   readLog,
   resolveSeed,
-  type DayLog,
+  withMemory,
   type FindId,
-  type Places,
-  type Schedule,
   type StorageLike,
 } from 'components/ephemeris/survey';
-import { monoFont } from 'config/site';
+import { ATLAS_SIZE, expeditions, PLACES } from 'components/ephemeris/expeditions';
+import './Ephemeris.css';
 
-const hudFont = {
-  fontFamily: monoFont,
-  color: 'white',
-} as const;
-
-/** One line of the corner readouts: 12 px, dimmed, on the HUD's 24 px pitch. */
-const readout = {
-  ...hudFont,
-  fontSize: '12px',
-  letterSpacing: '.18em',
-  lineHeight: '24px',
-  opacity: 0.5,
-} as const;
-
-// Title and end screens keep the middle of the view clear: the ship and the
-// system it is flying at are the picture, the words sit above and below it.
-const overlay = {
-  position: 'absolute',
-  inset: 0,
-  direction: 'column',
-  align: 'center',
-  justify: 'space-between',
-  px: '16px',
-  pt: { base: '36px', md: '64px' },
-  pb: { base: '40px', md: '64px' },
-  textAlign: 'center',
-  pointerEvents: 'none',
-  userSelect: 'none',
-  textShadow: '0 0 10px #000, 0 0 3px #000',
-} as const;
-
-const overlayGroup = { direction: 'column', align: 'center', gap: '12px' } as const;
-
-const overlayLine = {
-  ...hudFont,
-  fontSize: 'clamp(11px, 3.1vw, 13px)',
-  letterSpacing: '.22em',
-  lineHeight: 2,
-  opacity: 0.7,
-} as const;
-
-// Blinks and the fade that covers the jump back to the start line. Plain
-// CSS: the sim switches `data-warn`, and nothing here re-renders per frame.
-const hudCss = `
-@keyframes eph-blink { 50% { opacity: 0; } }
-@keyframes eph-fade { from { opacity: 1; } to { opacity: 0; } }
-/* dvh: on a phone the browser's toolbar must not cover the BURN zone */
-.eph-page { height: 100vh; height: 100dvh; }
-.eph-blink { animation: eph-blink 1.2s steps(2) infinite; }
-.eph-warn[data-warn="on"] { animation: eph-blink .5s steps(2) infinite; }
-.eph-fade { animation: eph-fade .5s ease-out forwards; }
-/* the dark: closes in from the edges from 3:00, black at 4:00 (the sim sets
-   --dark). Space is black already, so its edge is drawn: a faint line that
-   shrinks toward the ship, and black beyond it. */
-.eph-dark {
-  --dark: 0;
-  --edge: calc((1 - var(--dark)) * 72%);
-  background:
-    radial-gradient(circle at 50% 50%,
-      transparent var(--edge),
-      rgba(255, 255, 255, .28) calc(var(--edge) + .15%),
-      rgba(255, 255, 255, .28) calc(var(--edge) + .3%),
-      rgba(0, 0, 0, .9) calc(var(--edge) + .6%),
-      #000 calc(var(--edge) + 12%)),
-    rgba(0, 0, 0, calc(max(0, var(--dark) - 0.8) * 5));
-  opacity: calc(var(--dark) * 6);
-}
-@media (prefers-reduced-motion: reduce) {
-  .eph-blink, .eph-warn[data-warn="on"] { animation: none; }
-}
-`;
-
-type HudKey = keyof EphemerisHudElements;
-/** Every element the sim writes to; the type makes a forgotten one a compile error. */
-const HUD_KEYS: Record<HudKey, true> = {
-  body: true,
-  dist: true,
-  speed: true,
-  sector: true,
-  contacts: true,
-  ping: true,
-  loop: true,
-  clock: true,
-  scan: true,
-  scanArc: true,
-  scanTick: true,
-  scanLabel: true,
-  marker: true,
-  markerGlyph: true,
-  markerLabel: true,
-  dark: true,
-};
-
-/** Storage that is blocked or missing (private mode, site data off) means no log kept. */
 function safeStorage(): StorageLike | null {
   try {
     return window.localStorage;
@@ -127,474 +45,452 @@ function safeStorage(): StorageLike | null {
   }
 }
 
-/** `20261126` reads as `2026-11-26`. */
-const dayText = (label: string) => `${label.slice(0, 4)}-${label.slice(4, 6)}-${label.slice(6, 8)}`;
+// Fragments are revealed in the order the player actually heard them.
+const recordings: Record<FindId, string> = {
+  relay: '“We left the receiver on. If you hear our little tune twice, you’ve come back around.”',
+  passenger: '“I lashed my bunk to a comet. From here I can see the two halves of our ship.”',
+  wreck: '“No power left. Still, every time the sun goes out, someone lights a lantern.”',
+  light: '“I blinked back. On the next morning, long before I lit the lamp, I heard a bell.”',
+  bell: '“Five voices, one morning. I think we’ve finally found each other.”',
+};
 
-/** What the sim knows of the day that the notes need. */
-interface Day {
-  places: Places;
-  schedule: Schedule;
-}
-
-/**
- * The day's log, as the title and end screens show it: the finds logged by
- * name, then one line for each find a logged one's note points at.
- */
-function LogLines({ logged, day }: { logged: readonly FindId[]; day: Day | null }) {
-  const clues = FIND_IDS.filter((id) => {
-    const teller = FINDS[id].toldBy;
-    return !logged.includes(id) && teller !== null && logged.includes(teller);
-  });
-  if (logged.length === 0) return null;
-  return (
-    <Text {...overlayLine}>
-      {logged.map((id) => FINDS[id].label).join(' · ')}
-      {day &&
-        clues.map((id) => (
-          <span key={id}>
-            <br />
-            {findNote(FINDS[id].toldBy!, day.places, day.schedule)}
-          </span>
-        ))}
-    </Text>
-  );
-}
-
-// Fullscreen three.js simulation; the sim writes HUD text straight into the
-// ref'd elements every frame, so React re-renders only when the phase
-// changes (title, survey, closed, free drift).
-const Ephemeris = () => {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const burnZoneRef = useRef<HTMLDivElement>(null);
-  const hudRefs = useRef<Partial<Record<HudKey, HTMLElement | SVGElement | null>>>({});
-  const gameRef = useRef<EphemerisGame | null>(null);
+function Ephemeris() {
+  const host = useRef<HTMLDivElement>(null);
+  const burnZone = useRef<HTMLDivElement>(null);
+  const indicator = useRef<HTMLDivElement>(null);
+  const journal = useRef<HTMLDialogElement>(null);
+  const hud = useRef<Partial<EphemerisHudElements>>({});
+  const game = useRef<EphemerisGame | null>(null);
   const [phase, setPhase] = useState<EphemerisPhase>('title');
   const [result, setResult] = useState<SurveyResult | null>(null);
-  const [day, setDay] = useState<Day | null>(null);
-  // bumped when the day's log is forgotten, so the screens read it again
-  const [forgotten, setForgotten] = useState(0);
-  // counts flights started, so each one replays the fade from black
-  const [run, setRun] = useState(0);
-  // The BURN zone and the touch wording show once a finger is involved.
-  const [touch, setTouch] = useState(
-    () => typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches,
-  );
-
-  const seed = useMemo(() => resolveSeed(window.location.search, new Date()), []);
-  // one store for the page and the sim, so the log they read is the same
-  // even where the browser keeps nothing (see withMemory)
-  const storage = useMemo(() => withMemory(safeStorage()), []);
-  // read again whenever the title or the result comes up
-  const log: DayLog = useMemo(() => readLog(storage, seed.label), [storage, seed, phase, forgotten]);
-  const daysCharted = useMemo(() => readCharted(storage), [storage, phase]);
-  const charted = log.logged.length === FIND_IDS.length;
-
-  const bind = (key: HudKey) => (node: HTMLElement | SVGElement | null) => {
-    hudRefs.current[key] = node;
+  const [outerName, setOuterName] = useState('');
+  const [, refreshLog] = useState(0);
+  const [reading, setReading] = useState(false);
+  const [atlas, setAtlas] = useState(false);
+  const openBook = (planets: boolean) => {
+    setAtlas(planets);
+    setReading(true);
   };
+  const [radar, setRadar] = useState(false);
+  const [touch, setTouch] = useState(() => window.matchMedia?.('(pointer: coarse)').matches ?? false);
+  const seed = useMemo(() => resolveSeed(window.location.search, new Date()), []);
+  const storage = useMemo(() => withMemory(safeStorage()), []);
+  const [volume, setVolume] = useState(() => {
+    const stored = Number(storage.getItem('ephemeris.volume') ?? 0.55);
+    return stored >= 0 && stored <= 1 ? stored : 0.55;
+  });
+  const initialVolume = useRef(volume);
+  const lastVolume = useRef(volume || 0.55);
+  const log = readLog(storage, seed.label);
+  const flying = phase === 'survey' || phase === 'drift';
+  const surveying = phase === 'survey';
+  const activePlanet = phase === 'drift' ? game.current?.activePlanet() : undefined;
+  const order = expeditions.map((_, i) => expeditions.length - 1 - i);
+  if (activePlanet !== undefined) {
+    order.splice(order.indexOf(activePlanet), 1);
+    order.unshift(activePlanet);
+  }
+  const charted = log.logged.length === FIND_IDS.length;
+  const closed = phase === 'closed';
+  const day = seed.label;
+  const system = seed.daily
+    ? `Daily system  /  ${day.slice(0, 4)}.${day.slice(4, 6)}.${day.slice(6)} UTC`
+    : `System  /  ${day}`;
+
+  // All HUD nodes stay mounted. The renderer updates only their readings.
+  function bind<K extends keyof EphemerisHudElements>(key: K) {
+    return (node: EphemerisHudElements[K] | null) => {
+      if (node) hud.current[key] = node;
+    };
+  }
 
   useEffect(() => {
-    const container = containerRef.current;
-    const hud = hudRefs.current;
-    if (!container || (Object.keys(HUD_KEYS) as HudKey[]).some((key) => !hud[key])) return;
-    const game = createEphemeris(container, hud as EphemerisHudElements, {
+    const sim = createEphemeris(host.current!, hud.current as EphemerisHudElements, {
       seed,
       storage,
-      burnZone: burnZoneRef.current,
-      onPhase: (next, closed) => {
+      burnZone: burnZone.current,
+      indicator: indicator.current,
+      onPhase(next, outcome) {
         setPhase(next);
-        if (closed) setResult(closed);
-        if (next === 'survey' || next === 'drift') setRun((n) => n + 1);
+        setResult(outcome);
       },
+      onJournal: openBook,
+      onRadar: setRadar,
     });
-    gameRef.current = game;
-    setDay({ places: game.places, schedule: game.schedule });
+    game.current = sim;
+    sim.volume(initialVolume.current);
+    setOuterName(sim.outerName);
+    const detectTouch = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') setTouch(true);
+    };
+    window.addEventListener('pointerdown', detectTouch);
     return () => {
-      gameRef.current = null;
-      game.dispose();
+      window.removeEventListener('pointerdown', detectTouch);
+      game.current = null;
+      sim.dispose();
     };
   }, [seed, storage]);
 
   useEffect(() => {
-    const onPointerDown = (e: PointerEvent) => {
-      if (e.pointerType === 'touch') setTouch(true);
-    };
-    window.addEventListener('pointerdown', onPointerDown);
-    return () => window.removeEventListener('pointerdown', onPointerDown);
-  }, []);
+    const dialog = journal.current!;
+    game.current?.pause(reading);
+    if (reading) dialog.showModal();
+    else dialog.close();
+  }, [reading]);
 
-  const flying = phase === 'survey' || phase === 'drift';
-  const surveying = phase === 'survey';
-  const systemLine = seed.daily ? `SYSTEM OF ${dayText(seed.label)} UTC` : `SYSTEM ${seed.label.toUpperCase()}`;
-  const loops = (n: number) => `${n} LOOP${n === 1 ? '' : 'S'}`;
-  const freeDrift = (
-    <Box
-      as="button"
-      {...hudFont}
-      mt="6px"
-      px="18px"
-      py="10px"
-      fontSize="12px"
-      letterSpacing=".28em"
-      border="1px solid rgba(255,255,255,.45)"
-      bg="rgba(0,0,0,.55)"
-      cursor="pointer"
-      pointerEvents="auto"
-      _hover={{ borderColor: 'white' }}
-      onClick={() => gameRef.current?.start('drift')}
-    >
-      FREE DRIFT · NO CLOCK
-    </Box>
+  useEffect(() => {
+    if (reading) journal.current!.scrollTop = 0;
+  }, [reading, atlas]);
+
+  const adjust = (value: number) => {
+    setVolume(value);
+    if (value) lastVolume.current = value;
+    game.current?.volume(value);
+    storage.setItem('ephemeris.volume', String(value));
+  };
+  const audio = (
+    <div className="eph-sound">
+      <button
+        aria-label={volume ? 'Mute sound' : 'Enable sound'}
+        onClick={(e) => {
+          e.currentTarget.blur();
+          adjust(volume ? 0 : lastVolume.current);
+        }}
+      >
+        {volume ? <LuVolume2 /> : <LuVolumeX />}
+        <span>Sound {volume ? 'on' : 'off'}</span>
+      </button>
+      <input
+        type="range"
+        aria-label="Volume"
+        min="0"
+        max="1"
+        step=".05"
+        value={volume}
+        onChange={(e) => adjust(Number(e.target.value))}
+        onPointerUp={(e) => e.currentTarget.blur()}
+      />
+    </div>
   );
-  // Today's log, forgotten: the system flown again from nothing. The best
-  // and the days charted stay. Shown once there is something to forget.
-  const forget = (log.loops > 0 || log.logged.length > 0) && (
-    <Box
-      as="button"
-      {...hudFont}
-      px="14px"
-      py="8px"
-      fontSize="11px"
-      letterSpacing=".24em"
-      border="1px solid rgba(255,255,255,.25)"
-      bg="rgba(0,0,0,.55)"
-      opacity={0.7}
-      cursor="pointer"
-      pointerEvents="auto"
-      _hover={{ opacity: 1, borderColor: 'rgba(255,255,255,.6)' }}
-      onClick={(e: React.MouseEvent<HTMLElement>) => {
-        e.currentTarget.blur();
-        forgetLog(storage, seed.label);
-        setForgotten((n) => n + 1);
-        gameRef.current?.menu();
-      }}
-    >
-      FORGET TODAY
-    </Box>
-  );
-  const buttons = (
-    <Flex direction="column" align="center" gap="10px">
-      {freeDrift}
-      {forget}
-    </Flex>
+  const controls = touch ? (
+    <>
+      <span>Drag to steer</span>
+      <i />
+      <span>Hold burn to accelerate</span>
+    </>
+  ) : (
+    <>
+      <span>
+        <kbd>WASD</kbd> or mouse to steer
+      </span>
+      <i />
+      <span>
+        Hold <kbd>Space</kbd> or click to burn
+      </span>
+    </>
   );
 
   return (
-    <Box className="eph-page" display="flex" flexDirection="column" bg="black">
-      <style>{hudCss}</style>
-      <Header />
-      {/* touch-action: a drag steers the ship; the browser must not claim it */}
-      <Box position="relative" flex="1" overflow="hidden" cursor="crosshair" touchAction="none">
-        <Box ref={containerRef} position="absolute" inset={0} />
-        {/* the dark sits over the world and under the HUD */}
-        <Box className="eph-dark" position="absolute" inset={0} pointerEvents="none" ref={bind('dark')} />
-        {flying && (
-          <Box key={run} className="eph-fade" position="absolute" inset={0} bg="black" pointerEvents="none" />
-        )}
+    <main className="eph-page" data-phase={phase} data-touch={touch}>
+      <div className="eph-world" ref={host} />
+      <div className="eph-dark" ref={bind('dark')} />
+      <div className="eph-shade" />
 
-        {/* HUD: always mounted (the sim holds its elements), shown in flight */}
-        <Box
-          position="absolute"
-          inset={0}
-          pointerEvents="none"
-          userSelect="none"
-          visibility={flying ? 'visible' : 'hidden'}
-        >
-          <Box position="absolute" top="18px" left="20px" maxW={{ base: '54%', md: '40%' }}>
-            <Text {...hudFont} fontSize="15px" letterSpacing=".18em" lineHeight="24px" ref={bind('body')} />
-            <Text {...readout} ref={bind('dist')} />
-            <Box
-              as="button"
-              {...hudFont}
-              mt="8px"
-              px="10px"
-              py="5px"
-              fontSize="11px"
-              letterSpacing=".24em"
-              border="1px solid rgba(255,255,255,.3)"
-              opacity={0.6}
-              cursor="pointer"
-              pointerEvents={flying ? 'auto' : 'none'}
-              _hover={{ opacity: 1 }}
-              onClick={(e) => {
-                // or the hidden button keeps the focus and takes every key
-                // that should start the next run
-                e.currentTarget.blur();
-                gameRef.current?.menu();
-              }}
-            >
-              {touch ? 'MENU' : 'ESC · MENU'}
-            </Box>
-          </Box>
-
-          <Box position="absolute" top="18px" right="20px" maxW={{ base: '42%', md: '40%' }} textAlign="right">
-            <Text {...readout} ref={bind('speed')} />
-            <Text {...readout} ref={bind('sector')} />
-            {/* the log in a loop, the discovery tally in free drift */}
-            <Text
-              {...readout}
-              fontSize={surveying ? '15px' : '12px'}
-              opacity={surveying ? 1 : 0.5}
-              ref={bind('contacts')}
-            />
-            <Box display={surveying ? 'block' : 'none'}>
-              <Text {...readout} ref={bind('loop')} />
-              <Text
-                {...hudFont}
-                className="eph-warn"
-                mt="10px"
-                fontSize="22px"
-                letterSpacing=".14em"
-                lineHeight="28px"
-                ref={bind('clock')}
+      <div className="eph-flight" hidden={!flying}>
+        <div className="eph-location">
+          <LuOrbit />
+          <div>
+            <span ref={bind('sector')} />
+            <strong ref={bind('body')} />
+            <span ref={bind('dist')} />
+          </div>
+        </div>
+        <div className="eph-clock" hidden={!surveying}>
+          <span ref={bind('loop')} />
+          <strong ref={bind('clock')} />
+        </div>
+        <div className="eph-ping" ref={bind('ping')} role="status" hidden={!radar} />
+        <div className="eph-scope" ref={bind('scan')} hidden={!radar}>
+          <div className="eph-receiver">
+            <LuRadio />
+            <span ref={bind('scanLabel')} />
+          </div>
+          <svg viewBox="0 0 132 132" aria-hidden="true">
+            <g fill="none" stroke="currentColor">
+              <circle cx="66" cy="66" r="58" strokeDasharray="1 7.1" strokeWidth="4" opacity=".55" />
+              <circle cx="66" cy="66" r="63" strokeDasharray="80 19" strokeDashoffset="-9" opacity=".65" />
+              <path d="M60 66h12 M66 60v12" />
+              <circle
+                ref={bind('scanArc')}
+                cx="66"
+                cy="66"
+                r="62"
+                strokeWidth="4"
+                pathLength={100}
+                strokeDasharray="100"
+                strokeDashoffset="100"
+                stroke="#92f5d4"
+                transform="rotate(-90 66 66)"
               />
-            </Box>
-          </Box>
-
-          <Text
-            {...hudFont}
-            position="absolute"
-            top={{ base: '250px', md: '64px' }}
-            left={0}
-            right={0}
-            px="20px"
-            textAlign="center"
-            fontSize="12px"
-            letterSpacing={{ base: '.2em', md: '.3em' }}
-            opacity={0}
-            ref={bind('ping')}
-          />
-          <Text
-            {...hudFont}
-            display={{ base: 'none', md: 'block' }}
-            position="absolute"
-            top="26px"
-            left={0}
-            right={0}
-            textAlign="center"
-            fontSize="13px"
-            letterSpacing=".5em"
-            opacity={0.8}
+            </g>
+          </svg>
+          <div className="eph-tick" ref={bind('scanTick')}>
+            <i />
+          </div>
+        </div>
+        <div className="eph-marker" ref={bind('marker')} hidden={!radar}>
+          <span ref={bind('markerGlyph')} />
+          <span ref={bind('markerLabel')} />
+        </div>
+        <button
+          className="eph-speed"
+          ref={bind('speed')}
+          disabled={surveying}
+          title={surveying ? 'Speed' : 'Toggle hover (H)'}
+          aria-keyshortcuts={surveying ? undefined : 'H'}
+          onClick={(e) => {
+            e.currentTarget.blur();
+            game.current?.toggleHover();
+          }}
+        />
+        <div className="eph-burn" ref={burnZone} hidden={!touch}>
+          Burn
+        </div>
+        <div className="eph-stick" ref={indicator} hidden />
+        <div className="eph-instruments">
+          <button
+            onClick={(e) => {
+              e.currentTarget.blur();
+              game.current?.menu();
+            }}
           >
-            EPHEMERIS
-          </Text>
-
-          {/* the reticle: the signal's tick on its rim, the scan's arc round it */}
-          <Flex
-            position="absolute"
-            inset={0}
-            direction="column"
-            align="center"
-            justify="center"
-            opacity={0}
-            display={surveying ? 'flex' : 'none'}
-            ref={bind('scan')}
+            <LuArrowLeft />
+            {touch ? 'Menu' : 'Esc · Menu'}
+          </button>
+          {flying && audio}
+        </div>
+        <div className="eph-tools">
+          <button
+            className="eph-radar"
+            aria-pressed={radar}
+            aria-keyshortcuts="R"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              game.current?.toggleRadar();
+            }}
           >
-            <Box position="relative" w="132px" h="132px">
-              <svg width="132" height="132" viewBox="0 0 132 132" style={{ transform: 'rotate(-90deg)' }}>
-                <circle cx="66" cy="66" r="62" fill="none" stroke="rgba(255,255,255,.22)" strokeWidth="1" />
-                <circle
-                  cx="66"
-                  cy="66"
-                  r="62"
-                  fill="none"
-                  stroke="#fff"
-                  strokeWidth="3"
-                  pathLength={100}
-                  strokeDasharray="100"
-                  strokeDashoffset="100"
-                  ref={bind('scanArc')}
-                />
-              </svg>
-              {/* rotated round the centre toward the signal; its child sits on the rim */}
-              <Box position="absolute" top="50%" left="50%" w={0} h={0} opacity={0} ref={bind('scanTick')}>
-                <Box position="absolute" left="56px" top="-1px" w="14px" h="2px" bg="white" />
-              </Box>
-            </Box>
-            {/* above the reticle: below it sits the ship */}
-            <Text
-              {...hudFont}
-              position="absolute"
-              bottom="calc(50% + 78px)"
-              left={0}
-              right={0}
-              px="20px"
-              textAlign="center"
-              fontSize="12px"
-              letterSpacing=".2em"
-              textShadow="0 0 8px #000"
-              ref={bind('scanLabel')}
-            />
-          </Flex>
-
-          {/* bracket on a find the ship is locked on */}
-          <Box
-            position="absolute"
-            top={0}
-            left={0}
-            w={0}
-            h={0}
-            opacity={0}
-            display={surveying ? 'block' : 'none'}
-            ref={bind('marker')}
+            <LuRadar />
+            Radar
+            {!touch && <kbd>R</kbd>}
+          </button>
+          <button
+            className="eph-log"
+            aria-label="Ship’s log"
+            aria-keyshortcuts="L"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              openBook(phase === 'drift' && !!game.current?.visited.size);
+            }}
           >
-            <Flex
-              position="absolute"
-              direction="column"
-              align="center"
-              w="160px"
-              ml="-80px"
-              mt="-12px"
-              textShadow="0 0 6px #000"
-            >
-              <Text {...hudFont} fontSize="16px" lineHeight="24px" ref={bind('markerGlyph')} />
-              <Text
-                {...hudFont}
-                fontSize="11px"
-                letterSpacing=".2em"
-                mr="-.2em"
-                lineHeight="16px"
-                whiteSpace="pre-line"
-                textAlign="center"
-                opacity={0.8}
-                ref={bind('markerLabel')}
-              />
-            </Flex>
-          </Box>
+            <LuBookOpen />
+            <span ref={bind('contacts')} />
+            {!touch && <kbd>L</kbd>}
+          </button>
+        </div>
+      </div>
 
-          <Text
-            {...hudFont}
-            position="absolute"
-            bottom="26px"
-            left={0}
-            right={0}
-            px="20px"
-            textAlign="center"
-            fontSize="12px"
-            letterSpacing={{ base: '.2em', md: '.28em' }}
-            opacity={0.45}
-          >
-            {touch ? 'DRAG STEERS · HOLD BURN' : 'MOUSE OR WASD STEERS · HOLD / SPACE = BURN'}
-          </Text>
-
-          {/* BURN zone for the second thumb; the sim reads its box, it takes no events itself */}
-          <Flex
-            ref={burnZoneRef}
-            display={flying && touch ? 'flex' : 'none'}
-            position="absolute"
-            right="20px"
-            bottom="64px"
-            w="96px"
-            h="96px"
-            align="center"
-            justify="center"
-            border="1px solid rgba(255,255,255,.55)"
-            bg="rgba(0,0,0,.35)"
-          >
-            <Text {...hudFont} fontSize="12px" letterSpacing=".28em" mr="-.28em">
-              BURN
-            </Text>
-          </Flex>
-        </Box>
-
-        {/* title: the world drifts behind it; any press on the game starts a loop */}
-        {phase === 'title' && (
-          <Flex {...overlay}>
-            <Flex {...overlayGroup}>
-              <Text
-                as="h1"
-                {...hudFont}
-                fontSize="clamp(28px, 8vw, 54px)"
-                fontWeight="bold"
-                letterSpacing=".32em"
-                mr="-.32em"
-              >
-                EPHEMERIS
-              </Text>
-              <Text {...overlayLine}>{systemLine}</Text>
-              <Text {...overlayLine} opacity={0.9}>
-                POINT THE NOSE AT THE SIGNAL
+      {!flying && (
+        <section className="eph-menu">
+          <div className="eph-top">
+            <Link to="/arcade">
+              <LuArrowLeft />
+              Arcade
+            </Link>
+            {audio}
+          </div>
+          <div className="eph-launch">
+            <div className="eph-day">
+              <LuOrbit />
+              {system}
+            </div>
+            <h1>{closed ? (result?.charted ? 'System charted' : 'The dark came in') : 'Ephemeris'}</h1>
+            <div className="eph-rule">
+              <i />
+            </div>
+            {closed && result ? (
+              <p>
+                {result.charted
+                  ? `All five signals in ${result.charted.loops} loops. ${readCharted(storage)} days charted.`
+                  : `Loop ${result.loop} ended. ${result.logged.length} of 5 signals logged.`}
                 <br />
-                LOG FIVE FINDS BEFORE THE DARK
+                {result.charted
+                  ? `Personal best · ${result.charted.best} loops`
+                  : result.loggedNow.length
+                    ? `New recordings · ${result.loggedNow.map((id) => FINDS[id].label.toLowerCase()).join(', ')}`
+                    : 'Your log survives the dark.'}
+              </p>
+            ) : (
+              <p>
+                Five signals. Four minutes until dark.
                 <br />
-                WHAT YOU LOG STAYS FOR TODAY
-              </Text>
-            </Flex>
-            <Flex {...overlayGroup}>
-              {charted ? (
-                <Text {...overlayLine} opacity={0.9}>
-                  CHARTED · BEST {loops(log.best)}
-                </Text>
-              ) : (
-                log.loops > 0 && (
-                  <Text {...overlayLine} opacity={0.9}>
-                    LOG {log.logged.length}/{FIND_IDS.length} AFTER {loops(log.loops)}
-                  </Text>
-                )
-              )}
-              {!charted && <LogLines logged={log.logged} day={day} />}
-              <Text {...overlayLine}>
-                {touch ? 'DRAG TO STEER · HOLD BURN' : 'MOUSE OR WASD STEERS · HOLD / SPACE = BURN'}
-              </Text>
-              <Text {...hudFont} className="eph-blink" fontSize="13px" letterSpacing=".3em">
-                {charted ? 'PRESS TO CHART IT AGAIN' : 'CLICK, TAP OR PRESS A KEY'}
-              </Text>
-              {buttons}
-            </Flex>
-          </Flex>
-        )}
-
-        {/* the loop is over: any press after the lock starts the next one */}
-        {phase === 'closed' && result && (
-          <Flex {...overlay}>
-            <Flex {...overlayGroup}>
-              <Text
-                as="h1"
-                {...hudFont}
-                fontSize="clamp(22px, 6.4vw, 44px)"
-                fontWeight="bold"
-                letterSpacing=".28em"
-                mr="-.28em"
+                Each loop keeps what you discover.
+              </p>
+            )}
+            <div className="eph-actions">
+              <button className="eph-primary" onClick={() => game.current?.start('survey')}>
+                <LuPlay fill="currentColor" />
+                {charted ? 'Chart again' : log.loops ? 'Next loop' : 'Begin loop'}
+              </button>
+              <button
+                className="eph-free"
+                onClick={() => game.current?.start('drift')}
+                title="Explore without a clock"
               >
-                {result.charted ? 'SYSTEM CHARTED' : 'THE DARK CAME IN'}
-              </Text>
-              <Text {...hudFont} fontSize="20px" letterSpacing=".3em" mr="-.3em">
-                LOG {result.logged.length}/{FIND_IDS.length}
-              </Text>
-              {result.charted ? (
-                <Text {...hudFont} fontSize="13px" letterSpacing=".3em" mr="-.3em">
-                  IN {loops(result.charted.loops)}
-                  {result.charted.newBest ? ' · NEW BEST' : ` · BEST ${loops(result.charted.best)}`}
-                </Text>
-              ) : (
-                <Text {...overlayLine}>
-                  {result.loggedNow.length === 0
-                    ? `LOOP ${result.loop} · NOTHING NEW`
-                    : `LOOP ${result.loop} · ${result.loggedNow.map((id) => FINDS[id].label).join(' · ')}`}
-                </Text>
+                <LuInfinity /> Free drift
+              </button>
+            </div>
+            <div className="eph-sub">
+              <button className="eph-explore" onClick={() => openBook(true)}>
+                <LuCompass /> Explore planets
+              </button>
+              <button onClick={() => openBook(false)}>
+                <LuBookOpen /> {log.loops ? `Ship’s log · ${log.logged.length}/5` : 'Flight guide'}
+              </button>
+              {(log.loops > 0 || !!game.current?.visited.size) && (
+                <button
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    forgetLog(storage, day);
+                    game.current?.forgetAtlas();
+                    setResult(null);
+                    game.current?.menu();
+                    refreshLog((n) => n + 1);
+                  }}
+                >
+                  <LuRotateCcw /> Forget today
+                </button>
               )}
-            </Flex>
-            <Flex {...overlayGroup}>
-              {!result.charted && <LogLines logged={result.logged} day={day} />}
-              <Text {...overlayLine}>
-                {systemLine}
-                {daysCharted > 0 && (
-                  <>
-                    <br />
-                    DAYS CHARTED {daysCharted}
-                  </>
-                )}
-              </Text>
-              <Text {...hudFont} className="eph-blink" fontSize="13px" letterSpacing=".3em">
-                {result.charted ? 'TAP OR PRESS A KEY TO CHART IT AGAIN' : 'TAP OR PRESS A KEY FOR THE NEXT LOOP'}
-              </Text>
-              {buttons}
-            </Flex>
-          </Flex>
+            </div>
+          </div>
+          <div className="eph-legend">{controls}</div>
+          {!closed && (
+            <div className="eph-coordinate">
+              <LuCompass />
+              {outerName} <span> / VII</span>
+            </div>
+          )}
+        </section>
+      )}
+
+      <dialog
+        className="eph-book"
+        ref={journal}
+        aria-labelledby="eph-log-title"
+        onCancel={() => setReading(false)}
+        onKeyDown={(e) => {
+          if (e.code === 'KeyL' && !e.repeat) setReading(false);
+        }}
+      >
+        <button aria-label="Close log" className="eph-close" onClick={() => setReading(false)}>
+          <LuX />
+        </button>
+        <div className="eph-day">
+          <LuBookOpen />
+          {flying ? 'Flight paused' : system}
+        </div>
+        <nav className="eph-pages" aria-label="Ship’s log">
+          <button aria-pressed={!atlas} onClick={() => setAtlas(false)}>
+            <LuRadio /> Flight log
+          </button>
+          <button aria-pressed={atlas} onClick={() => setAtlas(true)}>
+            <LuCompass /> Planets
+          </button>
+        </nav>
+        {atlas ? (
+          <>
+            <h2 id="eph-log-title">Planet atlas</h2>
+            <p>
+              {surveying
+                ? 'These places are open in every loop. For a direct approach, choose Explore planets from the menu.'
+                : 'Start above the clouds in Free drift. Follow the lamps through the mountain, then look for a turn at the far opening.'}{' '}
+              Beyond the pass, follow the gliders to a glowing roost.
+              {!surveying && (touch ? ' Tap the speed gauge to hover.' : ' Press H to hover.')}
+            </p>
+            <div className="eph-day">
+              {game.current?.visited.size ?? 0} / {ATLAS_SIZE} places found
+            </div>
+            <div className="eph-atlas">
+              {order.map((type) => {
+                const route = expeditions[type];
+                const found = route.stops.filter((_, j) => game.current?.visited.has(type * PLACES + j));
+                return (
+                  <section key={route.name} data-world={type}>
+                    <button
+                      disabled={surveying}
+                      onClick={() => {
+                        setReading(false);
+                        game.current?.start('drift', type);
+                      }}
+                    >
+                      <i />
+                      <span>
+                        <small>
+                          {game.current?.planetNames[type]} · {found.length}/{route.stops.length}
+                        </small>
+                        <strong>{route.name}</strong>
+                        {route.biome}
+                      </span>
+                      {!surveying && <LuArrowRight />}
+                    </button>
+                    {found.map(([name, text]) => (
+                      <details key={name}>
+                        <summary>{name}</summary>
+                        <p>{text}</p>
+                      </details>
+                    ))}
+                  </section>
+                );
+              })}
+            </div>
+          </>
+        ) : (
+          <>
+            <h2 id="eph-log-title">{log.loops ? 'Ship’s log' : 'Flight guide'}</h2>
+            <p>
+              {touch
+                ? 'Drag to steer. Hold BURN to accelerate.'
+                : 'Steer with the mouse, WASD or arrows. Hold Space or the mouse button to burn.'}
+            </p>
+            <p>
+              {touch ? 'Tap Radar' : 'Press R or select Radar'} to show or hide the gold pointer and listen
+              for signals. Release the burn within 600 km to record a signal. Match its speed if it moves.
+              Recordings continue with Radar off.
+            </p>
+            <p>
+              At four minutes the sky goes dark. Your recordings stay for the day. Free drift has no clock or
+              signals. Its Radar points to planetary landmarks. Fly low through the lights to add a place to
+              your planet atlas. {touch ? 'Tap the speed gauge' : 'Press H'} to hover in Free drift. Pitch up
+              and burn to climb back into space.
+            </p>
+            {log.logged.map((id) => (
+              <article key={id}>
+                <h3>
+                  <LuRadio />
+                  {FINDS[id].label}
+                </h3>
+                <p>{recordings[id]}</p>
+                {game.current && <small>{findNote(id, game.current.places, game.current.schedule)}</small>}
+              </article>
+            ))}
+          </>
         )}
-      </Box>
-    </Box>
+        <button className="eph-primary" onClick={() => setReading(false)}>
+          {flying ? 'Resume flight' : 'Back'}
+          <LuArrowRight />
+        </button>
+      </dialog>
+    </main>
   );
-};
+}
 
 export default Ephemeris;

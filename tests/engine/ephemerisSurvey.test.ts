@@ -9,7 +9,8 @@ import {
   type SurveyResult,
 } from 'components/ephemeris/createEphemeris';
 import { CHARTED_KEY, discoveryRange, FINDS, logKeyFor, resolveSeed, TUNE, type FindId } from 'components/ephemeris/survey';
-import { ICO_LOW } from 'engine/render/assets';
+import { atlasKey } from 'components/ephemeris/expeditions';
+import { DODEC, ICO_LOW, softSprite } from 'engine/render/assets';
 import { createStage } from 'engine/render/stage';
 import {
   createFakeStage,
@@ -137,11 +138,56 @@ describe('title', () => {
   });
 });
 
+describe('stowing the radar', () => {
+  it('starts clear, toggles on fresh presses or the button, and resets between flights', async () => {
+    const onRadar = vi.fn();
+    mount({ onRadar });
+    click();
+    await fake.advance(3);
+    expect(hud.scan.style.opacity).toBe('0');
+    expect(hud.marker.style.opacity).toBe('0');
+    expect(state().locked).toBe(false);
+    key('keydown', 'KeyR');
+    key('keydown', 'KeyR', { repeat: true });
+    key('keyup', 'KeyR');
+    await fake.advance(3);
+    expect(onRadar).toHaveBeenLastCalledWith(true);
+    expect(hud.scan.style.opacity).toBe('1');
+    expect(state().locked).toBe(true);
+    game.pause(true);
+    key('keydown', 'KeyR');
+    game.toggleRadar();
+    expect(onRadar).toHaveBeenLastCalledWith(true);
+    game.pause(false);
+    game.toggleRadar();
+    expect(hud.scan.style.opacity).toBe('0');
+    expect(hud.marker.style.opacity).toBe('0');
+    expect(onRadar).toHaveBeenLastCalledWith(false);
+    game.toggleRadar();
+    game.menu();
+    game.start('survey');
+    await fake.advance(2);
+    expect(hud.scan.style.opacity).toBe('0');
+    expect(onRadar).toHaveBeenLastCalledWith(false);
+  });
+
+  it('keeps the log without interrupting quiet flight', async () => {
+    mount();
+    game.start('survey');
+    park('relay');
+    await fake.advance(seconds(TUNE.SCAN_SECONDS + 0.2));
+    expect(state().logged).toEqual(['relay']);
+    expect(hud.ping.style.opacity).toBe('0');
+    expect(hud.scan.style.opacity).toBe('0');
+  });
+});
+
 describe('the first seconds', () => {
   beforeEach(async () => {
     mount();
     await fake.advance(2);
     click();
+    game.toggleRadar();
     await fake.advance(seconds(0.5));
   });
 
@@ -151,7 +197,7 @@ describe('the first seconds', () => {
     expect(state().signal!.dist).toBeGreaterThan(2000);
     expect(state().signal!.dist).toBeLessThan(6000);
     await fake.advance(seconds(0.2));
-    expect(hud.scanLabel.textContent).toMatch(/^RELAY ▮+▯* \d+ km$/);
+    expect(hud.scanLabel.textContent).toMatch(/^RELAY ▮+▯* \d+\skm$/);
     expect(hud.scan.style.opacity).toBe('1');
     expect(state().locked).toBe(true);
   });
@@ -175,6 +221,7 @@ describe('logging', () => {
     mount();
     await fake.advance(2);
     game.start('survey');
+    game.toggleRadar();
     await fake.advance(1);
   });
 
@@ -244,6 +291,7 @@ describe('signals and the log', () => {
     mount();
     await fake.advance(2);
     game.start('survey');
+    game.toggleRadar();
     await fake.advance(1);
   });
 
@@ -559,12 +607,20 @@ describe('FREE DRIFT', () => {
 
   it('has no clock and no dark: still drifting long after a loop would have ended', async () => {
     expect(phases).toEqual([['drift', null]]);
-    for (let i = 0; i < 30; i++) await fake.advance(seconds(10), 1 / 20);
+    // This run includes 18,000 simulated frames. Yield to the test worker
+    // between batches without advancing the simulation's fixed clock.
+    for (let i = 0; i < 30; i++) {
+      await fake.advance(seconds(10), 1 / 20);
+      if (i % 3 === 2) await new Promise((resolve) => setTimeout(resolve));
+    }
     expect(state().phase).toBe('drift');
     expect(phases).toEqual([['drift', null]]);
     expect((fake.stage.scene.fog as THREE.FogExp2).density).toBeCloseTo(0.000055, 9);
-    expect(storage.data.size).toBe(0);
-  });
+    // On a long drift the ship can skim a roost. Only field notes may
+    // persist. The survey's loop count, charted days and finds stay intact.
+    expect(savedLog()).toBeNull();
+    expect([...storage.data.keys()]).toEqual(game.visited.size ? [atlasKey(SEED.label)] : []);
+  }, 60000);
 
   it('a burn lasts as long as it is held', async () => {
     away();
@@ -611,6 +667,7 @@ describe('scripted play', () => {
     mount();
     await fake.advance(2);
     click();
+    game.toggleRadar();
     const pilot = createPilot(debug(), pilotControls(container), { mode: 'listens' });
     let frames = 0;
     while (state().phase === 'survey') {
@@ -679,12 +736,403 @@ describe('lifecycle', () => {
     expect(phases).toHaveLength(seen);
   });
 
-  it('frees the two materials the finds own', async () => {
+  it('frees the bell, world shaders and noise atlas once, leaving shared meshes and glow texture alone', async () => {
     mount();
     await fake.advance(2);
-    const disposed = vi.spyOn(THREE.Material.prototype, 'dispose');
+    const owned = new Set<THREE.Material | THREE.Texture>();
+    fake.stage.scene.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      if (object.geometry === DODEC) owned.add(object.material);
+      if (object.material instanceof THREE.ShaderMaterial) {
+        owned.add(object.material);
+        const atlas = object.material.uniforms.atlas?.value;
+        if (atlas instanceof THREE.DataTexture) owned.add(atlas);
+      }
+    });
+    expect([...owned].some((item) => item instanceof THREE.MeshBasicMaterial)).toBe(true);
+    expect([...owned].some((item) => item instanceof THREE.DataTexture)).toBe(true);
+    const releases = [...owned].map((item) => vi.spyOn(item, 'dispose'));
+    const mesh = vi.spyOn(DODEC, 'dispose');
+    const glow = vi.spyOn(softSprite, 'dispose');
     game.dispose();
-    // the bell's and the light's own materials go with the mount's tracked resources
-    expect(disposed.mock.calls.length).toBeGreaterThanOrEqual(2);
+    game.dispose();
+    for (const release of releases) expect(release).toHaveBeenCalledOnce();
+    expect(mesh).not.toHaveBeenCalled();
+    expect(glow).not.toHaveBeenCalled();
+  });
+});
+
+describe('flight near the new surfaces', () => {
+  it('launches beside a giant and turns a direct dive into a skim above opaque terrain', async () => {
+    mount();
+    game.start('drift');
+    await fake.advance(2);
+    const world = poi(game.outerName);
+    expect(world.radius / distanceTo(world)).toBeGreaterThan(0.3);
+    debug().warp(world.x, world.y, world.z + world.radius * 1.08, world.x, world.y, world.z);
+    key('keydown', 'Space');
+    await fake.advance(150, 0.04);
+    const now = poi(game.outerName);
+    const ship = debug().shipAbs();
+    const origin = debug().origin();
+    const center = new THREE.Vector3(now.x - origin.x, now.y - origin.y, now.z - origin.z);
+    const eye = fake.stage.camera.position;
+    const direction = center.clone().sub(eye).normalize();
+    const ray = new THREE.Raycaster(eye, direction);
+    ray.camera = fake.stage.camera;
+    const face = ray
+      .intersectObject(fake.stage.scene)
+      .find(
+        ({ object }) =>
+          object instanceof THREE.Mesh &&
+          object.material instanceof THREE.ShaderMaterial &&
+          !object.material.transparent &&
+          object.material.depthWrite
+      );
+    expect(face).toBeDefined();
+    expect(face!.distance).toBeGreaterThan(1);
+    expect(face!.distance).toBeLessThan(world.radius * 0.2);
+    expect(Math.hypot(ship.x - now.x, ship.y - now.y)).toBeGreaterThan(50);
+  });
+
+  it('pausing releases the burn, drops paused input and freezes the clock', async () => {
+    mount();
+    click();
+    await fake.advance(3);
+    key('keydown', 'Space');
+    await fake.advance(1);
+    expect(state().burning).toBe(true);
+    const left = state().timeLeft;
+    game.pause(true);
+    expect(fake.running()).toBe(false);
+    pointer(container, 'pointerdown', { id: 3 });
+    key('keydown', 'Escape');
+    key('keyup', 'Space');
+    key('keydown', 'Space');
+    await fake.advance(seconds(2));
+    expect(state()).toMatchObject({ timeLeft: left, phase: 'survey' });
+    game.pause(false);
+    key('keydown', 'Space', { repeat: true });
+    await fake.advance(1);
+    expect(state().burning).toBe(false);
+    expect(state().timeLeft).toBeLessThan(left);
+  });
+});
+
+describe('planet atlas', () => {
+  // Follow the inbound course, coast at the far opening, then take the
+  // indicated turn. No teleport, direct writes to the sim, or real timers.
+  async function flyUntil(z: number) {
+    for (let i = 0; i < 510 && state().site!.z > z; i++) await fake.advance(1, 1 / 30);
+    expect(state().site!.z).toBeLessThanOrEqual(z);
+  }
+
+  it.each([0, 1, 2, 3, 4, 5, 6])(
+    'flies the pass and finds the hidden cove on world %i',
+    async (type) => {
+      mount();
+      game.start('drift', type);
+      expect(state().altitude).toBeGreaterThan(10);
+      expect(state().visited).toEqual([]);
+      key('keydown', 'Space');
+      await flyUntil(12);
+      const id = type * 4;
+      expect(state().visited).toEqual([id]);
+      expect(state().altitude).toBeLessThan(1.8);
+      expect(state().radar).toBe(false);
+      await flyUntil(0);
+      expect(state().site!.y).toBeLessThan(2);
+      expect(state().visited).toEqual([id, id + 1]);
+      const ray = new THREE.Raycaster(
+        fake.stage.camera.position,
+        new THREE.Vector3().copy(debug().attitude().levelUp)
+      );
+      const ceiling = ray
+        .intersectObject(fake.stage.scene.getObjectByName('Survey basin')!)
+        .filter((hit) => hit.object instanceof THREE.Mesh);
+      expect(ceiling[0].distance).toBeGreaterThan(0.15);
+      expect(ceiling[0].distance).toBeLessThan(5);
+      await flyUntil(-4);
+      key('keyup', 'Space');
+      await flyUntil(-7);
+      const turn = type % 2 === 0 ? 'KeyA' : 'KeyD';
+      key('keydown', turn);
+      await fake.advance(16, 1 / 30);
+      key('keyup', turn);
+      // A straight row of lamps across the bend used to pass between the
+      // chase camera and the ship. Check the actual rendered triangles.
+      await flyUntil(-17.2);
+      const eye = fake.stage.camera.position;
+      const delta = new THREE.Vector3().copy(debug().shipAbs()).sub(debug().origin()).sub(eye);
+      const length = delta.length();
+      const sight = new THREE.Raycaster(eye, delta.normalize(), 0, length);
+      const obstruction = sight
+        .intersectObject(fake.stage.scene.getObjectByName('Survey basin')!)
+        .find((hit) => hit.object instanceof THREE.Mesh);
+      expect(obstruction?.distance).toBeUndefined();
+      await flyUntil(-21);
+      expect(state().visited).toEqual([id, id + 1, id + 2]);
+      expect(state().logged).toEqual([]);
+      expect(state().phase).toBe('drift');
+      expect(hud.ping.style.opacity).toBe('0');
+      expect(savedLog()).toBeNull();
+    },
+    20000
+  );
+
+  it('keeps a discovered site through a loop, a route change and a remount', async () => {
+    mount();
+    game.start('drift', 6);
+    game.toggleRadar();
+    await fake.advance(4);
+    expect(hud.scanLabel.textContent).toContain('Twin Lights');
+    expect(state().locked).toBe(true);
+    key('keydown', 'Space');
+    await flyUntil(13);
+    expect(hud.scanLabel.textContent).toContain('Echo Chamber');
+    game.start('survey');
+    expect(game.visited.size).toBe(1);
+    expect(state().radar).toBe(false);
+    game.start('drift', 0);
+    game.dispose();
+    mount();
+    expect([...game.visited]).toEqual([24]);
+    game.forgetAtlas();
+    game.dispose();
+    mount();
+    expect(game.visited.size).toBe(0);
+  });
+
+  it('can leave the marked route, discover a roost without radar and read it back after remount', async () => {
+    const seed = resolveSeed('?seed=20261214', new Date());
+    mount({ seed });
+    game.start('drift', 6);
+    key('keydown', 'Space');
+    await flyUntil(-14);
+    expect(state().visited).toEqual([24, 25]);
+    await flyUntil(-26);
+    expect(state().radar).toBe(false);
+    expect(state().visited).toEqual([24, 25, 27]);
+    expect(hud.body.textContent).toBe('Tide Wings');
+    expect(hud.ping.style.opacity).toBe('0');
+    game.dispose();
+    mount({ seed });
+    expect([...game.visited]).toEqual([24, 25, 27]);
+    expect(storage.data.has(logKeyFor(seed.label))).toBe(false);
+  });
+
+  it('lets the pilot climb back to orbit and leaves the site uncharted from above', async () => {
+    mount();
+    game.start('drift', 6);
+    key('keydown', 'Space');
+    key('keydown', 'KeyW');
+    await fake.advance(38, 1 / 30);
+    key('keyup', 'KeyW');
+    await fake.advance(360, 1 / 30);
+    expect(state().site).toBeNull();
+    expect(state().visited).toEqual([]);
+    expect(fake.stage.scene.getObjectByName('Planet terrain')).toBeUndefined();
+    expect(fake.stage.scene.getObjectByName('Cloud banks')).toBeUndefined();
+  });
+
+  it('can hover and turn over a fixed point on a moving planet, then burn away', async () => {
+    mount();
+    game.start('drift', 6);
+    key('keydown', 'Space');
+    await flyUntil(17);
+    key('keyup', 'Space');
+    key('keydown', 'KeyH');
+    key('keydown', 'KeyH', { repeat: true });
+    await fake.advance(60, 1 / 30);
+    expect(state().hover).toBe(true);
+    expect(hud.speed.textContent).toBe('Hover');
+    const at = state().site!;
+    const before = debug().shipAbs();
+    key('keydown', 'KeyA');
+    await fake.advance(90, 1 / 30);
+    key('keyup', 'KeyA');
+    expect(distanceTo(before)).toBeGreaterThan(1);
+    expect(at.distanceTo(state().site!)).toBeLessThan(0.01);
+    key('keydown', 'Space');
+    await fake.advance(12, 1 / 30);
+    expect(state().hover).toBe(false);
+    expect(state().speed).toBeGreaterThan(1);
+    game.start('survey');
+    game.toggleHover();
+    expect(state().hover).toBe(false);
+  });
+
+  it('wakes the central clock on approach and stops its motion while the book is open', async () => {
+    mount();
+    game.start('drift', 1);
+    const basin = fake.stage.scene.getObjectByName('Survey basin')!;
+    const model = basin.children.find((child) => child instanceof THREE.Mesh) as THREE.Mesh<
+      THREE.BufferGeometry,
+      THREE.ShaderMaterial
+    >;
+    const vertices = model.geometry.getAttribute('position');
+    const parts = model.geometry.getAttribute('joint');
+    const joint = model.material.uniforms.joints.value as THREE.Matrix4[];
+    // Pick a moving mark on the upper arc of the large, fly-through dial.
+    const mark = new THREE.Vector3();
+    let part = 0;
+    for (let i = 0; i < vertices.count; i++) {
+      if (!parts.getX(i)) continue;
+      mark.fromBufferAttribute(vertices, i);
+      if (Math.abs(mark.x) < 0.3 && mark.y > 2 && Math.abs(mark.z - 1) < 0.25) {
+        part = parts.getX(i);
+        break;
+      }
+    }
+    expect(part).toBeGreaterThan(0);
+    const point = () => mark.clone().applyMatrix4(joint[part - 1]);
+    const initial = point();
+    await fake.advance(10, 1 / 30);
+    const distant = initial.distanceTo(point());
+    expect(distant).toBeGreaterThan(0);
+    key('keydown', 'Space');
+    await flyUntil(4);
+    key('keyup', 'Space');
+    game.toggleHover();
+    const arrival = point();
+    await fake.advance(10, 1 / 30);
+    expect(arrival.distanceTo(point())).toBeGreaterThan(distant * 2);
+    const here = point();
+    game.pause(true);
+    await fake.advance(30, 1 / 30);
+    expect(point()).toEqual(here);
+    game.pause(false);
+    await fake.advance(10, 1 / 30);
+    expect(point().distanceTo(here)).toBeGreaterThan(distant);
+  }, 20000);
+
+  it('keeps a low sideways approach clear of the lighthouse, including the trailing camera', async () => {
+    mount();
+    game.start('drift', 6);
+    const { scene, camera } = fake.stage;
+    const basin = scene.getObjectByName('Survey basin')!;
+    const origin = debug().origin();
+    const absolute = (x: number) => basin.localToWorld(new THREE.Vector3(x, 1, 18)).add(origin);
+    const distance = (p: THREE.Vector3) => Math.hypot(p.x - 3.4, p.z - 18);
+    const from = absolute(0);
+    const to = absolute(3.4);
+    debug().warp(from.x, from.y, from.z, to.x, to.y, to.z);
+    // Let the simulation establish the rotating frame after the warp.
+    await fake.advance(1, 0);
+    key('keydown', 'Space');
+    let hull = Infinity;
+    let eye = Infinity;
+    for (let i = 0; i < 45; i++) {
+      await fake.advance(1, 1 / 30);
+      const site = scene.getObjectByName('Survey basin')!;
+      hull = Math.min(hull, distance(state().site!));
+      eye = Math.min(eye, distance(site.worldToLocal(camera.position.clone())));
+    }
+    expect(hull).toBeGreaterThan(0.9);
+    expect(hull).toBeLessThan(1.5);
+    expect(eye).toBeGreaterThan(0.8);
+  });
+
+  it('restores the renderer after the sunlight pass and releases its depth target on teardown', async () => {
+    mount();
+    const { scene, renderer } = fake.stage;
+    const targets: THREE.WebGLRenderTarget[] = [];
+    const materials = new Set<THREE.Material>();
+    let bound: THREE.WebGLRenderTarget | null = null;
+    const render = vi.fn(() => {
+      if (bound) targets.push(bound);
+      if (scene.overrideMaterial) materials.add(scene.overrideMaterial);
+    });
+    Object.assign(renderer, {
+      render,
+      getRenderTarget: () => bound,
+      setRenderTarget: (target: THREE.WebGLRenderTarget | null) => {
+        bound = target;
+      },
+    });
+    // First approach from orbit on the night side. Even before any shadow
+    // pass, WebGL requires a complete texture for the comparison sampler.
+    game.start('drift');
+    const world = poi(game.outerName);
+    const night = (ratio: number) =>
+      debug().warp(world.x + world.radius * ratio, world.y, world.z, world.x, world.y, world.z);
+    night(1.17);
+    await fake.advance(1, 0);
+    const terrain = scene.getObjectByName('Planet terrain') as THREE.Mesh<
+      THREE.BufferGeometry,
+      THREE.ShaderMaterial
+    >;
+    const sampler = terrain.material.uniforms.sunlight.value;
+    expect(sampler).toBeInstanceOf(THREE.DepthTexture);
+    expect(sampler.version).toBeGreaterThan(0);
+    expect(sampler.compareFunction).toBe(THREE.LessEqualCompare);
+    const fallback = vi.spyOn(sampler, 'dispose');
+    night(1.001);
+    await fake.advance(1, 0);
+    expect(render).not.toHaveBeenCalled();
+    expect(terrain.material.uniforms.sunlight.value).toBe(sampler);
+    game.start('drift', 6);
+    key('keydown', 'Space');
+    await flyUntil(6);
+    expect(render.mock.calls.length).toBeGreaterThan(1);
+    expect(new Set(targets).size).toBe(1);
+    expect(targets[0].depthTexture).toBeInstanceOf(THREE.DepthTexture);
+    expect(terrain.material.uniforms.sunlight.value).toBe(targets[0].depthTexture);
+    expect(materials.size).toBe(1);
+    expect(bound).toBeNull();
+    expect(scene.overrideMaterial).toBeNull();
+    const depth = vi.spyOn(targets[0], 'dispose');
+    const shader = vi.spyOn([...materials][0], 'dispose');
+    game.pause(true);
+    render.mockClear();
+    await fake.advance(seconds(2));
+    expect(render).not.toHaveBeenCalled();
+    game.dispose();
+    game.dispose();
+    expect(depth).toHaveBeenCalledOnce();
+    expect(shader).toHaveBeenCalledOnce();
+    expect(fallback).toHaveBeenCalledOnce();
+  });
+
+  it('reuses the active terrain, rebinds weather and disposes the old landscape exactly once', async () => {
+    mount();
+    game.start('drift', 6);
+    await fake.advance(2);
+    const scene = fake.stage.scene;
+    const mesh = scene.getObjectByName('Planet terrain') as THREE.Mesh<
+      THREE.BufferGeometry,
+      THREE.ShaderMaterial
+    >;
+    const clouds = scene.getObjectByName('Cloud banks') as THREE.Mesh<
+      THREE.BufferGeometry,
+      THREE.ShaderMaterial
+    >;
+    const uniforms = [mesh.material.uniforms, clouds.material.uniforms];
+    const releaseMesh = vi.spyOn(mesh.geometry, 'dispose');
+    const releaseShader = vi.spyOn(mesh.material, 'dispose');
+    const resources = new Set<THREE.Material | THREE.BufferGeometry | THREE.InstancedMesh>();
+    for (const name of ['Local scenery', 'Survey basin']) {
+      scene.getObjectByName(name)!.traverse((object) => {
+        if (object instanceof THREE.InstancedMesh) resources.add(object);
+        if (object instanceof THREE.Mesh || object instanceof THREE.Points) {
+          resources.add(object.geometry);
+          resources.add(object.material);
+        }
+      });
+    }
+    expect(resources.size).toBeGreaterThan(6);
+    const releases = [...resources].map((resource) => vi.spyOn(resource, 'dispose'));
+    game.start('drift', 0);
+    await fake.advance(3);
+    for (const release of releases) expect(release).toHaveBeenCalledOnce();
+    expect(releaseMesh).not.toHaveBeenCalled();
+    expect(scene.getObjectByName('Planet terrain')).toBe(mesh);
+    for (const table of uniforms) {
+      expect(table.kind.value).toBe(0);
+      expect(table.radius.value).toBe(poi(game.planetNames[0]).radius);
+    }
+    game.dispose();
+    game.dispose();
+    for (const release of [releaseMesh, releaseShader, ...releases]) expect(release).toHaveBeenCalledOnce();
   });
 });

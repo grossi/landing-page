@@ -27,6 +27,12 @@ export const STEER_SLEW = 5;
 const PASSIVE_KEYS = /^(Tab|Escape|CapsLock|NumLock|ScrollLock|ContextMenu|Shift|Control|Alt|Meta|OS|F\d+)/;
 
 export interface FlightInputOptions {
+  enabled?: () => boolean;
+  /** Optional touch-stick display, relative to the viewport. */
+  indicator?: HTMLElement | null;
+  onJournal?: () => boolean;
+  onRadar?: () => boolean;
+  onHover?: () => boolean;
   /**
    * The BURN zone for the second thumb. A touch that lands on it burns for
    * as long as it is down and never steers. Without one a touch only steers.
@@ -110,6 +116,17 @@ export function createFlightInput(container: HTMLElement, options: FlightInputOp
 
   const unit = (value: number) => Math.max(-1, Math.min(1, value));
 
+  const drawStick = () => {
+    const el = options.indicator;
+    if (!el) return;
+    el.hidden = !anchor;
+    if (!anchor) return;
+    const r = STICK_RADIUS / Math.max(1, Math.hypot(stick.x, stick.y));
+    el.style.transform = `translate(${anchor.x}px, ${anchor.y}px)`;
+    el.style.setProperty('--x', `${r * stick.x}px`);
+    el.style.setProperty('--y', `${r * stick.y}px`);
+  };
+
   const release = () => {
     for (const code in keys) {
       if (keys[code]) suppressed.add(code);
@@ -118,6 +135,7 @@ export function createFlightInput(container: HTMLElement, options: FlightInputOp
     mouseDown = false;
     burnTouch = null;
     anchor = null;
+    drawStick();
     touches.clear();
     stick.x = stick.y = 0;
     // the mouse stick centres too, until the mouse moves again: a pointer
@@ -159,6 +177,7 @@ export function createFlightInput(container: HTMLElement, options: FlightInputOp
   };
 
   const onPointerDown = (e: PointerEvent) => {
+    if (options.enabled?.() === false) return;
     // Only the primary button plays. A right-click opens the browser's menu,
     // which takes the matching button-up: a burn begun there would never end.
     if (e.pointerType !== 'touch' && e.button !== 0) return;
@@ -183,6 +202,7 @@ export function createFlightInput(container: HTMLElement, options: FlightInputOp
     if (!anchor) {
       anchor = { id: e.pointerId, x: e.clientX, y: e.clientY };
       stick.x = stick.y = 0;
+      drawStick();
     }
   };
 
@@ -197,6 +217,7 @@ export function createFlightInput(container: HTMLElement, options: FlightInputOp
   };
 
   const onPointerMove = (e: PointerEvent) => {
+    if (options.enabled?.() === false) return;
     if (e.pointerType !== 'touch') {
       pointerToNdc(pointer, e.clientX, e.clientY, container);
       touchSteers = false;
@@ -215,6 +236,7 @@ export function createFlightInput(container: HTMLElement, options: FlightInputOp
     if (anchor && anchor.id === e.pointerId) {
       stick.x = unit((e.clientX - anchor.x) / STICK_RADIUS);
       stick.y = unit((e.clientY - anchor.y) / STICK_RADIUS);
+      drawStick();
     }
   };
 
@@ -230,10 +252,20 @@ export function createFlightInput(container: HTMLElement, options: FlightInputOp
       const next = touches.entries().next();
       anchor = next.done ? null : { id: next.value[0], x: next.value[1].x, y: next.value[1].y };
       stick.x = stick.y = 0;
+      drawStick();
     }
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
+    if (
+      options.enabled?.() === false ||
+      (e.target as Element | null)?.closest?.('a, button, input, textarea, select')
+    ) {
+      // A key pressed inside the journal can still be repeating after it closes.
+      suppressed.add(e.code);
+      keys[e.code] = false;
+      return;
+    }
     if (e.repeat) {
       // the key tracker (registered first) has just marked it held again
       if (suppressed.has(e.code)) keys[e.code] = false;
@@ -245,9 +277,9 @@ export function createFlightInput(container: HTMLElement, options: FlightInputOp
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey || PASSIVE_KEYS.test(e.code)) return;
-    // a key pressed on a link or a button is that control's, not the game's
-    const target = e.target as Element | null;
-    if (target?.closest?.('a, button, input, textarea, select')) return;
+    if (e.code === 'KeyL' && options.onJournal?.()) return;
+    if (e.code === 'KeyR' && options.onRadar?.()) return;
+    if (e.code === 'KeyH' && options.onHover?.()) return;
     onPress?.();
   };
 
@@ -272,6 +304,10 @@ export function createFlightInput(container: HTMLElement, options: FlightInputOp
   listeners.add(window, 'keyup', onKeyUp);
   listeners.add(container, 'pointerdown', onPointerDown);
   listeners.add(container, 'pointermove', onPointerMove);
+  // A mouse parked on an instrument should leave the ship flying straight.
+  listeners.add(container, 'pointerleave', (e: PointerEvent) => {
+    if (e.pointerType === 'mouse') pointer.x = pointer.y = 0;
+  });
   listeners.add(window, 'pointerup', onPointerUp);
   listeners.add(window, 'pointermove', onMouseButtons);
   // on the window: the menu can open over the header, or from the keyboard
