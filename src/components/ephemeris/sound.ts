@@ -1,4 +1,9 @@
-import type { FindId } from './survey';
+import { TUNE, type FindId } from './survey';
+
+// The Signal Between Us. Nightfall runs for the final 70 seconds. Let its
+// first phrase answer the flight theme just before the sky starts to dim.
+const NIGHTFALL_AT = TUNE.WINDOW_SECONDS - 70;
+const FADE_SECONDS = 6;
 
 // Each transmission has a little two-note call. Pitch identifies it even
 // when sweeping past too fast to read the instrument.
@@ -18,7 +23,8 @@ export function createSound() {
     disposed = false;
   let volume = 0.55;
   let callIn = 0;
-  let mix = 0;
+  let elapsed = 0;
+  let mix: number | null = null;
   let last: FindId | null = null;
   const tracks: { player: HTMLAudioElement; gain: GainNode }[] = [];
 
@@ -30,12 +36,37 @@ export function createSound() {
     master.connect(ctx.destination);
     for (const file of ['hearth', 'mist']) {
       const player = new Audio(`/ephemeris/${file}.mp3`);
-      player.loop = true;
       const gain = ctx.createGain();
-      gain.gain.value = tracks.length === 0 ? 0.62 : 0;
+      gain.gain.value = 0;
       ctx.createMediaElementSource(player).connect(gain).connect(master);
       tracks.push({ player, gain });
     }
+  }
+
+  function score() {
+    const night = Math.max(0, elapsed - NIGHTFALL_AT);
+    const blend = Math.min(1, night / FADE_SECONDS);
+    if (blend === mix) return;
+    const [flight, nightfall] = tracks;
+    // Both players start in the flight gesture for mobile autoplay rules.
+    // Cue the silent player once, then let the media clock advance normally.
+    if (mix === null || mix === 0) {
+      // Once the ending starts, let both recordings finish. A slow frame
+      // near 0:00 must not bring back the opening notes.
+      flight.player.loop = nightfall.player.loop = night === 0;
+      nightfall.player.currentTime = night;
+    }
+    if (mix === null) flight.player.currentTime = blend < 1 ? elapsed : 0;
+    const levels = [0.62 * Math.sqrt(1 - blend), 0.59 * Math.sqrt(blend)];
+    for (const [i, { gain }] of tracks.entries()) {
+      if (mix === null) {
+        gain.gain.cancelScheduledValues(0);
+        gain.gain.value = levels[i];
+      } else {
+        gain.gain.setTargetAtTime(levels[i], context!.currentTime, 0.08);
+      }
+    }
+    mix = blend;
   }
 
   function sync() {
@@ -56,10 +87,11 @@ export function createSound() {
       }
     }
     const ctx = context!;
+    score();
     master.gain.setTargetAtTime(volume, ctx.currentTime, 0.025);
     void ctx.resume().catch(() => {});
     for (const { player } of tracks) {
-      if (player.paused) void player.play().catch(() => {});
+      if (player.paused && !player.ended) void player.play().catch(() => {});
     }
   }
 
@@ -95,14 +127,8 @@ export function createSound() {
       active = flying;
       last = null;
       callIn = 0;
-      if (flying) {
-        mix = 0;
-        for (const [i, { player, gain }] of tracks.entries()) {
-          player.currentTime = 0;
-          gain.gain.cancelScheduledValues(0);
-          gain.gain.value = i === 0 ? 0.62 : 0;
-        }
-      }
+      elapsed = 0;
+      mix = null;
       sync();
     },
     running(value: boolean) {
@@ -110,19 +136,18 @@ export function createSound() {
       sync();
     },
     volume(value: number) {
+      // The survey clock keeps going on mute. Rejoin the correct phrase
+      // on unmute, even if the entire transition happened in silence.
+      if (!volume && value && elapsed > 0) mix = null;
       volume = value;
       sync();
     },
     // Driven by the simulation clock. No scheduler runs behind the journal.
-    listen(dt: number, id: FindId | null, strength: number, dark: number, logged: FindId | null) {
-      if (!active || !running || !volume || !context || disposed) return;
-      const blend = Math.min(1, dark * 5);
-      if (mix !== blend) {
-        if (mix === 0) tracks[1].player.currentTime = 0;
-        mix = blend;
-        tracks[0].gain.gain.setTargetAtTime(0.62 * (1 - blend), context.currentTime, 0.4);
-        tracks[1].gain.gain.setTargetAtTime(0.68 * blend, context.currentTime, 0.4);
-      }
+    listen(dt: number, id: FindId | null, strength: number, seconds: number, logged: FindId | null) {
+      if (!active || !running || disposed) return;
+      elapsed = seconds;
+      if (!volume || !context) return;
+      score();
       callIn -= dt;
       if (logged) {
         pluck(330, 0, 0.12);

@@ -8,6 +8,8 @@ function audioDevice() {
   const players: Player[] = [];
   class Player {
     paused = true;
+    loop = false;
+    ended = false;
     currentTime = 0;
     constructor(public src: string) {
       players.push(this);
@@ -93,7 +95,7 @@ it('defers loading until a flight gesture with sound enabled and closes every pl
   }
 });
 
-it('answers a signal, crossfades in the dark and restarts the acoustic track on the next loop', () => {
+it('answers a signal, cues nightfall before the first track repeats and resets for the next loop', () => {
   const { players, gains, tone } = audioDevice();
   const sound = createSound();
   sound.running(true);
@@ -102,15 +104,49 @@ it('answers a signal, crossfades in the dark and restarts the acoustic track on 
   expect(tone.start).toHaveBeenCalledTimes(2);
   expect(tone.stop).toHaveBeenCalledTimes(2);
   players[1].currentTime = 26;
-  sound.listen(0.03, null, 0, 0.5, null);
-  expect(players[1].currentTime).toBe(0);
+  sound.listen(0.03, null, 0, 169, null);
+  expect(players[1].currentTime).toBe(26);
+  expect(players.every((player) => player.loop)).toBe(true);
+  sound.listen(0.03, null, 0, 170.03, null);
+  expect(players[1].currentTime).toBeCloseTo(0.03);
+  players[1].currentTime = 3.1;
+  sound.listen(0.03, null, 0, 173, null);
+  expect(players[1].currentTime).toBe(3.1);
+  for (const gain of gains.slice(1, 3)) {
+    expect(gain.gain.setTargetAtTime.mock.calls.at(-1)?.[0]).toBeGreaterThan(0);
+  }
+  sound.listen(0.03, null, 0, 177, null);
   expect(gains[1].gain.setTargetAtTime).toHaveBeenCalledWith(0, 2, expect.any(Number));
-  expect(gains[2].gain.setTargetAtTime.mock.calls[0][0]).toBeGreaterThan(0);
+  expect(players.every((player) => !player.loop)).toBe(true);
   players[0].currentTime = 58;
   sound.flight(false);
   sound.flight(true);
   expect(players[0].currentTime).toBe(0);
+  expect(players[1].currentTime).toBe(0);
+  expect(players.every((player) => player.loop)).toBe(true);
   expect(gains[1].gain.value).toBeGreaterThan(0);
   expect(gains[2].gain.value).toBe(0);
+  sound.dispose();
+});
+
+it('unmutes into the final phrase even when the flight started silent', () => {
+  const { players, gains } = audioDevice();
+  const sound = createSound();
+  sound.volume(0);
+  sound.running(true);
+  sound.flight(true);
+  sound.listen(0.03, null, 0, 200, null);
+  expect(players).toHaveLength(0);
+  sound.volume(0.5);
+  expect(players[1].currentTime).toBe(30);
+  expect(gains[1].gain.value).toBe(0);
+  expect(gains[2].gain.value).toBeGreaterThan(0);
+  sound.volume(0);
+  sound.listen(0.03, null, 0, 218, null);
+  sound.volume(0.5);
+  expect(players[1].currentTime).toBe(48);
+  players[1].paused = players[1].ended = true;
+  sound.volume(0.4);
+  expect(players[1].paused).toBe(true);
   sound.dispose();
 });

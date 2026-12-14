@@ -834,7 +834,7 @@ export function createEphemeris(
       setHudText(hud.ping, 'THE DARK IS COMING IN');
     }
     setDark(darkness(elapsed));
-    sound.listen(dt, signal.id, signal.strength, dark, logged);
+    sound.listen(dt, signal.id, signal.strength, elapsed, logged);
   };
 
   const closeLoop = (charted: ChartResult | null) => {
