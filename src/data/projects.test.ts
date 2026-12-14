@@ -29,13 +29,14 @@ function webpSize(bytes: Buffer): { width: number; height: number } {
 /** The file on disk behind an imported image URL (`/src/data/images/x.webp`). */
 const fileOf = (image: ImageFile): string => {
   const path = image.src.split('?')[0];
-  expect(path, image.src).toMatch(/^\/src\/data\/images\/[a-z0-9-]+\.webp$/);
+  expect(path, image.src).toMatch(/^\/src\/data\/images\/(?:showcase\/)?[a-z0-9-]+\.webp$/);
   return `${repoRoot}${path.slice(1)}`;
 };
 
 describe('entries', () => {
   it('are exactly the agreed list, grouped in page order', () => {
     expect(projectGroups.map((group) => [group.id, group.projects.map((p) => p.slug)])).toEqual([
+      ['featured', ['hopping-home']],
       ['hoshi-labs', ['hoshi-labs', 'star-survival', 'tactia-pocket']],
       ['prototypes', ['mossmage', 'emberwatch', 'tsukikage']],
       ['web-and-apps', ['isuzu-portfolio', 'fold-fix']],
@@ -121,6 +122,13 @@ describe('links', () => {
     expect(stores).toEqual([
       ['star-survival', 'https://play.google.com/store/apps/details?id=net.jp.hoshilabs.starsurvival'],
     ]);
+  });
+
+  it('links Hopping Home to the live web demo from any deployment', () => {
+    expect(projects.find((p) => p.slug === 'hopping-home')?.link).toEqual({
+      label: 'PLAY',
+      href: 'https://grossi.tech/arcade/hopping-home/',
+    });
   });
 
   it('send prototypes straight to a game, never to the prototypes index', () => {

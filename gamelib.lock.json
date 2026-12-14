@@ -1,0 +1,127 @@
+{
+ "files": {
+  "src/data/images/showcase/hopping-home-1280.webp": {
+   "id": "4r8bkc8yt",
+   "license": null,
+   "role": "primary",
+   "sha256": "9d1c98835550136ab0a9da09127f87f23fc4e904fa45e2724582e2cd4bd36752",
+   "size": 104778,
+   "via": "fetch"
+  },
+  "src/data/images/showcase/hopping-home-640.webp": {
+   "id": "8v2c5ds3d",
+   "license": null,
+   "role": "primary",
+   "sha256": "cd92d2a40db7382c3d8aa82181f89973e69ee9e0a3f0e8c4e67404fa0539d4ef",
+   "size": 36806,
+   "via": "push"
+  },
+  "src/data/images/showcase/hopping-home-title.webp": {
+   "id": "9kj3s2jet",
+   "license": null,
+   "role": "primary",
+   "sha256": "2386f040d92ca93f34c13043ea6513f0a3d979872f00f6135b8cbfe9a41df3f2",
+   "size": 36276,
+   "via": "push"
+  },
+  "src/data/images/showcase/hoshi-labs-1280.webp": {
+   "id": "5wu999gf4",
+   "license": null,
+   "role": "primary",
+   "sha256": "fab29e4c091825607401a7cf357f1dcdf80cbdc04dab705f5816add5b7c4a4f6",
+   "size": 38472,
+   "via": "push"
+  },
+  "src/data/images/showcase/hoshi-labs-640.webp": {
+   "id": "bs5exhw2c",
+   "license": null,
+   "role": "primary",
+   "sha256": "99efdd976915b417988ecd0701dc9fcb67a51633e35e1482c9e252b8ecc6cfda",
+   "size": 29540,
+   "via": "push"
+  },
+  "src/data/images/showcase/moonrise-sky.webp": {
+   "id": "4jbmutkky",
+   "license": null,
+   "role": "primary",
+   "sha256": "05af7d9a0a96c10e069395661fc5315b830ef54ee7e064a770e4edb401b26460",
+   "size": 118182,
+   "via": "push"
+  },
+  "src/data/images/showcase/star-survival-1280.webp": {
+   "id": "p3n728yna",
+   "license": null,
+   "role": "primary",
+   "sha256": "9f08c77668602ab225c4e7402cb9656e76dea74c8a81fea4559d15d4a364f3a9",
+   "size": 112422,
+   "via": "push"
+  },
+  "src/data/images/showcase/star-survival-640.webp": {
+   "id": "cy49fhxn7",
+   "license": null,
+   "role": "primary",
+   "sha256": "9a2774d0c75de560f1d76ab3a2c631a6cef2333842b2b15f907f6fd5dd57c845",
+   "size": 39136,
+   "via": "push"
+  },
+  "src/data/images/showcase/tactia-pocket-1280.webp": {
+   "id": "bvwfag56x",
+   "license": null,
+   "role": "primary",
+   "sha256": "8e4a176e03798770d3c2afb14c34345fe7b08ef7968e9ecdbe621a9586c82656",
+   "size": 110820,
+   "via": "push"
+  },
+  "src/data/images/showcase/tactia-pocket-640.webp": {
+   "id": "yfgsm29zw",
+   "license": null,
+   "role": "primary",
+   "sha256": "3691fb0238bacb9c6fbb91cceb2f969debb290bf16830dd69dff0c841556d784",
+   "size": 38782,
+   "via": "push"
+  },
+  "src/data/images/showcase/tsuki-beret.webp": {
+   "id": "b4yksgp8k",
+   "license": null,
+   "role": "primary",
+   "sha256": "cb7d66fa46bde7bb7b872bfed3512cccf9afa57fa822255110230213c5efdf11",
+   "size": 49566,
+   "via": "push"
+  },
+  "src/data/images/showcase/tsuki-black-cat.webp": {
+   "id": "jmb3udv3j",
+   "license": null,
+   "role": "primary",
+   "sha256": "5f5c041dceadfd974d187fdbdea599405e66ecab67125290fdb9500217aec87f",
+   "size": 51274,
+   "via": "push"
+  },
+  "src/data/images/showcase/tsuki-cat.webp": {
+   "id": "hxvkaegch",
+   "license": null,
+   "role": "primary",
+   "sha256": "c349c20e07ebcca2ec898c561d86e8499589644250d3edeecc5ee2491a34a016",
+   "size": 51214,
+   "via": "push"
+  },
+  "src/data/images/showcase/tsuki-midnight.webp": {
+   "id": "hdxshd3xx",
+   "license": null,
+   "role": "primary",
+   "sha256": "e58409d7ab387c549557139ad0cf0831116d704ad2cf71b66ca262301d93dd15",
+   "size": 49488,
+   "via": "push"
+  },
+  "src/data/images/showcase/tsuki-sakura.webp": {
+   "id": "w954qw3sg",
+   "license": null,
+   "role": "primary",
+   "sha256": "741c4254ee9bab34cb36486dfd3a55b86b9761dbf5d87801069ce041cba7aaf9",
+   "size": 49016,
+   "via": "push"
+  }
+ },
+ "game": "landing-page",
+ "server": "http://127.0.0.1:3795",
+ "version": 1
+}
