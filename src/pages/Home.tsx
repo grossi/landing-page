@@ -103,7 +103,7 @@ function Navigation() {
         <a href="/arcade">Arcade</a>
       </nav>
       <a className={styles.contact} href={socialLinks.email}>
-        Get in touch <FiArrowUpRight />
+        Contact <FiArrowUpRight />
       </a>
     </header>
   );
@@ -197,15 +197,8 @@ export default function Home() {
             <p className={styles.role}>
               Software Engineer &amp; Game Developer
             </p>
-            <p className={styles.founder}>
-              Founder of{' '}
-              <a href={studio}>
-                Hoshi Labs <FiArrowUpRight />
-              </a>{' '}
-              in Japan
-            </p>
             <a className={styles.explore} href="#work">
-              Explore my work <FiArrowDown />
+              View work <FiArrowDown />
             </a>
           </div>
           <Socials />
