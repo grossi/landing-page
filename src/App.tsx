@@ -1,12 +1,10 @@
 import React from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router';
+import Home from 'pages/Home';
 import Experience from 'pages/Experience';
 
-// Blog and the three.js pages are lazy so their chunks (markdown/syntax
-// highlighting, three.js) load only on their routes. Home is the landing
-// route but still lazy — it needs the three.js chunk either way, and its
-// Suspense fallback below is a plain black screen so the swap is invisible.
-const Home = React.lazy(() => import('pages/Home'));
+// Keep Three.js and the markdown renderer off the homepage.
+const DeepField = React.lazy(() => import('pages/DeepField'));
 const Blog = React.lazy(() => import('pages/Blog'));
 const Arcade = React.lazy(() => import('pages/Arcade'));
 const Ephemeris = React.lazy(() => import('pages/Ephemeris'));
@@ -47,14 +45,8 @@ function App() {
             <Route path="/blog" element={<Blog />} />
             <Route path="/arcade" element={<Arcade />} />
             <Route path="/ephemeris" element={<Ephemeris />} />
-            <Route
-              path="/"
-              element={
-                <React.Suspense fallback={<div style={{ height: '100vh', background: '#000' }} />}>
-                  <Home />
-                </React.Suspense>
-              }
-            />
+            <Route path="/" element={<Home />} />
+            <Route path="/deep-field" element={<DeepField />} />
             <Route path="/experience" element={<Experience />} />
           </Routes>
         </React.Suspense>

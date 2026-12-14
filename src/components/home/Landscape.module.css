@@ -1,0 +1,176 @@
+.sky {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #0c1d38;
+}
+.mountains {
+  position: absolute;
+  inset: -9px -12px;
+}
+.mountains img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 37% 24%;
+  opacity: 0;
+  transition: opacity 0.9s ease-in-out;
+}
+.mountains img[data-active='true'] {
+  opacity: 1;
+}
+.sky[data-paused='true'] img {
+  transition: none;
+}
+.sky::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      180deg,
+      #061124ad,
+      #06112466 10%,
+      transparent 24%,
+      transparent 73%,
+      #091326fa
+    ),
+    radial-gradient(
+      ellipse 43% 43% at 23% 47%,
+      #06132d99 16%,
+      #080f2e59 48%,
+      transparent 80%
+    );
+}
+.sky canvas {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+}
+.sky[data-paused='false'] canvas {
+  cursor: crosshair;
+}
+.controls {
+  position: absolute;
+  inset: auto var(--edge) var(--edge-y);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: end;
+}
+.controls button {
+  pointer-events: auto;
+}
+.release {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 14px;
+  font-weight: 500;
+  height: 44px;
+  white-space: nowrap;
+}
+.release svg {
+  color: var(--gold);
+  margin-right: 4px;
+}
+.gallery {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.gallery span {
+  font-family: var(--serif);
+  font-size: 20px;
+  font-style: italic;
+  margin: 0.2em 12px 0 0;
+}
+.gallery button {
+  justify-content: center;
+  font-size: 19px;
+  width: 44px;
+  height: 44px;
+  border: 1px solid #fff6e483;
+  border-radius: 50%;
+}
+.gallery button:hover {
+  background-color: #ffffff16;
+}
+.gallery .motion {
+  border: none;
+  font-size: 14px;
+  margin-right: -12px;
+}
+@media (min-aspect-ratio: 17/9) {
+  .mountains img {
+    object-position: 50% 15%;
+  }
+}
+@media (max-aspect-ratio: 6/5) {
+  .mountains img {
+    object-position: 46% 50%;
+  }
+  .sky::after {
+    background:
+      linear-gradient(90deg, #09132699, #09132666 45%, transparent 78%),
+      linear-gradient(to top, var(--ink), transparent 21%);
+  }
+}
+@media (max-width: 940px) {
+  .gallery span {
+    position: absolute;
+    overflow: hidden;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+  }
+}
+@media (max-width: 760px) {
+  .mountains {
+    top: max(31%, clamp(230px, 110px + 32vw, 300px));
+    mask-image: linear-gradient(to bottom, transparent, black 19%);
+  }
+  .mountains img {
+    object-position: 73% top;
+  }
+  .sky {
+    background:
+      radial-gradient(ellipse at 80% 55%, #704478, transparent 56%), #0b203e;
+  }
+  .sky::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 50%;
+    background: url('../../assets/home/citadel.webp') left top / 220% auto;
+    mask-image: linear-gradient(#0009, #0005 65%, transparent);
+  }
+  .sky::after {
+    background: linear-gradient(to top, var(--ink), transparent 23%);
+  }
+  .controls {
+    justify-content: space-between;
+  }
+  .sky canvas {
+    mask-image: linear-gradient(#0003 31%, black 51%);
+  }
+  .release {
+    position: static;
+    transform: none;
+    font-size: 13px;
+  }
+  .gallery {
+    margin-left: auto;
+    gap: 6px;
+  }
+  .gallery button {
+    width: 40px;
+    height: 40px;
+  }
+}
+@media (max-width: 340px) {
+  .release svg {
+    display: none;
+  }
+}

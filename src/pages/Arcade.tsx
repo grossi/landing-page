@@ -30,6 +30,15 @@ const demos: Demo[] = [
     featured: true,
   },
   {
+    slug: 'deep-field',
+    title: 'DEEP FIELD',
+    tagline: 'deep space flight',
+    description: 'Fly an endless corridor of wireframe planets, asteroids and derelicts.',
+    controls: 'mouse steers · hold = boost',
+    kind: 'simulation',
+    route: '/deep-field',
+  },
+  {
     slug: 'meridian',
     title: 'MERIDIAN',
     tagline: 'endless landscape glider',

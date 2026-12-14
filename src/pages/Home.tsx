@@ -1,142 +1,219 @@
-import { useEffect, useRef, useState } from 'react';
-import { Box, Flex, Text } from '@chakra-ui/react';
-import Header from 'components/layout/Header';
-import { createDeepField } from 'components/deepfield/createDeepField';
-import type { DeepFieldHandle, DeepFieldMode } from 'components/deepfield/createDeepField';
-import { monoFont } from 'config/site';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { useNavigationType } from 'react-router';
+import {
+  FiArrowDown,
+  FiArrowUpRight,
+  FiArrowUp,
+  FiMail,
+  FiMenu,
+  FiX,
+} from 'react-icons/fi';
+import { FaGithub, FaLinkedin, FaXTwitter } from 'react-icons/fa6';
+import { PiPlanetLight, PiGameControllerLight } from 'react-icons/pi';
+import { socialLinks } from 'config/site';
+import hopping from 'assets/home/hopping-home.webp';
+import survival from 'assets/home/star-survival.webp';
+import tactia from 'assets/home/tactia-pocket.webp';
+import Landscape from 'components/home/Landscape';
+import '@fontsource-variable/dm-sans';
+import '@fontsource-variable/newsreader/standard.css';
+import '@fontsource-variable/newsreader/standard-italic.css';
+import styles from './Home.module.css';
 
-const mono = {
-  fontFamily: monoFont,
-  color: 'white',
-} as const;
+const studio = 'https://hoshilabs.jp.net/en/';
+const games = [
+  {
+    title: 'Hopping Home',
+    description: 'A rabbit, a mallet and a climb to the moon.',
+    image: hopping,
+    href: 'https://grossi.tech/arcade/hopping-home/',
+    action: 'Play in browser',
+  },
+  {
+    title: 'Star Survival',
+    description: 'Dodge the swarm while your spells fly.',
+    image: survival,
+    href: 'https://play.google.com/store/apps/details?id=net.jp.hoshilabs.starsurvival',
+    action: 'Get on Google Play',
+  },
+  {
+    title: 'Tactia Pocket',
+    description: 'Lead a party in turn-based dungeon battles.',
+    image: tactia,
+    href: 'https://hoshilabs.jp.net/en/games/tactia-pocket/',
+    action: 'View game',
+  },
+];
 
-// The main page: the shared header on top and the DEEP FIELD wireframe
-// drift filling the rest of the viewport, with the hero layered on top.
-// Overlay content ignores the pointer so the field receives every steer
-// and click; only the PLAY button opts back in.
-const Home = () => {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const handleRef = useRef<DeepFieldHandle | null>(null);
-  const [mode, setMode] = useState<DeepFieldMode>('title');
+function Brand() {
+  return (
+    <a className={styles.brand} href="#home">
+      <svg
+        aria-hidden="true"
+        width="48"
+        height="48"
+        viewBox="0 0 48 48"
+        fill="currentColor"
+      >
+        <path d="M33 5a19.8 19.8 0 1 0 9.4 25.2A20.8 20.8 0 1 1 33 5Z" />
+        <path d="M26 7c1.7 11.6 3.6 13.7 14 15.5C29.6 24 27.7 26.8 26 38c-1.6-11.2-4-14-14-15.5C22 20.7 24.4 18.6 26 7Z" />
+        <path d="m16 12 1.1 3.1 3.2 1-3.2 1-1.1 3.1-1-3.1-3.1-1 3.1-1zM39 5l1.2 4.7L45 11l-4.8 1.2L39 17l-1.2-4.8L33 11l4.8-1.3Z" />
+      </svg>
+      grossi.tech
+    </a>
+  );
+}
 
-  useEffect(() => {
-    if (!containerRef.current) return;
-    const handle = createDeepField(containerRef.current, { onMode: setMode });
-    handleRef.current = handle;
-    return () => {
-      handleRef.current = null;
-      handle.dispose();
-    };
-  }, []);
+function Navigation() {
+  const [open, setOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  return (
+    <header
+      className={styles.header}
+      onKeyDown={(event) => {
+        if (open && event.key === 'Escape') {
+          setOpen(false);
+          toggle.current?.focus();
+        }
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+    >
+      <Brand />
+      <button
+        className={styles.menuToggle}
+        ref={toggle}
+        aria-label={open ? 'Close navigation' : 'Open navigation'}
+        aria-controls="navigation"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        {open ? <FiX /> : <FiMenu />}
+      </button>
+      <nav
+        id="navigation"
+        aria-label="Main"
+        data-open={open}
+        onClick={() => setOpen(false)}
+      >
+        <a href="#work">Work</a>
+        <a href="/experience">Experience</a>
+        <a href="/blog">Blog</a>
+        <a href="/arcade">Arcade</a>
+      </nav>
+      <a className={styles.contact} href={socialLinks.email}>
+        Contact <FiArrowUpRight />
+      </a>
+    </header>
+  );
+}
 
-  const heroVisible = mode === 'title' || mode === 'disengage';
-  const playVisible = mode === 'title';
+function Socials() {
+  return (
+    <div className={styles.socials}>
+      <a href={socialLinks.github} aria-label="GitHub">
+        <FaGithub />
+      </a>
+      <a href={socialLinks.linkedin} aria-label="LinkedIn">
+        <FaLinkedin />
+      </a>
+      <a href={socialLinks.twitter} aria-label="X (Twitter)">
+        <FaXTwitter />
+      </a>
+      <a href={socialLinks.email} aria-label="Email Gabriel">
+        <FiMail />
+      </a>
+    </div>
+  );
+}
+
+function Work() {
+  return (
+    <section id="work" className={styles.work} aria-labelledby="work-title">
+      <div className={styles.sectionTitle}>
+        <h2 id="work-title">
+          Selected <em>work</em>
+        </h2>
+        <a href={studio}>
+          Hoshi Labs <FiArrowUpRight />
+        </a>
+      </div>
+      <div className={styles.games}>
+        {games.map(({ title, image, href, description, action }) => (
+          <a href={href} key={title}>
+            <div className={styles.cover}>
+              <img src={image} alt="" loading="lazy" />
+            </div>
+            <h3>{title}</h3>
+            <p>{description}</p>
+            <span>
+              {action} <FiArrowUpRight />
+            </span>
+          </a>
+        ))}
+      </div>
+      <div className={styles.worlds}>
+        <a href="/ephemeris">
+          <PiPlanetLight aria-hidden="true" />
+          <h3>
+            Ephemeris <FiArrowUpRight />
+          </h3>
+          <p>Pilot a ship through a new solar system every visit.</p>
+        </a>
+        <a href="/arcade">
+          <PiGameControllerLight aria-hidden="true" />
+          <h3>
+            Arcade <FiArrowUpRight />
+          </h3>
+          <p>Explore interactive 3D worlds and browser games.</p>
+        </a>
+      </div>
+    </section>
+  );
+}
+
+export default function Home() {
+  // The sticky site header can link here from far down a post or timeline.
+  // Leave native scroll restoration alone on reload and back/forward.
+  const navigation = useNavigationType();
+  useLayoutEffect(() => {
+    if (navigation === 'PUSH') window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [navigation]);
 
   return (
-    <Flex direction="column" height="100vh" overflow="hidden" bg="black">
-      <Header />
-
-      <Box position="relative" flex="1" overflow="hidden">
-        <Box ref={containerRef} position="absolute" inset={0} />
-
-        <Flex
-          position="absolute"
-          inset={0}
-          direction="column"
-          justify="center"
-          pointerEvents="none"
-          userSelect="none"
-          px="34px"
-          opacity={heroVisible ? 1 : 0}
-          transition="opacity 600ms ease"
-        >
-          <Box maxW="1280px" mx="auto" w="100%">
-            <Flex direction="column" maxW="720px">
-              <Text
-                as="h1"
-                {...mono}
-                fontSize="clamp(34px, 7vw, 72px)"
-                fontWeight="bold"
-                letterSpacing=".14em"
-                lineHeight="1.05"
-                textShadow="0 0 24px rgba(0,0,0,.9)"
-              >
-                GABRIEL
-                <br />
-                ROSSI
-              </Text>
-              <Text {...mono} mt="14px" fontSize="13px" letterSpacing=".34em" opacity={0.6}>
-                SOFTWARE ENGINEER
-              </Text>
-            </Flex>
-          </Box>
-        </Flex>
-
-        <Flex
-          position="absolute"
-          bottom="9vh"
-          left={0}
-          right={0}
-          justify="center"
-          pointerEvents="none"
-          opacity={playVisible ? 1 : 0}
-          transition="opacity 600ms ease"
-        >
-          <Box
-            as="button"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              handleRef.current?.play();
-            }}
-            pointerEvents={playVisible ? 'auto' : 'none'}
-            tabIndex={playVisible ? 0 : -1}
-            aria-hidden={!playVisible}
-            {...mono}
-            fontSize="15px"
-            fontWeight="bold"
-            letterSpacing="0.3em"
-            px="40px"
-            py="14px"
-            bg="rgba(0,0,0,.55)"
-            borderWidth="1px"
-            borderColor="#3f3f46"
-            borderRadius={0}
-            cursor="pointer"
-            transition="border-color 0.15s ease, transform 0.15s ease"
-            _hover={{ borderColor: 'white', transform: 'translateY(-2px)' }}
-          >
-            ▶ PLAY
-          </Box>
-        </Flex>
-
-        <Box
-          as="button"
-          onClick={(e) => {
-            e.currentTarget.blur();
-            handleRef.current?.exit();
-          }}
-          aria-label="Exit to title"
-          position="absolute"
-          bottom="16px"
-          right="22px"
-          fontFamily={monoFont}
-          fontSize="12px"
-          letterSpacing="0.25em"
-          color="#71717a"
-          bg="transparent"
-          pointerEvents={mode === 'play' ? 'auto' : 'none'}
-          tabIndex={mode === 'play' ? 0 : -1}
-          aria-hidden={mode !== 'play'}
-          cursor="pointer"
-          userSelect="none"
-          opacity={mode === 'play' ? 1 : 0}
-          transition="opacity 600ms ease"
-        >
-          EXIT — ESC
-        </Box>
-      </Box>
-    </Flex>
+    <div className={styles.home} id="home">
+      <Navigation />
+      <main>
+        <section className={styles.hero} aria-labelledby="name">
+          <Landscape />
+          <div className={styles.intro}>
+            <div className={styles.ornament} aria-hidden="true">
+              ✦
+            </div>
+            <h1 id="name">
+              Gabriel <em>Rossi</em>
+            </h1>
+            <p className={styles.role}>
+              Software Engineer &amp; Game Developer
+            </p>
+            <a className={styles.explore} href="#work">
+              View work <FiArrowDown />
+            </a>
+          </div>
+          <Socials />
+        </section>
+        <Work />
+      </main>
+      <footer className={styles.footer}>
+        <a href={socialLinks.email}>
+          Get in touch <FiMail />
+        </a>
+        <Socials />
+        <a href="#home">
+          Back to top <FiArrowUp />
+        </a>
+      </footer>
+    </div>
   );
-};
-
-export default Home;
+}
