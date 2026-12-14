@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { lazy, useEffect } from 'react';
 import { Link, useLocation } from 'react-router';
 import { FaGithub } from 'react-icons/fa';
 import { LuArrowUp } from 'react-icons/lu';
@@ -8,6 +8,8 @@ import ProjectGallery from 'components/projects/ProjectGallery';
 import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/space-grotesk';
 import styles from 'components/projects/Projects.module.css';
+
+const ProjectMocks = lazy(() => import('components/projects/mocks/ProjectMocks'));
 
 /** The element a URL fragment names, as written or percent-decoded. */
 function fragmentTarget(hash: string): HTMLElement | null {
@@ -23,13 +25,18 @@ function fragmentTarget(hash: string): HTMLElement | null {
 }
 
 const Projects = () => {
-  const { hash, key, pathname } = useLocation();
+  const { hash, key, pathname, search } = useLocation();
+  const mock = new URLSearchParams(search).get('mock');
 
   // The page is a lazy chunk, so the browser's own jump to /projects#arcade
   // happens before the section exists: do it once the page has rendered.
   useEffect(() => {
     fragmentTarget(hash)?.scrollIntoView();
   }, [hash, key]);
+
+  if (mock && ['print', 'cinema', 'studio', 'atlas', 'cartridge'].includes(mock)) {
+    return <ProjectMocks key={key} mock={mock} />;
+  }
 
   return (
     <div id="top" className={styles.page}>

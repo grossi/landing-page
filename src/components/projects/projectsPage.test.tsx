@@ -218,3 +218,46 @@ describe('the projects page', () => {
     }
   });
 });
+
+describe('project mockups', () => {
+  it.each(['print', 'studio'])('links to every project from %s', async (mock) => {
+    const page = await openApp('/projects?mock=' + mock);
+    const links = [...page.querySelectorAll('main a')].map((a) => a.getAttribute('href'));
+    for (const project of projects) expect(links).toContain(project.link.href);
+  });
+
+  it('filters the scrapbook without losing the original order', async () => {
+    const page = await openApp('/projects?mock=studio');
+    const button = [...page.querySelectorAll('button')].find((el) => el.textContent === 'Sites & apps')!;
+    act(() => button.click());
+    const apps = projects.filter(({ kind }) => kind === 'site' || kind === 'app');
+    expect([...page.querySelectorAll('article h2')].map((title) => title.textContent)).toEqual(
+      apps.map((project) => project.name),
+    );
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it.each(['cinema', 'atlas', 'cartridge'])('cycles the whole collection in %s', async (mock) => {
+    const page = await openApp('/arcade?mock=' + mock);
+    const next = page.querySelector<HTMLButtonElement>('button[aria-label="Next project"]')!;
+    const active = () => page.querySelector('article a')?.getAttribute('href');
+    for (const project of projects) {
+      expect(active(), project.slug).toBe(project.link.href);
+      act(() => next.click());
+    }
+    expect(active()).toBe(projects[0].link.href);
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    });
+    expect(active()).toBe(projects.at(-1)?.link.href);
+  });
+
+  it('opens a linked group in the atlas and allows picking another planet', async () => {
+    const page = await openApp('/projects?mock=atlas#arcade');
+    expect(page.querySelector('h1')?.textContent).toBe('MERIDIAN');
+    const target = page.querySelector<HTMLButtonElement>('button[aria-label="Hoshi Labs"]')!;
+    act(() => target.click());
+    expect(page.querySelector('h1')?.textContent).toBe('Hoshi Labs');
+    expect(target.getAttribute('aria-pressed')).toBe('true');
+  });
+});

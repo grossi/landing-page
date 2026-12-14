@@ -1,0 +1,135 @@
+.mock {
+  --mono: 'IBM Plex Mono', monospace;
+  --serif: 'Fraunces Variable', Georgia, serif;
+  --space: 'Space Grotesk Variable', sans-serif;
+  --fat: 'Archivo Black', sans-serif;
+  font:
+    500 16px/1.4 'DM Sans Variable',
+    sans-serif;
+  min-height: 100svh;
+  overflow: clip;
+  position: relative;
+  isolation: isolate;
+  & button,
+  & a {
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  & :focus-visible {
+    outline: 3px solid currentColor;
+    outline-offset: 4px;
+  }
+  & svg {
+    flex-shrink: 0;
+  }
+}
+.mock-nav,
+.mock-brand,
+.mock-nav nav,
+.mock-gh,
+.mock-arrows,
+.mock-arrows button {
+  display: flex;
+  align-items: center;
+}
+.mock-nav {
+  width: var(--width, 90%);
+  margin: 0 auto;
+  height: 84px;
+  gap: 34px;
+  position: relative;
+  z-index: 2;
+  & nav {
+    margin-left: auto;
+    gap: clamp(20px, 3vw, 48px);
+    font-size: 15px;
+  }
+  & nav a {
+    padding: 12px 0;
+  }
+  & nav :is(a[aria-current], a:hover) {
+    text-decoration: underline;
+    text-underline-offset: 0.4em;
+  }
+}
+.mock-brand {
+  font: bold 21px var(--space);
+  letter-spacing: -0.055em;
+  gap: 10px;
+}
+.mock-gh {
+  font-size: 21px;
+}
+.mock-arrows {
+  gap: 10px;
+}
+.mock-arrows button {
+  width: 48px;
+  height: 48px;
+  justify-content: center;
+  border: 1px solid;
+  border-radius: 50%;
+  font-size: 22px;
+}
+.mock-fold {
+  height: 100%;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4%;
+  font: 700 clamp(18px, 3vw, 54px) var(--space);
+  letter-spacing: -0.06em;
+  color: white;
+  background: radial-gradient(ellipse at 40% 130%, #ffc67b 9%, #db716f 30%, #9156ac 50%, #1f2763 90%);
+}
+@media (max-width: 720px) {
+  .mock-nav {
+    height: 64px;
+    gap: 12px;
+    & nav {
+      gap: 16px;
+      font-size: 13px;
+    }
+    .mock-gh {
+      display: none;
+    }
+  }
+  .mock-brand {
+    font-size: 16px;
+    gap: 5px;
+  }
+  .mock-arrows button {
+    width: 43px;
+    height: 43px;
+  }
+}
+@media (max-width: 430px) {
+  .mock-nav nav {
+    gap: 12px;
+    font-size: 12px;
+  }
+  .mock-brand span {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mock * {
+    transition: none !important;
+    scroll-behavior: auto !important;
+    animation: none !important;
+  }
+}
+html:has(.mock) {
+  scrollbar-gutter: auto;
+}
+html:has(.mock-studio) {
+  background: #fcf9ec;
+}
+html:has(.mock-print) {
+  background: #f7f3e9;
+}
+html:has(.mock-cartridge) {
+  background: #ffca35;
+}

@@ -1,0 +1,369 @@
+.mock-cinema {
+  --acid: #d8ff51;
+  --width: 89%;
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  background: #080909;
+  .mock-nav {
+    height: 96px;
+  }
+  .mock-brand {
+    font: italic 26px var(--fat);
+    letter-spacing: -0.075em;
+  }
+  .mock-brand i {
+    display: block;
+    height: 25px;
+    width: 34px;
+    transform: skew(-24deg);
+    background: repeating-linear-gradient(90deg, var(--acid) 0 7px, transparent 7px 12px);
+  }
+  .mock-nav nav [aria-current],
+  .mock-nav nav a:hover {
+    color: var(--acid);
+    text-decoration: none;
+  }
+  .cinematic,
+  .cinematic:after {
+    position: absolute;
+    inset: 0;
+  }
+  .cinematic {
+    z-index: -1;
+    overflow: hidden;
+    bottom: 10%;
+    animation: screen-in 0.55s both;
+  }
+  .cinematic img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 60% 39%;
+  }
+  .cinematic:after {
+    content: '';
+    background:
+      linear-gradient(0deg, #080909 0%, #080909dd 8%, transparent 44%, #08090930 84%, #0809099c 100%),
+      linear-gradient(90deg, #080813b8 0%, #08081350 41%, transparent 75%);
+  }
+  .backdrop {
+    position: absolute;
+    inset: 0;
+    filter: blur(42px);
+    opacity: 0.45;
+  }
+  .cinematic:has(.backdrop):after {
+    background: linear-gradient(to bottom, #08090940, transparent 30%, transparent 69%, #080909 100%);
+  }
+  .cinematic .backdrop + * {
+    position: absolute;
+    inset: 16% 5.5% auto auto;
+    width: 47%;
+    height: 59%;
+    object-fit: contain;
+    border-radius: 8px;
+  }
+  .cinematic:has(.backdrop) ~ main h1 {
+    font-size: 6.4vw;
+  }
+  .cinematic:has(.backdrop) ~ main p {
+    max-width: min(35ch, 38vw);
+  }
+  main {
+    width: 100%;
+    padding: 0 5.5% clamp(24px, 4vh, 54px);
+    margin: auto;
+    flex: auto;
+    display: flex;
+    flex-direction: column;
+    justify-content: end;
+  }
+  article {
+    margin: auto 0 0;
+    animation: screen-in 0.32s both;
+    padding-block: clamp(48px, 11vh, 160px) clamp(48px, 9vh, 120px);
+  }
+  .credit {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    font: 500 13px var(--mono);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    text-shadow: 0 1px 3px #0007;
+  }
+  .credit span {
+    opacity: 0.56;
+  }
+  .credit i {
+    width: 32px;
+    height: 2px;
+    background: var(--acid);
+  }
+  h1 {
+    font:
+      400 clamp(65px, 8.9vw, 156px)/1.12 'Anton',
+      sans-serif;
+    text-transform: uppercase;
+    letter-spacing: -0.027em;
+    margin: 24px 0 13px -0.018em;
+    text-shadow: 0 3px 10px #0001;
+  }
+  p {
+    color: #f4f2ef;
+    font-size: clamp(16px, 1.38vw, 22px);
+    text-shadow: 0 1px 4px #0007;
+    max-width: 40ch;
+    text-wrap: balance;
+  }
+  .cinema-links,
+  .cinema-links > *,
+  .film-label {
+    display: flex;
+    align-items: center;
+  }
+  .cinema-links {
+    gap: 22px;
+    margin-top: 32px;
+  }
+  .cinema-links > * {
+    height: 54px;
+    gap: 10px;
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .cinema-links a {
+    background: var(--acid);
+    color: #0a0c0a;
+    padding: 0 28px;
+    border-radius: 5px;
+  }
+  .cinema-links a:hover {
+    background: white;
+  }
+  .cinema-links button:hover {
+    color: var(--acid);
+  }
+  .cinema-links button svg {
+    font-size: 25px;
+  }
+  .film-label {
+    margin-bottom: 17px;
+    gap: 22px;
+  }
+  .film-label h2 {
+    font: bold 26px var(--space);
+    letter-spacing: -0.05em;
+  }
+  .film-label span {
+    font: 13px var(--mono);
+    letter-spacing: 0.07em;
+    color: #efefef;
+  }
+  .film-label i {
+    color: #888;
+    padding-inline: 4px;
+  }
+  hr {
+    flex: 1;
+    border-color: #ffffff38;
+  }
+  .mock-arrows button {
+    width: 42px;
+    height: 42px;
+    font-size: 18px;
+    border-color: #fff6;
+  }
+  .mock-arrows button:hover {
+    background: #fff;
+    color: black;
+  }
+  .film-strip {
+    position: relative;
+    display: flex;
+    gap: 14px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 5px 5.5vw;
+    margin: 0 -5.5vw;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 5.5vw;
+  }
+  .film-strip .mock-fold {
+    font-size: 17px;
+  }
+  .film-strip button {
+    position: relative;
+    flex: 0 0 clamp(160px, 15.2vw, 312px);
+    aspect-ratio: 1.69;
+    overflow: hidden;
+    border-radius: 6px;
+    scroll-snap-align: center;
+    opacity: 0.72;
+  }
+  .film-strip img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .film-strip button:after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(0deg, #030308eb, transparent 65%);
+    border: 1px solid #ffffff2b;
+    border-radius: inherit;
+  }
+  .film-strip button:is(:hover, :focus-visible, [aria-pressed='true']) {
+    opacity: 1;
+  }
+  .film-strip button[aria-pressed='true'] {
+    outline: 2px solid var(--acid);
+    outline-offset: 3px;
+  }
+  .film-strip span,
+  .film-strip strong {
+    position: absolute;
+    z-index: 1;
+    left: 13px;
+  }
+  .film-strip span {
+    top: 11px;
+    font: 11px var(--mono);
+    text-shadow: 0 1px 2px black;
+  }
+  .film-strip strong {
+    bottom: 10px;
+    font-size: 15px;
+  }
+  dialog {
+    position: fixed;
+    background: black;
+    margin: auto;
+    width: min(95vw, 130vh, 1260px);
+    color: white;
+  }
+  dialog::backdrop {
+    background: #070609ec;
+  }
+  dialog button {
+    position: fixed;
+    right: 2vw;
+    top: 2vh;
+    z-index: 5;
+    padding: 13px;
+    background: #222;
+    border-radius: 50%;
+    font-size: 24px;
+  }
+  video {
+    display: block;
+    width: 100%;
+  }
+  @media (max-width: 800px) {
+    .mock-nav {
+      height: 66px;
+    }
+    .mock-brand {
+      font-size: 19px;
+    }
+    .mock-brand i {
+      height: 20px;
+      width: 27px;
+      background-size: auto;
+      background: repeating-linear-gradient(90deg, var(--acid) 0 6px, transparent 6px 10px);
+    }
+    .cinematic {
+      bottom: 27%;
+    }
+    .cinematic img {
+      object-position: 72% center;
+    }
+    .cinematic:after {
+      background: linear-gradient(
+        to bottom,
+        #0008,
+        transparent 22%,
+        transparent 46%,
+        #080909cc 80%,
+        #080909 100%
+      );
+    }
+    .cinematic .backdrop + * {
+      width: 89%;
+      height: 46%;
+      inset: 14% 5.5% auto;
+    }
+    .cinematic:has(.backdrop) ~ main h1 {
+      font-size: 13vw;
+    }
+    .cinematic:has(.backdrop) ~ main p {
+      max-width: 40ch;
+    }
+    .credit {
+      font-size: 10px;
+      gap: 10px;
+    }
+    article {
+      padding-block: clamp(190px, 32svh, 360px) 32px;
+    }
+    h1 {
+      font-size: 13vw;
+      line-height: 1.15;
+      margin: 14px 0 8px;
+    }
+    .cinema-links {
+      gap: 16px;
+      margin-top: 21px;
+    }
+    .cinema-links > * {
+      font-size: 14px;
+      gap: 7px;
+      height: 46px;
+    }
+    .cinema-links a {
+      padding: 0 17px;
+    }
+    .cinema-links button svg {
+      font-size: 21px;
+    }
+    .film-label {
+      gap: 12px;
+      margin-bottom: 9px;
+    }
+    .film-label h2 {
+      font-size: 20px;
+    }
+    .film-label span {
+      font-size: 11px;
+    }
+    .film-strip button {
+      flex-basis: 150px;
+    }
+    .film-strip strong {
+      font-size: 13px;
+    }
+    .film-strip {
+      gap: 12px;
+    }
+  }
+  @media (max-width: 360px) {
+    .cinema-links {
+      gap: 11px;
+    }
+    .cinema-links > * {
+      font-size: 12px;
+    }
+  }
+}
+@keyframes screen-in {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
