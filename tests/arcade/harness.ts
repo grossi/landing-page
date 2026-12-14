@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import vm from 'node:vm';
 import * as THREE from '../../public/arcade/vendor/three.module.min.js';
 import { createShipBody } from '../../public/arcade/shared/ship.js';
@@ -28,6 +29,7 @@ export function mountGame(name: string) {
     createShipBody,
     THREE: { ...THREE, WebGLRenderer: class {
       domElement = {};
+      dispose() {}
       setPixelRatio() {} setSize() {} render() {}
     } },
     URLSearchParams, location: { search: '' },
@@ -41,11 +43,19 @@ export function mountGame(name: string) {
   };
   host.window = host;
   const context = vm.createContext(host);
-  const html = readFileSync(new URL(`../../public/arcade/${name}/index.html`, import.meta.url), 'utf8');
+  const page = new URL(`../../public/arcade/${name}/index.html`, import.meta.url);
+  const html = readFileSync(page, 'utf8');
+  const load = createRequire(page);
   const code = html.match(/<script type="module">([\s\S]*?)<\/script>/)![1]
     .replace("import * as THREE from 'three';", '')
     .replace("import { createShipBody } from '../shared/ship.js';", '')
     .replace(/import \{.*\} from '\.\.\/shared\/runtime.js';/, '')
+    // Standalone games can split pure ES modules out beside their HTML.
+    .replace(/^import \{ (.+) \} from '(\.\/[\w-]+\.js)';$/gm, (_, names, path) => {
+      const exports = load(path);
+      for (const key of names.split(', ')) host[key] = exports[key];
+      return '';
+    })
     // Retain handles for inspection/cleanup only in the fixture.
     .replace(/^startLoop\(tick\);/m, 'const loop = startLoop(tick);')
     .replace(/^createInput\(/m, 'const input = createInput(');
