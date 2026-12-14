@@ -1,11 +1,17 @@
 export const rings = 24;
 export const radius = 2.18;
+export const routes = [
+  { name: 'Sunset Bay', goal: 90, speed: 18, window: 0.64 },
+  { name: 'Rosewater', goal: 135, speed: 21, window: 0.56 },
+  { name: 'Northern Lights', goal: 180, speed: 23, window: 0.49 },
+];
+export const rushAt = 3;
 const extent = { x: 6.5, y: 3.7 };
 const clamp = (x, limit) => Math.max(-limit, Math.min(limit, x));
 
 // Broad turns in the first stretch, then steeper climbs and quicker reversals.
 // Mirror the course and vary the altitude of each stretch between flights.
-function course() {
+function course(route) {
   const gates = [];
   const turns = [
     [
@@ -45,7 +51,17 @@ function course() {
   let distance = 36;
   for (const phrase of turns) {
     const height = (Math.random() < 0.5 ? -1 : 1) * (0.88 + 0.2 * Math.random());
-    for (const [x, y] of phrase) {
+    for (let [x, y] of phrase) {
+      const i = gates.length;
+      // Rosewater climbs and dives along a slalom. The night flight traces
+      // alternating figure eights, with a tighter turn on the return leg.
+      if (route === 1) {
+        x = 0.83 * Math.sin(i * 1.16);
+        y = 0.79 * Math.sin(i * 0.78);
+      } else if (route === 2) {
+        x = 0.8 * Math.sin(i * 0.85);
+        y = 0.82 * Math.sin(i * 1.7);
+      }
       const homeX = x * extent.x * side,
         homeY = y * extent.y * height;
       gates.push({
@@ -55,7 +71,8 @@ function course() {
         homeY,
         distance,
         phase: Math.random() * Math.PI * 2,
-        drift: Math.max(0, (gates.length - 5) / 18),
+        drift: i === 0 ? 0 : clamp(Math.max(0, (i - 5) / 18) + route * 0.22, 1),
+        dash: null,
       });
       distance += 42;
     }
@@ -71,8 +88,9 @@ function drift(gate, distance) {
   gate.y = clamp(gate.homeY * (1 - gate.drift * 0.2) + gate.drift * 0.87 * Math.cos(angle), extent.y);
 }
 
-export function newFlight() {
+export function newFlight(route = 0) {
   return {
+    route,
     x: 0,
     y: 0,
     vx: 0,
@@ -80,12 +98,37 @@ export function newFlight() {
     bank: 0,
     pitch: 0,
     distance: 0,
-    gates: course(),
+    gates: course(route),
     next: 0,
     birds: 1,
     hits: 0,
     perfect: 0,
+    streak: 0,
+    longest: 0,
+    surge: 0,
   };
+}
+
+function speed(f) {
+  return (routes[f.route].speed + (16 * f.next) / rings) * (f.streak >= rushAt ? 1.1 : 1);
+}
+
+// The simulation and the ring shader share a single timing window. Each
+// release spends the attempt for this ring, even if the player goes early.
+export function dashWindow(f) {
+  const gate = f.gates[f.next];
+  if (!gate || gate.dash) return null;
+  if (f.next && f.distance - f.gates[f.next - 1].distance < 9) return null;
+  return gate.distance - f.distance <= speed(f) * routes[f.route].window ? 'blue' : 'early';
+}
+
+export function dash(f) {
+  const timing = dashWindow(f);
+  if (timing) {
+    f.gates[f.next].dash = timing;
+    f.surge = 1;
+  }
+  return timing;
 }
 
 export function fly(flight, input, dt, onCross) {
@@ -118,16 +161,20 @@ export function fly(flight, input, dt, onCross) {
 
     const gate = f.gates[f.next];
     const remaining = gate && gate.distance - f.distance;
-    const speed = 18 + (16 * f.next) / rings;
-    f.distance += speed * h;
+    const stride = speed(f) * h * (1 + 2.3 * f.surge ** 2);
+    f.surge = Math.max(0, f.surge - h / 0.42);
+    f.distance += stride;
     if (!gate || f.distance < gate.distance) continue;
     drift(gate, f.distance);
-    const t = remaining / (speed * h);
+    const t = remaining / stride;
     const miss = Math.hypot(beforeX + (f.x - beforeX) * t - gate.x, beforeY + (f.y - beforeY) * t - gate.y);
-    const earned = miss < radius * 0.46 ? 5 : miss <= radius ? 3 : 0;
+    const base = miss < radius * 0.46 ? 5 : miss <= radius ? 3 : 0;
+    f.streak = base && gate.dash === 'blue' ? f.streak + 1 : 0;
+    f.longest = Math.max(f.longest, f.streak);
+    const earned = f.streak >= rushAt ? base * 2 : f.streak ? base + 2 : base;
     f.birds += earned;
     if (earned) f.hits++;
-    if (earned === 5) f.perfect++;
+    if (base === 5) f.perfect++;
     f.next++;
     onCross(gate, earned);
   }
@@ -138,7 +185,7 @@ const steeringKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW',
 
 // Touch uses relative motion, so a thumb can start anywhere without covering
 // the swallow. On desktop the bird follows the mouse in the flight plane.
-export function controls(window, flight, view, isPlaying, launch) {
+export function controls(window, flight, view, isPlaying, launch, onDash) {
   const keys = {};
   const pointer = { x: 0, y: 0 };
   const input = {
@@ -163,6 +210,7 @@ export function controls(window, flight, view, isPlaying, launch) {
     if (!isPlaying() && e.type === 'keydown' && !e.repeat) launch();
     keys[e.code] = e.type === 'keydown';
     if (!e.repeat && keys[e.code]) {
+      input.touch = false;
       input.pointerActive = false;
       drag = null;
     }
@@ -171,8 +219,11 @@ export function controls(window, flight, view, isPlaying, launch) {
     if (e.isPrimary === false || e.button > 0 || e.target !== view.canvas) return;
     if (!isPlaying()) launch();
     input.pointerDown = true;
-    if (e.pointerType === 'mouse') move(e);
-    else {
+    input.touch = e.pointerType !== 'mouse';
+    if (e.pointerType === 'mouse') {
+      // Clicking times a dash. Keep the last aim if keys were steering.
+      if (input.pointerActive) move(e);
+    } else {
       drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
       pointer.x = flight.x;
       pointer.y = flight.y;
@@ -189,6 +240,7 @@ export function controls(window, flight, view, isPlaying, launch) {
       drag.x = e.clientX;
       drag.y = e.clientY;
     } else if (e.pointerType === 'mouse' && !drag && e.target === view.canvas) {
+      input.touch = false;
       pointer.x = clamp((e.clientX - window.innerWidth / 2) / view.pixelsX, extent.x);
       pointer.y = clamp((view.center - e.clientY) / view.pixelsY, extent.y);
     } else return;
@@ -196,8 +248,10 @@ export function controls(window, flight, view, isPlaying, launch) {
   }
   function up(e) {
     if (drag && drag.id !== e.pointerId) return;
+    const fire = input.pointerDown && e.type === 'pointerup' && isPlaying();
     drag = null;
     input.pointerDown = false;
+    if (fire) onDash?.();
   }
   const events = {
     keydown: keyboard,

@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { rings } from './flight.js';
+import { rings, rushAt } from './flight.js';
 
 const tau = 2 * Math.PI;
 const { sin, cos } = Math;
@@ -76,7 +76,7 @@ function swallow() {
     geo,
     new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })
   );
-  function flap(t, beat) {
+  function flap(t, beat, surge) {
     const pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
       const x = xyz[i * 3],
@@ -85,7 +85,13 @@ function swallow() {
       const arm = Math.max(0, Math.abs(x) - 0.17);
       if (!arm) continue;
       const angle = (0.1 + 0.38 * beat * sin(t * 8.4 - arm * 0.66 - z * 0.51)) * Math.min(1, arm * 2);
-      pos.setXY(i, Math.sign(x) * (0.17 + arm * cos(angle)), y + arm * sin(angle));
+      // Fold the primaries back in the dive, then snap open and glide.
+      pos.setXYZ(
+        i,
+        Math.sign(x) * (0.17 + arm * cos(angle) * (1 - 0.52 * surge)),
+        y + arm * (sin(angle) - 0.21 * surge),
+        z + arm * surge * 0.84
+      );
     }
     pos.needsUpdate = true;
   }
@@ -228,7 +234,7 @@ function migration(scene) {
 }
 
 function companions(scene) {
-  const flock = silhouettes(scene, rings * 5, false);
+  const flock = silhouettes(scene, rings * 10, false);
   const birds = [];
   function join(gate, n) {
     for (let j = 0; j < n; j++) {
@@ -253,7 +259,7 @@ function companions(scene) {
       a.age += dt;
       const u = i / Math.max(12, birds.length);
       const sweep = u * 5 + a.side * 0.8 - t * 1.7;
-      const reach = 2.15 + span * (u * 5 + sin(sweep) * 0.83);
+      const reach = 2.15 + span * (u * 5 + sin(sweep) * 0.83) * (1 - 0.6 * f.surge);
       // A low pressure lane down the middle keeps the target in view.
       const x = f.x * 0.83 + a.side * reach;
       const y =
@@ -266,8 +272,7 @@ function companions(scene) {
       a.force.set(x, y, z).sub(a.pos).multiplyScalar(8).addScaledVector(a.vel, -4.1);
     }
 
-    // Equal and opposite local separation, cohesion and alignment. At most
-    // 120 birds, so each unordered neighbour pair only needs checking once.
+    // Equal and opposite local separation, cohesion and alignment.
     for (let i = 0; i < birds.length; i++) {
       const a = birds[i];
       for (let j = 0; j < i; j++) {
@@ -299,7 +304,9 @@ function companions(scene) {
         0.54 * sin(t * 11 + a.phase),
         -a.vel.x * 0.085,
         a.vel.x * 0.04,
-        Math.max(0, 1.42 - a.age * 1.25) + 0.045 * (1 + sin(a.phase))
+        Math.max(0, 1.42 - a.age * 1.25) +
+          0.045 * (1 + sin(a.phase)) +
+          (f.streak >= rushAt ? 0.44 * (1 + sin(t * 5 - i * 0.075)) : 0)
       );
     }
     flock.draw(birds.length);
@@ -332,22 +339,26 @@ function ribbons(scene, tips) {
   const strips = new THREE.Mesh(
     trail,
     new THREE.ShaderMaterial({
+      uniforms: { power: { value: 0 } },
       side: THREE.DoubleSide,
       transparent: true,
       depthWrite: false,
       vertexShader: `varying vec2 coords;
       void main() { coords=uv; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
       fragmentShader: `varying vec2 coords;
+      uniform float power;
       void main() {
         float a = 1.-abs(coords.x*2.-1.);
-        gl_FragColor = vec4(1.,.89,.56, pow(a,3.)*pow(1.-coords.y,1.6));
+        vec3 light = mix(vec3(1.,.89,.56),vec3(.48,.98,1.),power);
+        gl_FragColor = vec4(light, pow(a,3.-power*2.)*pow(1.-coords.y,1.6-power*.88));
       }`,
     })
   );
   strips.frustumCulled = false;
   scene.add(strips);
   const tip = new THREE.Vector3();
-  return (bird, dt, cold) => {
+  return (bird, dt, cold, power) => {
+    strips.material.uniforms.power.value = power;
     const attr = bird.geometry.attributes.position;
     // Last primary on each wing.
     for (let j = 0; j < 2; j++) {
@@ -378,10 +389,51 @@ function ribbons(scene, tips) {
         );
         const z = tip.z + i * 0.24;
         data.setXYZ(k, x, y, z);
-        data.setXYZ(k + 1, x + (j ? -0.068 : 0.068), y + 0.126, z);
+        data.setXYZ(k + 1, x + (j ? -0.068 : 0.068) * (1 + power), y + 0.126 + power * 0.18, z);
       }
     }
     data.needsUpdate = true;
+  };
+}
+
+// Short contrails stream past the edges during the wing tuck. The effect
+// lives in screen space so it never moves the player's aim or the horizon.
+function slipstream(scene) {
+  const lines = [];
+  for (let i = 0; i < 28; i++) {
+    const angle = i * 2.4;
+    const dx = cos(angle),
+      dy = sin(angle);
+    const edge = Math.max(Math.abs(dx), Math.abs(dy));
+    for (const end of [0, 1]) lines.push(dx / edge, dy / edge, end);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
+  const power = { value: 0 };
+  const material = new THREE.ShaderMaterial({
+    uniforms: { power },
+    transparent: true,
+    depthWrite: false,
+    depthTest: false,
+    vertexShader: `
+      uniform float power;
+      varying float opacity;
+      void main() {
+        float seed = fract(position.x*7.1 + position.y*8.4);
+        float d = .39 + .42*seed + .72*(1.-power) + .29*position.z;
+        opacity = position.z * .68 * sin(power*3.14159);
+        gl_Position = vec4(position.xy*d,0.,1.);
+      }`,
+    fragmentShader: `
+      varying float opacity;
+      void main() { gl_FragColor = vec4(.9,1.,1.,opacity); }`,
+  });
+  const wind = new THREE.LineSegments(geometry, material);
+  wind.frustumCulled = false;
+  scene.add(wind);
+  return (surge) => {
+    wind.visible = surge > 0;
+    power.value = surge;
   };
 }
 
@@ -390,6 +442,7 @@ export function createBirds(scene) {
   const wild = migration(scene);
   const followers = companions(scene);
   const trails = ribbons(scene, tips);
+  const wind = slipstream(scene);
   let cold = true;
   scene.add(bird);
   return {
@@ -401,11 +454,12 @@ export function createBirds(scene) {
     update(f, t, dt, intro, aspect) {
       const beat = 0.14 + 0.86 * Math.max(0, sin(t * 1.42)) + Math.abs(f.pitch);
       const scale = Math.min(1, 0.46 + aspect * 0.57);
-      bird.scale.setScalar(scale * (1 + intro * 0.35));
+      wind(f.surge);
+      bird.scale.setScalar(scale * (1 + intro * 0.35 - f.surge * 0.12));
       bird.position.set(f.x, 9 + f.y + 0.065 * sin(t * 3), 0);
       bird.rotation.set(f.pitch + 0.035 * sin(t * 3), -f.vx * 0.016, f.bank + 0.036 * sin(t * 2), 'YXZ');
-      flap(t, beat);
-      trails(bird, dt, cold);
+      flap(t, beat, sin(f.surge * Math.PI * 0.76));
+      trails(bird, dt, cold, f.streak >= rushAt ? 1 : f.surge);
       cold = false;
       followers.update(f, t, dt, aspect);
       wild(t, aspect);

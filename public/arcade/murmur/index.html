@@ -12,6 +12,7 @@
 </head>
 <body class="ready">
   <canvas id="flight" aria-label="Fly the white swallow through golden rings"></canvas>
+  <audio id="music" preload="auto" loop src="./assets/gamelib/sunbound.mp3"></audio>
   <main>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
       <symbol id="swallow" viewBox="0 0 48 26">
@@ -36,6 +37,10 @@
       </button>
     </nav>
     <section class="panel" id="start">
+      <div id="journey">
+        <button id="route" aria-label="Switch flight"></button>
+        <p id="objective"></p>
+      </div>
       <div class="intro">
         <svg class="mark" viewBox="0 0 200 26" aria-hidden="true">
           <path d="M0 12L64 11.5L67 9L70 12L67 15L64 12.5ZM200 12L136 11.5L133 9L130 12L133 15L136 12.5Z"/>
@@ -47,30 +52,39 @@
       <div class="launch">
         <button class="primary" id="launch">Take flight <svg aria-hidden="true"><use href="#arrow"/></svg></button>
         <p class="hint">
-          <span class="mouse">Move your mouse or use arrow keys to steer</span>
-          <span class="touch">Drag anywhere to steer</span>
+          <span class="mouse">Mouse or arrows to steer · Click or press Space on blue</span>
+          <span class="touch">Drag to steer · Lift on blue to dash</span>
         </p>
       </div>
     </section>
     <div id="hud">
-      <div class="score"><svg viewBox="0 0 48 26" aria-label="Flock"><use href="#swallow"/></svg><span id="count">1</span></div>
+      <div class="score"><svg viewBox="0 0 48 26" aria-label="Flock"><use href="#swallow"/></svg><span id="count">1</span><span id="goal"></span></div>
       <div class="course">
         <div class="label" id="progress"></div>
         <div class="track"><div id="distance"></div></div>
       </div>
     </div>
     <div id="feedback" role="status"></div>
+    <div id="chain">
+      <div class="pips" aria-hidden="true"><i></i><i></i><i></i></div>
+      <span id="action"></span>
+    </div>
     <section class="panel" id="rest">
       <h2>Paused</h2>
-      <p>Fly through the center for more birds.</p>
+      <p><span class="mouse">Click or press Space when the ring turns blue.</span>
+        <span class="touch">Lift your finger when the ring turns blue.</span>
+        <br>Chain 3 dashes to recruit twice as many birds.</p>
       <button class="primary" id="resume">Resume <svg aria-hidden="true"><use href="#arrow"/></svg></button>
       <button id="retry">Restart flight</button>
+      <button id="home">Choose flight</button>
     </section>
     <section class="panel" id="end">
       <div id="record" class="label"></div>
       <h2 id="result"></h2>
       <p id="stats"></p>
-      <button class="primary" id="again">Fly again <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+      <p id="reward"></p>
+      <button class="primary" id="again"><span id="nextAction">Fly again</span> <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+      <div class="options"><button id="replay">Replay</button><button id="flights">Choose flight</button></div>
     </section>
     <section class="panel" id="error">
       <h2>Flight unavailable</h2>
@@ -84,7 +98,7 @@ import { startLoop, setText } from '../shared/runtime.js';
 import { createBay } from './bay.js';
 import { createBirds } from './birds.js';
 import { createRings } from './rings.js';
-import { newFlight, fly, controls, rings } from './flight.js';
+import { newFlight, fly, controls, rings, routes, rushAt, dash, dashWindow } from './flight.js';
 import { soundscape } from './sound.js';
 
 const el = (id) => document.getElementById(id);
@@ -102,22 +116,49 @@ const camera = new THREE.PerspectiveCamera(53.13, 1, 0.15, 350);
 const bay = createBay(scene);
 const birds = createBirds(scene);
 const drawRings = createRings(scene);
-const audio = soundscape(window);
-const flight = newFlight();
+const audio = soundscape(window, el('music'));
+const best = routes.map((_, i) => {
+  try {
+    // Keep flock records from the first version on the original course.
+    return Number(localStorage.getItem(scoreKey(i))) || 0;
+  } catch {
+    return 0;
+  }
+});
+const flight = newFlight(demo ? 0 : unlocked());
+function scoreKey(i) {
+  return i === 0 ? 'murmur.bestFlock' : 'murmur.bestFlock.' + i;
+}
+function unlocked() {
+  const index = routes.findIndex((r, i) => best[i] < r.goal);
+  return index === -1 ? routes.length - 1 : index;
+}
 const view = { canvas };
+const touchScreen = window.matchMedia?.('(pointer:coarse)');
 let state = demo ? 'demo' : 'ready';
 let time = 0,
   intro = demo ? 0 : 1,
   feedback = -1,
-  best = 0;
+  nextRoute = 0;
 let loop,
   input,
   disposed = false,
   lost = false;
-const scoreKey = 'murmur.bestFlock';
-try {
-  best = Number(localStorage.getItem(scoreKey)) || 0;
-} catch {}
+
+function showRoute() {
+  const i = flight.route;
+  const destination = routes[i + 1];
+  setText(el('route'), routes[i].name + (unlocked() ? '  ›' : ''));
+  el('route').disabled = !unlocked();
+  el('route').ariaLabel = unlocked() ? routes[i].name + ', switch flight' : routes[i].name;
+  setText(
+    el('objective'),
+    best[i] >= routes[i].goal
+      ? 'Best flock · ' + best[i]
+      : routes[i].goal + (destination ? ' birds unlock ' + destination.name : ' birds to finish the journey')
+  );
+  setText(el('home'), unlocked() ? 'Choose flight' : 'Title screen');
+}
 
 let slowFrames = 0,
   fastFrames = 0;
@@ -128,7 +169,7 @@ function adjustResolution(dt) {
   fastFrames = dt < 0.018 ? fastFrames + 1 : 0;
   if (slowFrames < 12 && fastFrames < 180) return;
   const factor = slowFrames ? 0.76 : 1.15;
-  const dpr = Math.min(view.maxDpr, Math.max(view.maxDpr * 0.55, view.dpr * factor));
+  const dpr = Math.min(view.maxDpr, Math.max(view.minDpr, view.dpr * factor));
   if (Math.abs(dpr - view.dpr) > 0.01) {
     view.dpr = dpr;
     renderer.setPixelRatio(dpr);
@@ -140,6 +181,7 @@ function resize() {
   const w = Math.max(1, innerWidth),
     h = Math.max(1, innerHeight);
   view.dpr = view.maxDpr = Math.min(devicePixelRatio, 1.75, Math.sqrt(2000000 / (w * h)));
+  view.minDpr = Math.max(view.maxDpr * 0.55, Math.min(1, Math.sqrt(600000 / (w * h))));
   renderer.setPixelRatio(view.dpr);
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
@@ -161,12 +203,36 @@ function draw(dt) {
   camera.projectionMatrix.elements[9] = -0.144 + intro * 0.204;
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
   const finish = f.gates[rings - 1].distance;
-  bay.update(camera, time, f.distance, f.distance / finish);
+  bay.update(camera, time, f.distance, f.distance / finish, f.route);
   birds.update(f, time, dt, intro, camera.aspect);
   drawRings(f, camera, time, intro, innerHeight * view.dpr, view.follow);
   renderer.render(scene, camera);
   if (state === 'playing') {
+    const blue = dashWindow(f) === 'blue';
+    const rush = f.streak >= rushAt;
+    const chain = el('chain');
+    const charge = (rush ? 'rush ' : '') + (blue ? 'blue ' : '') + 'chain-' + Math.min(f.streak, rushAt);
+    if (chain.className !== charge) chain.className = charge;
+    const touch = input.touch ?? touchScreen?.matches;
+    setText(
+      el('action'),
+      blue
+        ? touch
+          ? input.pointerDown
+            ? 'Lift now'
+            : 'Tap now'
+          : 'Click or Space now'
+        : rush
+          ? 'Rush ×2 · ' + f.streak + ' in a row'
+          : f.streak
+            ? f.streak + ' / ' + rushAt + ' to rush'
+            : touch
+              ? 'Lift on blue'
+              : 'Click or Space on blue'
+    );
+    chain.style.opacity = f.next === rings ? '0' : '1';
     setText(el('count'), String(f.birds));
+    setText(el('goal'), f.birds >= routes[f.route].goal ? '✓' : '/ ' + routes[f.route].goal);
     setText(el('progress'), 'Ring ' + Math.min(rings, f.next + 1) + ' / ' + rings);
     el('distance').style.transform = 'scaleX(' + Math.min(1, f.distance / finish) + ')';
     const age = time - feedback;
@@ -175,13 +241,27 @@ function draw(dt) {
   }
 }
 
+function message(text) {
+  feedback = time;
+  setText(el('feedback'), text);
+}
+
+function burst() {
+  if (state !== 'playing' || flight.distance < 5) return;
+  const timing = dash(flight);
+  if (!timing) return;
+  audio.dash(timing === 'blue');
+  if (timing === 'early') message('Early · wait for blue');
+}
+
 function cross(gate, earned) {
   gate.earned = earned;
   birds.join(gate, earned);
   if (demo) return;
-  audio.pass(flight.next, earned);
-  feedback = time;
-  setText(el('feedback'), earned === 5 ? 'Perfect  +5' : earned ? '+3 birds' : 'Missed');
+  audio.pass(flight.next, earned, flight.streak);
+  const label =
+    flight.streak >= rushAt ? 'Rush ×2' : flight.streak ? 'Dash' : earned === 5 ? 'Perfect' : 'Flock';
+  message(earned ? label + '  +' + earned : 'Missed');
 }
 
 function tick(dt) {
@@ -198,6 +278,12 @@ function tick(dt) {
       }
     }
     fly(flight, input, dt, cross);
+    const gate = flight.gates[flight.next];
+    if (dashWindow(flight) === 'blue' && !gate.cued) {
+      gate.cued = true;
+      if (demo) dash(flight);
+      else audio.cue();
+    }
     if (flight.distance > flight.gates[rings - 1].distance + 44) {
       if (demo) reset();
       else return finish();
@@ -219,15 +305,19 @@ function activate(next) {
     return;
   }
   if (demo) input = { keys: {}, pointer: {}, dispose() {} };
-  else if (!takingOff) input = controls(window, flight, view, () => state === 'playing', launch);
-  if (state === 'playing') audio.wake();
+  else if (!takingOff) input = controls(window, flight, view, () => state === 'playing', launch, burst);
+  if (state === 'playing') {
+    if (flight.distance === 0) audio.begin(flight.route);
+    audio.wake();
+  }
   loop = startLoop(tick);
 }
 
-function reset() {
-  Object.assign(flight, newFlight());
+function reset(route = flight.route) {
+  Object.assign(flight, newFlight(route));
   birds.reset();
   feedback = -1;
+  showRoute();
 }
 
 function launch() {
@@ -235,7 +325,7 @@ function launch() {
   if (state === 'ready') {
     activate('playing');
   } else if (state === 'paused' || state === 'finished') {
-    if (state === 'finished') reset();
+    if (state === 'finished') reset(nextRoute);
     activate('playing');
   }
 }
@@ -245,24 +335,53 @@ function pause() {
 }
 
 function finish() {
-  const record = flight.birds > best;
-  best = Math.max(best, flight.birds);
+  const i = flight.route;
+  const record = flight.birds > best[i];
+  const firstClear = best[i] < routes[i].goal && flight.birds >= routes[i].goal;
+  best[i] = Math.max(best[i], flight.birds);
   try {
-    localStorage.setItem(scoreKey, String(best));
+    localStorage.setItem(scoreKey(i), String(best[i]));
   } catch {}
-  setText(el('record'), record ? 'New best flock' : 'Best flock · ' + best);
+  setText(el('record'), record ? 'New best flock' : 'Best flock · ' + best[i]);
+  setText(el('flights'), unlocked() ? 'Choose flight' : 'Title screen');
   setText(el('result'), flight.birds + (flight.birds === 1 ? ' bird' : ' birds'));
-  setText(el('stats'), flight.hits + ' of ' + rings + ' rings  ·  ' + flight.perfect + ' perfect');
+  setText(el('stats'), flight.hits + ' of ' + rings + ' rings  ·  Best chain ' + flight.longest);
+  nextRoute = firstClear && routes[i + 1] ? i + 1 : i;
+  const short = routes[i].goal - flight.birds;
+  const goal = routes[i + 1] ? 'unlock ' + routes[i + 1].name : 'finish the journey';
+  setText(
+    el('reward'),
+    nextRoute !== i
+      ? routes[nextRoute].name + ' unlocked'
+      : best[i] < routes[i].goal
+        ? short + (short === 1 ? ' more bird to ' : ' more birds to ') + goal
+        : i === routes.length - 1 && firstClear
+          ? 'Journey complete'
+          : flight.perfect + ' perfect rings'
+  );
+  setText(el('nextAction'), nextRoute === i ? 'Fly again' : 'Fly ' + routes[nextRoute].name);
+  el('replay').hidden = nextRoute === i;
   activate('finished');
 }
 
 function click(e) {
   const button = e.target.closest('button');
+  if (button && e.detail) button.blur();
   if (button?.id === 'mute') {
     el('mute').ariaPressed = String(audio.toggle());
     if (state === 'playing') audio.wake();
   } else if (button?.id === 'pause') pause();
-  else if (button?.id === 'retry') {
+  else if (button?.id === 'route') reset((flight.route + 1) % (unlocked() + 1));
+  else if (button?.id === 'home' || button?.id === 'flights') {
+    audio.dispose();
+    intro = 1;
+    reset();
+    activate('ready');
+  } else if (button?.id === 'replay') {
+    nextRoute = flight.route;
+    launch();
+  } else if (button?.id === 'retry') {
+    audio.dispose();
     reset();
     launch();
   } else if (button) launch();
@@ -276,7 +395,8 @@ function key(e) {
   } else if (e.code === 'Space' || e.code === 'Enter') {
     if (e.target.tagName === 'BUTTON') return;
     e.preventDefault();
-    if (state === 'playing') pause();
+    if (state === 'playing' && e.code === 'Space') burst();
+    else if (state === 'playing') pause();
     else launch();
   }
 }
@@ -302,7 +422,11 @@ function restored() {
 }
 
 const events = { resize, pagehide: hide, blur: pause };
-if (!demo) Object.assign(events, { click, keydown: key });
+// Touch browsers may first allow sound at the end of the launch gesture.
+function unlockSound() {
+  if (state === 'playing') audio.unlock();
+}
+if (!demo) Object.assign(events, { click, keydown: key, pointerup: unlockSound });
 
 function dispose() {
   if (disposed) return;
@@ -328,6 +452,7 @@ for (const [name, fn] of Object.entries(events)) window.addEventListener(name, f
 document.addEventListener('visibilitychange', visibility);
 canvas.addEventListener?.('webglcontextlost', contextLost);
 canvas.addEventListener?.('webglcontextrestored', restored);
+showRoute();
 resize();
 activate(state);
 </script>

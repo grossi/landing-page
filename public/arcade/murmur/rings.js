@@ -1,8 +1,14 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { radius } from './flight.js';
+import { radius, dashWindow } from './flight.js';
 
 function halo(scene) {
-  const uniforms = { time: { value: 0 }, opacity: { value: 0 }, pulse: { value: 0 }, success: { value: 0 } };
+  const uniforms = {
+    time: { value: 0 },
+    opacity: { value: 0 },
+    pulse: { value: 0 },
+    success: { value: 0 },
+    blue: { value: 0 },
+  };
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(3.5, 3.5),
     new THREE.ShaderMaterial({
@@ -17,7 +23,7 @@ function halo(scene) {
       }`,
       fragmentShader: `
       varying vec2 p;
-      uniform float time,opacity,pulse,success;
+      uniform float time,opacity,pulse,success,blue;
       float shine(vec2 pt, float s) {
         vec2 d=abs(pt)/s;
         return max(0.,1.-(sqrt(d.x)+sqrt(d.y))*.92);
@@ -44,6 +50,14 @@ function halo(scene) {
         color=mix(color,vec3(.43,.59,.63),smoothstep(.0,.32,pulse)*(1.-success));
         glow+=success*pulse*exp(-r*3.)*2.;
         color=mix(vec3(.75,.25,.012),color,min(1.,glow*1.18));
+        if (blue > .5) {
+          // A bright core and dark outer stroke stay readable over the sun.
+          float band=1.-smoothstep(.03,.088+aa,r);
+          float wave=.5+.5*cos(time*17.);
+          glow+=flare+.65*band+.28*wave*(1.-smoothstep(.1,1.,d));
+          color=mix(vec3(.008,.23,.84),vec3(.04,.9,1.),band+.2*wave);
+          color=mix(color,vec3(.9,1.,1.),min(1.,edge+spark));
+        }
         gl_FragColor=vec4(color,min(1.,glow)*opacity);
       }`,
     })
@@ -117,6 +131,7 @@ export function createRings(scene) {
       uniforms.time.value = time;
       uniforms.pulse.value = pulse;
       uniforms.success.value = gate.earned ? 1 : 0;
+      uniforms.blue.value = gate.dash === 'blue' || (i === f.next && dashWindow(f) === 'blue') ? 1 : 0;
       uniforms.opacity.value = fade * (1 - pulse) ** 2 * (i === f.next + 1 ? 0.48 : 1);
       dust.points.visible = i === f.next || !!gate.earned;
       dust.points.position.copy(mesh.position);

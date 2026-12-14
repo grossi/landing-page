@@ -5,7 +5,7 @@ import * as THREE from '../vendor/three.module.min.js';
 const backdrop = `
   varying vec2 ray;
   uniform sampler2D noiseMap;
-  uniform float time, travel, altitude, sunX, dusk, cameraX;
+  uniform float time, travel, altitude, sunX, dusk, cameraX, route;
 
   float noise(vec2 p) { return texture2D(noiseMap, p / 256.).r; }
   float clouds(vec2 p) {
@@ -45,6 +45,21 @@ const backdrop = `
     // Thin banks of haze across the bottom of the sun.
     float bands = noise(vec2(p.x*3.+time*.012,h*160.));
     air = mix(air,vec3(1.,.62,.38),.4*smoothstep(.55,.8,bands)*(1.-smoothstep(.04,.13,h)));
+    if (route == 2.) {
+      vec3 night = mix(vec3(.42,.39,.59),vec3(.035,.076,.21), smoothstep(.01,.26,h));
+      vec2 stars = p*112.;
+      float star = step(.973,noise(floor(stars)+.5));
+      night += star * (1.-smoothstep(.0,.116,length(fract(stars)-.5))) * smoothstep(.04,.22,h);
+      // A folded curtain of polar light above the cloud bank.
+      float u = p.x + .14*h + .04*sin(h*6.+time*.21);
+      float line = .21+.063*sin(8.*u+time*.32)+.025*sin(19.*u-time*.11);
+      float rays = .32+noise(vec2(u*81.+time*.48, .5))*.32+noise(vec2(u*23.,time*.3))*.38;
+      float veil = smoothstep(line-.04,line+.022,h)*exp(-max(0.,h-line)*9.);
+      night += mix(vec3(.06,.96,.73),vec3(.67,.25,1.),smoothstep(.0,.19,h-line))*rays*veil;
+      night = mix(night,vec3(.12,.17,.36),mask*.74);
+      night += vec3(.19,.33,.44)*exp(-light*8.);
+      air = mix(night,vec3(.93,.98,1.),1.-smoothstep(.055,.057,light));
+    }
     return air;
   }
 
@@ -90,6 +105,14 @@ const backdrop = `
       float glint = smoothstep(.16,.24, ripple + .34*path - .22*near);
       col += vec3(1.,.78,.37)*glint*min(1.,path*2.7);
       col += vec3(.31,.61,.68)*smoothstep(.26,.36,ripple)*.38;
+    }
+    if (route == 1.) {
+      col = mix(col,vec3(1.12*col.r+.26*col.b,.53*col.g+.2*col.r,.74*col.b+.38*col.r),.86);
+      col += vec3(.06,.015,.11)+vec3(.12,.11,.02)*sun;
+    } else if (route == 2.) {
+      float base = smoothstep(.0,.09,p.y);
+      col *= mix(vec3(.4,.54,.88),vec3(1.),base);
+      if (ray.y<0.) col = mix(col*vec3(.24,.55,1.),vec3(.045,.08,.2),smoothstep(.0,.48,-ray.y)*.2);
     }
     float grain = fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
     gl_FragColor = vec4(col + (grain-.5)*.017,1.);
@@ -182,6 +205,7 @@ export function createBay(scene) {
     sunX: { value: 0 },
     dusk: { value: 0 },
     cameraX: { value: 0 },
+    route: { value: 0 },
   };
   const sky = new THREE.Mesh(
     new THREE.PlaneGeometry(2, 2),
@@ -223,7 +247,7 @@ export function createBay(scene) {
         fragmentShader: `
         varying vec3 pos;
         varying float facet;
-        uniform float mirror, time, sunX, dusk;
+        uniform float mirror, time, sunX, dusk, route;
         uniform sampler2D noiseMap;
         void main() {
           float d = length(pos - cameraPosition);
@@ -245,6 +269,8 @@ export function createBay(scene) {
           } else {
             color += .24*(1.-smoothstep(.0,.34,y));
           }
+          if (route == 1.) color = color*vec3(1.17,.66,1.06) + vec3(.075,.02,.09)*fog;
+          if (route == 2.) color = color*vec3(.25,.39,.71) + vec3(.012,.04,.09)*fog;
           gl_FragColor = vec4(color,opacity);
         }`,
       })
@@ -256,12 +282,13 @@ export function createBay(scene) {
 
   return {
     texture,
-    update(camera, time, travel, dusk) {
+    update(camera, time, travel, dusk, route) {
       coast.slice(travel);
       uniforms.time.value = time;
       uniforms.travel.value = travel;
       uniforms.dusk.value = dusk;
-      uniforms.sunX.value = Math.min(0.32, camera.aspect * 0.263);
+      uniforms.route.value = route;
+      uniforms.sunX.value = Math.min(0.32, camera.aspect * 0.263) * (route === 1 ? -1 : 1);
       uniforms.cameraX.value = camera.position.x;
       uniforms.altitude.value = camera.position.y;
     },

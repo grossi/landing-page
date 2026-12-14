@@ -1,0 +1,15 @@
+{
+ "files": {
+  "assets/gamelib/sunbound.mp3": {
+   "id": "edz8dpdtk",
+   "license": null,
+   "role": "primary",
+   "sha256": "e9396914004caa817dbc392631b611b88c7130aa73decb3920589df012be1eaf",
+   "size": 769126,
+   "via": "push"
+  }
+ },
+ "game": "murmur",
+ "server": "http://127.0.0.1:3795",
+ "version": 1
+}
