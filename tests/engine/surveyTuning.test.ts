@@ -40,6 +40,7 @@ it.skipIf(!process.env.SURVEY_TUNING)('scripted loops', async () => {
     let charted = 0;
     for (let n = 1; n <= maxLoops && !charted; n++) {
       game.start('survey');
+      game.toggleRadar();
       const first = (process.env.FIRST ?? 'listens') as 'listens' | 'knows';
       const pilot = createPilot(debug(), pilotControls(container), { mode: n === 1 ? first : 'knows' });
       const times: string[] = [];

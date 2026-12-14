@@ -8,6 +8,7 @@ import {
   LuInfinity,
   LuOrbit,
   LuPlay,
+  LuRadar,
   LuRadio,
   LuRotateCcw,
   LuVolume2,
@@ -33,6 +34,7 @@ import {
   type FindId,
   type StorageLike,
 } from 'components/ephemeris/survey';
+import { ATLAS_SIZE, expeditions, PLACES } from 'components/ephemeris/expeditions';
 import './Ephemeris.css';
 
 function safeStorage(): StorageLike | null {
@@ -64,6 +66,12 @@ function Ephemeris() {
   const [outerName, setOuterName] = useState('');
   const [, refreshLog] = useState(0);
   const [reading, setReading] = useState(false);
+  const [atlas, setAtlas] = useState(false);
+  const openBook = (planets: boolean) => {
+    setAtlas(planets);
+    setReading(true);
+  };
+  const [radar, setRadar] = useState(false);
   const [touch, setTouch] = useState(() => window.matchMedia?.('(pointer: coarse)').matches ?? false);
   const seed = useMemo(() => resolveSeed(window.location.search, new Date()), []);
   const storage = useMemo(() => withMemory(safeStorage()), []);
@@ -76,6 +84,12 @@ function Ephemeris() {
   const log = readLog(storage, seed.label);
   const flying = phase === 'survey' || phase === 'drift';
   const surveying = phase === 'survey';
+  const activePlanet = phase === 'drift' ? game.current?.activePlanet() : undefined;
+  const order = expeditions.map((_, i) => expeditions.length - 1 - i);
+  if (activePlanet !== undefined) {
+    order.splice(order.indexOf(activePlanet), 1);
+    order.unshift(activePlanet);
+  }
   const charted = log.logged.length === FIND_IDS.length;
   const closed = phase === 'closed';
   const day = seed.label;
@@ -100,7 +114,8 @@ function Ephemeris() {
         setPhase(next);
         setResult(outcome);
       },
-      onJournal: () => setReading(true),
+      onJournal: openBook,
+      onRadar: setRadar,
     });
     game.current = sim;
     sim.volume(initialVolume.current);
@@ -122,6 +137,10 @@ function Ephemeris() {
     if (reading) dialog.showModal();
     else dialog.close();
   }, [reading]);
+
+  useEffect(() => {
+    if (reading) journal.current!.scrollTop = 0;
+  }, [reading, atlas]);
 
   const adjust = (value: number) => {
     setVolume(value);
@@ -190,8 +209,8 @@ function Ephemeris() {
           <span ref={bind('loop')} />
           <strong ref={bind('clock')} />
         </div>
-        <div className="eph-ping" ref={bind('ping')} role="status" />
-        <div className="eph-scope" ref={bind('scan')} hidden={!surveying}>
+        <div className="eph-ping" ref={bind('ping')} role="status" hidden={!radar} />
+        <div className="eph-scope" ref={bind('scan')} hidden={!radar}>
           <div className="eph-receiver">
             <LuRadio />
             <span ref={bind('scanLabel')} />
@@ -219,11 +238,21 @@ function Ephemeris() {
             <i />
           </div>
         </div>
-        <div className="eph-marker" ref={bind('marker')} hidden={!surveying}>
+        <div className="eph-marker" ref={bind('marker')} hidden={!radar}>
           <span ref={bind('markerGlyph')} />
           <span ref={bind('markerLabel')} />
         </div>
-        <div className="eph-speed" ref={bind('speed')} />
+        <button
+          className="eph-speed"
+          ref={bind('speed')}
+          disabled={surveying}
+          title={surveying ? 'Speed' : 'Toggle hover (H)'}
+          aria-keyshortcuts={surveying ? undefined : 'H'}
+          onClick={(e) => {
+            e.currentTarget.blur();
+            game.current?.toggleHover();
+          }}
+        />
         <div className="eph-burn" ref={burnZone} hidden={!touch}>
           Burn
         </div>
@@ -240,17 +269,34 @@ function Ephemeris() {
           </button>
           {flying && audio}
         </div>
-        <button
-          className="eph-log"
-          onClick={(e) => {
-            e.currentTarget.blur();
-            setReading(true);
-          }}
-        >
-          <LuBookOpen />
-          <span ref={bind('contacts')} />
-          {!touch && <kbd>L</kbd>}
-        </button>
+        <div className="eph-tools">
+          <button
+            className="eph-radar"
+            aria-pressed={radar}
+            aria-keyshortcuts="R"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              game.current?.toggleRadar();
+            }}
+          >
+            <LuRadar />
+            Radar
+            {!touch && <kbd>R</kbd>}
+          </button>
+          <button
+            className="eph-log"
+            aria-label="Ship’s log"
+            aria-keyshortcuts="L"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              openBook(phase === 'drift' && !!game.current?.visited.size);
+            }}
+          >
+            <LuBookOpen />
+            <span ref={bind('contacts')} />
+            {!touch && <kbd>L</kbd>}
+          </button>
+        </div>
       </div>
 
       {!flying && (
@@ -304,14 +350,18 @@ function Ephemeris() {
               </button>
             </div>
             <div className="eph-sub">
-              <button onClick={() => setReading(true)}>
+              <button className="eph-explore" onClick={() => openBook(true)}>
+                <LuCompass /> Explore planets
+              </button>
+              <button onClick={() => openBook(false)}>
                 <LuBookOpen /> {log.loops ? `Ship’s log · ${log.logged.length}/5` : 'Flight guide'}
               </button>
-              {log.loops > 0 && (
+              {(log.loops > 0 || !!game.current?.visited.size) && (
                 <button
                   onClick={(e) => {
                     e.currentTarget.blur();
                     forgetLog(storage, day);
+                    game.current?.forgetAtlas();
                     setResult(null);
                     game.current?.menu();
                     refreshLog((n) => n + 1);
@@ -348,30 +398,92 @@ function Ephemeris() {
           <LuBookOpen />
           {flying ? 'Flight paused' : system}
         </div>
-        <h2 id="eph-log-title">{log.loops ? 'Ship’s log' : 'Flight guide'}</h2>
-        <p>
-          {touch
-            ? 'Drag to steer. Hold BURN to accelerate.'
-            : 'Steer with the mouse, WASD or arrows. Hold Space or the mouse button to burn.'}
-        </p>
-        <p>
-          Follow the gold pointer. Release the burn near a signal and stay within 600 km to record it. For a
-          moving signal, match its speed.
-        </p>
-        <p>
-          At four minutes the sky goes dark. Your recordings stay for the day. Free drift has no clock or
-          signals.
-        </p>
-        {log.logged.map((id) => (
-          <article key={id}>
-            <h3>
-              <LuRadio />
-              {FINDS[id].label}
-            </h3>
-            <p>{recordings[id]}</p>
-            {game.current && <small>{findNote(id, game.current.places, game.current.schedule)}</small>}
-          </article>
-        ))}
+        <nav className="eph-pages" aria-label="Ship’s log">
+          <button aria-pressed={!atlas} onClick={() => setAtlas(false)}>
+            <LuRadio /> Flight log
+          </button>
+          <button aria-pressed={atlas} onClick={() => setAtlas(true)}>
+            <LuCompass /> Planets
+          </button>
+        </nav>
+        {atlas ? (
+          <>
+            <h2 id="eph-log-title">Planet atlas</h2>
+            <p>
+              {surveying
+                ? 'These places are open in every loop. For a direct approach, choose Explore planets from the menu.'
+                : 'Start above the clouds in Free drift. Follow the lamps through the mountain, then look for a turn at the far opening.'}{' '}
+              Beyond the pass, follow the gliders to a glowing roost.
+              {!surveying && (touch ? ' Tap the speed gauge to hover.' : ' Press H to hover.')}
+            </p>
+            <div className="eph-day">
+              {game.current?.visited.size ?? 0} / {ATLAS_SIZE} places found
+            </div>
+            <div className="eph-atlas">
+              {order.map((type) => {
+                const route = expeditions[type];
+                const found = route.stops.filter((_, j) => game.current?.visited.has(type * PLACES + j));
+                return (
+                  <section key={route.name} data-world={type}>
+                    <button
+                      disabled={surveying}
+                      onClick={() => {
+                        setReading(false);
+                        game.current?.start('drift', type);
+                      }}
+                    >
+                      <i />
+                      <span>
+                        <small>
+                          {game.current?.planetNames[type]} · {found.length}/{route.stops.length}
+                        </small>
+                        <strong>{route.name}</strong>
+                        {route.biome}
+                      </span>
+                      {!surveying && <LuArrowRight />}
+                    </button>
+                    {found.map(([name, text]) => (
+                      <details key={name}>
+                        <summary>{name}</summary>
+                        <p>{text}</p>
+                      </details>
+                    ))}
+                  </section>
+                );
+              })}
+            </div>
+          </>
+        ) : (
+          <>
+            <h2 id="eph-log-title">{log.loops ? 'Ship’s log' : 'Flight guide'}</h2>
+            <p>
+              {touch
+                ? 'Drag to steer. Hold BURN to accelerate.'
+                : 'Steer with the mouse, WASD or arrows. Hold Space or the mouse button to burn.'}
+            </p>
+            <p>
+              {touch ? 'Tap Radar' : 'Press R or select Radar'} to show or hide the gold pointer and listen
+              for signals. Release the burn within 600 km to record a signal. Match its speed if it moves.
+              Recordings continue with Radar off.
+            </p>
+            <p>
+              At four minutes the sky goes dark. Your recordings stay for the day. Free drift has no clock or
+              signals. Its Radar points to planetary landmarks. Fly low through the lights to add a place to
+              your planet atlas. {touch ? 'Tap the speed gauge' : 'Press H'} to hover in Free drift. Pitch up
+              and burn to climb back into space.
+            </p>
+            {log.logged.map((id) => (
+              <article key={id}>
+                <h3>
+                  <LuRadio />
+                  {FINDS[id].label}
+                </h3>
+                <p>{recordings[id]}</p>
+                {game.current && <small>{findNote(id, game.current.places, game.current.schedule)}</small>}
+              </article>
+            ))}
+          </>
+        )}
         <button className="eph-primary" onClick={() => setReading(false)}>
           {flying ? 'Resume flight' : 'Back'}
           <LuArrowRight />

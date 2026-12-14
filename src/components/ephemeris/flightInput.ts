@@ -31,6 +31,8 @@ export interface FlightInputOptions {
   /** Optional touch-stick display, relative to the viewport. */
   indicator?: HTMLElement | null;
   onJournal?: () => boolean;
+  onRadar?: () => boolean;
+  onHover?: () => boolean;
   /**
    * The BURN zone for the second thumb. A touch that lands on it burns for
    * as long as it is down and never steers. Without one a touch only steers.
@@ -276,6 +278,8 @@ export function createFlightInput(container: HTMLElement, options: FlightInputOp
     }
     if (e.ctrlKey || e.metaKey || e.altKey || PASSIVE_KEYS.test(e.code)) return;
     if (e.code === 'KeyL' && options.onJournal?.()) return;
+    if (e.code === 'KeyR' && options.onRadar?.()) return;
+    if (e.code === 'KeyH' && options.onHover?.()) return;
     onPress?.();
   };
 
@@ -300,6 +304,10 @@ export function createFlightInput(container: HTMLElement, options: FlightInputOp
   listeners.add(window, 'keyup', onKeyUp);
   listeners.add(container, 'pointerdown', onPointerDown);
   listeners.add(container, 'pointermove', onPointerMove);
+  // A mouse parked on an instrument should leave the ship flying straight.
+  listeners.add(container, 'pointerleave', (e: PointerEvent) => {
+    if (e.pointerType === 'mouse') pointer.x = pointer.y = 0;
+  });
   listeners.add(window, 'pointerup', onPointerUp);
   listeners.add(window, 'pointermove', onMouseButtons);
   // on the window: the menu can open over the header, or from the keyboard

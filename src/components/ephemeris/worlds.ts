@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { ICO_LOW, softSprite, UNIT_CIRCLE } from 'engine/render/assets';
 import type { ResourceTracker } from 'engine/render/resourceTracker';
 import type { SectorContent } from 'engine/world/sectorContent';
+import { makeTerrain, type Terrain } from './terrain';
 import { makeSky, noiseAtlas } from './sky';
 import { makeRings, moonSurface, starSurface, surfaceMaterials } from './surfaces';
 
@@ -9,7 +10,7 @@ import { makeRings, moonSurface, starSurface, surfaceMaterials } from './surface
 // fit their original orbital gaps. Names, terrain, comet and belt keep the
 // original daily random stream, so existing log clues still work.
 export function arrangeHome(home: SectorContent, epoch: number) {
-  const radii = [800, 330, 390, 470, 580, 780, 1030, 1460];
+  const radii = [800, 395, 440, 524, 660, 830, 1280, 1950];
   for (const [i, body] of home.lodBodies.entries()) {
     body.radius = home.pois[i].radius = radii[i];
   }
@@ -19,7 +20,7 @@ export function arrangeHome(home: SectorContent, epoch: number) {
   home.update = (dt, t) => {
     update(dt, t);
     const angle = (t - epoch) * 0.00009;
-    outer.anchor.position.set(10400 * Math.sin(0.26 + angle), 0, 10400 * Math.cos(0.26 + angle));
+    outer.anchor.position.set(10400 * Math.sin(0.302 + angle), 0, 10400 * Math.cos(0.302 + angle));
     neighbor.anchor.position.set(-8400 * Math.sin(0.39 - angle), -250, 8400 * Math.cos(0.39 - angle));
     // Start each loop with the same continents under the approaching ship.
     for (const body of home.lodBodies)
@@ -29,6 +30,7 @@ export function arrangeHome(home: SectorContent, epoch: number) {
 }
 
 export function createWorlds(scene: THREE.Scene, tracker: ResourceTracker, seed: number) {
+  const terrain = new WeakMap<THREE.Object3D, Terrain>();
   const atlas = tracker.track(noiseAtlas());
   const { sky, light } = makeSky(tracker, atlas, seed);
   scene.add(sky);
@@ -75,6 +77,16 @@ export function createWorlds(scene: THREE.Scene, tracker: ResourceTracker, seed:
       const type = home ? i - 1 : body.seed % 7;
       const { ground, atmosphere } = surfaceMaterials(type, radius, body.seed, atlas, time, density);
       body.surface = tracker.track(ground, scope);
+      if (body.kind === 'planet') {
+        const planet = makeTerrain(body, type, home);
+        terrain.set(anchor, planet);
+        const site = planet.site;
+        if (site) {
+          ground.uniforms.toBasin.value
+            .compose(site.origin, site.rotation, new THREE.Vector3().setScalar(site.scale))
+            .invert();
+        }
+      }
       const shell = new THREE.Mesh(sphere, tracker.track(atmosphere, scope));
       shell.scale.setScalar(radius * 1.125);
       anchor.add(shell);
@@ -130,6 +142,7 @@ export function createWorlds(scene: THREE.Scene, tracker: ResourceTracker, seed:
 
   return {
     dress,
+    terrain,
     remove: (content: SectorContent) => tracker.disposeScope(content.group.uuid),
     update(camera: THREE.Camera, t: number, dark: number) {
       time.value = t;

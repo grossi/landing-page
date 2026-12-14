@@ -24,7 +24,7 @@ const demos: Demo[] = [
     tagline: 'time-loop space exploration',
     description:
       'Follow five signals across seven worlds before the dark arrives. Your log survives each four-minute loop. A new system opens every day.',
-    controls: 'mouse / WASD · space to burn',
+    controls: 'mouse / WASD · space to burn · R for radar',
     kind: 'game',
     route: '/ephemeris',
     featured: true,

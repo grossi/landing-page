@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { buildFinds, clockOffsetFor, planFinds, type FindPlan, type Keepout } from 'components/ephemeris/finds';
 import { createFlightInput } from 'components/ephemeris/flightInput';
 import { formatDistance, placeMarker, type MarkerPlacement } from 'components/ephemeris/marker';
+import { ATLAS_SIZE, channelX, expeditions, PLACES, readAtlas, ROOST, saveAtlas, STOP_Z } from './expeditions';
+import { createShadows } from './shadows';
+import { createSurfaceFlight, ENTRY_DISTANCE, ENTRY_HEIGHT } from './surfaceFlight';
 import { createSound } from 'components/ephemeris/sound';
 import { arrangeHome, createWorlds } from 'components/ephemeris/worlds';
 import {
@@ -84,7 +87,7 @@ export interface EphemerisHudElements {
   speed: HTMLElement;
   /** Current sector, e.g. "KHEVEL EXPANSE · 2.0.-1". */
   sector: HTMLElement;
-  /** "LOG 2/5" in a loop; in FREE DRIFT the discovery tally, e.g. "5 CONTACTS LOGGED". */
+  /** Signal count in a loop, contact or planet atlas count in free flight. */
   contacts: HTMLElement;
   /** Transient banner (a find logged, a new signal, the dark); the sim drives its opacity. */
   ping: HTMLElement;
@@ -134,7 +137,8 @@ export interface SurveyResult {
 
 export interface EphemerisOptions {
   /** Read the journal without advancing the loop. */
-  onJournal?: () => void;
+  onJournal?: (atlas: boolean) => void;
+  onRadar?: (enabled: boolean) => void;
   /** The system to fly. Default: a new random one per mount. */
   seed?: SurveySeed;
   /**
@@ -151,10 +155,16 @@ export interface EphemerisOptions {
 }
 
 export interface EphemerisGame {
-  /** Starts a loop (from the same start, every time) or FREE DRIFT (from the spawn, the world clock running). */
-  start(mode: 'survey' | 'drift'): void;
+  /** Start a loop, free flight from space, or a free approach to a home planet. */
+  start(mode: 'survey' | 'drift', route?: number): void;
+  planetNames: string[];
+  visited: ReadonlySet<number>;
+  forgetAtlas(): void;
   /** Back to the title screen. A loop in flight is abandoned; finds it logged stay logged. */
   menu(): void;
+  toggleRadar(): void;
+  toggleHover(): void;
+  activePlanet(): number | undefined;
   pause(paused: boolean): void;
   volume(value: number): void;
   outerName: string;
@@ -290,7 +300,7 @@ export function createEphemeris(
       sound.running(active);
     },
     fov: CRUISE_FOV,
-    near: 0.5,
+    near: 0.008,
     far: 60000,
     logDepth: true,
     fogDensity: FOG_DENSITY,
@@ -303,6 +313,11 @@ export function createEphemeris(
   const { seed: worldSeed, label: seedLabel } =
     options.seed ?? { seed: randomSeed, label: String(randomSeed) };
   const storage = options.storage ?? withMemory(null);
+  const visited = readAtlas(storage, seedLabel);
+  const forgetAtlas = () => {
+    visited.clear();
+    saveAtlas(storage, seedLabel, visited);
+  };
 
   const lod = createLodManager(scene, { jobBudgetMs: 2 });
   const worlds = createWorlds(scene, tracker, worldSeed);
@@ -399,6 +414,10 @@ export function createEphemeris(
   // ---- ship + virtual chase camera (engine/render/flightRig) ----
   const rig = createFlightRig(tracker);
   const { ship } = rig;
+  const drawShadows = createShadows(stage);
+  const surface = createSurfaceFlight(rig, stage, visited);
+  const outerTerrain = worlds.terrain.get(outer.anchor)!;
+  surface.compile(outerTerrain);
   // Preserve the original spawn and relay distances across saved daily loops.
   const SPAWN = new THREE.Vector3(0, 340 * WORLD_SCALE.home, HOME_LAYOUT.maxExtent + 2400);
   // slight spawn tilt: the pitch −0.04 forward direction
@@ -480,14 +499,18 @@ export function createEphemeris(
   const schedule = daySchedule(worldSeed);
   const loop = createLoop(readLog(storage, seedLabel).logged, schedule);
   let loopNumber = 0;
+  let radar = false;
+  let hover = false;
 
   // ---- input (components/ephemeris/flightInput) ----
   const input = createFlightInput(container, {
     burnZone: options.burnZone,
     indicator: options.indicator,
+    onRadar: toggleRadar,
+    onHover: toggleHover,
     onJournal: () => {
       if (phase !== 'survey' && phase !== 'drift') return false;
-      options.onJournal?.();
+      options.onJournal?.(phase === 'drift' && visited.size > 0);
       return true;
     },
     enabled: () => running && !paused,
@@ -570,6 +593,35 @@ export function createEphemeris(
   const markerPos = new THREE.Vector3();
   let locked = false;
 
+  function setRadar(enabled: boolean) {
+    radar = enabled;
+    hudTimer = pingTimer = 0;
+    hud.ping.style.opacity = '0';
+    locked = false;
+    setHudStyle(hud.scan, 'opacity', '0');
+    setHudStyle(hud.scanTick, 'opacity', '0');
+    setHudStyle(hud.marker, 'opacity', '0');
+    options.onRadar?.(enabled);
+  }
+
+  function setHover(enabled: boolean) {
+    hover = enabled;
+    hudTimer = 0;
+    hud.speed.setAttribute('aria-pressed', String(hover));
+  }
+
+  function toggleHover() {
+    if (disposed || !running || paused || phase !== 'drift') return false;
+    setHover(!hover);
+    return true;
+  }
+
+  function toggleRadar() {
+    if (disposed || !running || paused || (phase !== 'survey' && phase !== 'drift')) return false;
+    setRadar(!radar);
+    return true;
+  }
+
   // Nearest bodies of the last completed HUD pass (one frame stale —
   // <50 units at max speed). `nearest` spans BOTH kinds and drives the HUD;
   // `nearestSolid` drives the speed law, the arrival ritual and the soft
@@ -651,17 +703,14 @@ export function createEphemeris(
   let titleTime = 0;
   const setPhase = (next: EphemerisPhase, result: SurveyResult | null = null) => {
     if (paused) pause(false);
+    surface.reset();
     phase = next;
     titleTime = 0;
     sound.flight(next === 'survey' || next === 'drift');
     // whatever was held belongs to the phase that just ended
     input.release();
-    hudTimer = 0; // the readouts of the new phase show on its first frame
-    pingTimer = 0;
-    hud.ping.style.opacity = '0';
-    setHudStyle(hud.scan, 'opacity', '0');
-    setHudStyle(hud.scanTick, 'opacity', '0');
-    setHudStyle(hud.marker, 'opacity', '0');
+    setRadar(false);
+    setHover(false);
     // Only a survey has signal sources.
     findGroup.visible = next === 'survey';
     ship.visible = next !== 'title';
@@ -694,7 +743,7 @@ export function createEphemeris(
     }
     ship.position.set(x - origin.x, y - origin.y, z - origin.z);
     velocity.set(0, 0, 0);
-    horizon = 0;
+    surface.reset();
     nearestSolid.dist = Infinity;
     dragFactor = 1;
     envelopeAnnounced.clear(); // a jump is not an approach — start re-armed
@@ -706,15 +755,14 @@ export function createEphemeris(
     field.sync(shipAbs.copy(ship.position).add(origin), true);
   };
 
-  function start(mode: 'survey' | 'drift') {
+  function start(mode: 'survey' | 'drift', route?: number) {
     if (disposed) return;
     discoveredIds.clear();
-    // Every flight starts where the page always started: the ship at the
-    // spawn point on the spawn heading, level and at rest. (Behind the title
-    // and the end screen it has been cruising on with no hand on it.)
+    // Reset the ship and the control frame before seeding the chosen approach.
     rig.levelUp.copy(WORLD_UP);
     rig.shipBody.rotation.z = 0;
-    placeShip(SPAWN.x, SPAWN.y, SPAWN.z, scratch3.copy(SPAWN).add(SPAWN_HEADING));
+    const approach = mode === 'drift' && route !== undefined && expeditions[route];
+    if (!approach) placeShip(SPAWN.x, SPAWN.y, SPAWN.z, scratch3.copy(SPAWN).add(SPAWN_HEADING));
     if (mode === 'survey') {
       // and a loop finds the world as the last one did: its clock goes back
       // to zero, so the bodies, the comet and its passenger are where they were
@@ -739,6 +787,20 @@ export function createEphemeris(
       setHudText(hud.contacts, '0 CONTACTS LOGGED');
     }
     setPhase(mode);
+    if (approach && route !== undefined) {
+      // Start above the cloud deck on a glide path to the near mouth.
+      // This is the same place reachable from space, at the start of its day.
+      worldTime = clockOffset;
+      setWorldClock();
+      const anchor = home.lodBodies[route + 1].anchor;
+      const site = worlds.terrain.get(anchor)!.site!;
+      rig.levelUp.copy(site.up).applyQuaternion(anchor.quaternion);
+      const point = (y: number, z: number) =>
+        anchor.localToWorld(site.toPlanet(new THREE.Vector3(0, y, z))).add(origin);
+      const entry = point(ENTRY_HEIGHT, ENTRY_DISTANCE);
+      placeShip(entry.x, entry.y, entry.z, point(-0.8, 17));
+      surface.step(worlds.terrain.get(anchor), origin, velocity, 0, 0);
+    }
   }
 
   function pause(value: boolean) {
@@ -834,7 +896,8 @@ export function createEphemeris(
       setHudText(hud.ping, 'THE DARK IS COMING IN');
     }
     setDark(darkness(elapsed));
-    sound.listen(dt, signal.id, signal.strength, elapsed, logged);
+    // The music follows the loop even with the receiver stowed.
+    sound.listen(dt, radar ? signal.id : null, signal.strength, elapsed, radar ? logged : null);
   };
 
   const closeLoop = (charted: ChartResult | null) => {
@@ -855,6 +918,7 @@ export function createEphemeris(
     setHudText(hud.clock, formatClock(loop.timeLeft));
     setHudWarn(hud.clock, loop.timeLeft <= CLOCK_WARN_SECONDS);
     setHudStyle(hud.clock, '--remaining', (loop.timeLeft / TUNE.WINDOW_SECONDS).toFixed(3));
+    if (!radar) return;
     const speed = velocity.length();
     let line: string;
     if (loop.scanId) {
@@ -885,20 +949,77 @@ export function createEphemeris(
     setHudText(hud.markerLabel, '');
   };
 
-  // Per frame, on the settled camera: the reticle, its tick toward the
-  // signal, and the bracket on a find the ship is locked on.
-  const drawReticle = () => {
+  // In free flight the same instrument can point out a basin, then the
+  // next stop. It never borrows any of the timed survey's signal state.
+  const waypoint = new THREE.Vector3();
+  const routeCenter = new THREE.Vector3();
+  const bearing = new THREE.Vector3();
+  const drawCompass = (readout: boolean) => {
+    let type = 0,
+      nearest = Infinity;
+    for (let i = 0; i < expeditions.length; i++) {
+      const body = home.lodBodies[i + 1];
+      const distance = body.anchor.getWorldPosition(routeCenter).distanceTo(ship.position) - body.radius;
+      if (distance < nearest) {
+        nearest = distance;
+        type = i;
+      }
+    }
+    const anchor = home.lodBodies[type + 1].anchor;
+    const site = worlds.terrain.get(anchor)!.site!;
+    const offset = type * PLACES;
+    const first = expeditions[type].stops.findIndex((_, i) => !visited.has(offset + i));
+    const local = surface.planet?.body.anchor === anchor;
+    const roost = local && first === ROOST && surface.nearestRoost;
+    const stop = first >= 0 && first < ROOST ? first : 0;
+    const exit = local && stop === 2 && surface.basinPosition.z > -6 && Math.abs(surface.basinPosition.x) < 5;
+    if (roost) {
+      waypoint.copy(roost);
+    } else {
+      // From inside the chamber a straight line to the last site cuts
+      // through the wall. Lead the pilot out of the tunnel first.
+      const z = exit ? -8 : STOP_Z[stop];
+      site.toPlanet(waypoint.set(channelX(type, z), 0.7, z));
+    }
+    anchor.localToWorld(waypoint);
+    const range = ship.position.distanceTo(waypoint);
+    // Point along the great circle when the destination is below the
+    // horizon. A direct chord would steer into rock on the far side.
+    anchor.getWorldPosition(routeCenter);
+    bearing.copy(ship.position).sub(routeCenter).normalize();
+    const below = bearing.dot(scratch.copy(waypoint).sub(ship.position));
+    if (below < -surface.altitude - site.scale * 2) {
+      waypoint.addScaledVector(bearing, -below);
+      if (waypoint.distanceToSquared(ship.position) < 0.001) waypoint.add(site.right);
+    }
+    if (readout) {
+      const route = expeditions[type];
+      const name = roost
+        ? route.stops[ROOST][0]
+        : exit
+          ? 'Far opening'
+          : range > 90 * site.scale || first < 0 || first === ROOST
+            ? route.name
+            : route.stops[stop][0];
+      setHudText(hud.scanLabel, `${name} · ${formatDistance(range)}${first < 0 ? ' · Explored' : ''}`);
+      setHudText(hud.markerLabel, '');
+    }
+    drawReticle(waypoint, 1, range);
+  };
+
+  // Per frame, on the settled camera.
+  const drawReticle = (point: THREE.Vector3 | null, strength: number, distance: number) => {
     setHudStyle(hud.scan, 'opacity', '1');
-    setHudStyle(hud.scanArc, 'stroke-dashoffset', (100 - loop.scanProgress * 100).toFixed(1));
-    const id = signal.id;
-    if (!id || loop.scanId) {
+    const progress = phase === 'survey' ? loop.scanProgress : 0;
+    setHudStyle(hud.scanArc, 'stroke-dashoffset', (100 - progress * 100).toFixed(1));
+    if (!point) {
       setHudStyle(hud.scanTick, 'opacity', '0');
       setHudStyle(hud.marker, 'opacity', '0');
       locked = false;
       return;
     }
     markerPos
-      .copy(findPos[id])
+      .copy(point)
       .sub(camera.position)
       .applyQuaternion(cameraInverse.copy(camera.quaternion).invert());
     const width = container.clientWidth;
@@ -914,9 +1035,9 @@ export function createEphemeris(
       0.9,
     );
     // the tick: which way round the reticle the signal is, as strong as it reads
-    setHudStyle(hud.scanTick, 'opacity', (0.25 + 0.75 * signal.strength).toFixed(2));
+    setHudStyle(hud.scanTick, 'opacity', (0.25 + 0.75 * strength).toFixed(2));
     hud.scanTick.style.transform = `rotate(${(-marker.angle).toFixed(3)}rad)`;
-    locked = marker.onScreen && (signal.strength >= LOCK_STRENGTH || signal.dist < LOCK_DISTANCE);
+    locked = marker.onScreen && (strength >= LOCK_STRENGTH || distance < LOCK_DISTANCE);
     if (!locked) {
       setHudStyle(hud.marker, 'opacity', '0');
       return;
@@ -925,6 +1046,27 @@ export function createEphemeris(
     hud.marker.style.transform =
       `translate(${((marker.x * 0.5 + 0.5) * width).toFixed(1)}px, ${((0.5 - marker.y * 0.5) * height).toFixed(1)}px)`;
     setHudText(hud.markerGlyph, '◇');
+  };
+
+  const recordSite = (type: number, stop: number) => {
+    const id = type * PLACES + stop;
+    if (visited.has(id)) return;
+    visited.add(id);
+    saveAtlas(storage, seedLabel, visited);
+    if (radar && phase === 'drift') {
+      pingTimer = 3;
+      setHudText(hud.ping, `${expeditions[type].stops[stop][0]} · Added to log`);
+    }
+  };
+
+  const visitSites = (type: number) => {
+    if (surface.roostDistance < 3.35) recordSite(type, ROOST);
+    const { x, y, z } = surface.basinPosition;
+    if (y > 2.65 || y < -2.1) return;
+    for (let i = 0; i < STOP_Z.length; i++) {
+      const at = STOP_Z[i];
+      if (Math.hypot(x - channelX(type, at), z - at) < 2.75) recordSite(type, i);
+    }
   };
 
   // ---- simulation loop ----
@@ -942,10 +1084,7 @@ export function createEphemeris(
   // floor scratch: the radial direction in the body's local frame
   const floorDir = new THREE.Vector3();
   const floorQuat = new THREE.Quaternion();
-  const skimAim = new THREE.Vector3();
-  const assist = new THREE.Quaternion();
   const radial = new THREE.Vector3();
-  let horizon = 0;
 
   // start the camera in the chase pose — at the new world scale a swoop-in
   // from the scene origin would cross the whole home system
@@ -968,6 +1107,7 @@ export function createEphemeris(
     }
     const boost = flying && input.burnHeld();
     lastBoost = boost;
+    if (boost && hover) setHover(false);
     rig.steer(steer.x, steer.y, dt);
 
     // distance-proportional speed law: time-to-contact stays roughly
@@ -998,8 +1138,23 @@ export function createEphemeris(
       nearestSolid.radius;
     const clear = THREE.MathUtils.smoothstep(miss, 240, 900);
     const throttle = boost ? CRUISE_SPEED * BOOST_FACTOR : CRUISE_SPEED;
-    const targetSpeed = THREE.MathUtils.lerp(Math.min(throttle, limit), throttle, clear) * dragFactor;
-    const rate = speedResponseRate(velocity.length(), targetSpeed, boost);
+    const cruise = THREE.MathUtils.lerp(Math.min(throttle, limit), throttle, clear) * dragFactor;
+    const targetSpeed = hover ? 0 : surface.speed(cruise, boost, approach);
+    // Match the approach law before reaching the cloud deck. Otherwise
+    // excess burn velocity can carry the ship through the last 100 km in
+    // a fraction of a second even when the requested speed is low.
+    const descent =
+      nearestSolid.lod?.kind === 'planet'
+        ? (1 - THREE.MathUtils.smoothstep(nearestSolid.dist / nearestSolid.radius, 0.34, 0.94)) *
+          THREE.MathUtils.smoothstep(approach, 0.13, 0.73)
+        : 0;
+    const rate = hover
+      ? 7
+      : THREE.MathUtils.lerp(
+          speedResponseRate(velocity.length(), targetSpeed, boost),
+          5,
+          Math.max(descent, surface.proximity)
+        );
     velocity.lerp(scratch.copy(forward).multiplyScalar(targetSpeed), Math.min(1, dt * rate));
     ship.position.addScaledVector(velocity, dt);
 
@@ -1034,6 +1189,7 @@ export function createEphemeris(
     field.sync(shipAbs.copy(ship.position).add(origin));
     refreshBeacons();
     field.updateContents(dt, worldTime);
+    surface.follow(velocity, origin);
 
     // adaptive quality: under sustained load the governor sheds dust and
     // LOD rungs alongside pixels
@@ -1078,6 +1234,18 @@ export function createEphemeris(
       }
     }
 
+    const inbound =
+      (phase === 'survey' || phase === 'drift') &&
+      nearestSolid.anchor &&
+      nearestSolid.dist < 1.12 * nearestSolid.radius
+        ? worlds.terrain.get(nearestSolid.anchor)
+        : undefined;
+    const planet = nearestSolid.dist < 0.4 * nearestSolid.radius ? inbound : undefined;
+    surface.step(planet, origin, velocity, steer.y, dt, hover);
+    if (inbound && !planet) surface.prepare(inbound);
+    if (planet?.site) visitSites(planet.type);
+    dust.points.visible = surface.proximity < 0.5;
+
     // Announce the inner envelope once per approach. A scan or a timed
     // transmission already playing takes priority over arrival chatter.
     if (
@@ -1095,10 +1263,11 @@ export function createEphemeris(
 
     if (pingTimer > 0) {
       pingTimer -= dt;
-      hud.ping.style.opacity = String(Math.max(0, Math.min(1, pingTimer / 1.5)));
+      if (radar) hud.ping.style.opacity = String(Math.max(0, Math.min(1, pingTimer / 1.5)));
     }
     hudTimer -= dt;
-    if (hudTimer <= 0) {
+    const readout = hudTimer <= 0;
+    if (readout) {
       hudTimer = 0.1;
       // envelope re-arm: drop ids past their own re-arm band, then reset
       // the rest to Infinity — the per-frame POI scan refreshes live ones,
@@ -1108,19 +1277,54 @@ export function createEphemeris(
         if (ratio > ENVELOPE_REARM_RADII) envelopeAnnounced.delete(id);
         else envelopeAnnounced.set(id, Infinity);
       }
-      setHudText(hud.body, nearest.name);
+      let location = nearest.name;
+      let region = '';
+      if (planet?.site && surface.roostDistance < 4.5) {
+        region = nearestSolid.name;
+        location = expeditions[planet.type].stops[ROOST][0];
+      } else if (planet?.site && surface.basinPosition.length() < 68) {
+        const route = expeditions[planet.type];
+        const { x, z } = surface.basinPosition;
+        const stop = STOP_Z.findIndex((at) => Math.hypot(x - channelX(planet.type, at), z - at) < 6.2);
+        region = nearestSolid.name;
+        location = stop < 0 ? route.name : route.stops[stop][0];
+      }
+      if (phase === 'drift') {
+        const count = discoveredIds.size;
+        setHudText(
+          hud.contacts,
+          planet?.site && visited.size
+            ? `Atlas ${visited.size}/${ATLAS_SIZE}`
+            : `${count} CONTACT${count === 1 ? '' : 'S'} LOGGED`
+        );
+      }
+      setHudText(hud.body, location);
+      const height = planet ? surface.altitude : nearest.dist;
       const approach =
-        horizon > 0.5 ? ' · SKIMMING' : nearest.dist < approachRange(nearest.radius) ? ' · APPROACH' : '';
-      setHudText(hud.dist, `${formatDistance(nearest.dist)}${approach}`);
-      setHudText(hud.speed, `${Math.floor(velocity.length())} km/s`);
-      setHudStyle(hud.speed, '--throttle', Math.min(1, velocity.length() / 4000).toFixed(3));
+        planet && surface.proximity > 0.5
+          ? height < 2 * planet.scale
+            ? ' · SKIMMING'
+            : ' · ALTITUDE'
+          : nearest.dist < approachRange(nearest.radius)
+            ? ' · APPROACH'
+            : '';
+      const range = planet && height < 1 ? `${Math.round(height * 1000)} m` : formatDistance(height);
+      setHudText(hud.dist, `${range}${approach}`);
+      const speed = velocity.length();
+      setHudText(
+        hud.speed,
+        hover ? 'Hover' : `${speed < 10 && planet ? speed.toFixed(1) : Math.floor(speed)} km/s`
+      );
+      const fullSpeed = planet && height < 10 ? 6.4 * planet.scale + height : 4000;
+      setHudStyle(hud.speed, '--throttle', Math.min(1, speed / fullSpeed).toFixed(3));
       if (hud.speed.dataset.burn !== String(boost)) hud.speed.dataset.burn = String(boost);
       const cell = field.currentCell();
       setHudText(
         hud.sector,
-        isHomeCell(cell.x, cell.y, cell.z)
-          ? 'HOME SYSTEM'
-          : `${cell.content ? `${cell.content.name} · ` : ''}${cell.x}.${cell.y}.${cell.z}`,
+        region ||
+          (isHomeCell(cell.x, cell.y, cell.z)
+            ? 'HOME SYSTEM'
+            : `${cell.content ? `${cell.content.name} · ` : ''}${cell.x}.${cell.y}.${cell.z}`)
       );
       if (phase === 'survey') writeLoopReadouts();
     }
@@ -1128,8 +1332,7 @@ export function createEphemeris(
     // Probe the same seeded field that displaced the mesh. The radial is
     // local to the rotating planet, with room for the trailing camera.
     let cameraFloor = 0;
-    let skim = 0;
-    if (nearestSolid.dist < nearestSolid.radius * FLOOR_PROBE_RADII + 25) {
+    if (!planet && nearestSolid.dist < nearestSolid.radius * FLOOR_PROBE_RADII + 25) {
       scratch.copy(ship.position).sub(nearestSolid.center);
       const len = scratch.length();
       if (len > 1e-6) {
@@ -1148,23 +1351,6 @@ export function createEphemeris(
           floorR = floorSampler(floorDir.x, floorDir.y, floorDir.z);
         }
         radial.copy(scratch).multiplyScalar(1 / len);
-        // A low approach curves onto a tangent. Even a direct dive has a
-        // predictable way out (pitch up), with no roll added to the controls.
-        const inward = -forward.dot(radial);
-        if (nearestSolid.lod && flying) {
-          skim = 1 - THREE.MathUtils.smoothstep(len - floorR, 0, nearestSolid.radius * 0.15);
-        }
-        // Near the deck, releasing the stick holds a gentle orbit. A
-        // deliberate climb immediately gives full control back to the pilot.
-        const coasting = Math.abs(steer.y) < 0.04 && inward > -0.12;
-        if (skim > 0 && (inward > 0 || coasting)) {
-          skimAim.copy(forward).addScaledVector(radial, inward);
-          if (skimAim.lengthSq() < 0.001) skimAim.copy(WORLD_UP).applyQuaternion(ship.quaternion);
-          skimAim.normalize();
-          if (coasting) skimAim.addScaledVector(radial, -0.018).normalize();
-          assist.setFromUnitVectors(forward, skimAim).multiply(ship.quaternion);
-          ship.quaternion.slerp(assist, 1 - Math.exp(-dt * skim * 3));
-        }
         if (nearestSolid.lod || nearestSolid.envelope === false) {
           // Opaque terrain needs a hard minimum clearance. Cancel only
           // inward momentum, preserving the motion along the horizon.
@@ -1194,22 +1380,24 @@ export function createEphemeris(
     }
     camera.position.copy(rig.pose.position);
     camera.quaternion.copy(rig.pose.quaternion);
-    // Raise the chase point and look down a few degrees to reveal terrain.
-    // This adjustment never feeds back into the ship's control frame.
-    horizon = THREE.MathUtils.damp(horizon, skim, 3, dt);
-    if (horizon > 0.001) {
-      camera.position.addScaledVector(rig.levelUp, 3 * horizon);
-      camera.rotateX(-0.17 * horizon);
-    }
+    surface.chase(camera);
+    // Leave room for the landscape beside the wings in portrait. This is
+    // visual only, like banking, and never feeds back into steering.
+    rig.shipBody.scale.setScalar(Math.min(1, camera.aspect / .72));
     if (camera.fov !== rig.pose.fov) {
       camera.fov = rig.pose.fov;
       camera.updateProjectionMatrix();
     }
 
     // the reticle rides the settled camera, so it never trails its target
-    if (phase === 'survey') drawReticle();
+    if (radar && phase === 'survey') {
+      drawReticle(signal.id && !loop.scanId ? findPos[signal.id] : null, signal.strength, signal.dist);
+    } else if (radar && phase === 'drift') {
+      drawCompass(readout);
+    }
 
     if (phase === 'title') {
+      surface.prepareLaunch(outerTerrain);
       // A view of the actual seventh world. Keep its limb clear of the
       // launch panel even after the idle ship has left the home system.
       const w = Math.max(1, container.clientWidth),
@@ -1225,6 +1413,7 @@ export function createEphemeris(
       }
     }
     worlds.update(camera, worldTime, dark);
+    drawShadows(planet, ship.position, surface.altitude);
 
     // LOD after the camera settles: rung selection, dissolves, budgeted jobs
     lod.update(camera, container.clientHeight, dt);
@@ -1259,6 +1448,12 @@ export function createEphemeris(
       /** The strongest signal ahead; `angle` is where the reticle's tick points (radians, 0 = right, counter-clockwise). */
       signal: { id: FindId; strength: number; dist: number; offNose: number; angle: number } | null;
       locked: boolean;
+      radar: boolean;
+      hover: boolean;
+      altitude: number;
+      planet: number | null;
+      site: THREE.Vector3 | null;
+      visited: number[];
     };
     /** Current floating-origin offset (absolute doubles). */
     origin: () => { x: number; y: number; z: number };
@@ -1337,6 +1532,12 @@ export function createEphemeris(
           ? { id: signal.id, strength: signal.strength, dist: signal.dist, offNose: signal.offNose, angle: marker.angle }
           : null,
       locked,
+      radar,
+      hover,
+      altitude: surface.altitude,
+      planet: surface.planet?.type ?? null,
+      site: surface.planet?.site ? surface.basinPosition.clone() : null,
+      visited: [...visited],
     }),
     attitude: () => ({
       quaternion: {
@@ -1365,6 +1566,7 @@ export function createEphemeris(
     // first: no key, button or thumb may reach a sim that is being torn down
     input.dispose();
     sound.dispose();
+    surface.reset();
     home.group.remove(findGroup);
     field.dispose(); // unregisters sector LOD bodies via onContentRemoved
     home.dispose();
@@ -1379,9 +1581,15 @@ export function createEphemeris(
   return {
     start,
     menu,
+    toggleRadar,
+    toggleHover,
+    activePlanet: () => (surface.planet?.site ? surface.planet.type : undefined),
     pause,
     volume: sound.volume,
     outerName: home.pois[7].name,
+    planetNames: home.pois.slice(1, 8).map((poi) => poi.name),
+    visited,
+    forgetAtlas,
     places: plan.places,
     schedule,
     dispose,

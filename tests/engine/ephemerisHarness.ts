@@ -122,6 +122,12 @@ export interface EphemerisDebug extends PilotWorld {
     dark: number;
     signal: { id: FindId; strength: number; dist: number; offNose: number; angle: number } | null;
     locked: boolean;
+    radar: boolean;
+    hover: boolean;
+    planet: number | null;
+    altitude: number;
+    site: THREE.Vector3 | null;
+    visited: number[];
   };
 }
 
