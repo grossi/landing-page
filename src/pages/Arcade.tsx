@@ -21,11 +21,11 @@ const demos: Demo[] = [
   {
     slug: 'ephemeris',
     title: 'EPHEMERIS',
-    tagline: 'solar-system drifter',
+    tagline: 'time-loop space exploration',
     description:
-      'Drift through a procedurally generated solar system — seven named planets with rings and moons, an asteroid belt, and a comet dragging its trail. New system every visit.',
-    controls: 'mouse steers · hold = burn',
-    kind: 'simulation',
+      'Follow five signals across seven worlds before the dark arrives. Your log survives each four-minute loop. A new system opens every day.',
+    controls: 'mouse / WASD · space to burn',
+    kind: 'game',
     route: '/ephemeris',
     featured: true,
   },

@@ -9,7 +9,7 @@ import {
   type SurveyResult,
 } from 'components/ephemeris/createEphemeris';
 import { CHARTED_KEY, discoveryRange, FINDS, logKeyFor, resolveSeed, TUNE, type FindId } from 'components/ephemeris/survey';
-import { ICO_LOW } from 'engine/render/assets';
+import { DODEC, ICO_LOW, softSprite } from 'engine/render/assets';
 import { createStage } from 'engine/render/stage';
 import {
   createFakeStage,
@@ -151,7 +151,7 @@ describe('the first seconds', () => {
     expect(state().signal!.dist).toBeGreaterThan(2000);
     expect(state().signal!.dist).toBeLessThan(6000);
     await fake.advance(seconds(0.2));
-    expect(hud.scanLabel.textContent).toMatch(/^RELAY ▮+▯* \d+ km$/);
+    expect(hud.scanLabel.textContent).toMatch(/^RELAY ▮+▯* \d+\skm$/);
     expect(hud.scan.style.opacity).toBe('1');
     expect(state().locked).toBe(true);
   });
@@ -679,12 +679,85 @@ describe('lifecycle', () => {
     expect(phases).toHaveLength(seen);
   });
 
-  it('frees the two materials the finds own', async () => {
+  it('frees the bell, world shaders and noise atlas once, leaving shared meshes and glow texture alone', async () => {
     mount();
     await fake.advance(2);
-    const disposed = vi.spyOn(THREE.Material.prototype, 'dispose');
+    const owned = new Set<THREE.Material | THREE.Texture>();
+    fake.stage.scene.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      if (object.geometry === DODEC) owned.add(object.material);
+      if (object.material instanceof THREE.ShaderMaterial) {
+        owned.add(object.material);
+        const atlas = object.material.uniforms.atlas?.value;
+        if (atlas instanceof THREE.DataTexture) owned.add(atlas);
+      }
+    });
+    expect([...owned].some((item) => item instanceof THREE.MeshBasicMaterial)).toBe(true);
+    expect([...owned].some((item) => item instanceof THREE.DataTexture)).toBe(true);
+    const releases = [...owned].map((item) => vi.spyOn(item, 'dispose'));
+    const mesh = vi.spyOn(DODEC, 'dispose');
+    const glow = vi.spyOn(softSprite, 'dispose');
     game.dispose();
-    // the bell's and the light's own materials go with the mount's tracked resources
-    expect(disposed.mock.calls.length).toBeGreaterThanOrEqual(2);
+    game.dispose();
+    for (const release of releases) expect(release).toHaveBeenCalledOnce();
+    expect(mesh).not.toHaveBeenCalled();
+    expect(glow).not.toHaveBeenCalled();
+  });
+});
+
+describe('flight near the new surfaces', () => {
+  it('launches beside a giant and turns a direct dive into a skim above opaque terrain', async () => {
+    mount();
+    game.start('drift');
+    await fake.advance(2);
+    const world = poi(game.outerName);
+    expect(world.radius / distanceTo(world)).toBeGreaterThan(0.3);
+    debug().warp(world.x, world.y, world.z + world.radius * 1.08, world.x, world.y, world.z);
+    key('keydown', 'Space');
+    await fake.advance(150, 0.04);
+    const now = poi(game.outerName);
+    const ship = debug().shipAbs();
+    const origin = debug().origin();
+    const center = new THREE.Vector3(now.x - origin.x, now.y - origin.y, now.z - origin.z);
+    const eye = fake.stage.camera.position;
+    const direction = center.clone().sub(eye).normalize();
+    const ray = new THREE.Raycaster(eye, direction);
+    ray.camera = fake.stage.camera;
+    const face = ray
+      .intersectObject(fake.stage.scene)
+      .find(
+        ({ object }) =>
+          object instanceof THREE.Mesh &&
+          object.material instanceof THREE.ShaderMaterial &&
+          !object.material.transparent &&
+          object.material.depthWrite
+      );
+    expect(face).toBeDefined();
+    expect(face!.distance).toBeGreaterThan(1);
+    expect(face!.distance).toBeLessThan(world.radius * 0.2);
+    expect(Math.hypot(ship.x - now.x, ship.y - now.y)).toBeGreaterThan(50);
+  });
+
+  it('pausing releases the burn, drops paused input and freezes the clock', async () => {
+    mount();
+    click();
+    await fake.advance(3);
+    key('keydown', 'Space');
+    await fake.advance(1);
+    expect(state().burning).toBe(true);
+    const left = state().timeLeft;
+    game.pause(true);
+    expect(fake.running()).toBe(false);
+    pointer(container, 'pointerdown', { id: 3 });
+    key('keydown', 'Escape');
+    key('keyup', 'Space');
+    key('keydown', 'Space');
+    await fake.advance(seconds(2));
+    expect(state()).toMatchObject({ timeLeft: left, phase: 'survey' });
+    game.pause(false);
+    key('keydown', 'Space', { repeat: true });
+    await fake.advance(1);
+    expect(state().burning).toBe(false);
+    expect(state().timeLeft).toBeLessThan(left);
   });
 });

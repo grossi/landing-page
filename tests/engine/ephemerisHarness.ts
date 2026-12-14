@@ -32,6 +32,7 @@ export function createFakeStage(container: HTMLElement, opts: StageOptions = {})
   const governor = createGovernorState();
   let frame: ((dt: number, t: number) => void) | null = null;
   let elapsed = 0;
+  let paused = false;
   const stage: Stage = {
     scene,
     camera,
@@ -44,9 +45,13 @@ export function createFakeStage(container: HTMLElement, opts: StageOptions = {})
     } as unknown as THREE.WebGLRenderer,
     quality: () => qualityForLevel(governor.level),
     frameCount: () => 0,
-    setPaused() {},
-    start(callback) { frame = callback; },
+    setPaused(value) {
+      paused = value;
+      opts.onRunningChange?.(!paused);
+    },
+    start(callback) { frame = callback; opts.onRunningChange?.(true); },
     dispose() {
+      opts.onRunningChange?.(false);
       frame = null;
       tracker.dispose();
       canvas.remove();
@@ -54,9 +59,10 @@ export function createFakeStage(container: HTMLElement, opts: StageOptions = {})
   };
   return {
     stage,
-    running: () => frame !== null,
+    running: () => frame !== null && !paused,
     async advance(frames, dt = 1 / 60) {
       for (let i = 0; i < frames; i++) {
+        if (paused) continue;
         elapsed += dt;
         frame?.(dt, elapsed);
         // what the renderer would do before drawing

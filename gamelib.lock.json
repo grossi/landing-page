@@ -1,0 +1,23 @@
+{
+ "files": {
+  "public/ephemeris/hearth.mp3": {
+   "id": "5f9k8sjgv",
+   "license": null,
+   "role": "primary",
+   "sha256": "652674eb9f6b6d6bb83317d711f5dec33beeb2938460593b40e55bf5056aa5df",
+   "size": 1080887,
+   "via": "push"
+  },
+  "public/ephemeris/mist.mp3": {
+   "id": "kb395k8jy",
+   "license": null,
+   "role": "primary",
+   "sha256": "2a0cb6793e38e0c95105b9d4fe91c243c6dd138794bdedd4b7bc556f738c63b0",
+   "size": 792809,
+   "via": "push"
+  }
+ },
+ "game": "grossi-tech",
+ "server": "http://127.0.0.1:3795",
+ "version": 1
+}

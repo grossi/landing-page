@@ -890,3 +890,37 @@ describe('createLodManager', () => {
     expect(scene.children.length).toBe(before);
   });
 });
+
+describe('opaque terrain', () => {
+  it('occludes the far hemisphere during a cold build and every level swap, without taking ownership of the paint', async () => {
+    const scene = new THREE.Scene();
+    const camera = makeCamera();
+    const lod = createLodManager(scene, { jobBudgetMs: 1 });
+    const anchor = new THREE.Group();
+    scene.add(anchor);
+    const surface = new THREE.MeshBasicMaterial();
+    const release = vi.spyOn(surface, 'dispose');
+    const body = lod.register({ anchor, kind: 'planet', radius: 10, seed: 27, surface });
+    const ray = new THREE.Raycaster(new THREE.Vector3(0.15, 0.32, 0), new THREE.Vector3(0, 0, -1));
+
+    for (const distance of [15, 15, 15, 15, 170, 170, 170, 170]) {
+      anchor.position.z = -distance;
+      lod.update(camera, VIEW_H, 0.6);
+      scene.updateMatrixWorld(true);
+      expect(body.liveSlotCount).toBe(1);
+      const hits = ray.intersectObject(anchor);
+      expect(hits).toHaveLength(1);
+      expect(hits[0].distance).toBeGreaterThan(distance - 11);
+      expect(hits[0].distance).toBeLessThan(distance - 9);
+      expect((hits[0].object as THREE.Mesh).material).toBe(surface);
+      expect(surface.opacity).toBe(1);
+      await flush();
+    }
+    expect(body.level).toBe(2);
+    lod.unregister(body);
+    expect(anchor.children).toHaveLength(0);
+    lod.dispose();
+    expect(release).not.toHaveBeenCalled();
+    surface.dispose();
+  });
+});
