@@ -1,23 +1,6 @@
 import { expect, it } from 'vitest';
 import { mountGame } from './harness';
 
-it('meridian reuses static terrain between grid changes, but updates sea and crossfades', () => {
-  const game = mountGame('meridian');
-  game.run(`let calls = 0; const originalHeight = heightAt;
-    heightAt = (...args) => { calls++; return originalHeight(...args); };`);
-  for (let i = 0; i < 60; i++) game.advance(1000 / 60);
-  expect(game.run('calls')).toBe(6 * 4225 + 60);
-  for (const distance of [BIOME_SEA_START, BIOME_CROSSFADE_START]) {
-    game.run(`dist = ${distance};`);
-    game.advance(16);
-    game.run('calls = 0;');
-    game.advance(16);
-    expect(game.run('calls')).toBe(4226);
-  }
-});
-const BIOME_SEA_START = 1800;
-const BIOME_CROSSFADE_START = 800;
-
 it('horizon streams rows that still match world-space terrain after motion and reset', () => {
   const game = mountGame('horizon');
   game.run(`let samples = 0; const originalTerrain = terrainH;

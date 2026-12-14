@@ -15,7 +15,16 @@
   `;
   const frame = document.querySelector('iframe');
   // Expose lexical game state only inside this test document, for repeatable lifecycle/resource checks.
-  const expose = `\nwindow.__game = { scene, renderer, camera, input, loop, tick,
+  const modular = game === 'meridian' && !params.has('baseline');
+  const expose = modular ? `
+    const {view, dispose} = mount();
+    const loop = {dispose() {
+      Object.defineProperty(document, 'hidden', {configurable: true, value: true});
+      document.dispatchEvent(new Event('visibilitychange'));
+    }};
+    window.__game = {...view, dispose, loop};
+    ${params.has('freeze') ? 'window.__game.loop.dispose();' : ''}
+  ` : `\nwindow.__game = { scene, renderer, camera, input, loop, tick,
     run: expression => eval(expression) };\n`;
   const seededDirection = `
     THREE.Vector3.prototype.randomDirection = function () {
@@ -25,10 +34,10 @@
     };
   `;
   frame.srcdoc = `<base href="${path}"><script>${instrumentation}<\/script>` +
-    html.replaceAll('Math.random()', '__random()')
+    html.replace('mount();', modular ? '' : 'mount();').replaceAll('Math.random()', '__random()')
       .replace(/^startLoop\(tick\);/m, 'const loop = startLoop(tick);')
       .replace(/^createInput\(/m, 'const input = createInput(')
-      .replace("import * as THREE from 'three';", "import * as THREE from 'three';" + seededDirection).replace(/(<script type="module">[\s\S]*?)(<\/script>)/, '$1' + expose + (params.has('freeze') ? '\nloop.dispose(); tick(0, 0);\n' : '') + '$2');
+      .replace("import * as THREE from 'three';", "import * as THREE from 'three';" + seededDirection).replace(/(<script type="module">[\s\S]*?)(<\/script>)/, '$1' + expose + (!modular && params.has('freeze') ? '\nloop.dispose(); tick(0, 0);\n' : '') + '$2');
   window.gameFrame = frame;
   window.measure = async () => {
     const { renderer, scene, camera, loop } = frame.contentWindow.__game;

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { mountGame } from './harness';
 
-const games = ['asteroids', 'city', 'drift', 'horizon', 'meridian', 'murmur', 'stack', 'tunnel'];
+// Meridian has a separate module and lifecycle suite in meridianPage.test.ts.
+const games = ['asteroids', 'city', 'drift', 'horizon', 'murmur', 'stack', 'tunnel'];
 
 describe.each(games)('%s input and frame lifecycle', name => {
   it('clears held input on blur and canceled gestures', () => {
