@@ -22,7 +22,16 @@ export function clampDt(now: number, last: number): number {
 }
 
 /** Why the loop is (or isn't) running; any active source pauses it. */
-export type PauseSource = 'hidden' | 'offscreen' | 'explicit';
+export type PauseSource = 'hidden' | 'offscreen' | 'explicit' | 'compiling';
+
+/**
+ * Longest wait (ms) for the driver to finish the opening scene's shaders.
+ * Past it the loop starts anyway and the first frame waits for whatever is
+ * left, so a driver that never reports completion cannot hold the scene back.
+ */
+export const SHADER_WAIT_MS = 2000;
+/** How often (ms) the pending shaders are checked while waiting. */
+const SHADER_POLL_MS = 10;
 
 /**
  * Governor pixel-ratio cap for a quality level, with an optional raised
@@ -133,6 +142,9 @@ export function createStage(container: HTMLElement, opts: StageOptions = {}): St
     far,
   );
   const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: logDepth });
+  // Reading a shader's error log blocks the page until the driver has finished
+  // compiling it, one program after another. The logs only help development.
+  renderer.debug.checkShaderErrors = import.meta.env.DEV;
 
   // adaptive quality: the governor watches JS and GPU workload and steps the
   // pixelRatio cap down (1.5 → 1.25 → 1.0) under sustained load — DPR is
@@ -209,6 +221,36 @@ export function createStage(container: HTMLElement, opts: StageOptions = {}): St
     syncLoop();
   };
 
+  // Drivers compile shaders in parallel off the main thread, unless a frame
+  // draws with one before it is ready. Hand them the opening scene, then hold
+  // the first frame until they report back. (three's compileAsync does the same
+  // but throws from a timer if a material is disposed while it waits, which
+  // leaving the page mid-compile does.)
+  let shaderTimer: ReturnType<typeof setTimeout> | undefined;
+  const compileThenRun = () => {
+    try {
+      // Scenes add some of their meshes in their first step (planet surfaces), and
+      // those shaders have to be in the batch too. No time passes in this step.
+      onFrame?.(0, 0);
+      renderer.compile(scene, camera);
+    } catch {
+      // This runs while the page mounts, where an error would take the whole page
+      // down. The loop meets the same error in its first frame, and reports it.
+      setSource('compiling', false);
+      return;
+    }
+    const deadline = performance.now() + SHADER_WAIT_MS;
+    const check = () => {
+      // isReady is missing from three's types; without it, start right away
+      const pending = renderer.info.programs?.some(
+        (program) => (program as { isReady?(): boolean }).isReady?.() === false,
+      );
+      if (pending && performance.now() < deadline) shaderTimer = setTimeout(check, SHADER_POLL_MS);
+      else setSource('compiling', false);
+    };
+    check();
+  };
+
   const onVisibilityChange = () => setSource('hidden', document.hidden);
   document.addEventListener('visibilitychange', onVisibilityChange);
   onVisibilityChange();
@@ -244,8 +286,10 @@ export function createStage(container: HTMLElement, opts: StageOptions = {}): St
     quality: () => qualityForLevel(governor.level),
     frameCount: () => frames,
     start(cb) {
+      if (disposed) return;
+      pauseSources.add('compiling');
       onFrame = cb;
-      syncLoop();
+      compileThenRun();
     },
     setPaused(paused) {
       setSource('explicit', paused);
@@ -253,6 +297,7 @@ export function createStage(container: HTMLElement, opts: StageOptions = {}): St
     dispose() {
       if (disposed) return;
       disposed = true;
+      clearTimeout(shaderTimer);
       syncLoop();
       resizeObserver.disconnect();
       intersectionObserver?.disconnect();
