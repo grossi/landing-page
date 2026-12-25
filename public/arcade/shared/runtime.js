@@ -44,7 +44,11 @@ export function createInput({ onPress, pressKeys } = {}) {
   return input;
 }
 
-/** Pause entirely while hidden; reset elapsed time when returning from a tab or bfcache. */
+/**
+ * Pause entirely while hidden; reset elapsed time when returning from a tab or bfcache.
+ * A tick that returns false says the next frame would look the same: drawing stops until
+ * wake(). Showing the tab again or a restored WebGL context draws once more by itself.
+ */
 export function startLoop(tick) {
   let frame = null;
   let last = performance.now();
@@ -54,8 +58,9 @@ export function startLoop(tick) {
     frame = null;
     const dt = Math.max(0, Math.min((now - last) / 1000, 0.05));
     last = now;
-    tick(dt, now);
-    if (!disposed && !document.hidden && !pageHidden) frame = requestAnimationFrame(draw);
+    // A frame without elapsed time (the first one back from a tab switch) moves nothing and proves nothing.
+    const still = tick(dt, now) === false && dt > 0;
+    if (!still && !disposed && !document.hidden && !pageHidden) frame = requestAnimationFrame(draw);
   }
   function sync() {
     if (disposed || document.hidden || pageHidden) {
@@ -71,15 +76,37 @@ export function startLoop(tick) {
   document.addEventListener('visibilitychange', sync);
   window.addEventListener('pagehide', hide);
   window.addEventListener('pageshow', show);
+  // Fired at the canvas and does not bubble, hence the capture phase.
+  window.addEventListener('webglcontextrestored', sync, true);
   sync();
   return {
+    /** Draw again after a still picture; no effect while already running. */
+    wake: sync,
     dispose() {
       disposed = true;
       sync();
       document.removeEventListener('visibilitychange', sync);
       window.removeEventListener('pagehide', hide);
       window.removeEventListener('pageshow', show);
+      window.removeEventListener('webglcontextrestored', sync, true);
     },
+  };
+}
+
+/**
+ * Reports whether an easing camera still moved since the last call. The limit is far below a
+ * pixel on purpose: thin lines change shade with much smaller moves than the eye would notice.
+ */
+export function trackCamera(camera) {
+  const pose = [];
+  return function moved() {
+    const { position: p, quaternion: q } = camera;
+    let changed = false;
+    [p.x, p.y, p.z, q.x, q.y, q.z, q.w].forEach((value, i) => {
+      if (!(Math.abs(value - pose[i]) < 1e-10)) changed = true;
+      pose[i] = value;
+    });
+    return changed;
   };
 }
 

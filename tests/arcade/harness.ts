@@ -28,7 +28,7 @@ export function mountGame(name: string) {
     createShipBody,
     THREE: { ...THREE, WebGLRenderer: class {
       domElement = {};
-      setPixelRatio() {} setSize() {} render() {}
+      setPixelRatio() {} setSize() {} render() { host.renders++; }
     } },
     URLSearchParams, location: { search: '' },
     innerWidth: 1280, innerHeight: 720, devicePixelRatio: 1,
@@ -37,7 +37,7 @@ export function mountGame(name: string) {
     removeEventListener: target.removeEventListener.bind(target),
     requestAnimationFrame(callback: (now: number) => void) { frame = callback; return 1; },
     cancelAnimationFrame() { frame = undefined; },
-    setTimeout() {}, localStorage: { getItem() { return null; }, setItem() {} },
+    setTimeout() {}, renders: 0, localStorage: { getItem() { return null; }, setItem() {} },
   };
   host.window = host;
   const context = vm.createContext(host);
@@ -46,7 +46,7 @@ export function mountGame(name: string) {
     .replace("import * as THREE from 'three';", '')
     .replace("import { createShipBody } from '../shared/ship.js';", '')
     .replace(/import \{.*\} from '\.\.\/shared\/runtime.js';/, '')
-    // Retain handles for inspection/cleanup only in the fixture.
+    // Retain handles for inspection/cleanup only in the fixture. (Games that can stand still keep their own.)
     .replace(/^startLoop\(tick\);/m, 'const loop = startLoop(tick);')
     .replace(/^createInput\(/m, 'const input = createInput(');
   const runtime = readFileSync(new URL('../../public/arcade/shared/runtime.js', import.meta.url), 'utf8')

@@ -42,7 +42,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { createShipBody } from '../shared/ship.js';
-import { createInput, startLoop, setText } from '../shared/runtime.js';
+import { createInput, startLoop, setText, trackCamera } from '../shared/runtime.js';
 
 const DEMO = new URLSearchParams(location.search).has('demo');
 const scene = new THREE.Scene();
@@ -99,6 +99,7 @@ const menuEl = document.getElementById('menu');
 const overEl = document.getElementById('over');
 const finalEl = document.getElementById('finalScore');
 
+const cameraMoved = trackCamera(camera);
 let state = 'menu', angle = -Math.PI / 2, steer = 0, speed = 0, dist = 0, nextSpawn = 0;
 let best = +(localStorage.getItem('ht_best') || 0);
 setText(bestEl, 'BEST ' + best);
@@ -107,7 +108,7 @@ function reset() {
   for (const o of obstacles) { scene.remove(o); o.geometry.dispose(); }
   obstacles.length = 0;
   angle = -Math.PI / 2; speed = 34; dist = 0; nextSpawn = 90;
-  state = 'play';
+  state = 'play'; loop.wake();
   menuEl.classList.add('hidden'); overEl.classList.add('hidden');
 }
 function gameOver() {
@@ -183,13 +184,16 @@ function tick(dt, now) {
   ship.rotation.z = angle + Math.PI / 2;
   camera.rotation.z += ((angDiff(-Math.PI / 2, angle) * 0.22) - camera.rotation.z) * Math.min(1, dt * 6 * (state === 'play' ? 1 : 0.3));
   renderer.render(scene, camera);
+  const moving = cameraMoved();
+  return state === 'play' || moving; // menu and game over hold still once the camera settles
 }
-startLoop(tick);
+const loop = startLoop(tick);
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  loop.wake();
 });
 if (DEMO) setTimeout(reset, 400);
 </script>
