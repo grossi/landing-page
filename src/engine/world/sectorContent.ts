@@ -820,7 +820,7 @@ export function homeLayout(scale: number): HomeLayout {
  */
 export function buildHomeSystem(rand: () => number, scale = 1): SectorContent {
   // geometries AND the few per-mount materials created here; shared assets
-  // (MAT_*, UNIT_CIRCLE, …) are module-scope and never disposed
+  // (MAT_*, UNIT_CIRCLE, …) are module-scope and released with the last stage
   const own: Array<{ dispose(): void }> = [];
   const group = new THREE.Group();
   const pois: Poi[] = [];

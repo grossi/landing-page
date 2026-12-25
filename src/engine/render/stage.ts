@@ -6,6 +6,7 @@ import {
   type GovernorState,
   type QualityLevel,
 } from 'engine/core/governor';
+import { holdSharedAssets, releaseSharedAssets } from 'engine/render/assets';
 import { createGpuTimer } from 'engine/render/gpuTimer';
 import { createResourceTracker, type ResourceTracker } from 'engine/render/resourceTracker';
 
@@ -81,7 +82,8 @@ export interface Stage {
   renderer: THREE.WebGLRenderer;
   /**
    * Disposal registry for mount-owned GPU resources. Shared engine assets
-   * (engine/render/assets) are never tracked, so they survive teardown.
+   * (engine/render/assets) are never tracked, so they survive teardown
+   * while any other stage is live.
    */
   tracker: ResourceTracker;
   /**
@@ -103,7 +105,7 @@ export interface Stage {
   start(onFrame: (dt: number, t: number) => void): void;
   /** Explicit pause switch, on top of visibility/occlusion pausing. */
   setPaused(paused: boolean): void;
-  /** Stops the loop, frees tracked resources, removes the canvas. */
+  /** Stops the loop, frees tracked resources and the WebGL context, removes the canvas. */
   dispose(): void;
 }
 
@@ -133,13 +135,14 @@ export function createStage(container: HTMLElement, opts: StageOptions = {}): St
     far,
   );
   const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: logDepth });
+  const gl = renderer.getContext();
 
   // adaptive quality: the governor watches JS and GPU workload and steps the
   // pixelRatio cap down (1.5 → 1.25 → 1.0) under sustained load — DPR is
   // the big lever. Its dustFraction/lodBias knobs are read by the
   // experiences' frame loops via quality() to shed dust and LOD rungs too.
   const governor = createGovernorState();
-  let gpuTimer = createGpuTimer(renderer.getContext());
+  let gpuTimer = createGpuTimer(gl);
   // Extensions must be enabled again on the restored context. Old query
   // objects were invalidated by the loss and must not be reused/deleted there.
   const onContextRestored = () => {
@@ -171,6 +174,7 @@ export function createStage(container: HTMLElement, opts: StageOptions = {}): St
     t += dt;
     const jsStart = performance.now();
     onFrame?.(dt, t);
+    if (disposed) return; // drawing now would tie the shared assets to a dead renderer again
     const gpuMs = gpuTimer.poll();
     if (gpuMs !== undefined) gpuSampleAt = now;
     if (frames % 10 === 0) gpuTimer.begin();
@@ -235,6 +239,8 @@ export function createStage(container: HTMLElement, opts: StageOptions = {}): St
   const resizeObserver = new ResizeObserver(onResize);
   resizeObserver.observe(container);
 
+  // last, so a stage that failed to set up is never counted as live
+  holdSharedAssets();
   return {
     scene,
     camera,
@@ -260,7 +266,12 @@ export function createStage(container: HTMLElement, opts: StageOptions = {}): St
       gpuTimer.reset();
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       tracker.dispose();
+      releaseSharedAssets();
       renderer.dispose();
+      // Browsers cap live contexts (16 in desktop Chrome) and otherwise free
+      // one only at garbage collection, so give it back now. Nobody hears the
+      // loss: the canvas listeners, ours and three's, are removed by now.
+      if (!gl.isContextLost()) renderer.forceContextLoss();
       renderer.domElement.remove();
     },
   };
