@@ -9,9 +9,10 @@ import {
   IconButton,
   VStack,
 } from '@chakra-ui/react';
-import { Link as RouterLink, useLocation } from 'react-router';
+import { useLocation } from 'react-router';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FaBars, FaTimes } from 'react-icons/fa';
+import PageLink from 'components/layout/PageLink';
 import { monoFont } from 'config/site';
 
 const MotionBox = motion(Box);
@@ -47,17 +48,17 @@ const Header = () => {
       >
         <Container maxW="container.xl" px={0}>
           <Flex align="baseline">
-            <RouterLink to="/" style={{ textDecoration: 'none' }}>
+            <PageLink to="/" style={{ textDecoration: 'none' }}>
               <Text {...mono} fontSize="14px" fontWeight="bold" letterSpacing=".3em">
                 GROSSI.TECH
               </Text>
-            </RouterLink>
+            </PageLink>
 
             <Spacer />
 
             <HStack display={{ base: 'none', md: 'flex' }} gap="26px">
               {navItems.map((item) => (
-                <RouterLink
+                <PageLink
                   key={item.path}
                   to={item.path}
                   style={{ textDecoration: 'none' }}
@@ -76,7 +77,7 @@ const Header = () => {
                   >
                     {item.name}
                   </Text>
-                </RouterLink>
+                </PageLink>
               ))}
             </HStack>
 
@@ -113,7 +114,7 @@ const Header = () => {
           >
             <VStack gap={0} align="stretch" p={4}>
               {navItems.map((item) => (
-                <RouterLink
+                <PageLink
                   key={item.path}
                   to={item.path}
                   style={{ textDecoration: 'none' }}
@@ -139,7 +140,7 @@ const Header = () => {
                       {item.name}
                     </Text>
                   </Box>
-                </RouterLink>
+                </PageLink>
               ))}
             </VStack>
           </MotionBox>

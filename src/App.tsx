@@ -1,15 +1,16 @@
 import React from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router';
 import Experience from 'pages/Experience';
+import { pageLoaders, preloadLightPagesWhenIdle } from 'pages/loaders';
 
 // Blog and the three.js pages are lazy so their chunks (markdown/syntax
 // highlighting, three.js) load only on their routes. Home is the landing
 // route but still lazy — it needs the three.js chunk either way, and its
 // Suspense fallback below is a plain black screen so the swap is invisible.
-const Home = React.lazy(() => import('pages/Home'));
-const Blog = React.lazy(() => import('pages/Blog'));
-const Arcade = React.lazy(() => import('pages/Arcade'));
-const Ephemeris = React.lazy(() => import('pages/Ephemeris'));
+const Home = React.lazy(pageLoaders['/']);
+const Blog = React.lazy(pageLoaders['/blog']);
+const Arcade = React.lazy(pageLoaders['/arcade']);
+const Ephemeris = React.lazy(pageLoaders['/ephemeris']);
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -39,6 +40,8 @@ class ChunkErrorBoundary extends React.Component<React.PropsWithChildren, ErrorB
 }
 
 function App() {
+  React.useEffect(preloadLightPagesWhenIdle, []);
+
   return (
     <BrowserRouter>
       <ChunkErrorBoundary>
