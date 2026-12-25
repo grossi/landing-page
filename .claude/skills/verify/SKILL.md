@@ -19,9 +19,10 @@ Dev server alternative: `npm run dev` (default port 5173).
 ## Flows worth driving
 
 - `/` — Experience timeline page (default route).
-- `/blog` — fetches a markdown asset at runtime and renders it with
-  syntax highlighting. This exercises the `.md`-as-asset-URL pipeline
-  (`assetsInclude` in vite.config.ts), the most fragile part of the setup.
+- `/blog` — renders a markdown post, imported as text, with syntax
+  highlighting.
+- Each route with JavaScript disabled — the prerendered text must be visible.
+  `vite preview` serves the home page's HTML for `/blog`; use `/blog/` there.
 - Deep-link routes directly (fresh navigation, not client-side links) to
   confirm SPA fallback works.
 - Check console for errors — a clean load logs nothing.
@@ -33,4 +34,4 @@ Dev server alternative: `npm run dev` (default port 5173).
   `src/` must be added to that regex.
 - Unknown routes render an empty page — there is no catch-all route in
   App.tsx. Pre-existing behavior, not a regression.
-- `.md` files import as asset URLs and are `fetch()`ed at runtime.
+- `.md` files are imported with `?raw`; without it they resolve to asset URLs.

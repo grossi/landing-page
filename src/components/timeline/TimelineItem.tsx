@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Box, Flex } from '@chakra-ui/react';
 import { motion } from 'framer-motion';
 import { TimelineItem as TimelineItemType } from 'components/timeline/types';
@@ -15,8 +15,20 @@ interface TimelineItemProps {
   index: number;
 }
 
+/**
+ * True for an item that is on screen as static HTML at the moment React takes the page over (see
+ * mount.tsx), and for every item in that HTML: text being read must not vanish to animate back in.
+ */
+const isAlreadyShown = (elementId: string) => {
+  if (typeof document === 'undefined') return true;
+  const prerendered = document.getElementById(elementId);
+  return !!prerendered && prerendered.getBoundingClientRect().top < window.innerHeight;
+};
+
 const TimelineItem: React.FC<TimelineItemProps> = ({ item, index }) => {
   const isLeft = index % 2 === 0;
+  const elementId = `timeline-${item.id}`;
+  const [alreadyShown] = useState(() => isAlreadyShown(elementId));
 
   const { particles, dimensions, handleClick, setIsHovered, controls } = useParticleAnimation({
     isCircle: true,
@@ -29,7 +41,8 @@ const TimelineItem: React.FC<TimelineItemProps> = ({ item, index }) => {
 
   return (
     <MotionBox
-      initial={{ opacity: 0, x: isLeft ? -50 : 50 }}
+      id={elementId}
+      initial={alreadyShown ? false : { opacity: 0, x: isLeft ? -50 : 50 }}
       whileInView={{ opacity: 1, x: 0 }}
       viewport={{ once: true, margin: '-100px' }}
       transition={{ duration: 0.5, delay: index * 0.1 }}
