@@ -1,12 +1,13 @@
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
+import { prerender } from './scripts/prerender';
 
 const src = fileURLToPath(new URL('./src', import.meta.url));
 
 export default defineConfig({
-  plugins: [react()],
-  // Markdown files are imported as asset URLs and fetched at runtime.
+  plugins: [react(), prerender()],
+  // Markdown files import as asset URLs; posts use `?raw` so their text is part of the page.
   assetsInclude: ['**/*.md'],
   resolve: {
     // Imports are rooted at src/ (tsconfig baseUrl), e.g. `import Blog from 'pages/Blog'`.
