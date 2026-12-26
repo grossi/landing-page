@@ -15,10 +15,14 @@
  */
 
 import * as THREE from 'three';
+import type { BatchField } from 'engine/lod/displacement';
 import { prepareIcosphereTables, type IcosphereLevel, type IcosphereTables } from 'engine/lod/icosphere';
 
-/** Radial displacement field: unit direction in, offset in [-1, 1] out. */
-export type RadialField = (x: number, y: number, z: number) => number;
+/**
+ * Radial displacement field: unit direction in, offset in [-1, 1] out. `fill`
+ * gives the same values for a run of vertices at once, which is much faster.
+ */
+export type RadialField = ((x: number, y: number, z: number) => number) & Partial<Pick<BatchField, 'fill'>>;
 
 /**
  * Cache key for one body's geometry at one rung. Seed alone is not enough:
@@ -31,13 +35,14 @@ export const lodGeometryKey = (seed: number, kind: string, radius: number, level
 
 /**
  * Vertices displaced per job slice (sub6 = 40962 verts → 41 slices).
- * Sized so ONE slice fits the 3 ms budget even on slow phones: the 6-octave
- * planet field runs a 2048-vert slice in ~1.66 ms on desktop (~5-8 ms on
- * slow phones — a guaranteed overrun, since the queue cannot split a
- * step), so slices are 1024. A full level-6 build measures ~35 ms of field
- * work — ~11 frames at 60 fps desktop, spread hitch-free by the queue.
+ * Sized so ONE slice fits the 3 ms budget even on slow phones, since the queue
+ * cannot split a step: a slice takes ~0.15 ms on desktop, and a full level-6
+ * build ~5 ms, so ~2 frames.
  */
 export const SLICE_VERTS = 1024;
+
+/** Reused by every slice; slices never overlap in time. */
+const samples = new Float64Array(SLICE_VERTS);
 
 /** Default per-frame job budget in milliseconds. */
 export const JOB_BUDGET_MS = 3;
@@ -82,6 +87,19 @@ function displaceRange(
   end: number,
 ): void {
   const { dirs } = tables;
+  if (field.fill) {
+    for (let from = start; from < end; from += SLICE_VERTS) {
+      const to = Math.min(from + SLICE_VERTS, end);
+      field.fill(dirs, from, to, samples);
+      for (let i = from; i < to; i++) {
+        const r = radius * (1 + amplitude * samples[i - from]);
+        out[i * 3] = dirs[i * 3] * r;
+        out[i * 3 + 1] = dirs[i * 3 + 1] * r;
+        out[i * 3 + 2] = dirs[i * 3 + 2] * r;
+      }
+    }
+    return;
+  }
   for (let i = start; i < end; i++) {
     const x = dirs[i * 3];
     const y = dirs[i * 3 + 1];

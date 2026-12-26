@@ -26,6 +26,7 @@ import {
   SCALE_RAMP_FLOOR,
   SCALE_RAMP_NEAR,
 } from 'engine/lod/lodManager';
+import { holdSharedAssets, releaseSharedAssets } from 'engine/render/assets';
 
 const VIEW_H = 800;
 
@@ -825,6 +826,29 @@ describe('createLodManager', () => {
     expect(shells.every((s) => !s.visible)).toBe(true);
     lod.dispose();
     expect(anchor.children).toHaveLength(0); // shells cleaned up with the body
+  });
+
+  it('leaves the shared shell geometries to the last stage, not to a body or manager', async () => {
+    holdSharedAssets();
+    const scene = new THREE.Scene();
+    const lod = createLodManager(scene, { surfaceShells: true });
+    const anchor = new THREE.Group();
+    anchor.position.set(0, 0, -14);
+    scene.add(anchor);
+    lod.register({ seed: 71, radius: 10, kind: 'planet', anchor });
+    for (let i = 0; i < 6; i++) {
+      lod.update(makeCamera(), VIEW_H, 0.6);
+      await flush();
+    }
+    const disposed = vi.fn();
+    const shells = shellMeshes(anchor);
+    expect(shells).toHaveLength(2);
+    for (const shell of shells) shell.geometry.addEventListener('dispose', disposed);
+    lod.dispose();
+    expect(disposed).not.toHaveBeenCalled();
+    releaseSharedAssets();
+    expect(disposed).toHaveBeenCalledTimes(2);
+    for (const shell of shells) shell.geometry.removeEventListener('dispose', disposed);
   });
 
   it('shares one unit geometry per shell across bodies (material per body)', async () => {

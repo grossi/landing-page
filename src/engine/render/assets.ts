@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import type { Disposable } from 'engine/render/resourceTracker';
 
 // ---- shared GPU assets ----
 // Created once at module scope and reused by every consumer (sector content,
-// DEEP FIELD bodies, upcoming LOD rungs) for the lifetime of the app;
-// intentionally never disposed (three.js re-uploads a disposed resource on
-// next use, so even a full renderer teardown/remount is safe).
+// DEEP FIELD bodies, upcoming LOD rungs) for the lifetime of the app.
+// Consumers never dispose them; their GPU copies are released only when the
+// last live stage goes (see releaseSharedAssets at the end of this file).
 
 /** Fresh white wireframe material at the given opacity; caller owns it. */
 export const wireMat = (opacity: number) =>
@@ -77,3 +78,33 @@ export const NEBULA_MAT = new THREE.PointsMaterial({
   blending: THREE.AdditiveBlending,
   sizeAttenuation: true,
 });
+
+// ---- release with the last stage ----
+// Every renderer that draws a shared asset leaves a 'dispose' listener on it,
+// and that listener keeps the whole dead renderer (WebGL context, canvas,
+// buffers) reachable for as long as the asset lives: forever. Disposing the
+// assets drops those listeners. The CPU-side data stays, and three.js uploads
+// again on next use, which a new stage's new context has to do anyway.
+const shared = new Set<Disposable>([
+  ICO_LOW, ICO_MID, RING, RING_THIN, BOX, CYL, BEAM, DODEC, OCT, UNIT_CIRCLE,
+  MAT_BRIGHT, MAT_BODY, MAT_DIM, MAT_RING, MAT_BEAM, ORBIT_MAT, TRAIL_MAT, BELT_MAT, NEBULA_MAT,
+  softSprite,
+]);
+let liveStages = 0;
+
+/** Registers a module-scope GPU asset that lives outside this file. */
+export function shareAsset<T extends Disposable>(asset: T): T {
+  shared.add(asset);
+  return asset;
+}
+
+/** A stage calls this once its renderer exists. */
+export function holdSharedAssets(): void {
+  liveStages++;
+}
+
+/** A stage calls this once on teardown; overlapping stages keep their copies. */
+export function releaseSharedAssets(): void {
+  liveStages--;
+  if (liveStages === 0) for (const asset of shared) asset.dispose();
+}

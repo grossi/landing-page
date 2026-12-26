@@ -18,7 +18,8 @@ vi.mock('three', async importOriginal => {
     compile = vi.fn();
     debug = { checkShaderErrors: true };
     info = { programs: drawing.programs };
-    getContext = vi.fn(() => ({ getExtension: () => null }));
+    forceContextLoss = vi.fn();
+    getContext = vi.fn(() => ({ getExtension: () => null, isContextLost: () => false }));
     setAnimationLoop(callback: ((now: number) => void) | null) { drawing.frame = callback; }
   } };
 });
@@ -85,6 +86,7 @@ it('combines real pause sources, resets the clock on resume, and disposes a moun
   expect(container.children).toHaveLength(0);
   expect(owned.dispose).toHaveBeenCalledTimes(1);
   expect(stage.renderer.dispose).toHaveBeenCalledTimes(1);
+  expect(stage.renderer.forceContextLoss).toHaveBeenCalledTimes(1);
   expect(disconnectIntersection).toHaveBeenCalledTimes(1);
   expect(disconnectResize).toHaveBeenCalledTimes(1);
   document.dispatchEvent(new Event('visibilitychange'));
