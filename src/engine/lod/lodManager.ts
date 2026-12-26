@@ -67,6 +67,7 @@ import {
   lodGeometryKey,
   type RadialField,
 } from 'engine/lod/geometry';
+import { shareAsset } from 'engine/render/assets';
 
 /** Cross-dissolve duration for rung transitions, in seconds (< dwell 0.5s). */
 export const LOD_FADE_S = 0.35;
@@ -388,7 +389,7 @@ const GRATICULE_PARALLELS = 8;
 const GRATICULE_CIRCLE_SEGMENTS = 48;
 
 // Shared unit-sphere lat/long graticule (scaled per body; module scope,
-// intentionally never disposed — same convention as engine/render/assets).
+// never disposed by a body — same convention as engine/render/assets).
 let graticuleGeometry: THREE.BufferGeometry | null = null;
 const getGraticuleGeometry = (): THREE.BufferGeometry => {
   if (graticuleGeometry) return graticuleGeometry;
@@ -414,7 +415,7 @@ const getGraticuleGeometry = (): THREE.BufferGeometry => {
       push(theta, (((s + 1) % GRATICULE_CIRCLE_SEGMENTS) / GRATICULE_CIRCLE_SEGMENTS) * Math.PI * 2);
     }
   }
-  graticuleGeometry = new THREE.BufferGeometry();
+  graticuleGeometry = shareAsset(new THREE.BufferGeometry());
   graticuleGeometry.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(points), 3));
   graticuleGeometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1);
   return graticuleGeometry;
@@ -448,7 +449,7 @@ const getCloudGeometry = (): THREE.BufferGeometry => {
       }
     }
   }
-  cloudGeometry = new THREE.BufferGeometry();
+  cloudGeometry = shareAsset(new THREE.BufferGeometry());
   cloudGeometry.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(points), 3));
   cloudGeometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1);
   return cloudGeometry;

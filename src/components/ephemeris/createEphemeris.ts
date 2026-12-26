@@ -683,8 +683,8 @@ export function createEphemeris(container: HTMLElement, hud: EphemerisHudElement
     lod.dispose();
     stats.dispose();
     // Stops the loop and frees this mount's tracked resources (ship, stars,
-    // dust). Shared module-level assets are never tracked, so navigating
-    // Home ↔ EPHEMERIS no longer forces GPU re-uploads of shared geometry.
+    // dust) and its WebGL context. Shared module-level assets are never
+    // tracked; the stage releases them once no other stage is live.
     stage.dispose();
   };
 }
