@@ -167,11 +167,21 @@ it('leaves a context the browser already took alone', () => {
   expect(warn).not.toHaveBeenCalled();
 });
 
+it('does not compile after the preparation step disposes the stage', () => {
+  const { stage, context } = mount();
+  const compile = vi.spyOn(stage.renderer, 'compile');
+  stage.start(() => stage.dispose());
+  expect(context.lost).toBe(true);
+  expect(compile).not.toHaveBeenCalled();
+});
+
 it('does not draw again when the scene is disposed from its own frame', () => {
   const { stage, context } = mount();
   let frame: ((now: number) => void) | null = null;
   vi.spyOn(stage.renderer, 'setAnimationLoop').mockImplementation(callback => { frame = callback as typeof frame; });
-  stage.start(() => stage.dispose());
+  const onFrame = vi.fn();
+  stage.start(onFrame);
+  onFrame.mockImplementationOnce(() => stage.dispose());
   const run = frame!;
   (run as (now: number) => void)(16);
   expect(context.lost).toBe(true);
