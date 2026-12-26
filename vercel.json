@@ -1,13 +1,17 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }],
-  "headers": [
+  "routes": [
+    { "handle": "filesystem" },
+    { "src": "/assets/(.*)", "status": 404, "headers": { "Cache-Control": "no-store" } },
+    { "src": "/(.*)", "dest": "/index.html" },
+    { "handle": "hit" },
     {
-      "source": "/assets/(.*)",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=0, stale-while-revalidate=31536000" },
-        { "key": "Vercel-CDN-Cache-Control", "value": "public, max-age=0, must-revalidate" }
-      ]
+      "src": "/assets/(.*)",
+      "continue": true,
+      "headers": {
+        "Cache-Control": "public, max-age=0, stale-while-revalidate=31536000",
+        "Vercel-CDN-Cache-Control": "public, max-age=0, must-revalidate"
+      }
     }
   ]
 }
