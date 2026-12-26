@@ -31,6 +31,7 @@ const failed = new Set<string>();
 
 /** Loads a page's code ahead of the click. */
 export function preloadPage(path: string): void {
+  if (isMetered()) return;
   if (path in pageLoaders)
     pageLoaders[path as keyof typeof pageLoaders]().catch(() =>
       failed.add(path)
@@ -45,7 +46,6 @@ export const preloadFailed = (path: string): boolean => failed.has(path);
 
 /** Loads the light pages once the current one has finished and the browser is idle. */
 export function preloadLightPagesWhenIdle(): () => void {
-  if (isMetered()) return () => {};
   let cancelled = false;
   const load = () => {
     if (!cancelled) LIGHT_PAGES.forEach(preloadPage);

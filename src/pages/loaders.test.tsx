@@ -55,7 +55,16 @@ it.each([
   { effectiveType: 'slow-2g' },
 ])('leaves the connection alone for %o', (connection) => {
   connect(connection);
+  preloadPage('/ephemeris');
   preloadLightPagesWhenIdle();
+  settle();
+  expect(loaded).toEqual([]);
+});
+
+it('checks the connection again when the idle callback runs', () => {
+  connect({ effectiveType: '4g' });
+  preloadLightPagesWhenIdle();
+  connect({ effectiveType: '2g' });
   settle();
   expect(loaded).toEqual([]);
 });
@@ -95,6 +104,12 @@ it.each([
     )
   );
   expect(loaded).toEqual([]);
+  connect({ saveData: true });
+  act(() => {
+    host.querySelector('a')!.dispatchEvent(event());
+  });
+  expect(loaded).toEqual([]);
+  connect({ saveData: false });
   act(() => {
     host.querySelector('a')!.dispatchEvent(event());
   });
