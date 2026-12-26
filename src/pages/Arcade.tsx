@@ -1,5 +1,5 @@
 import { Box, Flex, Heading, SimpleGrid, Text } from '@chakra-ui/react';
-import { Link as RouterLink } from 'react-router';
+import PageLink from 'components/layout/PageLink';
 import PageLayout from 'components/layout/PageLayout';
 import { monoFont as mono } from 'config/site';
 
@@ -159,9 +159,9 @@ const Arcade = () => (
     <SimpleGrid columns={{ base: 1, md: 2, lg: 3 }} gap={5} mt={10}>
       {demos.map((demo) =>
         demo.route ? (
-          <RouterLink key={demo.slug} to={demo.route} style={{ textDecoration: 'none', display: 'block' }}>
+          <PageLink key={demo.slug} to={demo.route} style={{ textDecoration: 'none', display: 'block' }}>
             <CardShell demo={demo} />
-          </RouterLink>
+          </PageLink>
         ) : (
           <Box
             key={demo.slug}
