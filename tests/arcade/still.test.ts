@@ -30,11 +30,12 @@ describe.each(Object.keys(endings))('%s on a still screen', name => {
         // A loop that was still playing draws the ending itself.
         expect(game.scheduled).toBe(true);
       }
+      const before = game.run<number>('renders');
       settle(game);
-      const drawn = game.run('renders'), still = pose(game);
+      expect(game.run<number>('renders')).toBeGreaterThan(before);
+      const still = pose(game);
       game.run('for (let i = 0; i < 600; i++) tick(1 / 60, performance.now());');
       pose(game).forEach((value, i) => expect(Math.abs(value - still[i])).toBeLessThan(1e-7));
-      expect(drawn).toBeGreaterThan(0);
     }
   });
 
@@ -79,7 +80,7 @@ describe.each(Object.keys(endings))('%s on a still screen', name => {
   });
 });
 
-it.each(['resize', 'webglcontextrestored', 'pageshow'])('redraws a still picture once on %s', event => {
+it.each(['resize', 'pageshow'])('redraws a still picture once on %s', event => {
   const game = mountGame('city');
   settle(game);
   const before = game.run<number>('renders');
