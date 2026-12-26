@@ -236,6 +236,7 @@ export function createStage(container: HTMLElement, opts: StageOptions = {}): St
       // Scenes add some of their meshes in their first step (planet surfaces), and
       // those shaders have to be in the batch too. No time passes in this step.
       onFrame?.(0, 0);
+      if (disposed) return;
       renderer.compile(scene, camera);
     } catch {
       // This runs while the page mounts, where an error would take the whole page
