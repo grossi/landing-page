@@ -27,6 +27,12 @@ export async function mountApp(container: HTMLElement) {
     return;
   }
 
+  const route = container.dataset.route;
+  const { pathname, search, hash } = window.location;
+  if (route && pathname === (route === '/' ? '' : route) + '/index.html') {
+    window.history.replaceState(window.history.state, '', route + search + hash);
+  }
+
   try {
     await preloadPage(window.location.pathname);
   } catch (error) {
@@ -40,7 +46,8 @@ export async function mountApp(container: HTMLElement) {
     container.addEventListener('click', (event) => {
       if ((event.target as Element).closest('button')) window.location.reload();
     });
-    throw error;
+    console.error(error);
+    return;
   }
 
   // Both trees list the same parts in the same order, so an index carries over what the visitor did
@@ -53,6 +60,8 @@ export async function mountApp(container: HTMLElement) {
 
   flushSync(() => createRoot(container).render(app));
 
+  // A fallback document can belong to another route. Never replay its buttons on this page.
+  if (route && route !== (window.location.pathname.replace(/\/$/, '') || '/')) return;
   const after = partsIn(container);
   after[focused]?.focus({ preventScroll: true });
   before.forEach((part, i) => {

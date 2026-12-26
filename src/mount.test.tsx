@@ -83,6 +83,30 @@ it('keeps the focus and presses buttons that were pressed too early', async () =
   expect(scene.exit).not.toHaveBeenCalled();
 });
 
+it.each(['/', '/blog'])('keeps the page when opening the index file for %s', async (route) => {
+  const container = newContainer(await markupOf(route));
+  container.dataset.route = route;
+  const url = (route === '/' ? '' : route) + '/index.html?ref=test#section';
+  window.history.replaceState(null, '', url);
+  await mountApp(container);
+  expect(window.location.pathname + window.location.search + window.location.hash).toBe(
+    route + '?ref=test#section'
+  );
+  expect(container.querySelector('a')).not.toBeNull();
+});
+
+it('does not replay PLAY on a different page at the same element index', async () => {
+  const container = newContainer(await markupOf('/'));
+  container.dataset.route = '/';
+  const play = [...container.querySelectorAll('button')].find(b => b.textContent?.includes('PLAY'))!;
+  play.dataset.pressed = '';
+  window.history.replaceState(null, '', '/arcade');
+  const click = vi.spyOn(HTMLElement.prototype, 'click');
+  await mountApp(container);
+  expect(container.textContent).toContain('MONOSTACK');
+  expect(click).not.toHaveBeenCalled();
+});
+
 it('keeps code blocks scrolled sideways', async () => {
   const container = newContainer(await markupOf('/blog'));
   const blocks = () => [...container.querySelectorAll('pre')];
@@ -129,7 +153,9 @@ it('keeps the static page when the chunk of the route cannot be loaded, and offe
   window.history.pushState(null, '', '/ephemeris');
   const html = '<p>EPHEMERIS</p><button>menu</button>';
   const container = newContainer(html);
-  await expect(mountApp(container)).rejects.toThrow();
+  const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+  await mountApp(container);
+  expect(report).toHaveBeenCalled();
   expect(container.innerHTML.startsWith(html)).toBe(true);
   await vi.waitFor(() =>
     expect(container.querySelector('a')?.textContent).toBe('reload')

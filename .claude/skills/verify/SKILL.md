@@ -22,7 +22,7 @@ Dev server alternative: `npm run dev` (default port 5173).
 - `/blog` — renders a markdown post, imported as text, with syntax
   highlighting.
 - Each route with JavaScript disabled — the prerendered text must be visible.
-  `vite preview` serves the home page's HTML for `/blog`; use `/blog/` there.
+  Check both `/blog` and `/blog/` in `vite preview`.
 - Deep-link routes directly (fresh navigation, not client-side links) to
   confirm SPA fallback works.
 - Check console for errors — a clean load logs nothing.

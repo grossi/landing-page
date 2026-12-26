@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -74,7 +75,7 @@ function replaceOnce(html: string, find: string | RegExp, replacement: string) {
 }
 
 /** Puts a route's markup and the stylesheet into the built index.html. */
-export function composePage(shell: string, css: string, markup: string) {
+export function composePage(shell: string, css: string, markup: string, route: string) {
   let html = shell;
   // next-themes sets these at runtime; the static page needs the dark tokens without it.
   html = replaceOnce(
@@ -94,7 +95,7 @@ export function composePage(shell: string, css: string, markup: string) {
   return replaceOnce(
     html,
     '<div id="root"></div>',
-    `<div id="root" onclick="${onclick}">${markup}</div>`
+    `<div id="root" data-route="${route}" onclick="${onclick}">${markup}</div>`
   );
 }
 
@@ -107,8 +108,20 @@ export function prerender(): Plugin {
   let config: ResolvedConfig;
   return {
     name: 'prerender-pages',
-    apply: (userConfig, { command }) =>
-      command === 'build' && !userConfig.build?.ssr,
+    apply: (userConfig, { command, isPreview }) =>
+      isPreview || (command === 'build' && !userConfig.build?.ssr),
+    configurePreviewServer(server) {
+      // Vite only looks for a directory index when the URL ends in a slash.
+      const outDir = path.resolve(config.root, config.build.outDir);
+      server.middlewares.use((req, _res, next) => {
+        const page = req.url?.split('?')[0];
+        if (page && /^\/[\w-]+$/.test(page)) {
+          const file = `${page}/index.html`;
+          req.url = existsSync(path.join(outDir, file)) ? file : `/${SHELL}`;
+        }
+        next();
+      });
+    },
     configResolved(resolved) {
       config = resolved;
     },
@@ -140,7 +153,7 @@ export function prerender(): Plugin {
             }
             const file = path.join(outDir, page, 'index.html');
             await fs.mkdir(path.dirname(file), { recursive: true });
-            await fs.writeFile(file, composePage(shell, css.trim(), markup));
+            await fs.writeFile(file, composePage(shell, css.trim(), markup, page));
           }
         } catch (error) {
           skipped('every remaining route', error);
