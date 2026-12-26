@@ -174,6 +174,7 @@ export function createStage(container: HTMLElement, opts: StageOptions = {}): St
   // ---- pausable clamped loop ----
   let onFrame: ((dt: number, t: number) => void) | null = null;
   let running = false;
+  let needsPreparation = true;
   let disposed = false;
   let last = 0;
   let t = 0;
@@ -205,6 +206,12 @@ export function createStage(container: HTMLElement, opts: StageOptions = {}): St
 
   const syncLoop = () => {
     const shouldRun = !disposed && onFrame !== null && pauseSources.size === 0;
+    if (shouldRun && needsPreparation) {
+      needsPreparation = false;
+      pauseSources.add('compiling');
+      compileThenRun();
+      return;
+    }
     if (shouldRun === running) return;
     running = shouldRun;
     if (shouldRun) {
@@ -294,9 +301,8 @@ export function createStage(container: HTMLElement, opts: StageOptions = {}): St
     frameCount: () => frames,
     start(cb) {
       if (disposed) return;
-      pauseSources.add('compiling');
       onFrame = cb;
-      compileThenRun();
+      syncLoop();
     },
     setPaused(paused) {
       setSource('explicit', paused);

@@ -142,16 +142,26 @@ it('never starts, and stops checking, when it is disposed while shaders compile'
   expect(drawing.frame).toBeNull();
 });
 
-it('stays paused after compiling while the page is hidden', () => {
+it('prepares only once the page is visible and all pauses have cleared', () => {
   vi.useFakeTimers();
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
   const stage = mount();
-  stage.start(vi.fn());
+  const onFrame = vi.fn();
+  stage.start(onFrame);
   vi.advanceTimersByTime(SHADER_WAIT_MS);
+  expect(onFrame).not.toHaveBeenCalled();
+  expect(stage.renderer.compile).not.toHaveBeenCalled();
   expect(drawing.frame).toBeNull();
+  stage.setPaused(true);
   hidden.mockReturnValue(false);
   document.dispatchEvent(new Event('visibilitychange'));
+  expect(onFrame).not.toHaveBeenCalled();
+  stage.setPaused(false);
+  expect(onFrame.mock.calls).toEqual([[0, 0]]);
   expect(drawing.frame).not.toBeNull();
+  stage.setPaused(true);
+  stage.setPaused(false);
+  expect(stage.renderer.compile).toHaveBeenCalledOnce();
   stage.dispose();
 });
 
