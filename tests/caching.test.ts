@@ -14,7 +14,7 @@ const { routes = [] }: { routes: Rule[] } =
 // Vercel checks files before the SPA fallback. Only successful lookups enter the hit phase.
 const hit = routes.findIndex(rule => rule.handle === 'hit');
 const fallback = routes.slice(1, hit);
-const matches = (path: string) => (rule: Rule) => rule.src && new RegExp(`^${rule.src}$`).test(path);
+const matches = (path: string) => (rule: Rule) => rule.src && new RegExp(rule.src).test(path);
 
 describe('browser caching', () => {
   it('limits background revalidation to build files found on disk', () => {
@@ -32,14 +32,14 @@ describe('browser caching', () => {
   it('never saves an error under a missing chunk URL, even across a rollback', () => {
     const missing = fallback.find(matches('/assets/index-BzwJw520.js'));
     expect(missing).toEqual({
-      src: '/assets/(.*)', status: 404, headers: { 'Cache-Control': 'no-store' },
+      src: '^/assets/(.*)$', status: 404, headers: { 'Cache-Control': 'no-store' },
     });
     expect(fallback.find(matches('/unknown'))?.dest).toBe('/index.html');
   });
 
   it.each([
     '/', '/blog', '/experience', '/arcade/drift/index.html', '/arcade/shared/runtime.js',
-    '/arcade/vendor/three.module.min.js', '/manifest.json', '/robots.txt', '/logo98.png',
+    '/arcade/assets/runtime.js', '/arcade/vendor/three.module.min.js', '/manifest.json', '/robots.txt', '/logo98.png',
   ])('leaves %s as it was', (path) => {
     expect(routes.slice(hit + 1).some(matches(path))).toBe(false);
   });

@@ -2,11 +2,11 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "routes": [
     { "handle": "filesystem" },
-    { "src": "/assets/(.*)", "status": 404, "headers": { "Cache-Control": "no-store" } },
-    { "src": "/(.*)", "dest": "/index.html" },
+    { "src": "^/assets/(.*)$", "status": 404, "headers": { "Cache-Control": "no-store" } },
+    { "src": "^/(.*)$", "dest": "/index.html" },
     { "handle": "hit" },
     {
-      "src": "/assets/(.*)",
+      "src": "^/assets/(.*)$",
       "continue": true,
       "headers": {
         "Cache-Control": "public, max-age=0, stale-while-revalidate=31536000",
