@@ -147,7 +147,7 @@ function reset() {
   asteroids.length = bullets.length = shards.length = 0;
   score = 0; lives = 3; wave = 0; heading = 0; vel.set(0, 0); invuln = 2;
   ship.position.set(0, 0, 0); ship.visible = true;
-  state = 'play';
+  state = 'play'; loop.wake();
   menuEl.classList.add('hidden'); overEl.classList.add('hidden');
   newWave();
 }
@@ -271,13 +271,15 @@ function tick(dt, now) {
     if (state === 'play' && asteroids.length === 0) newWave();
   }
   renderer.render(scene, camera);
+  return state === 'play'; // nothing moves on the menu or after game over
 }
-startLoop(tick);
+const loop = startLoop(tick);
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  loop.wake();
 });
 hud();
 if (DEMO) setTimeout(reset, 400);
