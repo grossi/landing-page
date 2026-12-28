@@ -23,7 +23,7 @@ export interface Scene {
   alt: string;
   cutout: string;
   reel: string;
-  clip: string;
+  clip?: string;
   /** Focal point of the subject on wide and tall screens, in percent. */
   focus: [number, number];
 }
@@ -49,3 +49,8 @@ export const screenshot = (alt: string, large: string, small: string): ProjectIm
   large: { src: large, width: 1280, height: 800 },
   small: { src: small, width: 640, height: 400 },
 });
+
+export const still = (alt: string, src: string, width: number, height: number): ProjectImage => {
+  const file = { src, width, height };
+  return { alt, large: file, small: file };
+};

@@ -313,3 +313,14 @@
     background: linear-gradient(#01192380, transparent 29%, transparent 65%, var(--deep));
   }
 }
+.film-strip [data-project='hoshi-labs'] .reel-back {
+  height: 220%;
+  top: auto;
+  object-position: center bottom;
+}
+.film-strip [data-project='hoshi-labs'] .cutout {
+  height: 73%;
+  top: 0;
+  right: 19%;
+  filter: drop-shadow(0 0 12px #fff3a450);
+}

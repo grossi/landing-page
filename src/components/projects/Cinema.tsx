@@ -179,7 +179,7 @@ export default function Cinema({ active }: { active: boolean }) {
             <p>{project.line}</p>
             <div className="cinema-links">
               <ProjectLink project={project} />
-              {scene && <Gameplay title={project.name} src={scene.clip} active={active} />}
+              {scene?.clip && <Gameplay title={project.name} src={scene.clip} active={active} />}
             </div>
           </article>
         </div>
