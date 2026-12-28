@@ -1,83 +1,99 @@
 {
  "files": {
-  "src/components/projects/mocks/art/bridge.webp": {
-   "id": "s4jc9rtpv",
+  "public/favicon.svg": {
+   "id": "b9r2uyapc",
    "license": null,
    "role": "primary",
-   "sha256": "4b9436d64e5ec9eed86c368799aa6c27310d2c4e3f615071f42a809063cc775c",
-   "size": 224060,
+   "sha256": "0b5ab147419ae988b0316c9e36e91eb33b806e529dc414d7b758bab121179786",
+   "size": 367,
    "via": "push"
   },
-  "src/components/projects/mocks/art/cover.webp": {
-   "id": "sjh4e5ttr",
+  "public/icon-180.png": {
+   "id": "xctymkbd8",
    "license": null,
    "role": "primary",
-   "sha256": "5abbc61b74a3fcbfeaeb9861b2b56543aa1fbf85dbdd89f2eb4ff72db92d63ba",
-   "size": 54578,
+   "sha256": "4d86d388ce0703f9d70f42abeaa053cfbe71f61bf5b8fc26f63a60d797d392c2",
+   "size": 5641,
    "via": "push"
   },
-  "src/components/projects/mocks/art/gate.webp": {
-   "id": "hkucgsa79",
+  "public/icon-192.png": {
+   "id": "dsrfdc6ph",
    "license": null,
    "role": "primary",
-   "sha256": "e6a403046dc75490f23d521f0f373545bc4b35652f6e9989bdc697f9d9d5a6e8",
-   "size": 79746,
+   "sha256": "f3703ee805f0e70d05fa474577363f80dc4f17df5990e67afcb54b562c6c4d12",
+   "size": 6042,
    "via": "push"
   },
-  "src/components/projects/mocks/art/kyoto.webp": {
-   "id": "7fvre2x3d",
+  "public/icon-512.png": {
+   "id": "8xfgjhp2q",
    "license": null,
    "role": "primary",
-   "sha256": "349b8b1e1fa32f2ca5a4facb362d2d57f5bf9acfbe3986a13559834003288ec7",
-   "size": 167766,
+   "sha256": "a063e8fe5d4d93411aa89b06bd27bf116dc7384f3ea03f9cfbaa185b8edd4116",
+   "size": 17572,
    "via": "push"
   },
-  "src/components/projects/mocks/art/pilgrimage.webm": {
-   "id": "hjpuzungh",
+  "public/share.jpg": {
+   "id": "daav82cq9",
    "license": null,
    "role": "primary",
-   "sha256": "bdcd7888c2473ddeb080e9f4f9fcb6a35b29a1e279e61a0ca5890eb84f3b1691",
-   "size": 4662215,
+   "sha256": "fdba7b9ace369366a1269fd7be449551b813f8f9b19a2a1b140ead3997ca9fc2",
+   "size": 213808,
    "via": "push"
   },
-  "src/components/projects/mocks/art/tsuki.webp": {
-   "id": "gz9eg2vkk",
+  "public/star.svg": {
+   "id": "wvkpepe4n",
    "license": null,
    "role": "primary",
-   "sha256": "05a4d4f11f1eaa91b64f7b72d0c216c157b1dd080c28d803a9410f7481a8d928",
-   "size": 29726,
+   "sha256": "650f19751d3120da7997f7b26f905969d924ef9a405ef3a7597a80a396813b4a",
+   "size": 314,
    "via": "push"
   },
-  "src/components/projects/mocks/art/worlds.webp": {
-   "id": "hpxhdngbg",
+  "src/components/pond/art/kohaku.webp": {
+   "id": "j62r55eh7",
    "license": null,
    "role": "primary",
-   "sha256": "78c55c97dde6b79c39c0109baad591f6502dceb2208d3255ddb995bb49273aa9",
-   "size": 278632,
+   "sha256": "c9bb3408330fce5b516ec77bd105069cf2541591374e34bfd899efa748574f45",
+   "size": 28758,
    "via": "push"
   },
-  "src/data/images/showcase/hopping-home-1280.webp": {
-   "id": "4r8bkc8yt",
+  "src/components/pond/art/lilies.webp": {
+   "id": "s333nxhy3",
    "license": null,
    "role": "primary",
-   "sha256": "9d1c98835550136ab0a9da09127f87f23fc4e904fa45e2724582e2cd4bd36752",
-   "size": 104778,
-   "via": "fetch"
-  },
-  "src/data/images/showcase/hopping-home-640.webp": {
-   "id": "8v2c5ds3d",
-   "license": null,
-   "role": "primary",
-   "sha256": "cd92d2a40db7382c3d8aa82181f89973e69ee9e0a3f0e8c4e67404fa0539d4ef",
-   "size": 36806,
+   "sha256": "5ebacd8a158c4fb1a2dfcc033804ab326cccb46d6231b0d5b4c3a7c0f4cda8c8",
+   "size": 36654,
    "via": "push"
   },
-  "src/data/images/showcase/hopping-home-title.webp": {
-   "id": "9kj3s2jet",
+  "src/components/pond/art/lotus.webp": {
+   "id": "fdqcfkwe8",
    "license": null,
    "role": "primary",
-   "sha256": "2386f040d92ca93f34c13043ea6513f0a3d979872f00f6135b8cbfe9a41df3f2",
-   "size": 36276,
+   "sha256": "db23d0f8c4b8db963761d4878c11ec4b61a5763131f5ccfc30da661a5f858e8e",
+   "size": 37322,
+   "via": "push"
+  },
+  "src/components/pond/art/water-portrait.webp": {
+   "id": "rk4bbjed5",
+   "license": null,
+   "role": "primary",
+   "sha256": "76afd96a9a342cab98c87a25da25d98e8682b6000442ff809ffb4be266887831",
+   "size": 142796,
+   "via": "push"
+  },
+  "src/components/pond/art/water.webp": {
+   "id": "b8jcmgujd",
+   "license": null,
+   "role": "primary",
+   "sha256": "d2a1282cf379cda798c8da3a4b8028d46c1504f3819f2928f87e7bff068ba21b",
+   "size": 140292,
+   "via": "push"
+  },
+  "src/components/pond/art/yamabuki.webp": {
+   "id": "jnawuxgqr",
+   "license": null,
+   "role": "primary",
+   "sha256": "21b6b377cb46f20afd837ba706091beec19c4c83762fe768006901659cb26fd5",
+   "size": 27964,
    "via": "push"
   },
   "src/data/images/showcase/hoshi-labs-1280.webp": {
@@ -86,7 +102,7 @@
    "role": "primary",
    "sha256": "fab29e4c091825607401a7cf357f1dcdf80cbdc04dab705f5816add5b7c4a4f6",
    "size": 38472,
-   "via": "push"
+   "via": "fetch"
   },
   "src/data/images/showcase/hoshi-labs-640.webp": {
    "id": "bs5exhw2c",
@@ -94,31 +110,7 @@
    "role": "primary",
    "sha256": "99efdd976915b417988ecd0701dc9fcb67a51633e35e1482c9e252b8ecc6cfda",
    "size": 29540,
-   "via": "push"
-  },
-  "src/data/images/showcase/moonrise-sky.webp": {
-   "id": "4jbmutkky",
-   "license": null,
-   "role": "primary",
-   "sha256": "05af7d9a0a96c10e069395661fc5315b830ef54ee7e064a770e4edb401b26460",
-   "size": 118182,
-   "via": "push"
-  },
-  "src/data/images/showcase/star-survival-1280.webp": {
-   "id": "p3n728yna",
-   "license": null,
-   "role": "primary",
-   "sha256": "9f08c77668602ab225c4e7402cb9656e76dea74c8a81fea4559d15d4a364f3a9",
-   "size": 112422,
-   "via": "push"
-  },
-  "src/data/images/showcase/star-survival-640.webp": {
-   "id": "cy49fhxn7",
-   "license": null,
-   "role": "primary",
-   "sha256": "9a2774d0c75de560f1d76ab3a2c631a6cef2333842b2b15f907f6fd5dd57c845",
-   "size": 39136,
-   "via": "push"
+   "via": "fetch"
   },
   "src/data/images/showcase/tactia-pocket-1280.webp": {
    "id": "bvwfag56x",
@@ -126,7 +118,7 @@
    "role": "primary",
    "sha256": "8e4a176e03798770d3c2afb14c34345fe7b08ef7968e9ecdbe621a9586c82656",
    "size": 110820,
-   "via": "push"
+   "via": "fetch"
   },
   "src/data/images/showcase/tactia-pocket-640.webp": {
    "id": "yfgsm29zw",
@@ -134,46 +126,102 @@
    "role": "primary",
    "sha256": "3691fb0238bacb9c6fbb91cceb2f969debb290bf16830dd69dff0c841556d784",
    "size": 38782,
-   "via": "push"
+   "via": "fetch"
   },
-  "src/data/images/showcase/tsuki-beret.webp": {
-   "id": "b4yksgp8k",
+  "src/data/scenes/bridge.webp": {
+   "id": "s4jc9rtpv",
    "license": null,
    "role": "primary",
-   "sha256": "cb7d66fa46bde7bb7b872bfed3512cccf9afa57fa822255110230213c5efdf11",
-   "size": 49566,
-   "via": "push"
+   "sha256": "4b9436d64e5ec9eed86c368799aa6c27310d2c4e3f615071f42a809063cc775c",
+   "size": 224060,
+   "via": "fetch"
   },
-  "src/data/images/showcase/tsuki-black-cat.webp": {
-   "id": "jmb3udv3j",
+  "src/data/scenes/first-light.webp": {
+   "id": "vmnuvygzr",
    "license": null,
    "role": "primary",
-   "sha256": "5f5c041dceadfd974d187fdbdea599405e66ecab67125290fdb9500217aec87f",
-   "size": 51274,
+   "sha256": "e3719461810d5ed0ed3a452cfa9cdaa3238e6ff965aca4a9e35ec9251d4c04ba",
+   "size": 7080,
    "via": "push"
   },
-  "src/data/images/showcase/tsuki-cat.webp": {
-   "id": "hxvkaegch",
+  "src/data/scenes/fjord.webp": {
+   "id": "hmfuy2e4a",
    "license": null,
    "role": "primary",
-   "sha256": "c349c20e07ebcca2ec898c561d86e8499589644250d3edeecc5ee2491a34a016",
-   "size": 51214,
+   "sha256": "a7e602dda7f53afd848d20ffd29eca19313957b97af93fde2f7c6fb1ce70fb16",
+   "size": 204882,
    "via": "push"
   },
-  "src/data/images/showcase/tsuki-midnight.webp": {
-   "id": "hdxshd3xx",
+  "src/data/scenes/frostwake.mp4": {
+   "id": "qmpcc7cvp",
    "license": null,
    "role": "primary",
-   "sha256": "e58409d7ab387c549557139ad0cf0831116d704ad2cf71b66ca262301d93dd15",
-   "size": 49488,
+   "sha256": "bb65d061560956c08e58c3ba6cbf0bab423522452f69cb075bfe0e983fbea7fe",
+   "size": 3659172,
    "via": "push"
   },
-  "src/data/images/showcase/tsuki-sakura.webp": {
-   "id": "w954qw3sg",
+  "src/data/scenes/gate.webp": {
+   "id": "hkucgsa79",
    "license": null,
    "role": "primary",
-   "sha256": "741c4254ee9bab34cb36486dfd3a55b86b9761dbf5d87801069ce041cba7aaf9",
-   "size": 49016,
+   "sha256": "e6a403046dc75490f23d521f0f373545bc4b35652f6e9989bdc697f9d9d5a6e8",
+   "size": 79746,
+   "via": "fetch"
+  },
+  "src/data/scenes/hopping-home.webm": {
+   "id": "hjpuzungh",
+   "license": null,
+   "role": "primary",
+   "sha256": "bdcd7888c2473ddeb080e9f4f9fcb6a35b29a1e279e61a0ca5890eb84f3b1691",
+   "size": 4662215,
+   "via": "fetch"
+  },
+  "src/data/scenes/palace.webp": {
+   "id": "qbujshhmv",
+   "license": null,
+   "role": "primary",
+   "sha256": "3c1182602ba265f9a2b8c4b23da30115881c5c53847d2c3ef36830c815c9ec0a",
+   "size": 39458,
+   "via": "push"
+  },
+  "src/data/scenes/sorcerer.webp": {
+   "id": "7ngtf5n2d",
+   "license": null,
+   "role": "primary",
+   "sha256": "ef6dc9c3df58208c818594e42749f66cdb7a105ec3d6f6fe04e50957b595ccd9",
+   "size": 2376,
+   "via": "push"
+  },
+  "src/data/scenes/star-survival.mp4": {
+   "id": "hbdxzkgat",
+   "license": null,
+   "role": "primary",
+   "sha256": "7df037d2a6d47a6cfc2af9138018cf93fd18efb67598f7abcfabb54c4ae23ec0",
+   "size": 3579868,
+   "via": "push"
+  },
+  "src/data/scenes/sunrise.webp": {
+   "id": "zcd8za8p4",
+   "license": null,
+   "role": "primary",
+   "sha256": "c4975127520ba38ca28db4169fb3edffb5825d4daf03ca2f9930fb838a17e7fd",
+   "size": 111380,
+   "via": "push"
+  },
+  "src/data/scenes/tsuki.webp": {
+   "id": "gz9eg2vkk",
+   "license": null,
+   "role": "primary",
+   "sha256": "05a4d4f11f1eaa91b64f7b72d0c216c157b1dd080c28d803a9410f7481a8d928",
+   "size": 29726,
+   "via": "fetch"
+  },
+  "src/data/scenes/witch.webp": {
+   "id": "wmu6yrve4",
+   "license": null,
+   "role": "primary",
+   "sha256": "55c42011865fd25453510744b2dcd6f9926057851f63b8368aa56f6ac62c2980",
+   "size": 79078,
    "via": "push"
   }
  },

@@ -4,7 +4,6 @@ import App from './App';
 import { ChakraProvider } from '@chakra-ui/react';
 import { ColorModeProvider } from './components/ui/color-mode';
 import theme from './theme';
-import '@fontsource/roboto';
 import './index.css';
 
 const root = ReactDOM.createRoot(

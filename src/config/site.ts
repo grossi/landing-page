@@ -1,4 +1,4 @@
-/** The typeface for the site's terminal-style text. */
+/** Monospace for code samples and the flight instruments. */
 export const monoFont = 'ui-monospace, "SF Mono", Menlo, monospace';
 
 interface NavItem {
@@ -9,10 +9,9 @@ interface NavItem {
 }
 
 export const navItems: NavItem[] = [
-  { name: 'EXPERIENCE', path: '/experience' },
-  { name: 'BLOG', path: '/blog' },
-  // /arcade is the projects page's old address and still renders it.
-  { name: 'PROJECTS', path: '/projects', aliases: ['/arcade'] },
+  { name: 'Projects', path: '/projects', aliases: ['/arcade'] },
+  { name: 'Experience', path: '/experience' },
+  { name: 'Blog', path: '/blog' },
 ];
 
 export const isCurrentPage = (item: NavItem, pathname: string) => {

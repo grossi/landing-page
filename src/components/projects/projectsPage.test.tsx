@@ -18,7 +18,7 @@ beforeAll(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   Element.prototype.scrollIntoView = scrollIntoView;
   // Load the page's lazy chunk up front, so a render never waits on the import.
-  await import('pages/Arcade');
+  await import('pages/Home');
 });
 
 afterEach(() => {
