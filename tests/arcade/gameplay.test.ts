@@ -2,24 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mountGame } from './harness';
 
 describe('shipped arcade game loops', () => {
-  it.each([1000 / 30, 50])('tunnel catches a swept collision at %s ms and can retry', (ms) => {
-    const game = mountGame('tunnel');
-    game.run(`reset(); speed = 95; spawnObstacle(-13, 0.7);
-      obstacles[0].userData.gapCenter = angle + Math.PI;`);
-    game.advance(ms);
-    expect(game.run('state')).toBe('over');
-    game.advance(650);
-    game.event('keydown', { code: 'Enter' });
-    expect(game.run('({ state, count: obstacles.length, dist })')).toEqual({ state: 'play', count: 0, dist: 0 });
-  });
-
-  it('tunnel permits passage through the gap on the same slow step', () => {
-    const game = mountGame('tunnel');
-    game.run('reset(); speed = 95; spawnObstacle(-13, 0.7); obstacles[0].userData.gapCenter = angle;');
-    game.advance(50);
-    expect(game.run('({ state, hit: obstacles[0].userData.hit })')).toEqual({ state: 'play', hit: true });
-  });
-
+  // Gate crossings and retries now exercise the shipped ring model in hypertunnel*.test.ts.
   it('asteroids consumes the final life only once for simultaneous collisions', () => {
     const game = mountGame('asteroids');
     game.run(`state = 'play'; lives = 1; invuln = 0;

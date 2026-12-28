@@ -1,5 +1,45 @@
 {
  "files": {
+  "public/arcade/murmur/assets/gamelib/call.mp3": {
+   "id": "mgjegkm7h",
+   "license": "Purchased pack (owner's asset drive): licensed for use in shipped games, not for redistribution as a sound library",
+   "role": "primary",
+   "sha256": "97405e5c6f49e08f0c19a3387d4bc1efc0bd9c287c99ca5666818b21936a61ed",
+   "size": 23001,
+   "via": "fetch"
+  },
+  "public/arcade/murmur/assets/gamelib/gust.mp3": {
+   "id": "4sd6zs9eq",
+   "license": "Purchased pack (owner's asset drive): licensed for use in shipped games, not for redistribution as a sound library",
+   "role": "primary",
+   "sha256": "e7087ffad8a8068856cf6e34e851f696785a94731e22c8d30d289de1c32c61e8",
+   "size": 20107,
+   "via": "fetch"
+  },
+  "public/arcade/murmur/assets/gamelib/surf.mp3": {
+   "id": "j8tbdzsqu",
+   "license": "Purchased pack (owner's asset drive): licensed for use in shipped games, not for redistribution as a sound library",
+   "role": "primary",
+   "sha256": "1240c45e09c9a489f949405dd8b6a30680ea4fc0de93482815fec04fad818b8c",
+   "size": 80501,
+   "via": "fetch"
+  },
+  "public/ephemeris/hearth.mp3": {
+   "id": "58cukf6uz",
+   "license": null,
+   "role": "primary",
+   "sha256": "c409eafe810dadb786d47ed24b3680ffd792868925b0bce5edbb41657d112d0c",
+   "size": 2493183,
+   "via": "fetch"
+  },
+  "public/ephemeris/mist.mp3": {
+   "id": "w5wgb6tbs",
+   "license": null,
+   "role": "primary",
+   "sha256": "18c94c76e6c41828806b158cf7f0876e7569d3b0ec45254587b73458fbfc1436",
+   "size": 980958,
+   "via": "fetch"
+  },
   "public/favicon.svg": {
    "id": "b9r2uyapc",
    "license": null,
@@ -30,6 +70,14 @@
    "role": "primary",
    "sha256": "a063e8fe5d4d93411aa89b06bd27bf116dc7384f3ea03f9cfbaa185b8edd4116",
    "size": 17572,
+   "via": "fetch"
+  },
+  "public/logo98.png": {
+   "id": "xctymkbd8",
+   "license": null,
+   "role": "primary",
+   "sha256": "4d86d388ce0703f9d70f42abeaa053cfbe71f61bf5b8fc26f63a60d797d392c2",
+   "size": 5641,
    "via": "fetch"
   },
   "public/share.jpg": {
@@ -102,7 +150,7 @@
    "role": "primary",
    "sha256": "a6d1943a6319060174a3a263f5d38d4b8a4c0f2675806f4e6437f8505acb1a5d",
    "size": 27420,
-   "via": "push"
+   "via": "fetch"
   },
   "src/data/images/hypertunnel.webp": {
    "id": "cyftkydp9",
@@ -110,7 +158,7 @@
    "role": "primary",
    "sha256": "4fc9f674d04cb329427faa5556293d3d2f36cc2a4d9d8ad5151d23589da8d60d",
    "size": 19986,
-   "via": "push"
+   "via": "fetch"
   },
   "src/data/images/isuzu-portfolio-1280.webp": {
    "id": "um7ya3cb7",
@@ -118,7 +166,7 @@
    "role": "primary",
    "sha256": "b6c83c8835b74cc08967b5a1fc8a0954b24e8433988624ecbab84a98824b2492",
    "size": 116322,
-   "via": "push"
+   "via": "fetch"
   },
   "src/data/images/isuzu-portfolio-640.webp": {
    "id": "aguh8nap3",
@@ -126,7 +174,7 @@
    "role": "primary",
    "sha256": "d24f731c597053e5cdd1440c4b7a961c7529c42db8f2778c5963597b4bacaa45",
    "size": 38728,
-   "via": "push"
+   "via": "fetch"
   },
   "src/data/images/maker.webp": {
    "id": "gg5dmn3ub",
@@ -144,13 +192,13 @@
    "size": 36662,
    "via": "fetch"
   },
-  "src/data/images/showcase/hoshi-labs-640.webp": {
-   "id": "bs5exhw2c",
+  "src/data/scenes/blossoms.webp": {
+   "id": "3mxmfa8de",
    "license": null,
    "role": "primary",
-   "sha256": "99efdd976915b417988ecd0701dc9fcb67a51633e35e1482c9e252b8ecc6cfda",
-   "size": 29540,
-   "via": "fetch"
+   "sha256": "b35e32d7eda528edc8ac3d9dec2f57281b1f28a2af0c8aff95741245c8f9f3cc",
+   "size": 23804,
+   "via": "push"
   },
   "src/data/scenes/bridge.webp": {
    "id": "s4jc9rtpv",
@@ -160,13 +208,13 @@
    "size": 224060,
    "via": "fetch"
   },
-  "src/data/scenes/first-light.webp": {
-   "id": "vmnuvygzr",
+  "src/data/scenes/cosmos.webp": {
+   "id": "exjqeaqwv",
    "license": null,
    "role": "primary",
-   "sha256": "e3719461810d5ed0ed3a452cfa9cdaa3238e6ff965aca4a9e35ec9251d4c04ba",
-   "size": 7080,
-   "via": "fetch"
+   "sha256": "2e4d1e14833a26a796e84d2a2576df19a680ef86000eb8ebe73bc238578ee305",
+   "size": 8786,
+   "via": "push"
   },
   "src/data/scenes/fjord.webp": {
    "id": "hmfuy2e4a",
@@ -184,14 +232,6 @@
    "size": 3659172,
    "via": "fetch"
   },
-  "src/data/scenes/gate.webp": {
-   "id": "hkucgsa79",
-   "license": null,
-   "role": "primary",
-   "sha256": "e6a403046dc75490f23d521f0f373545bc4b35652f6e9989bdc697f9d9d5a6e8",
-   "size": 79746,
-   "via": "fetch"
-  },
   "src/data/scenes/hopping-home.webm": {
    "id": "hjpuzungh",
    "license": null,
@@ -199,6 +239,14 @@
    "sha256": "bdcd7888c2473ddeb080e9f4f9fcb6a35b29a1e279e61a0ca5890eb84f3b1691",
    "size": 4662215,
    "via": "fetch"
+  },
+  "src/data/scenes/mountain.webp": {
+   "id": "ervb4ee7z",
+   "license": null,
+   "role": "primary",
+   "sha256": "bb2172a197c9b3e90cdfa8484722435f9dfae4674e557f2a44a256620cbd584e",
+   "size": 13548,
+   "via": "push"
   },
   "src/data/scenes/palace.webp": {
    "id": "qbujshhmv",
@@ -216,6 +264,14 @@
    "size": 2376,
    "via": "fetch"
   },
+  "src/data/scenes/spellbook.webp": {
+   "id": "n8q2bmtba",
+   "license": null,
+   "role": "primary",
+   "sha256": "e6e9b21489aefa4f3bb4f4fa9e70c3707de908f9e6cc48288ae1a995637bb99d",
+   "size": 198586,
+   "via": "push"
+  },
   "src/data/scenes/star-survival.mp4": {
    "id": "hbdxzkgat",
    "license": null,
@@ -225,20 +281,12 @@
    "via": "fetch"
   },
   "src/data/scenes/studio.webp": {
-   "id": "sbkjfwyub",
+   "id": "xbn2bzbyt",
    "license": null,
    "role": "primary",
-   "sha256": "18ec87d4560e562b6ec85f7c44e79676cbdeb4353991c1baef4f223584f38847",
-   "size": 326818,
+   "sha256": "dbc942e48a3ed7212be21e205de6376cb2e4e4f771d68055a2aad9544f46dbcb",
+   "size": 71078,
    "via": "push"
-  },
-  "src/data/scenes/sunrise.webp": {
-   "id": "zcd8za8p4",
-   "license": null,
-   "role": "primary",
-   "sha256": "c4975127520ba38ca28db4169fb3edffb5825d4daf03ca2f9930fb838a17e7fd",
-   "size": 111380,
-   "via": "fetch"
   },
   "src/data/scenes/tsuki.webp": {
    "id": "gz9eg2vkk",
@@ -249,12 +297,12 @@
    "via": "fetch"
   },
   "src/data/scenes/witch.webp": {
-   "id": "wmu6yrve4",
+   "id": "73j7tfdx2",
    "license": null,
    "role": "primary",
-   "sha256": "55c42011865fd25453510744b2dcd6f9926057851f63b8368aa56f6ac62c2980",
-   "size": 79078,
-   "via": "fetch"
+   "sha256": "e94906025c69f3ed1c6bcb1aa65cc0657fcb495cc6fa39a0ee1209ff3f098903",
+   "size": 78718,
+   "via": "push"
   }
  },
  "game": "landing-page",

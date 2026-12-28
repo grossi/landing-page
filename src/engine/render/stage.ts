@@ -64,6 +64,8 @@ export function applyQuality(
 }
 
 export interface StageOptions {
+  /** Pause/resume dependent input and audio with the render loop. */
+  onRunningChange?: (running: boolean) => void;
   fov?: number;
   near?: number;
   far?: number;
@@ -214,6 +216,7 @@ export function createStage(container: HTMLElement, opts: StageOptions = {}): St
     }
     if (shouldRun === running) return;
     running = shouldRun;
+    opts.onRunningChange?.(running);
     if (shouldRun) {
       // reset the clock so time spent paused never becomes a giant dt
       last = performance.now();

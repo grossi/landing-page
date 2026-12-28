@@ -2,18 +2,18 @@
 // the reel order. Group ids and slugs double as incoming fragment links.
 import bridge from 'data/scenes/bridge.webp';
 import palace from 'data/scenes/palace.webp';
-import firstLight from 'data/scenes/first-light.webp';
-import gate from 'data/scenes/gate.webp';
+import cosmos from 'data/scenes/cosmos.webp';
+import blossoms from 'data/scenes/blossoms.webp';
 import tsuki from 'data/scenes/tsuki.webp';
 import hoppingFootage from 'data/scenes/hopping-home.webm';
 import fjord from 'data/scenes/fjord.webp';
 import sorcerer from 'data/scenes/sorcerer.webp';
 import frostFootage from 'data/scenes/frostwake.mp4';
-import sunrise from 'data/scenes/sunrise.webp';
+import spellbook from 'data/scenes/spellbook.webp';
 import witch from 'data/scenes/witch.webp';
 import starFootage from 'data/scenes/star-survival.mp4';
 import studio from 'data/scenes/studio.webp';
-import twilight from 'data/images/showcase/hoshi-labs-640.webp';
+import twilight from 'data/scenes/mountain.webp';
 import isuzuLarge from 'data/images/isuzu-portfolio-1280.webp';
 import isuzuSmall from 'data/images/isuzu-portfolio-640.webp';
 import maker from 'data/images/maker.webp';
@@ -41,7 +41,7 @@ const hoppingHome: Project = {
     art: bridge,
     alt: 'Tsuki stands on a vermilion bridge under falling cherry blossoms.',
     cutout: tsuki,
-    reel: gate,
+    reel: blossoms,
     clip: hoppingFootage,
     focus: [60, 72],
   },
@@ -73,12 +73,12 @@ const starSurvival: Project = {
     href: 'https://play.google.com/store/apps/details?id=net.jp.hoshilabs.starsurvival',
   },
   scene: {
-    art: sunrise,
-    alt: 'A witch scatters stars from her staff above a glowing sunrise.',
+    art: spellbook,
+    alt: 'A golden spiral of light rises from a witch’s spellbook against a starry sky.',
     cutout: witch,
-    reel: firstLight,
+    reel: cosmos,
     clip: starFootage,
-    focus: [66, 80],
+    focus: [68, 82],
   },
 };
 
@@ -91,10 +91,10 @@ const hoshiLabs: Project = {
   link: { label: 'VISIT', href: 'https://hoshilabs.jp.net/en/' },
   scene: {
     art: studio,
-    alt: 'A rabbit, a witch and a band of adventurers in the snow at sunrise.',
+    alt: 'The gold and cream Hoshi stars above a mountain at twilight.',
     cutout: '/star.svg',
     reel: twilight,
-    focus: [60, 67],
+    focus: [68, 78],
   },
 };
 

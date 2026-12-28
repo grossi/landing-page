@@ -174,7 +174,6 @@ export default function Cinema({ active }: { active: boolean }) {
       <div className="programme">
         <div aria-live="polite" aria-atomic="true">
           <article key={project.slug}>
-            <div className="credit">{featured && <><img src="/star.svg" alt="" />Featured </>}{project.kind}</div>
             <h1>{project.name}</h1>
             <p>{project.line}</p>
             <div className="cinema-links">

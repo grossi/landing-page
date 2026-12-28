@@ -115,14 +115,13 @@
   .site-header { --top: max(12px, 2.35svh, env(safe-area-inset-top)); }
   .home-mark { margin-left: -5px; }
   .open-menu { margin-right: -7px; gap: 7px; }
-  .site-header > nav { gap: clamp(14px, 4vw, 30px); }
+  .site-header > nav { display: none; }
   .site-header > nav a { font-size: clamp(.83rem, 3.8vw, 1rem); }
-  .site-header > nav a:last-child { display: none; }
   .on-pond .site-header > nav {
+    display: flex;
     gap: clamp(15px, 5.4vw, 32px);
     bottom: calc(-100dvh + 100% + max(9.8svh, env(safe-area-inset-bottom)));
   }
-  .on-pond .site-header > nav a:last-child { display: inline-flex; }
 }
 @media (max-width: 359px) {
   .site-header > nav { gap: 10px; }

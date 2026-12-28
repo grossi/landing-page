@@ -11,14 +11,15 @@ function smooth(a: number, b: number, t: number) {
   return x * x * (3 - 2 * x);
 }
 
-// Two native snap positions share one sticky view. The browser handles
-// momentum and direction changes. Only commit a URL at the end of a swipe.
+// Two native snap positions share one sticky view. Touch keeps its native
+// momentum and only commits a URL at the end of a swipe.
 export default function Home() {
   const location = useLocation();
   const projectsOpen = location.pathname !== '/';
   const navigate = useNavigate();
   const scroller = useRef<HTMLDivElement>(null);
   const first = useRef(true);
+  const gesture = useRef({ at: -Infinity, distance: 0, consumed: false });
   const [position, setPosition] = useState<'pond' | 'rising' | 'landing' | 'projects'>(
     projectsOpen ? 'projects' : 'pond'
   );
@@ -82,12 +83,40 @@ export default function Home() {
         navigate('/');
       }
     }
+    function wheel(event: WheelEvent) {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey ||
+          Math.abs(event.deltaX) >= Math.abs(event.deltaY) || document.querySelector('dialog[open]')) return;
+
+      // A mouse notch is often much shorter than half a screen. Accumulate
+      // small trackpad deltas, then turn just once until the gesture ends.
+      const g = gesture.current;
+      if (event.timeStamp - g.at > 160) {
+        g.distance = 0;
+        g.consumed = false;
+      }
+      g.at = event.timeStamp;
+      const down = event.deltaY > 0;
+      const page = el.querySelector('.cinema');
+      if (!moving && projectsOpen && page &&
+          (down ? page.scrollTop + page.clientHeight < page.scrollHeight : page.scrollTop > 0)) {
+        g.consumed = true;
+        return;
+      }
+      event.preventDefault();
+      if (moving || g.consumed || down === projectsOpen) return;
+      g.distance += event.deltaY * (event.deltaMode === 0 ? 1 : 40);
+      if (Math.abs(g.distance) < 18) return;
+      g.consumed = true;
+      navigate(down ? '/projects' : '/');
+    }
+    el.addEventListener('wheel', wheel, { passive: false });
     el.addEventListener('scroll', scroll, { passive: true });
     el.addEventListener('scrollend', settle);
     window.addEventListener('resize', jump);
     window.addEventListener('keydown', key);
     reduced.addEventListener('change', jump);
     return () => {
+      el.removeEventListener('wheel', wheel);
       el.removeEventListener('scroll', scroll);
       el.removeEventListener('scrollend', settle);
       window.removeEventListener('resize', jump);
