@@ -299,3 +299,45 @@ test('a stylesheet whose failure is reported late still means one new start', as
   assert.equal(await seen(page), text);
   assert.equal(await page.locator('main').count(), 0);
 });
+
+test('the site starts where inline scripts are blocked', async (t) => {
+  const { page, count } = await broken(t, 'nothing', 0, {
+    prepare: (page) =>
+      page.route('**/projects', async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({
+          response,
+          headers: {
+            ...response.headers(),
+            'content-security-policy': "script-src 'self'",
+          },
+        });
+      }),
+  });
+  await app(page);
+  assert.equal(await page.evaluate(() => 'styled' in window), false);
+  assert.equal(count.starts, 1);
+});
+
+test('a visitor who starts to leave but stays gets the message', async (t) => {
+  let left = false;
+  const { page } = await broken(t, needed['the app'], Infinity, {
+    prepare: async (page) => {
+      // An answer that keeps the page, as a download does.
+      await page.route('**/download', (route) =>
+        route.fulfill({ status: 204 })
+      );
+      await page.route('**/assets/' + needed.react, async (route) => {
+        if (route.request().resourceType() !== 'fetch') return route.continue();
+        left = true;
+        await page.evaluate(() => {
+          location.href = '/download';
+        });
+        await route.continue();
+      });
+    },
+  });
+  await message(page);
+  assert.equal(left, true);
+  assert.equal(await seen(page), text);
+});

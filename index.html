@@ -44,7 +44,7 @@
           // Safari remembers a chunk that did not come, also after a reload. Ask past its cache first.
           const chunks = [...document.querySelectorAll('link[rel=modulepreload]')].map(({ href }) => fetch(href, { cache: 'reload' }));
           const enough = new Promise((done) => setTimeout(done, 3000));
-          return Promise.race([Promise.allSettled(chunks), enough]).then(() => leaving || location.reload());
+          return Promise.race([Promise.allSettled(chunks), enough]).then(() => (leaving ? give() : location.reload()));
         };
         const give = () => {
           const root = document.getElementById('root');
