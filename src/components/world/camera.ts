@@ -35,8 +35,9 @@ let alive = false;
 
 function frame(now: number) {
   request = 0;
-  // Dropped frames slow a move down slightly rather than making it jump.
-  const seconds = Math.min(0.08, Math.max(0.001, (now - previous) / 1000));
+  // A slow device sees fewer frames of a move, not a longer one. Only a real
+  // pause is cut short, so that nothing jumps after it.
+  const seconds = Math.min(0.16, Math.max(0.001, (now - previous) / 1000));
   previous = now;
   for (const spring of springs) spring.step(seconds);
   for (const draw of drawers) draw(seconds, now);

@@ -1,58 +1,20 @@
 // Run against the production build with npm run test:browser.
 // Install Chromium with npx playwright install chromium, or set CHROMIUM_PATH.
 import assert from 'node:assert/strict';
-import { before, after, test } from 'node:test';
+import { test } from 'node:test';
 import { chromium } from 'playwright';
-import { preview } from 'vite';
+import { arrived, finger, site } from './setup.mjs';
 
-let browser, server;
-before(async () => {
-  browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_PATH,
-    args: ['--disable-webgl'],
-  });
-  server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
-});
-after(async () => {
-  await browser?.close();
-  await server?.close();
-});
-
-async function visit(t, path, width, height, reducedMotion = 'reduce') {
-  const page = await browser.newPage({
-    baseURL: server.resolvedUrls.local[0],
-    viewport: { width, height },
-    reducedMotion,
-  });
-  page.setDefaultTimeout(8000);
-  const errors = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  t.after(async () => {
-    await page.close();
-    assert.deepEqual(errors, []);
-  });
-  await page.goto(path);
-  await page.locator('main').waitFor({ state: 'attached' });
-  await page.evaluate(() => document.fonts.ready);
-  return page;
-}
-
-async function arrived(page, chapter) {
-  await page.locator('[data-position="' + chapter + '"]').waitFor({ timeout: 5000 });
-  assert.equal(new URL(page.url()).pathname, chapter === 'pond' ? '/' : '/projects');
-}
+const shared = site(['--disable-webgl']);
+const { visit } = shared;
 
 for (const path of ['/', '/projects']) {
-  test(`a fractional scroll endpoint activates the reel from ${path}`, async (t) => {
-    const page = await visit(t, path, 392, 746, 'no-preference');
-    // At a fractional display scale, scrollTop has subpixel precision even
-    // though clientHeight rounds to an integer. Reproduce the final scroll
-    // event of a swipe or the browser settling after a direct load.
-    await page.locator('.journey').evaluate((element) => {
-      Object.defineProperty(element, 'scrollTop', { configurable: true, value: 745.52 });
-      element.dispatchEvent(new Event('scroll'));
-      element.dispatchEvent(new Event('scrollend'));
+  test(`the reel answers at a fractional display scale from ${path}`, async (t) => {
+    const page = await visit(t, path, 392, 746, 'no-preference', {
+      deviceScaleFactor: 1.1,
+      hasTouch: true,
     });
+    if (path === '/') await finger(page, [200, 600], [200, 250]);
     await arrived(page, 'projects');
     await page.keyboard.press('ArrowRight');
     await page.getByRole('heading', { name: 'Frostwake' }).waitFor();
@@ -68,8 +30,16 @@ for (const [width, height] of [
     test(`wheel and trackpad at ${width}×${height}, motion ${motion}`, async (t) => {
       const page = await visit(t, '/', width, height, motion);
       await arrived(page, 'pond');
-      const media = await page.evaluate(() => performance.getEntriesByType('resource').map((r) => r.name));
-      assert.ok(!media.some((url) => /\.(webm|mp4)$|\/(fjord|spellbook|studio)-/.test(url)));
+      const media = await page.evaluate(() =>
+        performance.getEntriesByType('resource').map((r) => r.name)
+      );
+      assert.ok(
+        !media.some((url) =>
+          /\.(webm|mp4)$|\/(frost|star|hoshi|eph|murmur|tunnel|isuzu|maker)-[^/]*\.webp/.test(
+            url
+          )
+        )
+      );
       await page.mouse.move(width / 2, height / 2);
       await page.mouse.wheel(0, 100);
       await arrived(page, 'projects');
@@ -116,56 +86,63 @@ for (const [width, height] of [
     for (const project of ['Star Survival', 'Hoshi Labs']) {
       await page.getByRole('heading', { name: project }).waitFor();
       for (const selector of [
-        'article h1',
-        'article p',
-        '.play-project',
+        'article:not([inert]) h1',
+        'article:not([inert]) p',
+        'article:not([inert]) .play-project',
         '.film-label h2',
         '.film-label button:last-child',
       ]) {
         await foreground(page, selector);
       }
-      await page.getByRole('button', { name: 'Next project' }).click({ timeout: 3000 });
+      await page
+        .getByRole('button', { name: 'Next project' })
+        .click({ timeout: 3000 });
     }
   });
 }
 
-test('the reel keeps a scene visible while the full painting downloads', async (t) => {
+test('the reel keeps a scene visible while its layers download', async (t) => {
   const page = await visit(t, '/projects', 1440, 900);
-  const card = page.getByRole('button', { name: 'Star Survival', exact: true });
-  const preview = await card.locator('img').first().evaluate(async (img) => {
-    await img.decode();
-    return img.currentSrc;
-  });
   const download = Promise.withResolvers();
-  const art = /\/spellbook[^/]*\.webp/;
+  const art = /\/star-witch[^/]*\.webp/;
   await page.route(art, async (route) => {
     await download.promise;
     await route.continue();
   });
+  const scene = page.locator(
+    '.frame:not([aria-hidden="true"]) .scene[data-scene="star-survival"]'
+  );
   try {
-    const requested = page.waitForRequest(art);
-    await card.click();
-    await requested;
-    await page.waitForFunction(
-      (src) =>
-        [...document.querySelectorAll('.panorama img')].some(
-          (img) => img.currentSrc === src && img.naturalWidth && img.clientWidth >= innerWidth
-        ),
-      preview
+    await page
+      .getByRole('button', { name: 'Star Survival', exact: true })
+      .click();
+    await scene.waitFor();
+    const small = await scene.locator('.scene-thumb').evaluate(async (img) => {
+      await img.decode();
+      const { width, height } = img.getBoundingClientRect();
+      return { width, height, opacity: getComputedStyle(img).opacity };
+    });
+    assert.ok(
+      small.width >= 1439 && small.height >= 600,
+      JSON.stringify(small)
     );
+    assert.equal(small.opacity, '1');
+    assert.equal(await scene.getAttribute('data-ready'), 'false');
   } finally {
     download.resolve();
   }
-  await page.locator('.panorama img:not([alt=""])').evaluate((img) => img.decode());
+  await page
+    .locator('.frame:not([aria-hidden="true"]) .scene[data-ready="true"]')
+    .waitFor();
 });
 
-test('Forward can reverse Back before the first animated scroll frame', async (t) => {
+test('Forward can reverse Back before the first animated frame', async (t) => {
   const page = await visit(t, '/projects#frostwake', 390, 844, 'no-preference');
   await page.getByRole('link', { name: 'Gabriel Rossi home' }).click();
   await arrived(page, 'pond');
   const wentBack = page.waitForURL('**/projects#frostwake');
-  // Return as soon as Back has mounted the incoming project. The old
-  // smooth scroll must not complete after the visitor has left it.
+  // Return as soon as Back has mounted the incoming project. The
+  // move must not complete after the visitor has left it.
   await page.evaluate(() => {
     const observer = new MutationObserver(() => {
       if (!document.querySelector('[data-scene="frostwake"]')) return;
@@ -191,9 +168,13 @@ test('reel history, captions and user-controlled clips on the keyboard', async (
     assert.equal(await page.locator('video').count(), 0);
     await page.getByRole('button', { name: 'Watch gameplay' }).click();
     await page.getByRole('dialog').waitFor();
-    await page.waitForFunction(() => document.querySelector('video')?.currentTime > 0, null, {
-      timeout: 8000,
-    });
+    await page.waitForFunction(
+      () => document.querySelector('video')?.currentTime > 0,
+      null,
+      {
+        timeout: 8000,
+      }
+    );
     await page.keyboard.press('Escape');
     await page.locator('video').waitFor({ state: 'detached' });
     await page.keyboard.press('ArrowRight');
@@ -214,7 +195,9 @@ test('each game has a way back to its exact project without WebGL', async (t) =>
     await page.getByRole('link', { name: /Projects/ }).click();
     await page.getByRole('heading', { name }).waitFor({ timeout: 5000 });
     assert.equal(
-      await page.locator('.film-strip button[aria-pressed=true]').getAttribute('aria-label'),
+      await page
+        .locator('.film-strip button[aria-pressed=true]')
+        .getAttribute('aria-label'),
       name
     );
   }
@@ -233,19 +216,42 @@ for (const [width, height] of [
       assert.match(await heading.innerText(), title);
       assert.equal(await page.title(), pageName + ' · Gabriel Rossi');
       assert.equal(await page.locator('head title').count(), 1);
-      const header = await page.locator('header').boundingBox();
+      const mark = await page.locator('.home-mark').boundingBox();
       const rect = await heading.boundingBox();
-      assert.ok(rect.y >= header.y + header.height);
-      assert.equal(await page.locator('header > nav').isVisible(), width > 950);
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      assert.ok(rect.y >= mark.y + mark.height);
+      // One navigation at a time.
+      assert.equal(await page.locator('.nav-top nav').isVisible(), width > 950);
+      assert.equal(
+        await page.getByRole('button', { name: 'Open menu' }).isVisible(),
+        width <= 950
+      );
+      assert.equal(await page.locator('.nav-foot nav').isVisible(), false);
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+        width
+      );
     }
     await check(/Experience/, 'Experience');
     assert.equal(await page.locator('main li').count(), 6);
-    await page.getByRole('button', { name: 'Open menu' }).click();
-    await page.getByRole('dialog').getByRole('link', { name: 'Blog' }).click();
+    if (width <= 950) {
+      await page.getByRole('button', { name: 'Open menu' }).click();
+      await page
+        .getByRole('dialog')
+        .getByRole('link', { name: 'Blog' })
+        .click();
+    } else {
+      await page
+        .locator('.nav-top')
+        .getByRole('link', { name: 'Blog' })
+        .click();
+    }
     await check(/Publishing a NPM library/, 'Blog');
     assert.equal(await page.locator('time').innerText(), 'June 1, 2021');
-    assert.ok(await page.locator('pre code :is(.hljs-string, .hljs-keyword, .hljs-literal)').count());
+    assert.ok(
+      await page
+        .locator('pre code :is(.hljs-string, .hljs-keyword, .hljs-literal)')
+        .count()
+    );
     await page.goto('/not-a-page');
     await check(/Page not found/, 'Page not found');
     await page.getByRole('link', { name: 'Back home' }).click();
@@ -265,9 +271,14 @@ test('the whole reel fits on short phones', async (t) => {
     for (const button of await page.locator('.film-strip button').all()) {
       const slug = await button.getAttribute('data-project');
       await button.click();
-      await page.locator(`[data-scene="${slug}"]`).waitFor();
-      const overflow = await page.locator('.cinema').evaluate((e) => e.scrollHeight - e.clientHeight);
-      assert.ok(overflow <= 1, `${slug} at ${width}×${height} clips ${overflow}px of the reel`);
+      await page.locator(`.cinema[data-scene="${slug}"]`).waitFor();
+      const overflow = await page
+        .locator('.cinema')
+        .evaluate((e) => e.scrollHeight - e.clientHeight);
+      assert.ok(
+        overflow <= 1,
+        `${slug} at ${width}×${height} clips ${overflow}px of the reel`
+      );
     }
   }
 });
@@ -279,7 +290,7 @@ async function launchGame(t, slug, name) {
   });
   t.after(() => gl.close());
   const page = await gl.newPage({
-    baseURL: server.resolvedUrls.local[0],
+    baseURL: shared.base,
     viewport: { width: 390, height: 844 },
     hasTouch: true,
     reducedMotion: 'reduce',
@@ -290,7 +301,7 @@ async function launchGame(t, slug, name) {
   t.after(() => assert.deepEqual(errors, []));
   await page.goto('/projects#' + slug);
   await page.getByRole('link', { name: 'Play game — ' + name }).click();
-  await page.locator('canvas').waitFor();
+  await page.locator('canvas:visible').last().waitFor();
   return page;
 }
 
@@ -306,7 +317,9 @@ test('EPHEMERIS launches a survey and returns to its card via the menu', async (
 test('MURMUR launches, pauses and returns to its card', async (t) => {
   const page = await launchGame(t, 'murmur', 'MURMUR');
   await page.getByRole('button', { name: 'Take flight' }).click();
-  await page.waitForFunction(() => document.querySelector('#count').textContent !== '1');
+  await page.waitForFunction(
+    () => document.querySelector('#count').textContent !== '1'
+  );
   await page.getByRole('button', { name: 'Pause flight' }).click();
   await page.getByRole('heading', { name: 'Paused' }).waitFor();
   await page.getByRole('link', { name: /Projects/ }).click();
@@ -317,11 +330,21 @@ test('HYPERTUNNEL keeps a steering thumb clear of the Projects link', async (t) 
   const page = await launchGame(t, 'hypertunnel', 'HYPERTUNNEL');
   const back = page.getByRole('link', { name: /Projects/ });
   assert.ok(await back.isVisible());
-  assert.equal(await page.locator('#menu .blink').evaluate((e) => getComputedStyle(e).animationName), 'none');
+  assert.equal(
+    await page
+      .locator('#menu .blink')
+      .evaluate((e) => getComputedStyle(e).animationName),
+    'none'
+  );
   await page.touchscreen.tap(305, 710);
   await page.locator('#score').waitFor();
   assert.equal(await back.isVisible(), false);
-  assert.equal(await page.evaluate(() => !!document.elementFromPoint(60, 818)?.closest('a')), false);
+  assert.equal(
+    await page.evaluate(
+      () => !!document.elementFromPoint(60, 818)?.closest('a')
+    ),
+    false
+  );
   await page.locator('#over').waitFor({ timeout: 30000 });
   await back.click();
   await page.getByRole('heading', { name: 'HYPERTUNNEL' }).waitFor();
