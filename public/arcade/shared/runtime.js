@@ -23,11 +23,11 @@ export function createInput({ onPress, pressKeys } = {}) {
   listen(window, 'keydown', e => {
     if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
     input.keys[e.code] = true;
-    if (!e.repeat && (!pressKeys || pressKeys.includes(e.code))) onPress?.();
+    if (!e.repeat && (!pressKeys || pressKeys.includes(e.code))) onPress?.(e);
   });
   listen(window, 'keyup', e => { input.keys[e.code] = false; });
   listen(window, 'pointermove', e => move(e.clientX, e.clientY));
-  listen(window, 'pointerdown', () => { input.pointerDown = true; onPress?.(); });
+  listen(window, 'pointerdown', e => { input.pointerDown = true; onPress?.(e); });
   listen(window, 'pointerup', () => { input.pointerDown = false; });
   listen(window, 'touchstart', e => {
     input.touchDirection = e.touches[0].clientX < innerWidth / 2 ? -1 : 1;

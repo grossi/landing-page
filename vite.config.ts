@@ -12,7 +12,7 @@ export default defineConfig({
     // Imports are rooted at src/ (tsconfig baseUrl), e.g. `import Blog from 'pages/Blog'`.
     alias: [
       {
-        find: /^(assets|components|config|engine|hooks|pages)(\/.*)?$/,
+        find: /^(assets|components|config|data|engine|hooks|pages)(\/.*)?$/,
         replacement: `${src}/$1$2`,
       },
     ],
@@ -24,8 +24,6 @@ export default defineConfig({
         // hashes across app-code-only deploys.
         manualChunks: {
           react: ['react', 'react-dom', 'react-router'],
-          chakra: ['@chakra-ui/react', '@emotion/react', '@emotion/styled', 'next-themes'],
-          motion: ['framer-motion'],
           three: ['three'],
         },
       },

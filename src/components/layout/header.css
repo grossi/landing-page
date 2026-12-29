@@ -1,0 +1,134 @@
+.site-header {
+  --top: max(1.2rem, 3.25svh, env(safe-area-inset-top));
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding: var(--top) var(--edge) 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--cream);
+  z-index: 5;
+  pointer-events: none;
+}
+.site-header > * { pointer-events: auto; }
+.home-mark, .open-menu {
+  width: clamp(52px, 5vw, 78px);
+  height: clamp(52px, 5vw, 78px);
+  display: grid;
+  place-content: center;
+  transition: transform .35s;
+  filter: drop-shadow(0 2px 6px #0421246b);
+}
+.home-mark { margin-left: -.55vw; }
+.home-mark img { width: 100%; height: 100%; }
+.home-mark:hover { transform: rotate(-10deg) scale(1.07); }
+.open-menu {
+  gap: 9px;
+  margin-right: -1vw;
+}
+.open-menu span {
+  display: block;
+  width: clamp(30px, 2.9vw, 48px);
+  height: 2px;
+  background: currentColor;
+  box-shadow: 0 1px 2px #00171dde, 0 1px 7px #042124de;
+}
+.open-menu:hover { transform: scaleX(.85); }
+.site-header a { text-decoration: none; }
+.site-header nav, .profiles {
+  display: flex;
+  align-items: center;
+  gap: clamp(2rem, 4.1vw, 5.5rem);
+}
+.site-header nav a, .profiles a {
+  display: inline-flex;
+  align-items: center;
+  gap: .32em;
+  min-height: 44px;
+  font-size: clamp(1rem, 1.26vw, 1.32rem);
+  font-weight: 550;
+  letter-spacing: .008em;
+  text-shadow: 0 1px 7px #04242aca;
+  transition: color .2s;
+}
+.site-header a:is(:hover, [aria-current="page"]), .site-header button:hover {
+  color: var(--sun);
+}
+.site-header nav a[aria-current="page"] {
+  text-decoration: underline;
+  text-underline-offset: .48em;
+  text-decoration-thickness: 1px;
+}
+.site-header nav svg, .profiles svg { width: 1.1em; height: 1.1em; }
+.on-pond .site-header > nav {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(-100dvh + 100% + max(5.25svh, env(safe-area-inset-bottom)));
+}
+.site-header .to-reel { display: none; }
+.on-pond .site-header .to-reel { display: block; }
+.journey .site-header > nav { opacity: var(--nav-opacity); }
+.site-menu {
+  border: 1px solid #ffe7ae42;
+  padding: 0;
+  margin: var(--top) var(--edge) auto auto;
+  background: var(--pine);
+  color: var(--cream);
+  width: min(25rem, calc(100vw - 2 * var(--edge)));
+  max-height: calc(100dvh - 2 * var(--top));
+  overscroll-behavior: contain;
+}
+.site-menu::backdrop { background: #00181d9c; }
+.site-menu > div { padding: clamp(24px, 3vw, 38px); }
+.site-menu button {
+  display: grid;
+  place-content: center;
+  position: absolute;
+  inset: 13px 13px auto auto;
+  width: 46px;
+  height: 46px;
+  font-size: 26px;
+}
+.site-menu nav { flex-direction: column; align-items: flex-start; gap: 0; }
+.site-menu .menu-home, .site-menu nav a {
+  display: flex;
+  font: 400 clamp(1.85rem, 4.2vw, 2.7rem)/1.25 var(--display);
+  letter-spacing: -.025em;
+  align-items: center;
+  min-height: 50px;
+  padding-block: 5px;
+}
+.site-menu nav a[aria-current="page"] { text-decoration: none; }
+.site-menu nav svg { width: .66em; height: .66em; }
+.profiles {
+  border-top: 1px solid #ffe7ae47;
+  margin-top: 26px;
+  padding-top: 12px;
+  justify-content: space-between;
+  gap: 8px;
+}
+.profiles a { font-size: .94rem; }
+@media (max-width: 950px) {
+  .site-header { --top: max(12px, 2.35svh, env(safe-area-inset-top)); }
+  .home-mark { margin-left: -5px; }
+  .open-menu { margin-right: -7px; gap: 7px; }
+  .site-header > nav { display: none; }
+  .site-header > nav a { font-size: clamp(.83rem, 3.8vw, 1rem); }
+  .on-pond .site-header > nav {
+    display: flex;
+    gap: clamp(15px, 5.4vw, 32px);
+    bottom: calc(-100dvh + 100% + max(9.8svh, env(safe-area-inset-bottom)));
+  }
+}
+@media (max-width: 359px) {
+  .site-header > nav { gap: 10px; }
+  .site-header > nav a { font-size: .77rem; }
+}
+@media (max-height: 500px) {
+  .site-header { --top: max(4px, env(safe-area-inset-top)); }
+  .home-mark, .open-menu { width: 48px; height: 48px; }
+  .on-pond .site-header > nav { bottom: calc(-100dvh + 100% + 1svh); }
+}

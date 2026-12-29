@@ -50,7 +50,8 @@ it('combines real pause sources, resets the clock on resume, and disposes a moun
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect = disconnectResize; });
   const container = document.createElement('div');
   document.body.appendChild(container);
-  const stage = createStage(container);
+  const running = vi.fn();
+  const stage = createStage(container, { onRunningChange: running });
   const onFrame = vi.fn();
   const owned = { dispose: vi.fn() };
   stage.tracker.track(owned);
@@ -70,6 +71,7 @@ it('combines real pause sources, resets the clock on resume, and disposes a moun
   document.dispatchEvent(new Event('visibilitychange'));
   stage.setPaused(false);
   expect(drawing.frame).toBeNull(); // still offscreen
+  expect(running.mock.calls).toEqual([[true], [false]]);
   now = 60_000;
   intersection([{ isIntersecting: true }]);
   drawing.frame!(60016);
@@ -88,6 +90,7 @@ it('combines real pause sources, resets the clock on resume, and disposes a moun
   expect(stage.renderer.dispose).toHaveBeenCalledTimes(1);
   expect(stage.renderer.forceContextLoss).toHaveBeenCalledTimes(1);
   expect(disconnectIntersection).toHaveBeenCalledTimes(1);
+  expect(running.mock.calls).toEqual([[true], [false], [true], [false]]);
   expect(disconnectResize).toHaveBeenCalledTimes(1);
   document.dispatchEvent(new Event('visibilitychange'));
   stage.start(onFrame);

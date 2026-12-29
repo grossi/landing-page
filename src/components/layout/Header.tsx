@@ -1,152 +1,92 @@
-import { useState } from 'react';
-import {
-  Box,
-  Flex,
-  Text,
-  Spacer,
-  Container,
-  HStack,
-  IconButton,
-  VStack,
-} from '@chakra-ui/react';
-import { Link as RouterLink, useLocation } from 'react-router';
-import { motion, AnimatePresence } from 'framer-motion';
-import { FaBars, FaTimes } from 'react-icons/fa';
-import { monoFont } from 'config/site';
+import { useRef } from 'react';
+import { Link, useLocation } from 'react-router';
+import { LuArrowDown, LuArrowUpRight, LuX } from 'react-icons/lu';
+import { isCurrentPage, navItems, socialLinks } from 'config/site';
+import './header.css';
 
-const MotionBox = motion(Box);
-
-const mono = {
-  fontFamily: monoFont,
-  color: 'white',
-} as const;
-
-const navItems = [
-  { name: 'EXPERIENCE', path: '/experience' },
-  { name: 'BLOG', path: '/blog' },
-  { name: 'PROJECTS', path: '/arcade' },
+const profiles = [
+  { label: 'GitHub', href: socialLinks.github },
+  { label: 'LinkedIn', href: socialLinks.linkedin },
+  { label: 'X', href: socialLinks.twitter },
 ];
 
-const Header = () => {
-  const location = useLocation();
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-
-  const isActive = (path: string) => location.pathname === path;
-
+export function Profiles() {
   return (
-    <>
-      {/* Above all page content — the timeline uses z-indexes up to 100 internally. */}
-      <Box
-        bg="black"
-        px="34px"
-        py="20px"
-        position="sticky"
-        top={0}
-        zIndex={1100}
-        borderBottom="1px solid rgba(255,255,255,.15)"
-      >
-        <Container maxW="container.xl" px={0}>
-          <Flex align="baseline">
-            <RouterLink to="/" style={{ textDecoration: 'none' }}>
-              <Text {...mono} fontSize="14px" fontWeight="bold" letterSpacing=".3em">
-                GROSSI.TECH
-              </Text>
-            </RouterLink>
-
-            <Spacer />
-
-            <HStack display={{ base: 'none', md: 'flex' }} gap="26px">
-              {navItems.map((item) => (
-                <RouterLink
-                  key={item.path}
-                  to={item.path}
-                  style={{ textDecoration: 'none' }}
-                >
-                  <Text
-                    {...mono}
-                    fontSize="12px"
-                    letterSpacing=".22em"
-                    opacity={isActive(item.path) ? 1 : 0.55}
-                    borderBottom={
-                      isActive(item.path)
-                        ? '1px solid rgba(255,255,255,.7)'
-                        : '1px solid transparent'
-                    }
-                    _hover={{ opacity: 1, borderBottomColor: 'whiteAlpha.500' }}
-                  >
-                    {item.name}
-                  </Text>
-                </RouterLink>
-              ))}
-            </HStack>
-
-            <IconButton
-              aria-label="Toggle menu"
-              onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              variant="ghost"
-              color="white"
-              borderRadius={0}
-              _hover={{ bg: 'whiteAlpha.200' }}
-              display={{ base: 'flex', md: 'none' }}
-            >
-              {isMobileMenuOpen ? <FaTimes /> : <FaBars />}
-            </IconButton>
-          </Flex>
-        </Container>
-      </Box>
-
-      <AnimatePresence>
-        {isMobileMenuOpen && (
-          <MotionBox
-            position="fixed"
-            top="61px"
-            left={0}
-            right={0}
-            bg="black"
-            borderBottom="1px solid rgba(255,255,255,.15)"
-            zIndex={1000}
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            transition={{ duration: 0.2 }}
-            display={{ base: 'block', md: 'none' }}
-          >
-            <VStack gap={0} align="stretch" p={4}>
-              {navItems.map((item) => (
-                <RouterLink
-                  key={item.path}
-                  to={item.path}
-                  style={{ textDecoration: 'none' }}
-                  onClick={() => setIsMobileMenuOpen(false)}
-                >
-                  <Box
-                    p={3}
-                    borderRadius={0}
-                    border={
-                      isActive(item.path)
-                        ? '1px solid rgba(255,255,255,.35)'
-                        : '1px solid transparent'
-                    }
-                    _hover={{ bg: 'whiteAlpha.100' }}
-                    display="block"
-                  >
-                    <Text
-                      {...mono}
-                      fontSize="12px"
-                      letterSpacing=".22em"
-                      opacity={isActive(item.path) ? 1 : 0.55}
-                    >
-                      {item.name}
-                    </Text>
-                  </Box>
-                </RouterLink>
-              ))}
-            </VStack>
-          </MotionBox>
-        )}
-      </AnimatePresence>
-    </>
+    <div className="profiles">
+      {profiles.map(({ label, href }) => (
+        <a key={label} href={href} target="_blank" rel="noopener noreferrer">
+          {label} <LuArrowUpRight aria-hidden />
+        </a>
+      ))}
+    </div>
   );
-};
+}
 
-export default Header;
+function Navigation({ close }: { close?: () => void }) {
+  const { pathname } = useLocation();
+  return (
+    <nav aria-label={close ? 'Menu' : 'Main'}>
+      {navItems.map((item) => (
+        <Link
+          key={item.path}
+          to={item.path}
+          onClick={close}
+          aria-current={isCurrentPage(item, pathname) ? 'page' : undefined}
+        >
+          {item.name}
+          {!close && item.path === '/projects' && <LuArrowDown className="to-reel" aria-hidden />}
+        </Link>
+      ))}
+      <a href={socialLinks.email} onClick={close}>
+        Contact <LuArrowUpRight aria-hidden />
+      </a>
+    </nav>
+  );
+}
+
+export default function Header() {
+  const menu = useRef<HTMLDialogElement>(null);
+  const { pathname } = useLocation();
+  const close = () => menu.current?.close();
+  return (
+    <header className="site-header">
+      <Link
+        to="/"
+        className="home-mark"
+        aria-label="Gabriel Rossi home"
+        aria-current={pathname === '/' ? 'page' : undefined}
+      >
+        <img src="/star.svg" alt="" width="64" height="64" />
+      </Link>
+      <Navigation />
+      <button
+        className="open-menu"
+        aria-haspopup="dialog"
+        aria-label="Open menu"
+        onClick={() => menu.current?.showModal()}
+      >
+        <span />
+        <span />
+      </button>
+      <dialog
+        aria-label="Site menu"
+        className="site-menu"
+        ref={menu}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) close();
+        }}
+      >
+        <div>
+          <button aria-label="Close menu" onClick={close}>
+            <LuX aria-hidden />
+          </button>
+          <Link className="menu-home" to="/" onClick={close}>
+            Home
+          </Link>
+          <Navigation close={close} />
+          <Profiles />
+        </div>
+      </dialog>
+    </header>
+  );
+}

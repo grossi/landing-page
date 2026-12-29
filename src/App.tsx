@@ -1,27 +1,16 @@
 import React from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router';
-import Experience from 'pages/Experience';
+import { BrowserRouter, Route, Routes, useLocation, useNavigationType } from 'react-router';
+import Home from 'pages/Home';
+import { NotFound } from 'components/layout/PageLayout';
 
-// Blog and the three.js pages are lazy so their chunks (markdown/syntax
-// highlighting, three.js) load only on their routes. Home is the landing
-// route but still lazy — it needs the three.js chunk either way, and its
-// Suspense fallback below is a plain black screen so the swap is invisible.
-const Home = React.lazy(() => import('pages/Home'));
+const Experience = React.lazy(() => import('pages/Experience'));
 const Blog = React.lazy(() => import('pages/Blog'));
-const Arcade = React.lazy(() => import('pages/Arcade'));
 const Ephemeris = React.lazy(() => import('pages/Ephemeris'));
 
-interface ErrorBoundaryState {
-  hasError: boolean;
-}
+class ChunkErrorBoundary extends React.Component<React.PropsWithChildren, { hasError: boolean }> {
+  state = { hasError: false };
 
-// A lazy chunk can fail to load (e.g. a stale tab navigating after a
-// redeploy changed asset hashes) — show a reload prompt instead of a
-// blank page.
-class ChunkErrorBoundary extends React.Component<React.PropsWithChildren, ErrorBoundaryState> {
-  state: ErrorBoundaryState = { hasError: false };
-
-  static getDerivedStateFromError(): ErrorBoundaryState {
+  static getDerivedStateFromError() {
     return { hasError: true };
   }
 
@@ -29,8 +18,7 @@ class ChunkErrorBoundary extends React.Component<React.PropsWithChildren, ErrorB
     if (this.state.hasError) {
       return (
         <p style={{ padding: '2rem', textAlign: 'center' }}>
-          Something went wrong loading this page —{' '}
-          <a href="" style={{ textDecoration: 'underline' }}>reload</a>.
+          This page failed to load. <a href="">Reload</a>
         </p>
       );
     }
@@ -38,29 +26,32 @@ class ChunkErrorBoundary extends React.Component<React.PropsWithChildren, ErrorB
   }
 }
 
-function App() {
+function ScrollToTop() {
+  const location = useLocation();
+  const action = useNavigationType();
+  React.useLayoutEffect(() => {
+    if (action !== 'POP' && !location.hash) window.scrollTo(0, 0);
+  }, [action, location]);
+  return null;
+}
+
+export default function App() {
   return (
     <BrowserRouter>
       <ChunkErrorBoundary>
         <React.Suspense fallback={null}>
+          <ScrollToTop />
           <Routes>
-            <Route path="/blog" element={<Blog />} />
-            <Route path="/arcade" element={<Arcade />} />
-            <Route path="/ephemeris" element={<Ephemeris />} />
-            <Route
-              path="/"
-              element={
-                <React.Suspense fallback={<div style={{ height: '100vh', background: '#000' }} />}>
-                  <Home />
-                </React.Suspense>
-              }
-            />
+            <Route path="/" element={<Home />} />
+            <Route path="/projects" element={<Home />} />
+            <Route path="/arcade" element={<Home />} />
             <Route path="/experience" element={<Experience />} />
+            <Route path="/blog" element={<Blog />} />
+            <Route path="/ephemeris" element={<Ephemeris />} />
+            <Route path="*" element={<NotFound />} />
           </Routes>
         </React.Suspense>
       </ChunkErrorBoundary>
     </BrowserRouter>
   );
 }
-
-export default App;

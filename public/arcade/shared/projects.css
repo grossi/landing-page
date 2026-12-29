@@ -1,0 +1,19 @@
+.game-return {
+  position: fixed;
+  top: max(16px, env(safe-area-inset-top));
+  left: max(clamp(18px, 3vw, 46px), env(safe-area-inset-left));
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: none;
+  color: #fff9e7;
+  font: 600 15px/1.4 system-ui, sans-serif;
+  letter-spacing: .02em;
+  text-shadow: 0 1px 5px #021619;
+}
+.game-return:hover { color: #ffda8c; }
+.game-return:focus-visible {
+  outline: 2px solid #ffda8c;
+  outline-offset: 3px;
+}

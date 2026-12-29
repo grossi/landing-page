@@ -15,7 +15,7 @@ const pose = (game: Game) => game.run<number[]>('[...camera.position.toArray(), 
 
 const endings: Record<string, string> = {
   asteroids: 'lives = 1; die();', city: 'gameOver();', drift: "gameOver('WRECKED');",
-  horizon: 'gameOver();', tunnel: 'gameOver();',
+  horizon: 'gameOver();',
 };
 
 describe.each(Object.keys(endings))('%s on a still screen', name => {
@@ -109,7 +109,7 @@ it('stack stands still on its menu only; the tower keeps turning after game over
   expect(game.scheduled).toBe(true);
 });
 
-it.each(['meridian', 'murmur'])('%s has no still screen and never stops', name => {
+it.each(['meridian', 'murmur'])('%s keeps animating its title screen', name => {
   const game = mountGame(name);
   for (let i = 0; i < 300; i++) game.advance(FRAME);
   expect(game.scheduled).toBe(true);

@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import vm from 'node:vm';
 import * as THREE from '../../public/arcade/vendor/three.module.min.js';
 import { createShipBody } from '../../public/arcade/shared/ship.js';
 
 /** Execute the shipped scripts, replacing only browser surfaces and drawing. */
-export function mountGame(name: string) {
+export function mountGame(name: string, reducedMotion = false) {
   let now = 0;
   let frame: ((now: number) => void) | undefined;
   const elements = new Map<string, any>();
@@ -12,9 +13,9 @@ export function mountGame(name: string) {
     hidden: false,
     body: { appendChild() {} },
     getElementById(id: string) {
-      if (!elements.has(id)) elements.set(id, {
+      if (!elements.has(id)) elements.set(id, Object.assign(new EventTarget(), {
         style: {}, textContent: '', classList: { add() {}, remove() {} },
-      });
+      }));
       return elements.get(id);
     },
     createElement() {
@@ -24,10 +25,13 @@ export function mountGame(name: string) {
     },
   });
   const target = new EventTarget();
+  const media = Object.assign(new EventTarget(), { matches: reducedMotion });
   const host: Record<string, any> = {
     createShipBody,
+    matchMedia: () => media,
     THREE: { ...THREE, WebGLRenderer: class {
       domElement = {};
+      dispose() {}
       setPixelRatio() {} setSize() {} render() { host.renders++; }
     } },
     URLSearchParams, location: { search: '' },
@@ -41,12 +45,22 @@ export function mountGame(name: string) {
   };
   host.window = host;
   const context = vm.createContext(host);
-  const html = readFileSync(new URL(`../../public/arcade/${name}/index.html`, import.meta.url), 'utf8');
+  const page = new URL(`../../public/arcade/${name}/index.html`, import.meta.url);
+  const html = readFileSync(page, 'utf8');
+  const load = createRequire(page);
   const code = html.match(/<script type="module">([\s\S]*?)<\/script>/)![1]
+    .replaceAll(`'/arcade/${name}/`, "'./")
+    .replaceAll("'/arcade/shared/", "'../shared/")
     .replace("import * as THREE from 'three';", '')
     .replace("import { createShipBody } from '../shared/ship.js';", '')
     .replace(/import \{.*\} from '\.\.\/shared\/runtime.js';/, '')
-    // Retain handles for inspection/cleanup only in the fixture. (Games that can stand still keep their own.)
+    // Standalone games can split pure ES modules out beside their HTML.
+    .replace(/^import \{ (.+) \} from '(\.\/[\w-]+\.js)';$/gm, (_, names, path) => {
+      const exports = load(path);
+      for (const key of names.split(', ')) host[key] = exports[key];
+      return '';
+    })
+    // Retain handles for inspection/cleanup only in the fixture.
     .replace(/^startLoop\(tick\);/m, 'const loop = startLoop(tick);')
     .replace(/^createInput\(/m, 'const input = createInput(');
   const runtime = readFileSync(new URL('../../public/arcade/shared/runtime.js', import.meta.url), 'utf8')

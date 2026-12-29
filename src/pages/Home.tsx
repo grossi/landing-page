@@ -1,142 +1,194 @@
-import { useEffect, useRef, useState } from 'react';
-import { Box, Flex, Text } from '@chakra-ui/react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import Header from 'components/layout/Header';
-import { createDeepField } from 'components/deepfield/createDeepField';
-import type { DeepFieldHandle, DeepFieldMode } from 'components/deepfield/createDeepField';
-import { monoFont } from 'config/site';
+import Pond from 'components/pond/Pond';
+import Cinema from 'components/projects/Cinema';
+import { projects } from 'data/projects';
+import './home.css';
 
-const mono = {
-  fontFamily: monoFont,
-  color: 'white',
-} as const;
+function smooth(a: number, b: number, t: number) {
+  const x = Math.max(0, Math.min(1, (t - a) / (b - a)));
+  return x * x * (3 - 2 * x);
+}
 
-// The main page: the shared header on top and the DEEP FIELD wireframe
-// drift filling the rest of the viewport, with the hero layered on top.
-// Overlay content ignores the pointer so the field receives every steer
-// and click; only the PLAY button opts back in.
-const Home = () => {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const handleRef = useRef<DeepFieldHandle | null>(null);
-  const [mode, setMode] = useState<DeepFieldMode>('title');
+// Two native snap positions share one sticky view. Touch keeps its native
+// momentum and only commits a URL at the end of a swipe.
+export default function Home() {
+  const location = useLocation();
+  const projectsOpen = location.pathname !== '/';
+  const navigate = useNavigate();
+  const scroller = useRef<HTMLDivElement>(null);
+  const first = useRef(true);
+  const moving = useRef(false);
+  const gesture = useRef({ at: -Infinity, distance: 0, consumed: false });
+  const [position, setPosition] = useState<'pond' | 'rising' | 'landing' | 'projects'>(
+    projectsOpen ? 'projects' : 'pond'
+  );
+  const [primed, setPrimed] = useState(projectsOpen);
+
+  useLayoutEffect(() => {
+    const el = scroller.current!;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let target = projectsOpen ? 1 : 0;
+    let correction = 0;
+    function paint(t: number) {
+      const p = reduced.matches ? Math.round(t) : t;
+      const { style } = el;
+      style.setProperty('--lift', String(p));
+      style.setProperty('--reflection', String(smooth(0.01, 0.21, p) * (1 - smooth(0.72, 0.96, p))));
+      style.setProperty('--name-opacity', String(1 - smooth(0.01, 0.26, p)));
+      style.setProperty('--nav-opacity', String(smooth(0, 0.34, Math.abs(p - 0.5) - 0.16)));
+      style.setProperty('--content-opacity', String(smooth(0.5, 0.95, p)));
+      setPosition(p <= 0 ? 'pond' : p >= 1 ? 'projects' : p < 0.5 ? 'rising' : 'landing');
+    }
+    function scroll() {
+      const { scrollTop, clientHeight } = el;
+      if (!clientHeight) return;
+      // The browser rounds clientHeight but keeps subpixels in scrollTop.
+      // A snapped screen must be interactive at fractional display scales too.
+      const p = scrollTop <= 1 ? 0 : scrollTop >= clientHeight - 1 ? 1 : scrollTop / clientHeight;
+      paint(p);
+      if (p !== 0 && p !== 1) return;
+      if (moving.current && p !== target) return;
+      moving.current = false;
+      if (p !== target) {
+        target = p;
+        navigate(p ? '/projects' : '/');
+      }
+    }
+    function settle() {
+      moving.current = false;
+      scroll();
+    }
+    function jump() {
+      moving.current = false;
+      el.scrollTop = el.clientHeight * target;
+      paint(target);
+    }
+    if (first.current || reduced.matches || !el.clientHeight) {
+      jump();
+      first.current = false;
+    } else if (Math.abs(el.scrollTop - el.clientHeight * target) > 1) {
+      moving.current = true;
+      el.scrollTo({ top: el.clientHeight * target, behavior: 'smooth' });
+    } else if (moving.current) {
+      // Back then Forward before the first scroll event. Cancel the queued
+      // animation and re-align after any frame already on the compositor.
+      jump();
+      correction = requestAnimationFrame(jump);
+    } else {
+      paint(target);
+    }
+    function key(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        document.querySelector('dialog[open]')
+      )
+        return;
+      if (event.target instanceof Element && event.target.closest('a, button, video, input')) return;
+      if (!projectsOpen && ['ArrowDown', 'PageDown', 'End', ' '].includes(event.key)) {
+        event.preventDefault();
+        navigate('/projects');
+      } else if (projectsOpen && ['ArrowUp', 'PageUp', 'Home'].includes(event.key)) {
+        if (el.querySelector('.cinema')?.scrollTop) return;
+        event.preventDefault();
+        navigate('/');
+      }
+    }
+    function wheel(event: WheelEvent) {
+      if (
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        Math.abs(event.deltaX) >= Math.abs(event.deltaY) ||
+        document.querySelector('dialog[open]')
+      )
+        return;
+
+      // A mouse notch is often much shorter than half a screen. Accumulate
+      // small trackpad deltas, then turn just once until the gesture ends.
+      const g = gesture.current;
+      if (event.timeStamp - g.at > 160) {
+        g.distance = 0;
+        g.consumed = false;
+      }
+      g.at = event.timeStamp;
+      const down = event.deltaY > 0;
+      const page = el.querySelector('.cinema');
+      if (
+        !moving.current &&
+        projectsOpen &&
+        page &&
+        (down ? page.scrollTop + page.clientHeight < page.scrollHeight : page.scrollTop > 0)
+      ) {
+        g.consumed = true;
+        return;
+      }
+      event.preventDefault();
+      if (moving.current || g.consumed || down === projectsOpen) return;
+      g.distance += event.deltaY * (event.deltaMode === 0 ? 1 : 40);
+      if (Math.abs(g.distance) < 18) return;
+      g.consumed = true;
+      navigate(down ? '/projects' : '/');
+    }
+    el.addEventListener('wheel', wheel, { passive: false });
+    el.addEventListener('scroll', scroll, { passive: true });
+    el.addEventListener('scrollend', settle);
+    window.addEventListener('resize', jump);
+    window.addEventListener('keydown', key);
+    reduced.addEventListener('change', jump);
+    return () => {
+      if (correction) cancelAnimationFrame(correction);
+      el.removeEventListener('wheel', wheel);
+      el.removeEventListener('scroll', scroll);
+      el.removeEventListener('scrollend', settle);
+      window.removeEventListener('resize', jump);
+      window.removeEventListener('keydown', key);
+      reduced.removeEventListener('change', jump);
+    };
+  }, [projectsOpen, navigate]);
 
   useEffect(() => {
-    if (!containerRef.current) return;
-    const handle = createDeepField(containerRef.current, { onMode: setMode });
-    handleRef.current = handle;
-    return () => {
-      handleRef.current = null;
-      handle.dispose();
-    };
-  }, []);
+    if (primed) return;
+    // Let the painting and type load first. Only warm up the bridge, never
+    // the film strip, other scenes or gameplay until the visitor moves.
+    const timer = window.setTimeout(() => setPrimed(true), 1300);
+    return () => window.clearTimeout(timer);
+  }, [primed]);
 
-  const heroVisible = mode === 'title' || mode === 'disengage';
-  const playVisible = mode === 'title';
-
+  const atHome = position === 'pond';
+  const atProjects = position === 'projects';
+  const onPond = atHome || position === 'rising';
   return (
-    <Flex direction="column" height="100vh" overflow="hidden" bg="black">
-      <Header />
-
-      <Box position="relative" flex="1" overflow="hidden">
-        <Box ref={containerRef} position="absolute" inset={0} />
-
-        <Flex
-          position="absolute"
-          inset={0}
-          direction="column"
-          justify="center"
-          pointerEvents="none"
-          userSelect="none"
-          px="34px"
-          opacity={heroVisible ? 1 : 0}
-          transition="opacity 600ms ease"
-        >
-          <Box maxW="1280px" mx="auto" w="100%">
-            <Flex direction="column" maxW="720px">
-              <Text
-                as="h1"
-                {...mono}
-                fontSize="clamp(34px, 7vw, 72px)"
-                fontWeight="bold"
-                letterSpacing=".14em"
-                lineHeight="1.05"
-                textShadow="0 0 24px rgba(0,0,0,.9)"
-              >
-                GABRIEL
-                <br />
-                ROSSI
-              </Text>
-              <Text {...mono} mt="14px" fontSize="13px" letterSpacing=".34em" opacity={0.6}>
-                SOFTWARE ENGINEER
-              </Text>
-            </Flex>
-          </Box>
-        </Flex>
-
-        <Flex
-          position="absolute"
-          bottom="9vh"
-          left={0}
-          right={0}
-          justify="center"
-          pointerEvents="none"
-          opacity={playVisible ? 1 : 0}
-          transition="opacity 600ms ease"
-        >
-          <Box
-            as="button"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              handleRef.current?.play();
-            }}
-            pointerEvents={playVisible ? 'auto' : 'none'}
-            tabIndex={playVisible ? 0 : -1}
-            aria-hidden={!playVisible}
-            {...mono}
-            fontSize="15px"
-            fontWeight="bold"
-            letterSpacing="0.3em"
-            px="40px"
-            py="14px"
-            bg="rgba(0,0,0,.55)"
-            borderWidth="1px"
-            borderColor="#3f3f46"
-            borderRadius={0}
-            cursor="pointer"
-            transition="border-color 0.15s ease, transform 0.15s ease"
-            _hover={{ borderColor: 'white', transform: 'translateY(-2px)' }}
-          >
-            ▶ PLAY
-          </Box>
-        </Flex>
-
-        <Box
-          as="button"
-          onClick={(e) => {
-            e.currentTarget.blur();
-            handleRef.current?.exit();
-          }}
-          aria-label="Exit to title"
-          position="absolute"
-          bottom="16px"
-          right="22px"
-          fontFamily={monoFont}
-          fontSize="12px"
-          letterSpacing="0.25em"
-          color="#71717a"
-          bg="transparent"
-          pointerEvents={mode === 'play' ? 'auto' : 'none'}
-          tabIndex={mode === 'play' ? 0 : -1}
-          aria-hidden={mode !== 'play'}
-          cursor="pointer"
-          userSelect="none"
-          opacity={mode === 'play' ? 1 : 0}
-          transition="opacity 600ms ease"
-        >
-          EXIT — ESC
-        </Box>
-      </Box>
-    </Flex>
+    <div ref={scroller} className={`journey${onPond ? ' on-pond' : ''}`} data-position={position}>
+      <link rel="canonical" href={projectsOpen ? 'https://grossi.tech/projects' : 'https://grossi.tech/'} />
+      <title>
+        {projectsOpen ? 'Projects · Gabriel Rossi' : 'Gabriel Rossi · Software Engineer & Game Developer'}
+      </title>
+      {primed && atHome && <link rel="preload" as="image" fetchPriority="low" href={projects[0].image.src} />}
+      <div className="chapter" aria-hidden="true" />
+      <div className="stage">
+        <Header />
+        <main>
+          {(!atHome || projectsOpen) && <Cinema active={atProjects && projectsOpen} />}
+          {(!atProjects || !projectsOpen) && (
+            <>
+              <Pond active={!atProjects} />
+              <div className="signature" aria-hidden={projectsOpen}>
+                <h1>Gabriel Rossi</h1>
+                <p>
+                  Software Engineer <span>&amp;</span> Game Developer
+                </p>
+              </div>
+            </>
+          )}
+        </main>
+      </div>
+      <div className="chapter" aria-hidden="true" />
+    </div>
   );
-};
-
-export default Home;
+}
