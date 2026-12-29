@@ -96,8 +96,31 @@ export function smooth(a: number, b: number, t: number) {
   return x * x * (3 - 2 * x);
 }
 
+/** A phone held upright. The same condition in CSS is PHONE. */
+export const PHONE = '(max-width: 600px) and (max-aspect-ratio: 5/6)';
+export const isPhone = (width: number, height: number) =>
+  width <= 600 && width * 6 <= height * 5;
+
+/**
+ * The size of the world, which also reaches under the bars of a phone's
+ * browser. `hidden` is how much of its foot they cover now, `safe` what the
+ * phone itself needs there.
+ */
+export const extent = { width: 0, height: 0, hidden: 0, safe: 0 };
+/** The world's size, or the window's before there is a world. */
+export function view() {
+  if (extent.height) return extent;
+  const { clientWidth, clientHeight } = document.documentElement;
+  return { width: clientWidth, height: clientHeight };
+}
+export const shoreOf = (width: number, height: number) =>
+  shoreline(width, height - extent.hidden, extent.safe);
+
 /** Where the horizon rests on the projects page, from the top of the screen. */
-export function shoreline(width: number, height: number) {
+export function shoreline(width: number, height: number, safe = 0) {
+  // On a phone the picture is as tall as it can be: what is left is for the
+  // button and the reel, in reach of a thumb.
+  if (isPhone(width, height)) return height - safe - (height < 700 ? 136 : 152);
   if (height <= 560 && width > height) return height * 0.74;
   if (width < height * 1.2) return height * (height < 700 ? 0.52 : 0.548);
   return height * 0.765;
@@ -118,7 +141,7 @@ export interface Pose {
 
 export function pose(width: number, height: number): Pose {
   const f = height * 1.15;
-  const shore = shoreline(width, height);
+  const shore = shoreOf(width, height);
   const lift = camera.lift.value;
   const dive = camera.dive.value;
   const end = Math.PI / 2 + Math.atan((shore - height / 2) / f);

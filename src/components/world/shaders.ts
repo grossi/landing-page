@@ -36,7 +36,7 @@ void main() { gl_Position = vec4(aCorner * 2. - 1., 0., 1.); }`;
 
 export const WATER_FRAGMENT = `${VIEW}
 ${SUNK}
-uniform float uHorizon;
+uniform float uHorizon, uUnder;
 uniform sampler2D uWater, uNear, uNext;
 // Where each project's picture lies: left, top, width, height on the screen.
 uniform vec4 uNearBox, uNextBox;
@@ -117,8 +117,8 @@ void main() {
     calm += scene * smoothstep(.46, .74, light) * .3 * uShow * exp(-below / (uSize.y * .2));
     water = mix(water, calm, mirror);
     float deep = below / (uSize.y - uHorizon);
-    // On a phone the titles stand on the water itself.
-    water = mix(water, DEEP, uDusk * (uNarrow > .5 ? .34 + .54 * smoothstep(.02, .3, deep) : .36 + .5 * smoothstep(0., .8, deep)));
+    // On an upright tablet the titles stand on the water itself.
+    water = mix(water, DEEP, uDusk * (uUnder > .5 ? .34 + .54 * smoothstep(.02, .3, deep) : .36 + .5 * smoothstep(0., .8, deep)));
   }
 
   water = mix(water, DEEP * (1. + .1 * light), sunk());

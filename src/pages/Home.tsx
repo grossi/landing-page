@@ -10,6 +10,7 @@ import {
   aim,
   clamp,
   redraw,
+  view,
 } from 'components/world/camera';
 import './home.css';
 
@@ -28,6 +29,8 @@ export default function Home({ current }: { current: boolean }) {
   );
   const open = useRef(projectsOpen);
   open.current = projectsOpen;
+  const address = useRef(pathname);
+  address.current = pathname;
   // The router hands out a new function for every address. One gesture spans two.
   const travel = useRef(navigate);
   travel.current = navigate;
@@ -36,7 +39,7 @@ export default function Home({ current }: { current: boolean }) {
     () =>
       follow(() => {
         const lift = camera.lift.value;
-        const { clientWidth, clientHeight } = document.documentElement;
+        const { width, height } = view();
         document.documentElement.style.setProperty(
           '--foot',
           String(1 - smooth(0.004, 0.036, lift))
@@ -50,9 +53,7 @@ export default function Home({ current }: { current: boolean }) {
           el.style.opacity = String(seen);
           el.style.visibility = seen ? 'visible' : 'hidden';
           // The name floats on the water and turns away with it.
-          el.style.transform = seen
-            ? onWater(pose(clientWidth, clientHeight))
-            : 'none';
+          el.style.transform = seen ? onWater(pose(width, height)) : 'none';
         }
         setPosition(
           lift <= 0.002
@@ -72,10 +73,15 @@ export default function Home({ current }: { current: boolean }) {
     // While this page leaves, input belongs to the one that arrives.
     if (!current) return;
     const go = (toProjects: boolean) => {
+      if (window.location.pathname !== address.current) return;
       if (toProjects !== open.current)
         travel.current(toProjects ? '/projects' : '/');
     };
-    const busy = () => !!document.querySelector('dialog[open]');
+    // The address changes before React shows its page. From then on, input is
+    // not for this one.
+    const busy = () =>
+      !!document.querySelector('dialog[open]') ||
+      window.location.pathname !== address.current;
     const page = () => root.current?.querySelector('.cinema');
 
     function key(event: KeyboardEvent) {

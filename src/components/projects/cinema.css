@@ -273,3 +273,58 @@
   .cinema-links > :is(a,button), .film-label button { height: 39px; font-size: .81rem; }
   .film-label button { width: 39px; }
 }
+
+/* A phone held upright: the name in the sky of the picture, the button and the
+   reel on the water below it, where a thumb is. */
+@media (max-width: 600px) and (max-aspect-ratio: 5/6) {
+  .programme { position: static; padding: 0; margin: 0; }
+  .titles {
+    position: absolute;
+    inset: 0 var(--edge);
+    align-items: stretch;
+    padding: 0;
+  }
+  .titles article {
+    justify-self: stretch;
+    padding-top: calc(max(12px, 2.35svh, env(safe-area-inset-top)) + 60px);
+  }
+    .titles article > :is(h1, p) { opacity: var(--named, 1); transform: translateY(var(--sky, 0)); }
+  .cinema h1 { font-size: min(11.8vw, 8.4svh); margin: 0 0 .14em -.02em; }
+  .cinema [data-font='fredoka'] h1 { font-size: min(12.8vw, 8.6svh); margin: 0; }
+  .titles p { font-size: 1rem; line-height: 1.38; }
+  .cinema-links {
+    position: absolute;
+    top: calc(var(--shore) + 16px);
+    left: 0;
+    margin: 0;
+    gap: 20px;
+  }
+    .cinema-links > :is(a, button) { height: 50px; font-size: 1rem; white-space: nowrap; }
+  .play-project { padding: 0 24px; }
+  /* Swiping, the reel and the arrow keys do what this row did. */
+  .film-label { display: none; }
+  .film-strip {
+    --card: 84px;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    margin: 0;
+    gap: 10px;
+    padding-block: 5px;
+  }
+  .film-strip button, .marker { aspect-ratio: 1.6; border-radius: 6px; }
+  .film-strip strong { display: none; }
+  .film-strip button::after { background: none; }
+  .marker { top: 5px; outline-offset: 2px; }
+}
+@media (max-width: 600px) and (max-aspect-ratio: 5/6) and (max-height: 699px) {
+  .cinema-links { top: calc(var(--shore) + 12px); }
+  .cinema-links > :is(a, button) { height: 46px; font-size: .94rem; }
+  .film-strip { --card: 76px; }
+}
+@media (max-width: 379px) and (max-aspect-ratio: 5/6) {
+  .cinema-links { gap: 14px; }
+  .cinema-links > :is(a, button) { font-size: .9rem; }
+  .play-project { padding: 0 16px; }
+}

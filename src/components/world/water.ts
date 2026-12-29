@@ -1,4 +1,4 @@
-import { camera, clamp, pose, smooth, type Pose } from './camera';
+import { camera, clamp, isPhone, pose, smooth, type Pose } from './camera';
 import { createKoi, GIRTH, SEGMENTS, swim, BODY } from './koi';
 import * as shaders from './shaders';
 
@@ -207,6 +207,7 @@ export function createWater(
   let ratio = 1;
   let quality = 1;
   let slow = 0;
+  let capped = false;
   let time = 0;
   let disposed = false;
   const rings = new Float32Array(RINGS * 4);
@@ -287,11 +288,17 @@ export function createWater(
     },
     draw(seconds) {
       if (disposed || !width || !height || gl.isContextLost()) return;
-      // Give up sharpness only after sustained misses. A steady 30 frames a
-      // second is what a battery saver allows, and no reason for it.
-      slow = seconds > 0.036 ? slow + 1 : Math.max(0, slow - 1);
-      if (slow > 14 && quality > 0.5) {
-        quality *= 0.8;
+      // Give up sharpness only after sustained misses. A battery saver allows
+      // 30 frames a second however little there is to draw. If less to draw
+      // did not help, that is what this is: be sharp again and stay so.
+      slow =
+        seconds > (capped ? 0.036 : 0.0255) ? slow + 1 : Math.max(0, slow - 1);
+      if (slow > 14) {
+        if (quality > 0.5) quality *= 0.8;
+        else if (!capped && seconds < 0.036) {
+          capped = true;
+          quality = 1;
+        }
         slow = 0;
         setResolution();
       }
@@ -320,6 +327,10 @@ export function createWater(
       }
       view(water, at);
       gl.uniform1f(water.u('uHorizon'), at.horizon);
+      gl.uniform1f(
+        water.u('uUnder'),
+        width < 951 && !isPhone(width, height) ? 1 : 0
+      );
       gl.uniform1f(water.u('uShow'), self.shore.near ? 1 : 0);
       gl.uniform1f(water.u('uWipe'), self.shore.next ? self.shore.wipe : -1);
       gl.uniform4fv(water.u('uRings'), rings);
