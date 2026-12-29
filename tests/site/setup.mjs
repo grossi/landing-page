@@ -28,7 +28,8 @@ export function site(args) {
     reducedMotion = 'reduce',
     options = {}
   ) => {
-    const { prepare, ...context } = options;
+    // `started: false` does not wait for a page that is not going to start.
+    const { prepare, started = true, ...context } = options;
     const page = await shared.browser.newPage({
       baseURL: shared.base,
       viewport: { width, height },
@@ -44,6 +45,7 @@ export function site(args) {
     });
     await prepare?.(page);
     await page.goto(path);
+    if (!started) return page;
     await page
       .locator('main')
       .first()

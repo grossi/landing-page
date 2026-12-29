@@ -29,6 +29,50 @@
         }
       } catch {}
     </script>
+    <script>
+      // A release can replace the files of this page while it loads. If the app or
+      // its stylesheet does not come, start again once, with the new page.
+      (() => {
+        const { dataset, style } = document.documentElement;
+        const restart = () => {
+          // Safari remembers a chunk that did not come, also after a reload. Ask past its cache first.
+          const chunks = [...document.querySelectorAll('link[rel=modulepreload]')].map(({ href }) => fetch(href, { cache: 'reload' }));
+          const enough = new Promise((done) => setTimeout(done, 3000));
+          return Promise.race([Promise.allSettled(chunks), enough]).then(() => location.reload());
+        };
+        const give = () => {
+          const root = document.getElementById('root');
+          if (!root) return addEventListener('DOMContentLoaded', give);
+          style.backgroundImage = '';
+          root.innerHTML =
+            '<p class="load-error" role="alert" style="padding:30vh 2rem 2rem;text-align:center;color:#fff">This page failed to load. <a href="" style="color:inherit">Reload</a></p>';
+          root.querySelector('a').onclick = () => !restart();
+        };
+        const fail = () => {
+          if ('failed' in dataset) return;
+          dataset.failed = ''; // main.tsx does not start the app without its stylesheet.
+          let again = true;
+          try {
+            again = !!sessionStorage.getItem('restarted');
+          } catch {}
+          if (again || !navigator.onLine) return give();
+          // Two releases are mixed for a few seconds at most.
+          setTimeout(() => {
+            try {
+              if (!navigator.onLine) return give();
+              sessionStorage.setItem('restarted', '1');
+              restart();
+            } catch {
+              give();
+            }
+          }, 2000);
+        };
+        const isSheet = (el) => el === document.querySelector('link[rel=stylesheet]');
+        addEventListener('error', ({ target }) => (target.type === 'module' || isSheet(target)) && fail(), true);
+        // Chrome calls a stylesheet of the wrong type loaded, and leaves it empty.
+        document.addEventListener('load', ({ target }) => isSheet(target) && !target.sheet?.cssRules.length && fail(), true);
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
