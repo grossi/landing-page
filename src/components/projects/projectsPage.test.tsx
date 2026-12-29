@@ -193,6 +193,7 @@ describe('Cinema', () => {
         const article = host.querySelector('article:not([inert])')!;
         expect(article.querySelector('h1')?.textContent).toBe(project.name);
         expect(article.querySelector('p')?.textContent).toBe(project.line);
+        expect(article.querySelector('p') === null).toBe(!project.line);
         expect(article.textContent).not.toMatch(/featured (game|demo|site)/i);
         expect(article.querySelectorAll('a')).toHaveLength(1);
         const link = article.querySelector('a')!;

@@ -78,15 +78,21 @@ describe('the published reel', () => {
     for (const id of ids) expect(id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
   });
 
-  it('gives each entry a name, one short line and one link', () => {
+  it('gives each entry a name, one link and at most one short line', () => {
     for (const { slug, name, line, link } of projects) {
       expect(name.trim(), slug).not.toBe('');
-      expect(line.trim(), slug).not.toBe('');
-      expect(line, slug).not.toMatch(/[\r\n]/);
-      expect(line.trim().split(/\s+/).length, slug).toBeLessThanOrEqual(12);
+      if (line !== undefined) {
+        expect(line.trim(), slug).not.toBe('');
+        expect(line, slug).not.toMatch(/[\r\n]/);
+        expect(line.trim().split(/\s+/).length, slug).toBeLessThanOrEqual(12);
+      }
       expect(Object.keys(link).sort(), slug).toEqual(['href', 'label']);
       expect(link.label.trim(), slug).not.toBe('');
     }
+    // The owner took this one away: its picture shows a level being built.
+    expect(projects.filter((p) => !p.line).map((p) => p.slug)).toEqual([
+      'hopping-home-maker',
+    ]);
   });
 
   it('keeps the three games local, with live URLs for web games and the public store listing', () => {

@@ -25,7 +25,8 @@ import tunnelThumb from 'data/scenes/tunnel-thumb.webp';
 import isuzuBack from 'data/scenes/isuzu-back.webp';
 import isuzuThumb from 'data/scenes/isuzu-thumb.webp';
 import makerBack from 'data/scenes/maker-back.webp';
-import makerBough from 'data/scenes/maker-bough.webp';
+import makerLevel from 'data/scenes/maker-level.webp';
+import makerTsuki from 'data/scenes/maker-tsuki.webp';
 import makerThumb from 'data/scenes/maker-thumb.webp';
 import hoppingPlay from 'data/scenes/hopping-play.webm';
 import hoppingPoster from 'data/scenes/hopping-play.webp';
@@ -68,7 +69,8 @@ export interface Project {
   slug: string;
   aliases?: string[];
   name: string;
-  line: string;
+  /** One line under the name, where the picture does not say it. */
+  line?: string;
   link: {
     label: 'Play demo' | 'Play game' | 'Visit site' | 'Google Play';
     href: string;
@@ -364,31 +366,39 @@ export const projects: Project[] = [
   {
     slug: 'hopping-home-maker',
     name: 'Hopping Home Maker',
-    line: 'Build your own levels or try someone else’s.',
     link: {
       label: 'Visit site',
       href: 'https://hoppinghomemaker.grossi.tech/',
     },
     scene: {
-      alt: 'Cherry blossoms frame a red bridge over a quiet lake.',
+      alt: 'A level being built: Tsuki waits at the start while a red gate is placed over a pond, with the goal flag on a cliff.',
       thumb: makerThumb,
-      focus: 50,
-      color: '#456f83',
+      focus: 78,
+      color: '#8a9c93',
       layers: [
         {
           src: makerBack,
           width: 1700,
           height: 956,
           depth: 0,
-          cover: { wide: [50, 74], tall: [49, 60] },
+          cover: { wide: [50, 40], tall: [50, 40] },
+        },
+        // Tsuki stands on the level's ground: both hang on the same point.
+        {
+          src: makerLevel,
+          width: 2304,
+          height: 835,
+          depth: 0.42,
+          wide: { x: 56.5, dx: 6.9, y: -3, h: 80 },
+          tall: { x: 50, dx: -26, y: 6, h: 68 },
         },
         {
-          src: makerBough,
-          width: 506,
-          height: 503,
-          depth: 0.7,
-          wide: { x: 100, dx: -24, y: 52, h: 58 },
-          tall: { x: 100, dx: -14, y: 62, h: 42 },
+          src: makerTsuki,
+          width: 346,
+          height: 420,
+          depth: 0.44,
+          wide: { x: 56.5, y: 25.2, h: 26 },
+          tall: { x: 50, dx: -31, y: 29.8, h: 21 },
         },
       ],
     },

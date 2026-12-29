@@ -354,7 +354,7 @@ export default function Cinema({ active }: { active: boolean }) {
                 }}
               >
                 <h1>{project.name}</h1>
-                <p>{project.line}</p>
+                {project.line && <p>{project.line}</p>}
                 <div className="cinema-links">
                   <ProjectLink project={project} />
                   {project.clip && (
