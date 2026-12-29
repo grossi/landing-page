@@ -425,11 +425,11 @@
    "via": "push"
   },
   "src/data/scenes/tunnel-thumb.webp": {
-   "id": "hazp8vqm2",
+   "id": "4acsxfn7n",
    "license": null,
    "role": "primary",
-   "sha256": "04167c79ca66874f24303ca4ba6c7a2240412bd367598d28cf22ae24279832c6",
-   "size": 14194,
+   "sha256": "5a8c780f9bb8b79f5f47e83e58b007aa4375722468f9634ab6661b89305c1b03",
+   "size": 13484,
    "via": "push"
   }
  },

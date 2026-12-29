@@ -303,7 +303,7 @@ export const projects: Project[] = [
           width: 1600,
           height: 1600,
           depth: 0.06,
-          wide: { x: 70, y: -62, h: 226 },
+          wide: { x: 79, y: -62, h: 226 },
           tall: { x: 50, y: -33, h: 176 },
         },
         {
@@ -311,7 +311,7 @@ export const projects: Project[] = [
           width: 156,
           height: 156,
           depth: 0.16,
-          wide: { x: 70, y: 40, h: 22 },
+          wide: { x: 79, y: 40, h: 22 },
           tall: { x: 50, y: 46.4, h: 17.1 },
         },
         {
@@ -319,7 +319,7 @@ export const projects: Project[] = [
           width: 886,
           height: 885,
           depth: 0.45,
-          wide: { x: 70, y: 7, h: 88 },
+          wide: { x: 79, y: 7, h: 88 },
           tall: { x: 50, y: 19, h: 72 },
         },
         {
@@ -328,7 +328,7 @@ export const projects: Project[] = [
           height: 156,
           depth: 0.8,
           hover: true,
-          wide: { x: 70, y: 8, h: 11 },
+          wide: { x: 79, y: 8, h: 11 },
           tall: { x: 50, y: 18, h: 10 },
         },
       ],

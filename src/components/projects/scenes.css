@@ -65,14 +65,14 @@
 }
 .scene[data-scene='hoshi-labs'] .cut img { filter: drop-shadow(0 0 5cqh #ffcf7390); }
 .scene[data-scene='hopping-home'] .layer:nth-child(4) img { transform: scaleX(-1); }
-.scene[data-scene='hypertunnel'] { background: radial-gradient(circle at 66% 50%, #0b3a42, #03181f 46%, #021117) !important; }
+.scene[data-scene='hypertunnel'] { background: radial-gradient(circle at 74% 50%, #0b3a42, #03181f 46%, #021117) !important; }
 .scenes-shade {
   position: absolute;
   inset: 0;
   z-index: 9;
   opacity: var(--shade);
   background:
-    linear-gradient(#03161f94, transparent 25%),
+    linear-gradient(#03161fc4, #03161f70 13%, transparent 27%),
     linear-gradient(90deg, #04161ddb, #061a24b5 27%, #0a20293d 47%, transparent 62%),
     linear-gradient(0deg, #03202985, transparent 26%);
   pointer-events: none;

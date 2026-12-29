@@ -117,7 +117,7 @@ void main() {
     water = mix(water, calm, mirror);
     float deep = below / (uSize.y - uHorizon);
     // On a phone the titles stand on the water itself.
-    water = mix(water, DEEP, mirror * (uNarrow > .5 ? .34 + .54 * smoothstep(.02, .3, deep) : .82 * smoothstep(0., 1., deep)));
+    water = mix(water, DEEP, mirror * (uNarrow > .5 ? .34 + .54 * smoothstep(.02, .3, deep) : .36 + .5 * smoothstep(0., .8, deep)));
   }
 
   water = mix(water, DEEP * (1. + .1 * light), sunk());
