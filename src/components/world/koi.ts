@@ -1,4 +1,5 @@
 import { camera } from './camera';
+import { foot } from './foot';
 
 // Two koi follow each other round the name. A body lies along the path its
 // head has taken, so it bends into every turn; a wave runs down it on top.
@@ -27,12 +28,6 @@ interface Loop {
   /** Half the height above the middle, and below it. */
   up: number;
   down: number;
-}
-
-/** How far down the navigation at the foot of the pond begins (see header.css). */
-function foot(width: number, height: number) {
-  if (height <= 500) return height * 0.99 - 44;
-  return height - 44 - height * (width <= 950 ? 0.116 : 0.0525);
 }
 
 function loop(width: number, height: number, length: number): Loop {

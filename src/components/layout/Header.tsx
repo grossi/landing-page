@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router';
 import { FaGithub, FaLinkedinIn, FaXTwitter } from 'react-icons/fa6';
 import { LuArrowDown, LuArrowUpRight } from 'react-icons/lu';
@@ -82,6 +82,10 @@ export default function Header({ away }: { away: boolean }) {
     window.setTimeout(() => delete dataset.leaving, 700);
     close();
   };
+  // The browser's own Back and Forward leave too.
+  useLayoutEffect(() => {
+    if (menu.current?.open) leave();
+  }, [pathname]);
   return (
     <header
       className="site-header"

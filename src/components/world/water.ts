@@ -89,13 +89,16 @@ export function createWater(
 
   const sharp = gl.getExtension('EXT_texture_filter_anisotropic');
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  const DEEP = [3, 38, 46, 255];
+  /** A picture that did not load becomes one pixel of `empty`. */
   function texture(
-    image: TexImageSource | null,
-    wrap: number = gl.CLAMP_TO_EDGE
+    image: HTMLImageElement | null,
+    wrap: number = gl.CLAMP_TO_EDGE,
+    empty = [0, 0, 0, 0]
   ) {
     const made = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, made);
-    if (image)
+    if (image?.naturalWidth)
       gl.texImage2D(
         gl.TEXTURE_2D,
         0,
@@ -114,7 +117,7 @@ export function createWater(
         0,
         gl.RGBA,
         gl.UNSIGNED_BYTE,
-        new Uint8Array([3, 38, 46, 255])
+        new Uint8Array(empty)
       );
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(
@@ -128,12 +131,12 @@ export function createWater(
       gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 4);
     return made;
   }
-  let surface = texture(art.water, gl.MIRRORED_REPEAT);
+  let surface = texture(art.water, gl.MIRRORED_REPEAT, DEEP);
   const skins = art.koi.map((image) => texture(image));
   const lotus = texture(art.lotus);
   const lilies = texture(art.lilies);
   const raft = texture(art.raft);
-  const blank = texture(null);
+  const blank = texture(null, gl.CLAMP_TO_EDGE, DEEP);
   const shores = new Map<HTMLImageElement, WebGLTexture>();
   function shoreTexture(image?: HTMLImageElement) {
     if (!image?.complete || !image.naturalWidth) return blank;
@@ -260,7 +263,7 @@ export function createWater(
     scroll: 0,
     setWater(image) {
       gl.deleteTexture(surface);
-      surface = texture(image, gl.MIRRORED_REPEAT);
+      surface = texture(image, gl.MIRRORED_REPEAT, DEEP);
     },
     warm: shoreTexture,
     resize(w, h) {
@@ -284,8 +287,9 @@ export function createWater(
     },
     draw(seconds) {
       if (disposed || !width || !height || gl.isContextLost()) return;
-      // Give up sharpness only after sustained misses.
-      slow = seconds > 0.0255 ? slow + 1 : Math.max(0, slow - 1);
+      // Give up sharpness only after sustained misses. A steady 30 frames a
+      // second is what a battery saver allows, and no reason for it.
+      slow = seconds > 0.036 ? slow + 1 : Math.max(0, slow - 1);
       if (slow > 14 && quality > 0.5) {
         quality *= 0.8;
         slow = 0;

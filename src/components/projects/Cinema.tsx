@@ -44,6 +44,7 @@ function selectedProject(hash: string) {
   );
 }
 
+let departure = 0;
 /** The site's own games: the camera moves into the picture before the page changes. */
 function enter(event: MouseEvent<HTMLAnchorElement>, project: Project) {
   const { href } = project.link;
@@ -60,7 +61,8 @@ function enter(event: MouseEvent<HTMLAnchorElement>, project: Project) {
   if (!href.startsWith('/arcade/') || reducedMotion.matches) return;
   event.preventDefault();
   aim('push', 1);
-  window.setTimeout(() => window.location.assign(href), 520);
+  window.clearTimeout(departure);
+  departure = window.setTimeout(() => window.location.assign(href), 520);
 }
 
 function ProjectLink({ project }: { project: Project }) {
@@ -87,7 +89,7 @@ function ProjectLink({ project }: { project: Project }) {
 }
 
 export default function Cinema({ active }: { active: boolean }) {
-  const { hash, pathname } = useLocation();
+  const { hash, key, pathname } = useLocation();
   const navigate = useNavigate();
   // The home URL has no fragment. Keep the last project while the camera
   // returns to the pond.
@@ -106,6 +108,9 @@ export default function Cinema({ active }: { active: boolean }) {
     ({ slot }) =>
       slot === currentSlot() || Math.abs(slot - camera.reel.value) < 1
   );
+
+  // Going anywhere else takes back a click on Play.
+  useEffect(() => () => window.clearTimeout(departure), [active, key]);
 
   function select(i: number, direction = 0) {
     const next = (i + count) % count;

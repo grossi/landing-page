@@ -153,6 +153,7 @@ function Ephemeris() {
     return () => {
       window.removeEventListener('pointerdown', detectTouch);
       cancelAnimationFrame(frame);
+      setPlaying(false);
       game.current = null;
       sim.dispose();
     };

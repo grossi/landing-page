@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest';
-import { camera } from './camera';
+import { camera, pose } from './camera';
+import { foot } from './foot';
 import { BODY, createKoi, GIRTH, SEGMENTS, swim } from './koi';
 
-const CLOSER = 1.42; // how much nearer the camera is on a reading page
 afterEach(() => {
   for (const spring of Object.values(camera)) spring.set(0);
 });
@@ -19,10 +19,9 @@ function watch(
   ) => void
 ) {
   const koi = createKoi(width < height);
-  const { read, drift } = camera;
-  const closer = 1 + (CLOSER - 1) * read.value;
-  const x = width * 0.125 * read.value * (1 - 2 * drift.value);
-  const y = -height * 0.1 * read.value * (1 - 2 * drift.value);
+  camera.haze.set(0);
+  const view = pose(width, height);
+  const closer = view.f / view.d;
   for (let time = 0; time < seconds; time += 0.05) {
     koi.forEach((one, i) => swim(one, i, width, height, 0.05, time, koi[0]));
     see(
@@ -30,8 +29,8 @@ function watch(
         const xs = [];
         const ys = [];
         for (let s = 0; s <= SEGMENTS; s++) {
-          xs.push((spine[s * 4] - x) * closer);
-          ys.push((spine[s * 4 + 1] - y) * closer);
+          xs.push((spine[s * 4] - view.x) * closer);
+          ys.push((spine[s * 4 + 1] + view.z) * closer);
         }
         const half = ((length / BODY) * GIRTH * closer) / 2;
         return {
@@ -57,13 +56,32 @@ const screens = [
 ];
 
 describe('the koi', () => {
+  it.each(screens)('really travel at %i × %i', (width, height) => {
+    const koi = createKoi(width < height);
+    const heads = koi.map(() => new Set<string>());
+    for (let time = 0; time < 60; time += 0.05) {
+      koi.forEach((one, i) => {
+        swim(one, i, width, height, 0.05, time, koi[0]);
+        // Which ninth of the round, seen from the middle.
+        heads[i].add(
+          String(
+            Math.floor(
+              ((Math.atan2(one.spine[1], one.spine[0]) + Math.PI) /
+                (2 * Math.PI)) *
+                9
+            )
+          )
+        );
+      });
+    }
+    // Within a minute each has been all the way round the name.
+    for (const seen of heads) expect(seen.size).toBeGreaterThanOrEqual(9);
+  });
+
   it.each(screens)(
     'stay above the links at the foot of the pond at %i × %i',
     (width, height) => {
-      const links =
-        height <= 500
-          ? height * 0.99 - 44
-          : height - 44 - height * (width <= 950 ? 0.116 : 0.0525);
+      const links = foot(width, height);
       let lowest = -Infinity;
       watch(width, height, 240, (boxes) => {
         lowest = Math.max(

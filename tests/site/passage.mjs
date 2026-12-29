@@ -1,28 +1,13 @@
 // Into and out of the site's own games, and the water in each way of drawing it.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { arrived, site } from './setup.mjs';
+import { arrived, live, site } from './setup.mjs';
 
 const { visit } = site([
   '--use-angle=swiftshader',
   '--enable-unsafe-swiftshader',
 ]);
 const moving = 'no-preference';
-
-/** The site leaves slow, software-drawn WebGL alone. Take it anyway, to test the live water. */
-const live = (page) =>
-  page.addInitScript(() => {
-    const get = HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext = function (kind, options) {
-      return get.call(
-        this,
-        kind,
-        kind === 'webgl2'
-          ? { ...options, failIfMajorPerformanceCaveat: false }
-          : options
-      );
-    };
-  });
 
 const withoutWebGL = (page) =>
   page.addInitScript(() => {

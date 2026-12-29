@@ -77,3 +77,18 @@ export async function finger(page, from, to, { rest = 0, lift = true } = {}) {
   if (lift) await release();
   return release;
 }
+
+/** The site leaves slow, software-drawn WebGL alone. Take it anyway, to test the live water. */
+export const live = (page) =>
+  page.addInitScript(() => {
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, options) {
+      return get.call(
+        this,
+        kind,
+        kind === 'webgl2'
+          ? { ...options, failIfMajorPerformanceCaveat: false }
+          : options
+      );
+    };
+  });

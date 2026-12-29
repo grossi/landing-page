@@ -81,8 +81,8 @@
   z-index: 9;
   opacity: var(--shade);
   background:
-    linear-gradient(#03161fc4, #03161f70 13%, transparent 27%),
-    linear-gradient(90deg, #04161ddb, #061a24b5 27%, #0a20293d 47%, transparent 62%),
+    linear-gradient(#03161fcc, #03161f94 13%, transparent 28%),
+    linear-gradient(90deg, #04161de0, #061a24c4 30%, #0a202975 46%, transparent 62%),
     linear-gradient(0deg, #03202985, transparent 26%);
   pointer-events: none;
 }

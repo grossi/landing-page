@@ -11,12 +11,7 @@ import Home from 'pages/Home';
 import Header from 'components/layout/Header';
 import World from 'components/world/World';
 import { aim, camera, reducedMotion } from 'components/world/camera';
-import {
-  cameFrom,
-  open,
-  setPlaying,
-  usePlaying,
-} from 'components/world/opening';
+import { cameFrom, open, usePlaying } from 'components/world/opening';
 import { NotFound } from 'components/layout/PageLayout';
 
 const pages = {
@@ -116,12 +111,14 @@ function Places() {
   const [opening, setOpening] = React.useState(true);
   const playing = usePlaying();
   const [covered, setCovered] = React.useState(false);
-  // The world stays until the game has faded in over it.
+  // The world stays until the game has faded in over it. A game that is being
+  // left may still report its first picture.
+  const inGame = playing && place === 'ephemeris';
   React.useEffect(() => {
-    if (!playing) return setCovered(false);
+    if (!inGame) return setCovered(false);
     const timer = window.setTimeout(() => setCovered(true), 900);
     return () => window.clearTimeout(timer);
-  }, [playing]);
+  }, [inGame]);
 
   // Where the reader was, for the way back.
   React.useEffect(() => {
@@ -154,7 +151,7 @@ function Places() {
         ];
       });
     };
-    if (!game) setPlaying(false);
+
     // On a direct visit the camera is already there.
     const hold =
       game && !reducedMotion.matches && camera.push.value < 0.9 ? DIVE_IN : 0;
@@ -188,7 +185,9 @@ function Places() {
   // the game's picture.
   React.useEffect(() => {
     const show = (event: PageTransitionEvent) => {
-      if (event.persisted) aim('push', 0);
+      if (!event.persisted) return;
+      cameFrom();
+      aim('push', 0);
     };
     window.addEventListener('pageshow', show);
     return () => window.removeEventListener('pageshow', show);
@@ -205,7 +204,10 @@ function Places() {
 
   return (
     <>
-      <World hidden={covered} />
+      <World
+        hidden={covered && inGame}
+        projects={place === 'home' && location.pathname !== '/'}
+      />
       <Header away={place === 'ephemeris'} />
       {visits.map(({ place: name, location: at, state, scroll }) => (
         <div
@@ -218,9 +220,15 @@ function Places() {
         >
           <React.Suspense fallback={null}>
             <Routes location={at}>
-              <Route path="/" element={<Home />} />
-              <Route path="/projects" element={<Home />} />
-              <Route path="/arcade" element={<Home />} />
+              <Route path="/" element={<Home current={state === 'in'} />} />
+              <Route
+                path="/projects"
+                element={<Home current={state === 'in'} />}
+              />
+              <Route
+                path="/arcade"
+                element={<Home current={state === 'in'} />}
+              />
               <Route path="/experience" element={<Experience />} />
               <Route path="/blog" element={<Blog />} />
               <Route path="/ephemeris" element={<Ephemeris />} />

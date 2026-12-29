@@ -50,8 +50,10 @@ function Scene({ project }: { project: Project }) {
       setReady(true);
       return;
     }
-    Promise.all(images.map((image) => image.decode().catch(() => {}))).then(
-      () => !gone && setReady(true)
+    Promise.all(images.map((image) => image.decode())).then(
+      () => !gone && setReady(true),
+      // Without all of them the small picture is the better one.
+      () => {}
     );
     return () => {
       gone = true;
@@ -141,9 +143,12 @@ function isPainted(frame: HTMLElement | undefined, now: number) {
 export default function Scenes({
   water,
   ready,
+  named,
 }: {
   water: React.RefObject<Water | null>;
   ready: boolean;
+  /** Whether the pictures are what the page is about. */
+  named: boolean;
 }) {
   const slots = useSlots();
   const root = useRef<HTMLDivElement>(null);
@@ -253,7 +258,7 @@ export default function Scenes({
 
   if (!near) return null;
   return (
-    <div className="scenes" ref={root}>
+    <div className="scenes" ref={root} aria-hidden={!named}>
       {slots.map(({ slot, index }) => (
         <div
           className="frame"

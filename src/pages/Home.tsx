@@ -17,9 +17,8 @@ type Position = 'pond' | 'rising' | 'landing' | 'projects';
 
 // The pond and the projects are two ends of one camera move. `camera.lift`
 // says how far along it is; the address says which end it is going to.
-export default function Home() {
+export default function Home({ current }: { current: boolean }) {
   const { pathname } = useLocation();
-  const here = pathname === '/' || /^\/(projects|arcade)\/?$/.test(pathname);
   const projectsOpen = pathname !== '/';
   const navigate = useNavigate();
   const signature = useRef<HTMLDivElement>(null);
@@ -70,7 +69,8 @@ export default function Home() {
   useLayoutEffect(redraw, []);
 
   useEffect(() => {
-    if (!here) return;
+    // While this page leaves, input belongs to the one that arrives.
+    if (!current) return;
     const go = (toProjects: boolean) => {
       if (toProjects !== open.current)
         travel.current(toProjects ? '/projects' : '/');
@@ -171,7 +171,8 @@ export default function Home() {
       speed: number;
     } | null = null;
     function down(event: TouchEvent) {
-      drag = null;
+      // A second finger lets go of the camera.
+      end();
       if (event.touches.length !== 1 || busy()) return;
       const [touch] = event.touches;
       if (
@@ -260,7 +261,7 @@ export default function Home() {
       window.removeEventListener('touchend', end);
       window.removeEventListener('touchcancel', end);
     };
-  }, [here]);
+  }, [current]);
 
   const title = projectsOpen
     ? 'Projects · Gabriel Rossi'
@@ -276,7 +277,7 @@ export default function Home() {
       <title>{title}</title>
       <main>
         {(position !== 'pond' || projectsOpen) && (
-          <Cinema active={projectsOpen} />
+          <Cinema active={projectsOpen && current} />
         )}
         {(position !== 'projects' || !projectsOpen) && (
           <div className="signature" ref={signature} aria-hidden={projectsOpen}>

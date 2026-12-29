@@ -26,11 +26,19 @@ import raft from './art/raft.webp';
 import './world.css';
 
 // Fetched with the page: the water's program is small, and everything waits for it.
-const live = reducedMotion.matches ? null : import('./water');
+const fetchWater = () => import('./water').catch(() => null);
+const live = reducedMotion.matches ? null : fetchWater();
 
 // The pond and the shore behind every page. It is mounted once and stays: a
 // new page moves its camera and never replaces the picture.
-export default function World({ hidden }: { hidden: boolean }) {
+export default function World({
+  hidden,
+  projects,
+}: {
+  hidden: boolean;
+  /** Whether the page is the one about the projects. */
+  projects: boolean;
+}) {
   const root = useRef<HTMLDivElement>(null);
   const plane = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLImageElement>(null);
@@ -76,19 +84,21 @@ export default function World({ hidden }: { hidden: boolean }) {
       let made: Water | null = null;
       if (flat) made = createFlat(surface, images);
       else {
-        const { createWater } = await (live ?? import('./water'));
+        const code = await (live ?? fetchWater());
         if (gone) return;
-        made = createWater(
-          surface,
-          {
-            water: painting,
-            koi: images.slice(0, 2),
-            lotus: pads[0],
-            lilies: pads[1],
-            raft: images[2],
-          },
-          () => setBroken(true)
-        );
+        made =
+          code &&
+          code.createWater(
+            surface,
+            {
+              water: painting,
+              koi: images.slice(0, 2),
+              lotus: pads[0],
+              lilies: pads[1],
+              raft: images[2],
+            },
+            () => setBroken(true)
+          );
         if (!made) {
           setBroken(true);
           return;
@@ -122,7 +132,12 @@ export default function World({ hidden }: { hidden: boolean }) {
     };
     let last = 0;
     const lean = (event: PointerEvent) => {
-      if (event.pointerType !== 'mouse' || still || camera.lift.target < 1)
+      if (
+        event.pointerType !== 'mouse' ||
+        still ||
+        away.current ||
+        camera.lift.target < 1
+      )
         return;
       aim('lean', (event.clientX / window.innerWidth) * 2 - 1);
     };
@@ -203,7 +218,7 @@ export default function World({ hidden }: { hidden: boolean }) {
 
   return (
     <div className="world" ref={root} data-surface="none" hidden={hidden}>
-      <Scenes water={renderer} ready={primed} />
+      <Scenes water={renderer} ready={primed} named={projects} />
       <div className="plane" ref={plane} aria-hidden="true">
         {broken && !still && (
           <div className="far">
