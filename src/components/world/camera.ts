@@ -5,6 +5,7 @@ import { Spring } from './spring';
 //   lift  0 looks straight down at the water, 1 looks across it to the horizon
 //   reel  which project stands on the far shore, in slots along it
 //   dive  0 is above the surface, 1 is down where the reading pages are
+//   read  1 where there is a page to read, so that the koi make room for it
 //   drift sideways between two places at the same depth
 //   push  towards a project, on the way into its game
 //   lean  a small sideways look, following the mouse
@@ -13,6 +14,7 @@ export const camera = {
   lift: new Spring(0, 4.6),
   reel: new Spring(0, 10.5),
   dive: new Spring(0, 5.2),
+  read: new Spring(0, 5.2),
   drift: new Spring(0, 5.2),
   push: new Spring(0, 7.5),
   haze: new Spring(1, 3.4),

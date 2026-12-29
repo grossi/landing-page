@@ -11,7 +11,12 @@ import Home from 'pages/Home';
 import Header from 'components/layout/Header';
 import World from 'components/world/World';
 import { aim, camera, reducedMotion } from 'components/world/camera';
-import { projects } from 'data/projects';
+import {
+  cameFrom,
+  open,
+  setPlaying,
+  usePlaying,
+} from 'components/world/opening';
 import { NotFound } from 'components/layout/PageLayout';
 
 const pages = {
@@ -54,25 +59,13 @@ function placeOf(pathname: string): Place {
   return 'lost';
 }
 
-function fromGame() {
-  try {
-    const { origin, pathname } = new URL(document.referrer);
-    return origin === window.location.origin && pathname.startsWith('/arcade/');
-  } catch {
-    return false;
-  }
-}
-
 /** Point the camera at a place. */
 function lookAt(place: Place, pathname: string, first: boolean) {
   const reading = place === 'experience' || place === 'blog';
-  if (first && placeOf(pathname) === 'home' && fromGame()) {
+  const game = first ? cameFrom() : null;
+  if (game && place === 'home') {
     // Back out of the picture the visitor went into.
-    const project = projects.find(
-      (p) => p.slug === window.location.hash.slice(1)
-    );
-    if (project)
-      document.documentElement.style.setProperty('--veil', project.scene.color);
+    open(game);
     camera.lift.set(pathname === '/' ? 0 : 1);
     camera.push.set(1);
     aim('push', 0);
@@ -81,6 +74,7 @@ function lookAt(place: Place, pathname: string, first: boolean) {
   const go = (part: keyof typeof camera, value: number) =>
     first ? camera[part].set(value) : aim(part, value);
   if (place === 'ephemeris') {
+    open('ephemeris');
     go('push', 1);
     return;
   }
@@ -92,11 +86,12 @@ function lookAt(place: Place, pathname: string, first: boolean) {
     if (camera.dive.value < 0.05) camera.drift.set(side);
     else go('drift', side);
   }
+  go('read', reading ? 1 : 0);
   go('dive', reading ? 1 : place === 'lost' ? 0.55 : 0);
 }
 
 const EXIT = 260;
-/** A game covers the whole screen, so the view closes before it takes over. */
+/** A game covers the whole screen, so the camera is in its picture before it takes over. */
 const DIVE_IN = 420;
 
 interface Visit {
@@ -119,7 +114,14 @@ function Places() {
     { place, location, state: 'in' },
   ]);
   const [opening, setOpening] = React.useState(true);
-  const [covered, setCovered] = React.useState(place === 'ephemeris');
+  const playing = usePlaying();
+  const [covered, setCovered] = React.useState(false);
+  // The world stays until the game has faded in over it.
+  React.useEffect(() => {
+    if (!playing) return setCovered(false);
+    const timer = window.setTimeout(() => setCovered(true), 900);
+    return () => window.clearTimeout(timer);
+  }, [playing]);
 
   // Where the reader was, for the way back.
   React.useEffect(() => {
@@ -152,21 +154,17 @@ function Places() {
         ];
       });
     };
-    if (!game) setCovered(false);
-    // The veil is already closed on a direct visit.
+    if (!game) setPlaying(false);
+    // On a direct visit the camera is already there.
     const hold =
       game && !reducedMotion.matches && camera.push.value < 0.9 ? DIVE_IN : 0;
     const timers: number[] = [];
     if (hold) {
       setVisits((old) => old.map((v) => ({ ...v, state: 'out' })));
       void pages.ephemeris();
-      timers.push(
-        window.setTimeout(enter, hold),
-        window.setTimeout(() => setCovered(true), hold)
-      );
+      timers.push(window.setTimeout(enter, hold));
     } else {
       enter();
-      if (game) setCovered(true);
     }
     timers.push(
       window.setTimeout(
@@ -186,8 +184,8 @@ function Places() {
     );
   }, [latest.place]);
 
-  // A page kept by the browser comes back exactly as it was left: closed
-  // over by the game's veil.
+  // A page kept by the browser comes back exactly as it was left: inside
+  // the game's picture.
   React.useEffect(() => {
     const show = (event: PageTransitionEvent) => {
       if (event.persisted) aim('push', 0);
@@ -208,7 +206,7 @@ function Places() {
   return (
     <>
       <World hidden={covered} />
-      {place !== 'ephemeris' && <Header />}
+      <Header away={place === 'ephemeris'} />
       {visits.map(({ place: name, location: at, state, scroll }) => (
         <div
           className="place"

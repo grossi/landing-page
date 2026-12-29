@@ -36,19 +36,22 @@
   background: linear-gradient(0deg, #03262e00 26%, #03262ecc 72%, var(--deep) 96%);
 }
 @media (orientation: portrait) { .far div { background-image: url('./art/water-portrait.webp'); } }
+/* Whole pads, cut by the screen where the painting cut them. */
 .plane .lotus {
-  width: min(24.5vw, 39svh);
-  top: -2px;
-  right: -2px;
+  --one: calc(min(24.5vw, 39svh) / 350);
+  width: calc(454 * var(--one));
+  top: calc(-2px - 66 * var(--one));
+  right: calc(-2px - 104 * var(--one));
 }
 .plane .lilies {
-  width: min(29.2vw, 46.5svh);
-  bottom: -3px;
-  left: -3px;
+  --one: calc(min(29.2vw, 46.5svh) / 418);
+  width: calc(484 * var(--one));
+  bottom: calc(-3px - 120 * var(--one));
+  left: calc(-3px - 66 * var(--one));
 }
 @media (orientation: portrait) {
-  .plane .lotus { width: 45vw; right: -2vw; }
-  .plane .lilies { width: 44vw; left: -5vw; bottom: -9vw; }
+  .plane .lotus { --one: calc(45vw / 350); right: calc(-2vw - 104 * var(--one)); }
+  .plane .lilies { --one: calc(44vw / 418); left: calc(-5vw - 66 * var(--one)); bottom: calc(-9vw - 120 * var(--one)); }
 }
 /* The live water draws all of this itself. */
 .world[data-surface='live'] .plane { display: none; }
@@ -67,6 +70,7 @@
   position: absolute;
   inset: 0;
   z-index: 3;
-  background: var(--veil, var(--deep));
+  background: var(--deep);
   visibility: hidden;
 }
+.veil img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }

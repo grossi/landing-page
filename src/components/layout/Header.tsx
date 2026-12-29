@@ -69,13 +69,26 @@ function Navigation({
 
 // One navigation at a time: along the foot of the pond at home, along the
 // top elsewhere, and behind the menu button on a phone.
-export default function Header() {
+export default function Header({ away }: { away: boolean }) {
   const menu = useRef<HTMLDialogElement>(null);
   const { pathname } = useLocation();
   const home = pathname === '/';
   const close = () => menu.current?.close();
+  // Leaving through the menu: what is under it goes first, unseen, so that the
+  // menu opens straight onto the moving water.
+  const leave = () => {
+    const { dataset } = document.documentElement;
+    dataset.leaving = '';
+    window.setTimeout(() => delete dataset.leaving, 700);
+    close();
+  };
   return (
-    <header className="site-header" data-home={home}>
+    <header
+      className="site-header"
+      data-home={home}
+      data-away={away}
+      inert={away}
+    >
       <Link
         to="/"
         className="home-mark"
@@ -117,10 +130,10 @@ export default function Header() {
           <span />
         </button>
         <div className="menu-body">
-          <Link to="/" onClick={close}>
+          <Link to="/" onClick={leave}>
             Home
           </Link>
-          <Navigation label="Menu" close={close} />
+          <Navigation label="Menu" close={leave} />
           <Profiles />
         </div>
       </dialog>

@@ -52,6 +52,15 @@
   left: calc(-12cqw + (124cqw - var(--wide)) * var(--x) / 100);
   top: calc((100cqh - var(--tall)) * var(--y) / 100);
 }
+/* Beside the title: the picture begins further right, out of the dark. */
+@media (min-aspect-ratio: 6/5) {
+  .layer.aside {
+    --wide: max((112 - var(--from)) * 1cqw, 101cqh * var(--ratio));
+    left: auto;
+    right: -12cqw;
+    mask-image: linear-gradient(90deg, transparent, #0009 14%, black 30%);
+  }
+}
 .layer.cut {
   height: calc(var(--h) * 1cqh);
   width: calc(var(--h) * 1cqh * var(--ratio));

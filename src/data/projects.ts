@@ -52,7 +52,12 @@ export interface Layer {
   /** How far it moves when the camera does: 0 is the sky, 1 is right in front. */
   depth: number;
   /** A painting that fills the scene: its focal point in percent, on wide and tall screens. */
-  cover?: { wide: [number, number]; tall: [number, number] };
+  cover?: {
+    wide: [number, number];
+    tall: [number, number];
+    /** Where it begins on a wide screen, in percent, to leave room for the title. */
+    from?: number;
+  };
   wide?: Spot;
   tall?: Spot;
   /** Hovers slightly while the scene is still. */
@@ -343,15 +348,15 @@ export const projects: Project[] = [
     scene: {
       alt: 'Two girls with pointed ears carry a basket of vegetables in an illustration by isuZu.',
       thumb: isuzuThumb,
-      focus: 78,
-      color: '#1f2b16',
+      focus: 94,
+      color: '#0d211b',
       layers: [
         {
           src: isuzuBack,
           width: 1480,
           height: 1046,
           depth: 0,
-          cover: { wide: [100, 36], tall: [68, 42] },
+          cover: { wide: [100, 30], tall: [68, 42], from: 27 },
         },
       ],
     },

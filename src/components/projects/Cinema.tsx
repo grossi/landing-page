@@ -24,6 +24,7 @@ import {
   release,
   useSlots,
 } from './reel';
+import { open } from 'components/world/opening';
 import Gameplay from './Gameplay';
 import './cinema.css';
 
@@ -55,11 +56,11 @@ function enter(event: MouseEvent<HTMLAnchorElement>, project: Project) {
     event.altKey
   )
     return;
-  document.documentElement.style.setProperty('--veil', project.scene.color);
+  open(project.slug);
   if (!href.startsWith('/arcade/') || reducedMotion.matches) return;
   event.preventDefault();
   aim('push', 1);
-  window.setTimeout(() => window.location.assign(href), 380);
+  window.setTimeout(() => window.location.assign(href), 520);
 }
 
 function ProjectLink({ project }: { project: Project }) {

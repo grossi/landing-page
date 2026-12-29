@@ -11,6 +11,9 @@
   z-index: 5;
   pointer-events: none;
 }
+/* It makes way while the camera goes into a game. */
+.site-header { opacity: calc(1 - 1.8 * var(--push, 0)); }
+.site-header[data-away='true'] { visibility: hidden; }
 .site-header :is(a, button, dialog) { pointer-events: auto; }
 .site-header a { text-decoration: none; }
 .home-mark {
@@ -64,7 +67,7 @@
 .profile-icons a { width: 44px; justify-content: center; font-size: 1.16rem; filter: drop-shadow(0 1px 5px #04242a); }
 .nav-top, .icons-top, .nav-foot { transition: opacity .3s .16s, visibility 0s .16s, transform .5s .1s cubic-bezier(.2, .8, .3, 1); }
 /* `--foot` goes with the camera, so it also goes under a finger. */
-.site-header[data-home='true'] .nav-foot > * { opacity: var(--foot, 1); }
+.nav-foot > * { opacity: var(--foot, 1); }
 .nav-foot {
   position: absolute;
   top: calc(100dvh - 44px - max(5.25svh, env(safe-area-inset-bottom)));
@@ -111,9 +114,9 @@
   background: radial-gradient(120% 70% at 100% 0, #0b5455, #063a42 45%, #03262e);
   overscroll-behavior: contain;
   opacity: 0;
-  transition: opacity .18s, overlay .24s allow-discrete, display .24s allow-discrete;
+  transition: opacity .2s .07s, overlay .28s allow-discrete, display .28s allow-discrete;
 }
-.site-menu[open] { opacity: 1; }
+.site-menu[open] { opacity: 1; transition: opacity .18s, overlay .28s allow-discrete, display .28s allow-discrete; }
 .site-menu::backdrop { background: none; }
 .close-menu { position: absolute; top: var(--top); right: calc(var(--edge) - 11px); }
 .site-menu[open] .close-menu span:first-child { transform: translateY(4.5px) rotate(45deg); }
@@ -131,7 +134,7 @@
 .site-menu nav svg { width: .55em; height: .55em; }
 .menu-body .profiles { border-top: 1px solid #ffe7ae38; margin-top: 5svh; padding-top: 14px; justify-content: flex-start; gap: 26px; }
 .menu-body > a, .menu-body nav a, .menu-body .profiles {
-  transition: opacity .2s, transform .5s cubic-bezier(.16, .84, .28, 1), color .2s;
+  transition: opacity .09s, transform .3s, color .2s;
   opacity: 0;
   transform: translateY(26px);
 }

@@ -24,6 +24,54 @@
    "size": 80501,
    "via": "fetch"
   },
+  "public/arcade/shared/openings/ephemeris-tall.webp": {
+   "id": "yma4zpjjd",
+   "license": null,
+   "role": "primary",
+   "sha256": "ed58041111e819187aa8121b8b6af4939e23a980eda950bc5faf97835c30a318",
+   "size": 27670,
+   "via": "push"
+  },
+  "public/arcade/shared/openings/ephemeris-wide.webp": {
+   "id": "y8gxamn2g",
+   "license": null,
+   "role": "primary",
+   "sha256": "534ac796da92f3a0ef45598b9d962d41b39105c85843b95412cb03bbf4bf26ba",
+   "size": 82086,
+   "via": "push"
+  },
+  "public/arcade/shared/openings/hypertunnel-tall.webp": {
+   "id": "4rfag5ywa",
+   "license": null,
+   "role": "primary",
+   "sha256": "2af17340232a1ff3b4149fe091fcc1b3a22358d6ce183cfaf6fb8935c694139d",
+   "size": 13918,
+   "via": "push"
+  },
+  "public/arcade/shared/openings/hypertunnel-wide.webp": {
+   "id": "dxhyc9ea5",
+   "license": null,
+   "role": "primary",
+   "sha256": "b86d748427292e78786076dd8002b278e4305fc7e9666255fb8ef1ea3f9d1bf1",
+   "size": 20806,
+   "via": "push"
+  },
+  "public/arcade/shared/openings/murmur-tall.webp": {
+   "id": "ekgaccmvy",
+   "license": null,
+   "role": "primary",
+   "sha256": "7c359979672e7b54462adf203972ff26574512678fa5d8428d717fcd0ac38345",
+   "size": 35440,
+   "via": "push"
+  },
+  "public/arcade/shared/openings/murmur-wide.webp": {
+   "id": "vb2jureja",
+   "license": null,
+   "role": "primary",
+   "sha256": "c09533de1bea8e43a2c2a78111327c1eed94fed86e2e0bc510fe3057029b7cf4",
+   "size": 83304,
+   "via": "push"
+  },
   "public/ephemeris/hearth.mp3": {
    "id": "58cukf6uz",
    "license": null,
@@ -105,20 +153,20 @@
    "via": "fetch"
   },
   "src/components/world/art/lilies.webp": {
-   "id": "s333nxhy3",
+   "id": "xhgerfbqg",
    "license": null,
    "role": "primary",
-   "sha256": "5ebacd8a158c4fb1a2dfcc033804ab326cccb46d6231b0d5b4c3a7c0f4cda8c8",
-   "size": 36654,
-   "via": "fetch"
+   "sha256": "859610bcf9b5d9cce8b660a3cd48f86ae28cba025e96d01185d1b4fc3208636b",
+   "size": 30568,
+   "via": "push"
   },
   "src/components/world/art/lotus.webp": {
-   "id": "fdqcfkwe8",
+   "id": "n7df3zumx",
    "license": null,
    "role": "primary",
-   "sha256": "db23d0f8c4b8db963761d4878c11ec4b61a5763131f5ccfc30da661a5f858e8e",
-   "size": 37322,
-   "via": "fetch"
+   "sha256": "9c1cb18a7a12ec81dc6be375c71f29c60b91d3aa9512eef59d6e8e6a238b9a8e",
+   "size": 27822,
+   "via": "push"
   },
   "src/components/world/art/raft.webp": {
    "id": "3xbfupd4v",
@@ -297,11 +345,11 @@
    "via": "push"
   },
   "src/data/scenes/isuzu-thumb.webp": {
-   "id": "yydnvwuzn",
+   "id": "dpc4ygeh6",
    "license": null,
    "role": "primary",
-   "sha256": "1a941e8d21bd7129f313fad9642027b3a73de5f56db87a36ec41878d26ea4dfc",
-   "size": 40148,
+   "sha256": "c45a7d9175fb51714ce5ebe9bc9cec461c2b34dfee9a7390e856f6420ad14071",
+   "size": 30512,
    "via": "push"
   },
   "src/data/scenes/maker-back.webp": {

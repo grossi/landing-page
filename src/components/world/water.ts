@@ -233,6 +233,11 @@ export function createWater(
     gl.uniform2f(p.u('uAt'), at.x, at.z);
     gl.uniform1f(p.u('uTime'), time);
     gl.uniform1f(p.u('uDive'), camera.dive.value);
+    gl.uniform1f(p.u('uRead'), camera.read.value);
+    gl.uniform1f(
+      p.u('uDusk'),
+      self.shore.near ? smooth(0.02, 0.96, camera.lift.value) : 0
+    );
     gl.uniform1f(p.u('uHaze'), clamp(camera.haze.value));
     gl.uniform1f(p.u('uNarrow'), width < 951 ? 1 : 0);
     gl.uniform1f(p.u('uScroll'), self.scroll);
@@ -311,7 +316,6 @@ export function createWater(
       }
       view(water, at);
       gl.uniform1f(water.u('uHorizon'), at.horizon);
-      gl.uniform1f(water.u('uLift'), lift);
       gl.uniform1f(water.u('uShow'), self.shore.near ? 1 : 0);
       gl.uniform1f(water.u('uWipe'), self.shore.next ? self.shore.wipe : -1);
       gl.uniform4fv(water.u('uRings'), rings);
@@ -328,7 +332,7 @@ export function createWater(
       if (seen <= 0) return;
       // Koi: first their shadows on the bottom, then the fish.
       koi.forEach((one, i) => {
-        swim(one, i, width, height, seconds, time);
+        swim(one, i, width, height, seconds, time, koi[0]);
         for (let s = 0; s <= SEGMENTS; s++) {
           const from = s * 4;
           for (let side = 0; side < 2; side++) {
@@ -383,21 +387,43 @@ export function createWater(
       const right = width / 2 + (tall ? width * 0.02 : 2);
       const left = -width / 2 - (tall ? width * 0.05 : 3);
       const bottom = height / 2 + (tall ? width * 0.09 : 3);
-      const lotusTall = (top * 450) / 350;
-      const lilyTall = (low * 450) / 418;
+      // The pads are whole, and lie so that the screen cuts them where the
+      // painting did: 66 px off the top of one, 66 px off the left of the other.
+      const k = top / 350;
+      const l = low / 418;
       const pads: [
-        WebGLTexture,
-        number,
-        number,
-        number,
-        number,
-        number,
-        number,
-        number,
-        number,
+        image: WebGLTexture,
+        x: number,
+        y: number,
+        width: number,
+        height: number,
+        pivotX: number,
+        pivotY: number,
+        angle: number,
+        flip: number,
       ][] = [
-        [lotus, right - top, -height / 2 - 2, top, lotusTall, 1, 0, sway(0), 0],
-        [lilies, left, bottom - lilyTall, low, lilyTall, 0, 1, sway(2), 0],
+        [
+          lotus,
+          right - 350 * k,
+          -height / 2 - 2 - 66 * k,
+          454 * k,
+          516 * k,
+          350 / 454,
+          66 / 516,
+          sway(0),
+          0,
+        ],
+        [
+          lilies,
+          left - 66 * l,
+          bottom - 450 * l,
+          484 * l,
+          570 * l,
+          66 / 484,
+          450 / 570,
+          sway(2),
+          0,
+        ],
       ];
       if (at.tilt > 0.1)
         pads.push(

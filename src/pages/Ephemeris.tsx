@@ -35,6 +35,7 @@ import {
   type StorageLike,
 } from 'components/ephemeris/survey';
 import { ATLAS_SIZE, expeditions, PLACES } from 'components/ephemeris/expeditions';
+import { setPlaying } from 'components/world/opening';
 import './Ephemeris.css';
 
 function safeStorage(): StorageLike | null {
@@ -66,6 +67,8 @@ function Ephemeris() {
   const hud = useRef<Partial<EphemerisHudElements>>({});
   const game = useRef<EphemerisGame | null>(null);
   const [unavailable, setUnavailable] = useState(false);
+  // Until the first frame is up, the picture of it under this page shows.
+  const [drawn, setDrawn] = useState(false);
   const [phase, setPhase] = useState<EphemerisPhase>('title');
   const [result, setResult] = useState<SurveyResult | null>(null);
   const [outerName, setOuterName] = useState('');
@@ -111,6 +114,15 @@ function Ephemeris() {
 
   useEffect(() => {
     let sim: EphemerisGame;
+    let frame = 0;
+    const show = () => {
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          setDrawn(true);
+          setPlaying(true);
+        });
+      });
+    };
     try {
       sim = createEphemeris(host.current!, hud.current as EphemerisHudElements, {
         seed,
@@ -121,12 +133,14 @@ function Ephemeris() {
           setPhase(next);
           setResult(outcome);
         },
+        onReady: show,
         onJournal: openBook,
         onRadar: setRadar,
       });
     } catch (error) {
       if (!/WebGL/.test(String(error))) throw error;
       setUnavailable(true);
+      setDrawn(true);
       return;
     }
     game.current = sim;
@@ -138,6 +152,7 @@ function Ephemeris() {
     window.addEventListener('pointerdown', detectTouch);
     return () => {
       window.removeEventListener('pointerdown', detectTouch);
+      cancelAnimationFrame(frame);
       game.current = null;
       sim.dispose();
     };
@@ -205,7 +220,7 @@ function Ephemeris() {
 
   if (unavailable) {
     return (
-      <main className="eph-page">
+      <main className="eph-page" data-drawn={drawn}>
         <title>EPHEMERIS · Gabriel Rossi</title>
         <section className="eph-menu">
           <div className="eph-top">
@@ -220,7 +235,7 @@ function Ephemeris() {
     );
   }
   return (
-    <main className="eph-page" data-phase={phase} data-touch={touch}>
+    <main className="eph-page" data-drawn={drawn} data-phase={phase} data-touch={touch}>
       <title>EPHEMERIS · Gabriel Rossi</title>
       <div className="eph-world" ref={host} />
       <div className="eph-dark" ref={bind('dark')} />

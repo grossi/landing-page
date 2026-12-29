@@ -14,6 +14,7 @@ import {
   smooth,
 } from './camera';
 import { createFlat } from './flat';
+import { openingOf, TALL, useOpening } from './opening';
 import type { Water } from './water';
 import water from './art/water.webp';
 import portraitWater from './art/water-portrait.webp';
@@ -179,12 +180,23 @@ export default function World({ hidden }: { hidden: boolean }) {
   }, [hidden, still]);
 
   const veil = useRef<HTMLDivElement>(null);
+  const opening = useOpening();
   useLayoutEffect(
     () =>
       follow(() => {
-        const cover = smooth(0.12, 0.92, camera.push.value);
-        veil.current!.style.opacity = String(cover);
-        veil.current!.style.visibility = cover ? 'visible' : 'hidden';
+        const push = camera.push.value;
+        const el = veil.current!;
+        const image = el.querySelector('img');
+        const loaded = !!image?.complete && image.naturalWidth > 0;
+        // Until the picture is there, stay with the scene.
+        const cover =
+          loaded || camera.lift.value < 0.5 ? smooth(0.1, 0.86, push) : 0;
+        el.style.opacity = String(cover);
+        el.style.visibility = cover ? 'visible' : 'hidden';
+        document.documentElement.style.setProperty('--push', String(push));
+        // What the page itself began with (index.html) is under the world now.
+        if (cover && loaded)
+          document.documentElement.style.backgroundImage = '';
       }),
     []
   );
@@ -235,7 +247,19 @@ export default function World({ hidden }: { hidden: boolean }) {
         <canvas ref={canvas} key="live" className="live" aria-hidden="true" />
       )}
       <div className="depth" ref={depth} />
-      <div className="veil" ref={veil} />
+      <div className="veil" ref={veil} aria-hidden="true">
+        {opening && (
+          <picture key={opening}>
+            <source media={TALL} srcSet={openingOf(opening, 'tall')} />
+            <img
+              src={openingOf(opening, 'wide')}
+              alt=""
+              decoding="sync"
+              onLoad={redraw}
+            />
+          </picture>
+        )}
+      </div>
     </div>
   );
 }

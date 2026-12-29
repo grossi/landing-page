@@ -40,7 +40,7 @@ export default function Home() {
         const { clientWidth, clientHeight } = document.documentElement;
         document.documentElement.style.setProperty(
           '--foot',
-          String(1 - smooth(0.04, 0.22, lift))
+          String(1 - smooth(0.004, 0.036, lift))
         );
         const el = signature.current;
         if (el) {

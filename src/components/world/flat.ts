@@ -245,7 +245,7 @@ export function createFlat(
       ctx.save();
       ctx.translate(width / 2, height / 2);
       koi.forEach((one, i) => {
-        swim(one, i, width, height, step, time);
+        swim(one, i, width, height, step, time, koi[0]);
         paintKoi(ctx, skins[i], one, coarse);
       });
       ctx.restore();

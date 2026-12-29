@@ -19,7 +19,7 @@ vec4 project(vec2 plane, float lift) {
 
 const SUNK = `
 // What the reading pages need: the light goes first where the text is.
-uniform float uDive, uNarrow, uScroll, uRatio, uHaze;
+uniform float uDive, uRead, uDusk, uNarrow, uScroll, uRatio, uHaze;
 uniform vec2 uScreen;
 float sunk() {
   vec2 at = gl_FragCoord.xy / uRatio / uScreen;
@@ -36,7 +36,7 @@ void main() { gl_Position = vec4(aCorner * 2. - 1., 0., 1.); }`;
 
 export const WATER_FRAGMENT = `${VIEW}
 ${SUNK}
-uniform float uHorizon, uLift;
+uniform float uHorizon;
 uniform sampler2D uWater, uNear, uNext;
 // Where each project's picture lies: left, top, width, height on the screen.
 uniform vec4 uNearBox, uNextBox;
@@ -102,7 +102,9 @@ void main() {
   // Beyond the painting the water grows calm and evenly deep.
   water = mix(water, vec3(.02, .24, .27), smoothstep(1.6, 9., t) * .8);
 
-  if (uLift > .3) {
+  if (uDusk > 0.) {
+    // Evening comes with the whole tilt, never in one step of it.
+    water = mix(water, mix(DEEP * .9, water * .34, .5), uDusk);
     // The far shore, upside down and broken up by the swell.
     float slip = (light - .3) * (22. + below * .5) + bend.x * (1. + below * .012);
     vec2 at = vec2(screen.x + slip, uHorizon - below * 1.55 - (light - .3) * below * .4 - 3.);
@@ -110,14 +112,13 @@ void main() {
     vec3 scene = shore(uNear, uNearBox, at);
     if (uWipe > -1.) scene = mix(scene, shore(uNext, uNextBox, at), smoothstep(-.17, .17, edge));
     float mirror = uShow * smoothstep(.84, .995, uPose.z);
-    vec3 dark = mix(DEEP * .9, water * .34, .5);
-    vec3 calm = mix(dark, scene * (.62 + light), (.84 * graze + .16 * exp(-below / (uSize.y * .3))) * uShow);
+    vec3 calm = mix(water, scene * (.62 + light), (.84 * graze + .16 * exp(-below / (uSize.y * .3))) * uShow);
     // A little glitter where the picture is bright.
     calm += scene * smoothstep(.46, .74, light) * .3 * uShow * exp(-below / (uSize.y * .2));
     water = mix(water, calm, mirror);
     float deep = below / (uSize.y - uHorizon);
     // On a phone the titles stand on the water itself.
-    water = mix(water, DEEP, mirror * (uNarrow > .5 ? .34 + .54 * smoothstep(.02, .3, deep) : .36 + .5 * smoothstep(0., .8, deep)));
+    water = mix(water, DEEP, uDusk * (uNarrow > .5 ? .34 + .54 * smoothstep(.02, .3, deep) : .36 + .5 * smoothstep(0., .8, deep)));
   }
 
   water = mix(water, DEEP * (1. + .1 * light), sunk());
@@ -154,8 +155,13 @@ void main() {
   vec4 skin = textureLod(uSkin, vUv, uSoft);
   if (uSoft <= 0.) skin = texture(uSkin, vUv);
   float near = uSeen * (1. - smoothstep(2.4, 5., vFar));
+  // No fish behind text: they go down into the dark before it is there.
+  vec2 at = gl_FragCoord.xy / uRatio / uScreen;
+  float text = uNarrow > .5 ? smoothstep(.2, .27, 1. - at.y + uScroll) : smoothstep(.31, .37, at.x);
+  near *= 1. - text * smoothstep(0., .24, uRead);
+  float dim = max(sunk(), uDusk * .5);
   if (uShade > 0.) { color = vec4(0., .075, .1, 1.) * skin.a * uShade * near * (1. - sunk()); return; }
-  color = vec4(mix(skin.rgb, skin.a * vec3(.012, .149, .18), sunk()), skin.a) * near;
+  color = vec4(mix(skin.rgb, skin.a * vec3(.012, .149, .18), dim), skin.a) * near;
 }`;
 
 export const PAD_VERTEX = `${VIEW}
@@ -184,7 +190,7 @@ in float vFar;
 out vec4 color;
 void main() {
   vec4 skin = texture(uSkin, vec2(mix(vUv.x, 1. - vUv.x, uFlip), vUv.y));
-  color = vec4(mix(skin.rgb, skin.a * vec3(.012, .149, .18), sunk()), skin.a) * uSeen * (1. - smoothstep(3., 6., vFar));
+  color = vec4(mix(skin.rgb, skin.a * vec3(.012, .149, .18), max(sunk(), uDusk * .5)), skin.a) * uSeen * (1. - smoothstep(3., 6., vFar));
 }`;
 
 // Petals (odd) and glints in the shape of the star (even).

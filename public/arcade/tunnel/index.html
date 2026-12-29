@@ -8,9 +8,11 @@
   /* touch-action: a held thumb steers the ship; the browser must not claim it,
      nor answer a long hold with its own menu. */
   html, body {
-    margin: 0; height: 100%; background: #000; overflow: hidden;
+    margin: 0; height: 100%; overflow: hidden;
     touch-action: none; -webkit-touch-callout: none;
   }
+  /* Only behind everything: the opening picture lies between. */
+  html { background: #000; }
   canvas { display: block; }
   .hud {
     position: fixed; inset: 0; pointer-events: none; color: #fff;
@@ -58,6 +60,7 @@
     bottom: max(8px, env(safe-area-inset-bottom));
   }
 </style>
+<picture class="opening" data-game="hypertunnel" aria-hidden="true"><source media="(max-aspect-ratio: 1/1)" srcset="/arcade/shared/openings/hypertunnel-tall.webp"><img src="/arcade/shared/openings/hypertunnel-wide.webp" alt="" decoding="sync" fetchpriority="high"></picture>
 <div class="hud">
   <div class="flash" id="flash"></div>
   <div class="best" id="best"></div>
@@ -83,7 +86,7 @@
   </div>
 </div>
 <a class="game-return" href="/projects#hypertunnel">← Projects</a>
-<script type="module" src="/arcade/shared/leave.js"></script>
+<script type="module" src="/arcade/shared/passage.js"></script>
 <script type="importmap">
   { "imports": { "three": "/arcade/vendor/three.module.min.js" } }
 </script>

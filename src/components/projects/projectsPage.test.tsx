@@ -239,7 +239,9 @@ describe('Cinema', () => {
     await open('/projects', false);
     await act(async () => {
       for (let i = 0; i < 5; i++) {
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true }));
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true })
+        );
       }
     });
     expect(location.hash).toBe('#murmur');

@@ -18,7 +18,17 @@
     <meta property="og:image:alt" content="Two koi and pink lotuses frame the name Gabriel Rossi, Software Engineer &amp; Game Developer." />
     <meta name="twitter:card" content="summary_large_image" />
     <title>Gabriel Rossi · Software Engineer &amp; Game Developer</title>
-    <style>html { background: #03262e; }</style>
+    <style>html { background: #03262e 50% / cover; }</style>
+    <script>
+      // Back from a game: start with the picture it left behind (components/world/opening.ts).
+      try {
+        const game = sessionStorage.getItem('opening');
+        if (game && /^[a-z]+$/.test(game) && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          const shape = matchMedia('(max-aspect-ratio: 1/1)').matches ? 'tall' : 'wide';
+          document.documentElement.style.backgroundImage = `url(/arcade/shared/openings/${game}-${shape}.webp)`;
+        }
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

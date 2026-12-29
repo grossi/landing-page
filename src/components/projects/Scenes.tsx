@@ -8,6 +8,7 @@ import {
   shoreline,
   smooth,
 } from 'components/world/camera';
+import { preloadOpening } from 'components/world/opening';
 import type { Shore, Water } from 'components/world/water';
 import { currentSlot, expectMore, useSlots } from './reel';
 import './scenes.css';
@@ -22,6 +23,7 @@ function place({ cover, wide, tall, width, height }: Layer) {
   if (cover) {
     [style['--wx'], style['--wy']] = cover.wide;
     [style['--tx'], style['--ty']] = cover.tall;
+    if (cover.from !== undefined) style['--from'] = cover.from;
   } else {
     for (const [name, spot] of [
       ['w', wide!],
@@ -77,7 +79,13 @@ function Scene({ project }: { project: Project }) {
         {scene.layers.map((layer) => (
           <div
             key={layer.src}
-            className={layer.cover ? 'layer cover' : 'layer cut'}
+            className={
+              !layer.cover
+                ? 'layer cut'
+                : layer.cover.from === undefined
+                  ? 'layer cover'
+                  : 'layer cover aside'
+            }
             data-depth={layer.depth}
             style={place(layer)}
           >
@@ -159,6 +167,10 @@ export default function Scenes({
       else if (!calm) calm = now;
       expectMore(still && now - calm > 90);
       if (still) {
+        // React may not have caught up with the camera yet.
+        const here = current.current.find(({ slot }) => slot === currentSlot());
+        const project = here && projects[here.index];
+        if (project?.link.href.startsWith('/')) preloadOpening(project.slug);
         for (const { index } of current.current)
           water.current?.warm(thumb(projects[index].scene.thumb));
       }

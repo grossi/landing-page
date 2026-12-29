@@ -136,6 +136,8 @@ export interface SurveyResult {
 }
 
 export interface EphemerisOptions {
+  /** The shaders are ready and the first frame is next. Also after every pause. */
+  onReady?: () => void;
   /** Read the journal without advancing the loop. */
   onJournal?: (atlas: boolean) => void;
   onRadar?: (enabled: boolean) => void;
@@ -295,6 +297,7 @@ export function createEphemeris(
   let running = false;
   const stage = createStage(container, {
     onRunningChange: (active) => {
+      if (active) options.onReady?.();
       running = active;
       if (!active) input.release();
       sound.running(active);
