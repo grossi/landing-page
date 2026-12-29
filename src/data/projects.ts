@@ -390,7 +390,7 @@ export const projects: Project[] = [
           height: 835,
           depth: 0.42,
           wide: { x: 56.5, dx: 6.9, y: -3, h: 80 },
-          tall: { x: 50, dx: -26, y: 6, h: 68 },
+          tall: { x: 50, dx: -24, y: -3, h: 71 },
         },
         {
           src: makerTsuki,
@@ -398,7 +398,7 @@ export const projects: Project[] = [
           height: 420,
           depth: 0.44,
           wide: { x: 56.5, y: 25.2, h: 26 },
-          tall: { x: 50, dx: -31, y: 29.8, h: 21 },
+          tall: { x: 50, dx: -29.4, y: 21.9, h: 22 },
         },
       ],
     },
