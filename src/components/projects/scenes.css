@@ -120,7 +120,8 @@
   .scene-thumb { object-position: 50% 100%; }
   .scenes-shade {
     background:
-      linear-gradient(#03161fd6, #03161fa8 15%, #03161f85 23%, transparent 40%),
+      /* The text does not shrink with the picture, so this has a least height. */
+      linear-gradient(#03161fd6, #03161fa8 max(15%, 104px), #03161f85 max(23%, 159px), transparent max(40%, 277px)),
       linear-gradient(0deg, #03202999, transparent 14%);
   }
   .scene[data-scene='hypertunnel'] { background: radial-gradient(circle at 50% 56%, #0b3a42, #03181f 46%, #021117) !important; }
