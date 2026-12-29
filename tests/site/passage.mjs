@@ -87,6 +87,7 @@ test('EPHEMERIS opens out of its picture while its code loads', async (t) => {
         const img = el.querySelector('img');
         return [
           getComputedStyle(el).opacity,
+          getComputedStyle(el).visibility,
           img.naturalWidth > 0,
           /ephemeris-wide/.test(img.currentSrc),
         ];
@@ -99,9 +100,9 @@ test('EPHEMERIS opens out of its picture while its code loads', async (t) => {
       undefined,
       { timeout: 20000 }
     );
-    assert.deepEqual(await veil(), ['1', true, true]);
+    assert.deepEqual(await veil(), ['1', 'visible', true, true]);
     await page.waitForTimeout(500);
-    assert.deepEqual(await veil(), ['1', true, true]);
+    assert.deepEqual(await veil(), ['1', 'visible', true, true]);
   } finally {
     code.resolve();
   }
