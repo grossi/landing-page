@@ -201,10 +201,6 @@ test('a normal visit starts once and shows no message', async (t) => {
   await page.waitForTimeout(2500);
   assert.equal(count.starts, 1);
   assert.equal(await page.getByRole('alert').count(), 0);
-  assert.equal(
-    await page.evaluate(() => 'failed' in document.documentElement.dataset),
-    false
-  );
 });
 
 test('a chunk that comes when the browser asks again needs no new start', async (t) => {
@@ -227,7 +223,8 @@ for (const hangs of [false, true]) {
     const { page, count } = await broken(t, needed['the app'], 1, {
       prepare: (page) =>
         page.route('**/assets/' + needed.react, (route) => {
-          if (route.request().headers()['cache-control'] !== 'no-cache')
+          // Asked for by the page's own script, not by a tag or an import.
+          if (route.request().resourceType() !== 'fetch')
             return route.continue();
           fresh.push(route.request().url());
           if (!hangs) return route.continue();
@@ -238,3 +235,67 @@ for (const hangs of [false, true]) {
     assert.equal(fresh.length, 1);
   });
 }
+
+for (const [when, add] of [
+  [
+    'before the app',
+    () =>
+      document.addEventListener('readystatechange', window.addForeign, {
+        once: true,
+      }),
+  ],
+  [
+    'after the app',
+    () => addEventListener('load', () => setTimeout(window.addForeign, 500)),
+  ],
+]) {
+  test(`what an extension adds ${when} and does not load is not the page’s failure`, async (t) => {
+    const { page, count } = await broken(t, 'nothing', 0, {
+      prepare: async (page) => {
+        await page.route('https://extension.test/**', (route) => route.abort());
+        await page.addInitScript(() => {
+          window.addForeign = () => {
+            const script = document.createElement('script');
+            script.type = 'module';
+            script.src = 'https://extension.test/a.js';
+            const sheet = document.createElement('link');
+            sheet.rel = 'stylesheet';
+            sheet.href = 'https://extension.test/a.css';
+            document.head.prepend(script, sheet);
+          };
+        });
+        await page.addInitScript(add);
+      },
+    });
+    await app(page);
+    // Long enough for two more starts.
+    await page.waitForTimeout(6000);
+    assert.equal(count.starts, 1);
+    assert.equal(await page.getByRole('alert').count(), 0);
+  });
+}
+
+test('a stylesheet whose failure is reported late still means one new start', async (t) => {
+  // Firefox may run the app before it reports the stylesheet.
+  const { page, count } = await broken(t, needed['the stylesheet'], Infinity, {
+    prepare: (page) =>
+      page.addInitScript(() =>
+        addEventListener(
+          'error',
+          (event) => {
+            const { target } = event;
+            if (target.rel !== 'stylesheet' || target.late) return;
+            event.stopImmediatePropagation();
+            target.late = true;
+            setTimeout(() => target.dispatchEvent(new Event('error')), 400);
+          },
+          true
+        )
+      ),
+  });
+  await message(page);
+  await page.waitForTimeout(3500);
+  assert.equal(count.starts, 2);
+  assert.equal(await seen(page), text);
+  assert.equal(await page.locator('main').count(), 0);
+});

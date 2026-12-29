@@ -33,24 +33,33 @@
       // A release can replace the files of this page while it loads. If the app or
       // its stylesheet does not come, start again once, with the new page.
       (() => {
-        const { dataset, style } = document.documentElement;
+        let failed = false;
+        // Do not call back a visitor who is on the way to another page. A page that
+        // started well does without the listener: it can cost its place in the history.
+        let leaving = false;
+        const leave = () => (leaving = true);
+        addEventListener('beforeunload', leave);
+        addEventListener('load', () => failed || removeEventListener('beforeunload', leave));
         const restart = () => {
           // Safari remembers a chunk that did not come, also after a reload. Ask past its cache first.
           const chunks = [...document.querySelectorAll('link[rel=modulepreload]')].map(({ href }) => fetch(href, { cache: 'reload' }));
           const enough = new Promise((done) => setTimeout(done, 3000));
-          return Promise.race([Promise.allSettled(chunks), enough]).then(() => location.reload());
+          return Promise.race([Promise.allSettled(chunks), enough]).then(() => leaving || location.reload());
         };
         const give = () => {
           const root = document.getElementById('root');
           if (!root) return addEventListener('DOMContentLoaded', give);
-          style.backgroundImage = '';
+          document.documentElement.style.backgroundImage = '';
           root.innerHTML =
             '<p class="load-error" role="alert" style="padding:30vh 2rem 2rem;text-align:center;color:#fff">This page failed to load. <a href="" style="color:inherit">Reload</a></p>';
-          root.querySelector('a').onclick = () => !restart();
+          root.querySelector('a').onclick = () => {
+            leaving = false;
+            return !restart();
+          };
         };
         const fail = () => {
-          if ('failed' in dataset) return;
-          dataset.failed = ''; // main.tsx does not start the app without its stylesheet.
+          if (failed) return;
+          failed = true;
           let again = true;
           try {
             again = !!sessionStorage.getItem('restarted');
@@ -59,7 +68,7 @@
           // Two releases are mixed for a few seconds at most.
           setTimeout(() => {
             try {
-              if (!navigator.onLine) return give();
+              if (leaving || !navigator.onLine) return give();
               sessionStorage.setItem('restarted', '1');
               restart();
             } catch {
@@ -67,10 +76,17 @@
             }
           }, 2000);
         };
-        const isSheet = (el) => el === document.querySelector('link[rel=stylesheet]');
-        addEventListener('error', ({ target }) => (target.type === 'module' || isSheet(target)) && fail(), true);
-        // Chrome calls a stylesheet of the wrong type loaded, and leaves it empty.
-        document.addEventListener('load', ({ target }) => isSheet(target) && !target.sheet?.cssRules.length && fail(), true);
+        // The page's own two tags. A browser extension may add others that fail.
+        const isApp = (el) => el === document.querySelector('script[type=module][src^="/"]');
+        const isSheet = (el) => el === document.querySelector('link[rel=stylesheet][href^="/"]');
+        addEventListener('error', ({ target }) => (isApp(target) || isSheet(target)) && fail(), true);
+        // The app waits for this (main.tsx): Firefox may run it before it reports a stylesheet
+        // that did not come. Chrome calls one of the wrong type loaded, and leaves it empty.
+        window.styled = new Promise((done) => {
+          document.addEventListener('load', ({ target }) => isSheet(target) && (target.sheet?.cssRules.length ? done() : fail()), true);
+          // Vite's dev server has no stylesheet to wait for.
+          addEventListener('DOMContentLoaded', () => document.querySelector('link[rel=stylesheet][href^="/"]') || done());
+        });
       })();
     </script>
   </head>

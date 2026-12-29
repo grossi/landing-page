@@ -3,8 +3,15 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import './index.css';
 
-// Without its stylesheet the page starts again, or says so (index.html).
-if (!('failed' in document.documentElement.dataset)) {
+declare global {
+  interface Window {
+    /** Settles when the stylesheet is there. Without it the page restarts, or says so (index.html). */
+    styled: Promise<void>;
+  }
+}
+
+void window.styled.then(() => {
+  // Everything came: the next failure may restart the page again.
   try {
     sessionStorage.removeItem('restarted');
   } catch {
@@ -17,4 +24,4 @@ if (!('failed' in document.documentElement.dataset)) {
       <App />
     </StrictMode>
   );
-}
+});
