@@ -1,11 +1,53 @@
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 
 const src = fileURLToPath(new URL('./src', import.meta.url));
 
+/** The first view waits for two fonts and one painting: ask for them with the page itself. */
+function preloadFirstView(): Plugin {
+  const wanted = [
+    [
+      /newsreader-latin-standard-normal\.woff2$/,
+      { as: 'font', type: 'font/woff2', crossorigin: '' },
+    ],
+    [
+      /dm-sans-latin-standard-normal\.woff2$/,
+      { as: 'font', type: 'font/woff2', crossorigin: '' },
+    ],
+  ] as const;
+  return {
+    name: 'preload-first-view',
+    transformIndexHtml: {
+      order: 'post',
+      handler(_, { bundle }) {
+        const files = Object.values(bundle ?? {}).filter(
+          (file) => file.type === 'asset'
+        );
+        return wanted.flatMap(([name, attrs]) => {
+          const file = files.find(({ originalFileNames }) =>
+            originalFileNames.some((from) => name.test(from))
+          );
+          return file
+            ? [
+                {
+                  tag: 'link',
+                  attrs: {
+                    rel: 'preload',
+                    href: '/' + file.fileName,
+                    ...attrs,
+                  },
+                },
+              ]
+            : [];
+        });
+      },
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), preloadFirstView()],
   // Markdown files are imported as asset URLs and fetched at runtime.
   assetsInclude: ['**/*.md'],
   resolve: {
@@ -18,6 +60,8 @@ export default defineConfig({
     ],
   },
   build: {
+    // A font inside the stylesheet would be fetched by everybody.
+    assetsInlineLimit: (path) => (path.endsWith('.woff2') ? false : undefined),
     rollupOptions: {
       output: {
         // Vendor chunks load in parallel (modulepreload) and keep stable

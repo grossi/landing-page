@@ -1,0 +1,76 @@
+.world {
+  position: fixed;
+  inset: 0;
+  height: 100lvh;
+  overflow: hidden;
+  background: var(--deep);
+  isolation: isolate;
+  user-select: none;
+}
+@supports not (height: 100lvh) { .world { height: 100vh; } }
+.plane { position: absolute; inset: 0; will-change: transform; }
+.plane img, .plane canvas, .world .live { display: block; position: absolute; pointer-events: none; }
+.plane canvas, .world .live { inset: 0; width: 100%; height: 100%; }
+.painting {
+  max-width: none;
+  width: 102%;
+  height: 102%;
+  inset: -1%;
+  object-fit: fill;
+}
+/* Without WebGL, copies of the painting make the water further out. Each is
+   mirrored, so that it meets its neighbours without a seam. */
+.far { position: absolute; inset: 0; }
+.far div {
+  position: absolute;
+  width: 100.2%;
+  height: 100.2%;
+  left: calc(var(--column) * 100% - .1%);
+  top: calc(var(--row) * -100% - .1%);
+  background: url('./art/water.webp') 0 0 / 100% 100%;
+}
+.far::after {
+  content: '';
+  position: absolute;
+  inset: -300% -100% 0;
+  background: linear-gradient(0deg, #03262e00 26%, #03262ecc 72%, var(--deep) 96%);
+}
+@media (orientation: portrait) { .far div { background-image: url('./art/water-portrait.webp'); } }
+/* Whole pads, cut by the screen where the painting cut them. */
+.plane .lotus {
+  --one: calc(min(24.5vw, 39svh) / 350);
+  width: calc(454 * var(--one));
+  top: calc(-2px - 66 * var(--one));
+  right: calc(-2px - 104 * var(--one));
+}
+.plane .lilies {
+  --one: calc(min(29.2vw, 46.5svh) / 418);
+  width: calc(484 * var(--one));
+  bottom: calc(-3px - 120 * var(--one));
+  left: calc(-3px - 66 * var(--one));
+}
+@media (orientation: portrait) {
+  .plane .lotus { --one: calc(45vw / 350); right: calc(-2vw - 104 * var(--one)); }
+  .plane .lilies { --one: calc(44vw / 418); left: calc(-5vw - 66 * var(--one)); bottom: calc(-9vw - 120 * var(--one)); }
+}
+/* The live water draws all of this itself. */
+.world[data-surface='live'] .plane { display: none; }
+.world[data-surface='live'] .depth { display: none; }
+.depth {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, #03262e57 8%, #03262ee0 46%, #03262eee), linear-gradient(#03262ef2, #03262ef2) 0 100% / 100% calc(var(--scroll, 0) * 100%) no-repeat;
+}
+.depth[data-full='true'], .world[data-surface='none'] .depth { background: var(--deep); }
+@media (max-width: 950px) {
+  .depth { background: linear-gradient(#03262e40, #03262e80 24%, #03262eef 44%); }
+}
+.veil {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  background: var(--deep);
+  visibility: hidden;
+}
+.veil img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }

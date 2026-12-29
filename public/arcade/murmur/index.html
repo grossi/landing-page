@@ -11,8 +11,10 @@
   <script type="importmap">
     { "imports": { "three": "/arcade/vendor/three.module.min.js" } }
   </script>
+  <script type="module" src="/arcade/shared/passage.js"></script>
 </head>
 <body class="ready">
+  <picture class="opening" data-game="murmur" aria-hidden="true"><source media="(max-aspect-ratio: 1/1)" srcset="/arcade/shared/openings/murmur-tall.webp"><img src="/arcade/shared/openings/murmur-wide.webp" alt="" decoding="sync" fetchpriority="high"></picture>
   <canvas id="flight" aria-label="Fly close to other birds to grow your flock"></canvas>
   <main>
     <a class="game-return" href="/projects#murmur">← Projects</a>

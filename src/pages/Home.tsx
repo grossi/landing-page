@@ -1,103 +1,114 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import Header from 'components/layout/Header';
-import Pond from 'components/pond/Pond';
 import Cinema from 'components/projects/Cinema';
-import { projects } from 'data/projects';
+import {
+  camera,
+  follow,
+  onWater,
+  pose,
+  smooth,
+  aim,
+  clamp,
+  redraw,
+} from 'components/world/camera';
 import './home.css';
 
-function smooth(a: number, b: number, t: number) {
-  const x = Math.max(0, Math.min(1, (t - a) / (b - a)));
-  return x * x * (3 - 2 * x);
-}
+type Position = 'pond' | 'rising' | 'landing' | 'projects';
 
-// Two native snap positions share one sticky view. Touch keeps its native
-// momentum and only commits a URL at the end of a swipe.
-export default function Home() {
-  const location = useLocation();
-  const projectsOpen = location.pathname !== '/';
+// The pond and the projects are two ends of one camera move. `camera.lift`
+// says how far along it is; the address says which end it is going to.
+export default function Home({ current }: { current: boolean }) {
+  const { pathname } = useLocation();
+  const projectsOpen = pathname !== '/';
   const navigate = useNavigate();
-  const scroller = useRef<HTMLDivElement>(null);
-  const first = useRef(true);
-  const moving = useRef(false);
-  const gesture = useRef({ at: -Infinity, distance: 0, consumed: false });
-  const [position, setPosition] = useState<'pond' | 'rising' | 'landing' | 'projects'>(
+  const signature = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState<Position>(
     projectsOpen ? 'projects' : 'pond'
   );
-  const [primed, setPrimed] = useState(projectsOpen);
+  const open = useRef(projectsOpen);
+  open.current = projectsOpen;
+  // The router hands out a new function for every address. One gesture spans two.
+  const travel = useRef(navigate);
+  travel.current = navigate;
 
-  useLayoutEffect(() => {
-    const el = scroller.current!;
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
-    let target = projectsOpen ? 1 : 0;
-    let correction = 0;
-    function paint(t: number) {
-      const p = reduced.matches ? Math.round(t) : t;
-      const { style } = el;
-      style.setProperty('--lift', String(p));
-      style.setProperty('--reflection', String(smooth(0.01, 0.21, p) * (1 - smooth(0.72, 0.96, p))));
-      style.setProperty('--name-opacity', String(1 - smooth(0.01, 0.26, p)));
-      style.setProperty('--nav-opacity', String(smooth(0, 0.34, Math.abs(p - 0.5) - 0.16)));
-      style.setProperty('--content-opacity', String(smooth(0.5, 0.95, p)));
-      setPosition(p <= 0 ? 'pond' : p >= 1 ? 'projects' : p < 0.5 ? 'rising' : 'landing');
-    }
-    function scroll() {
-      const { scrollTop, clientHeight } = el;
-      if (!clientHeight) return;
-      // The browser rounds clientHeight but keeps subpixels in scrollTop.
-      // A snapped screen must be interactive at fractional display scales too.
-      const p = scrollTop <= 1 ? 0 : scrollTop >= clientHeight - 1 ? 1 : scrollTop / clientHeight;
-      paint(p);
-      if (p !== 0 && p !== 1) return;
-      if (moving.current && p !== target) return;
-      moving.current = false;
-      if (p !== target) {
-        target = p;
-        navigate(p ? '/projects' : '/');
-      }
-    }
-    function settle() {
-      moving.current = false;
-      scroll();
-    }
-    function jump() {
-      moving.current = false;
-      el.scrollTop = el.clientHeight * target;
-      paint(target);
-    }
-    if (first.current || reduced.matches || !el.clientHeight) {
-      jump();
-      first.current = false;
-    } else if (Math.abs(el.scrollTop - el.clientHeight * target) > 1) {
-      moving.current = true;
-      el.scrollTo({ top: el.clientHeight * target, behavior: 'smooth' });
-    } else if (moving.current) {
-      // Back then Forward before the first scroll event. Cancel the queued
-      // animation and re-align after any frame already on the compositor.
-      jump();
-      correction = requestAnimationFrame(jump);
-    } else {
-      paint(target);
-    }
+  useLayoutEffect(
+    () =>
+      follow(() => {
+        const lift = camera.lift.value;
+        const { clientWidth, clientHeight } = document.documentElement;
+        document.documentElement.style.setProperty(
+          '--foot',
+          String(1 - smooth(0.004, 0.036, lift))
+        );
+        const el = signature.current;
+        if (el) {
+          // Between the projects and a reading page the camera only passes by.
+          const seen =
+            (1 - smooth(0.12, 0.46, lift)) *
+            (1 - smooth(0.02, 0.34, camera.dive.value));
+          el.style.opacity = String(seen);
+          el.style.visibility = seen ? 'visible' : 'hidden';
+          // The name floats on the water and turns away with it.
+          el.style.transform = seen
+            ? onWater(pose(clientWidth, clientHeight))
+            : 'none';
+        }
+        setPosition(
+          lift <= 0.002
+            ? 'pond'
+            : lift >= 0.998
+              ? 'projects'
+              : lift < 0.5
+                ? 'rising'
+                : 'landing'
+        );
+      }),
+    []
+  );
+  useLayoutEffect(redraw, []);
+
+  useEffect(() => {
+    // While this page leaves, input belongs to the one that arrives.
+    if (!current) return;
+    const go = (toProjects: boolean) => {
+      if (toProjects !== open.current)
+        travel.current(toProjects ? '/projects' : '/');
+    };
+    const busy = () => !!document.querySelector('dialog[open]');
+    const page = () => root.current?.querySelector('.cinema');
+
     function key(event: KeyboardEvent) {
       if (
         event.defaultPrevented ||
         event.altKey ||
         event.ctrlKey ||
         event.metaKey ||
-        document.querySelector('dialog[open]')
+        busy()
       )
         return;
-      if (event.target instanceof Element && event.target.closest('a, button, video, input')) return;
-      if (!projectsOpen && ['ArrowDown', 'PageDown', 'End', ' '].includes(event.key)) {
+      if (
+        event.target instanceof Element &&
+        event.target.closest('a, button, video, input')
+      )
+        return;
+      if (
+        !open.current &&
+        ['ArrowDown', 'PageDown', 'End', ' '].includes(event.key)
+      ) {
         event.preventDefault();
-        navigate('/projects');
-      } else if (projectsOpen && ['ArrowUp', 'PageUp', 'Home'].includes(event.key)) {
-        if (el.querySelector('.cinema')?.scrollTop) return;
+        go(true);
+      } else if (
+        open.current &&
+        ['ArrowUp', 'PageUp', 'Home'].includes(event.key)
+      ) {
+        if (page()?.scrollTop) return;
         event.preventDefault();
-        navigate('/');
+        go(false);
       }
     }
+
+    const gesture = { at: -Infinity, distance: 0, consumed: false };
     function wheel(event: WheelEvent) {
       if (
         event.defaultPrevented ||
@@ -105,90 +116,178 @@ export default function Home() {
         event.metaKey ||
         event.shiftKey ||
         Math.abs(event.deltaX) >= Math.abs(event.deltaY) ||
-        document.querySelector('dialog[open]')
+        busy()
       )
         return;
-
       // A mouse notch is often much shorter than half a screen. Accumulate
       // small trackpad deltas, then turn just once until the gesture ends.
-      const g = gesture.current;
-      if (event.timeStamp - g.at > 160) {
-        g.distance = 0;
-        g.consumed = false;
+      const pause = event.timeStamp - gesture.at;
+      if (pause > 160) {
+        gesture.distance = 0;
+        gesture.consumed = false;
       }
-      g.at = event.timeStamp;
+      gesture.at = event.timeStamp;
       const down = event.deltaY > 0;
-      const page = el.querySelector('.cinema');
+      const el = page();
       if (
-        !moving.current &&
-        projectsOpen &&
-        page &&
-        (down ? page.scrollTop + page.clientHeight < page.scrollHeight : page.scrollTop > 0)
+        open.current &&
+        el &&
+        (down
+          ? el.scrollTop + el.clientHeight < el.scrollHeight - 1
+          : el.scrollTop > 0)
       ) {
-        g.consumed = true;
+        gesture.consumed = true;
         return;
       }
       event.preventDefault();
-      if (moving.current || g.consumed || down === projectsOpen) return;
-      g.distance += event.deltaY * (event.deltaMode === 0 ? 1 : 40);
-      if (Math.abs(g.distance) < 18) return;
-      g.consumed = true;
-      navigate(down ? '/projects' : '/');
+      // A full notch the other way is a change of mind, not the rebound of a trackpad.
+      const size = Math.abs(event.deltaY) * (event.deltaMode === 0 ? 1 : 40);
+      if (
+        size >= 60 &&
+        Math.sign(gesture.distance) === -Math.sign(event.deltaY)
+      ) {
+        gesture.distance = 0;
+        gesture.consumed = false;
+      }
+      if (gesture.consumed) {
+        gesture.distance = event.deltaY;
+        return;
+      }
+      gesture.distance += event.deltaY * (event.deltaMode === 0 ? 1 : 40);
+      if (Math.abs(gesture.distance) < 18 || down === open.current) return;
+      gesture.consumed = true;
+      go(down);
     }
-    el.addEventListener('wheel', wheel, { passive: false });
-    el.addEventListener('scroll', scroll, { passive: true });
-    el.addEventListener('scrollend', settle);
-    window.addEventListener('resize', jump);
+
+    // A finger moves the camera itself. Letting go sends it on or back.
+    let drag: {
+      id: number;
+      y: number;
+      x: number;
+      from: number;
+      on: boolean;
+      last: number;
+      at: number;
+      speed: number;
+    } | null = null;
+    function down(event: TouchEvent) {
+      // A second finger lets go of the camera.
+      end();
+      if (event.touches.length !== 1 || busy()) return;
+      const [touch] = event.touches;
+      if (
+        event.target instanceof Element &&
+        event.target.closest('.film-strip')
+      )
+        return;
+      drag = {
+        id: touch.identifier,
+        x: touch.clientX,
+        y: touch.clientY,
+        from: camera.lift.value,
+        on: false,
+        last: touch.clientY,
+        at: event.timeStamp,
+        speed: 0,
+      };
+    }
+    function move(event: TouchEvent) {
+      if (!drag) return;
+      const [touch] = event.touches;
+      if (event.touches.length !== 1 || touch.identifier !== drag.id)
+        return end();
+      const dy = drag.y - touch.clientY;
+      if (!drag.on) {
+        const dx = Math.abs(drag.x - touch.clientX);
+        if (Math.abs(dy) < 7 && dx < 7) return;
+        const el = page();
+        const scrolls =
+          open.current &&
+          el &&
+          (dy > 0
+            ? el.scrollTop + el.clientHeight < el.scrollHeight - 1
+            : el.scrollTop > 0);
+        if (dx > Math.abs(dy) || scrolls) {
+          drag = null;
+          return;
+        }
+        drag.on = true;
+        drag.y = touch.clientY;
+        drag.from = camera.lift.value;
+        camera.lift.held = true;
+        aim('lean', 0);
+        return;
+      }
+      if (event.cancelable) event.preventDefault();
+      const span = window.innerHeight * 0.62;
+      const seconds = Math.max(0.001, (event.timeStamp - drag.at) / 1000);
+      drag.speed =
+        drag.speed * 0.6 + ((drag.last - touch.clientY) / span / seconds) * 0.4;
+      drag.last = touch.clientY;
+      drag.at = event.timeStamp;
+      camera.lift.value = clamp(drag.from + (drag.y - touch.clientY) / span);
+      redraw();
+    }
+    function end() {
+      if (!drag) return;
+      const { on, speed, from } = drag;
+      drag = null;
+      if (!on) return;
+      const { lift } = camera;
+      lift.held = false;
+      lift.velocity = clamp(speed, -5, 5);
+      const moved = lift.value - from;
+      const up =
+        Math.abs(speed) > 0.35
+          ? speed > 0
+          : Math.abs(moved) > 0.16
+            ? moved > 0
+            : open.current;
+      aim('lift', up ? 1 : 0);
+      go(up);
+    }
     window.addEventListener('keydown', key);
-    reduced.addEventListener('change', jump);
+    window.addEventListener('wheel', wheel, { passive: false });
+    window.addEventListener('touchstart', down, { passive: true });
+    window.addEventListener('touchmove', move, { passive: false });
+    window.addEventListener('touchend', end);
+    window.addEventListener('touchcancel', end);
     return () => {
-      if (correction) cancelAnimationFrame(correction);
-      el.removeEventListener('wheel', wheel);
-      el.removeEventListener('scroll', scroll);
-      el.removeEventListener('scrollend', settle);
-      window.removeEventListener('resize', jump);
+      camera.lift.held = false;
       window.removeEventListener('keydown', key);
-      reduced.removeEventListener('change', jump);
+      window.removeEventListener('wheel', wheel);
+      window.removeEventListener('touchstart', down);
+      window.removeEventListener('touchmove', move);
+      window.removeEventListener('touchend', end);
+      window.removeEventListener('touchcancel', end);
     };
-  }, [projectsOpen, navigate]);
+  }, [current]);
 
-  useEffect(() => {
-    if (primed) return;
-    // Let the painting and type load first. Only warm up the bridge, never
-    // the film strip, other scenes or gameplay until the visitor moves.
-    const timer = window.setTimeout(() => setPrimed(true), 1300);
-    return () => window.clearTimeout(timer);
-  }, [primed]);
-
-  const atHome = position === 'pond';
-  const atProjects = position === 'projects';
-  const onPond = atHome || position === 'rising';
+  const title = projectsOpen
+    ? 'Projects · Gabriel Rossi'
+    : 'Gabriel Rossi · Software Engineer & Game Developer';
   return (
-    <div ref={scroller} className={`journey${onPond ? ' on-pond' : ''}`} data-position={position}>
-      <link rel="canonical" href={projectsOpen ? 'https://grossi.tech/projects' : 'https://grossi.tech/'} />
-      <title>
-        {projectsOpen ? 'Projects · Gabriel Rossi' : 'Gabriel Rossi · Software Engineer & Game Developer'}
-      </title>
-      {primed && atHome && <link rel="preload" as="image" fetchPriority="low" href={projects[0].image.src} />}
-      <div className="chapter" aria-hidden="true" />
-      <div className="stage">
-        <Header />
-        <main>
-          {(!atHome || projectsOpen) && <Cinema active={atProjects && projectsOpen} />}
-          {(!atProjects || !projectsOpen) && (
-            <>
-              <Pond active={!atProjects} />
-              <div className="signature" aria-hidden={projectsOpen}>
-                <h1>Gabriel Rossi</h1>
-                <p>
-                  Software Engineer <span>&amp;</span> Game Developer
-                </p>
-              </div>
-            </>
-          )}
-        </main>
-      </div>
-      <div className="chapter" aria-hidden="true" />
+    <div className="journey" ref={root} data-position={position}>
+      <link
+        rel="canonical"
+        href={
+          projectsOpen ? 'https://grossi.tech/projects' : 'https://grossi.tech/'
+        }
+      />
+      <title>{title}</title>
+      <main>
+        {(position !== 'pond' || projectsOpen) && (
+          <Cinema active={projectsOpen && current} />
+        )}
+        {(position !== 'projects' || !projectsOpen) && (
+          <div className="signature" ref={signature} aria-hidden={projectsOpen}>
+            <h1>Gabriel Rossi</h1>
+            <p>
+              Software Engineer <span>&amp;</span> Game Developer
+            </p>
+          </div>
+        )}
+      </main>
     </div>
   );
 }

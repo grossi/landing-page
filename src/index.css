@@ -41,8 +41,31 @@ button:focus-visible, a:focus-visible {
 }
 button svg, a svg { flex: none; }
 ::selection { background: #fcd29b; color: #06383c; }
+.load-error { position: relative; padding: 30svh 2rem 2rem; text-align: center; }
+
+/* A page and the one before it overlap while the camera moves between them.
+   Text ahead of the camera comes closer; text it has passed is gone at once. */
+.place { position: relative; z-index: 1; }
+.place[data-state='in'] { animation: arrive .52s .1s cubic-bezier(.2, .75, .25, 1) backwards; }
+.place[data-place='home'] { animation: none; transition: opacity .3s; }
+.place[data-state='out'] {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity .2s, transform .26s ease-in;
+}
+@starting-style { .place[data-place='home'][data-state='in'] { opacity: 0; } }
+.place[data-place='experience'][data-state='out'], .place[data-place='blog'][data-state='out'] { transform: scale(.97); }
+.place[data-place='ephemeris'] { position: fixed; inset: 0; z-index: 6; animation: none; }
+.eph-page { transition: opacity .7s ease-out; }
+.eph-page[data-drawn='false'] { opacity: 0; }
+/* Out of the menu, which hides the old page while it goes. */
+[data-leaving] .place[data-state='out'], [data-leaving] .place[data-place='home'] .cinema { opacity: 0; transition: none; }
+[data-leaving] .place[data-state='in'] { animation-delay: .24s; }
+@keyframes arrive { from { opacity: 0; transform: translateY(26px) scale(.985); } }
 @media (prefers-reduced-motion: reduce) {
-  .site-header *, .journey *, .journal *, .lost * {
+  .site-header *, .journey *, .journal *, .lost *, .world *, .place, .eph-page, dialog::backdrop {
     transition: none !important;
     scroll-behavior: auto !important;
     animation: none !important;
