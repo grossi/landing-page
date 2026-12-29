@@ -29,6 +29,18 @@ Posts start with a front-matter header (`---` / `date: YYYY-MM-DD` / `---`),
 parsed by `components/post/frontMatter.ts` and displayed as a "Published on …"
 byline. Give new posts their date.
 
+## Words on the site
+
+The owner wants little text on this site. Say less than feels complete.
+
+- A project in a list is a name, one link, and an image if there is one. One
+  line of about 12 words is optional; Hoshi Labs and Hopping Home Maker have
+  none on purpose.
+- A project without a public link does not go on the site. Say in your reply
+  that you left it out.
+- Under the name on the home page: the job title, and social links if there are
+  any. No bio line, employer, location or badges.
+
 ## Code Review Rules
 
 - Verify compatibility claims against the locked dependency versions and actual
