@@ -83,7 +83,9 @@ async function contrasts(page, selectors) {
 for (const [width, height] of [
   [1440, 900],
   [1024, 768],
+  [360, 640],
   [390, 844],
+  [430, 932],
 ]) {
   test(`all text reads over all nine pictures at ${width}×${height}`, async (t) => {
     const page = await visit(t, '/projects', width, height);
@@ -100,6 +102,7 @@ for (const [width, height] of [
         '.nav-top a',
         '.film-label h2',
         '.film-label span',
+        '.watch',
       ];
       const name = await page.locator(title).innerText();
       // WCAG AA: 3 for large type, 4.5 for the rest.

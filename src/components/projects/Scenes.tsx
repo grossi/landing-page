@@ -3,7 +3,7 @@ import { projects, type Layer, type Project } from 'data/projects';
 import {
   camera,
   follow,
-  isPhone,
+  onPhone,
   PHONE,
   pose,
   redraw,
@@ -204,7 +204,7 @@ export default function Scenes({
     let calm = 0;
     return follow((_, now) => {
       const { width, height } = view();
-      const phone = isPhone(width, height);
+      const phone = onPhone();
       const lift = camera.lift.value;
       if (camera.lift.target > 0) setNear(true);
       // Fetch the neighbours when the camera has arrived, not on the way.

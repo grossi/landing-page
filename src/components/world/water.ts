@@ -1,4 +1,4 @@
-import { camera, clamp, isPhone, pose, smooth, type Pose } from './camera';
+import { camera, clamp, onPhone, pose, smooth, type Pose } from './camera';
 import { createKoi, GIRTH, SEGMENTS, swim, BODY } from './koi';
 import * as shaders from './shaders';
 
@@ -327,10 +327,7 @@ export function createWater(
       }
       view(water, at);
       gl.uniform1f(water.u('uHorizon'), at.horizon);
-      gl.uniform1f(
-        water.u('uUnder'),
-        width < 951 && !isPhone(width, height) ? 1 : 0
-      );
+      gl.uniform1f(water.u('uUnder'), width < 951 && !onPhone() ? 1 : 0);
       gl.uniform1f(water.u('uShow'), self.shore.near ? 1 : 0);
       gl.uniform1f(water.u('uWipe'), self.shore.next ? self.shore.wipe : -1);
       gl.uniform4fv(water.u('uRings'), rings);

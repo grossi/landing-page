@@ -145,6 +145,9 @@ describe('the published reel', () => {
       expect(scene.alt.length, slug).toBeGreaterThan(20);
       expect(scene.alt, slug).not.toMatch(/screenshot of|image of/i);
       asset(scene.thumb, 45_000);
+      // The upright one stands in for the whole screen of a phone.
+      const upright = webpSize(asset(scene.poster, 60_000));
+      expect(upright.height / upright.width, slug).toBeGreaterThan(1.7);
       let weight = 0;
       for (const layer of scene.layers) {
         // A layer either fills the scene or has a spot at both screen shapes.
@@ -152,6 +155,13 @@ describe('the published reel', () => {
         if (!layer.cover) expect(layer.wide && layer.tall, slug).toBeTruthy();
         const bytes = asset(layer.src, 260_000);
         weight += bytes.length;
+        const other = layer.phone?.art;
+        if (other) {
+          expect(webpSize(asset(other.src, 260_000)), other.src).toEqual({
+            width: other.width,
+            height: other.height,
+          });
+        }
         if (layer.src.endsWith('.svg')) continue;
         expect(webpSize(bytes), layer.src).toEqual({
           width: layer.width,

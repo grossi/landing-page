@@ -12,7 +12,7 @@ import {
   camera,
   clamp,
   follow,
-  isPhone,
+  onPhone,
   pose,
   view,
   redraw,
@@ -156,8 +156,8 @@ export default function Cinema({ active }: { active: boolean }) {
       el.style.setProperty('--seen', String(seen));
       // On a phone the name stands in the sky of the picture. It comes down with it,
       // once the picture is low enough to leave that sky free.
-      const { width: across, height: tall } = view();
-      if (isPhone(across, tall)) {
+      if (onPhone()) {
+        const { width: across, height: tall } = view();
         el.style.setProperty('--sky', `${pose(across, tall).drop * 0.3}px`);
         el.style.setProperty('--named', String(smooth(0.945, 0.99, lift)));
       }

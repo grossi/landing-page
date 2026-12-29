@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest';
-import { camera, pose } from './camera';
+import { camera, extent, isPhone, pose, shoreline } from './camera';
 import { foot } from './foot';
 import { BODY, createKoi, GIRTH, SEGMENTS, swim } from './koi';
 
@@ -135,5 +135,43 @@ describe('the koi', () => {
       for (const box of boxes)
         expect((box.bottom + 422) / 844).toBeLessThan(0.25);
     });
+  });
+});
+
+describe('a phone', () => {
+  afterEach(() => {
+    extent.hidden = extent.safe = 0;
+  });
+
+  it('is upright and narrow; a tablet, a wide window or a phone on its side is not', () => {
+    for (const [width, height] of [
+      [320, 568],
+      [390, 664],
+      [390, 844],
+      [430, 932],
+    ])
+      expect(isPhone(width, height)).toBe(true);
+    for (const [width, height] of [
+      [768, 1024],
+      [610, 900],
+      [844, 390],
+      [390, 400],
+      [1440, 900],
+    ])
+      expect(isPhone(width, height)).toBe(false);
+  });
+
+  it('leaves the same room for the thumb at the foot of any height', () => {
+    expect(844 - shoreline(390, 844)).toBe(932 - shoreline(430, 932));
+    expect(shoreline(390, 844, 34)).toBe(shoreline(390, 844) - 34);
+  });
+
+  it('keeps the koi off what the bars of the browser cover', () => {
+    extent.hidden = 90;
+    let lowest = -Infinity;
+    watch(390, 844, 120, (boxes) => {
+      lowest = Math.max(lowest, ...boxes.map((box) => box.bottom + 422));
+    });
+    expect(lowest).toBeLessThanOrEqual(foot(390, 754) + 1);
   });
 });

@@ -113,6 +113,11 @@ export function view() {
   const { clientWidth, clientHeight } = document.documentElement;
   return { width: clientWidth, height: clientHeight };
 }
+/** Judged, as in CSS, by what the browser's bars leave free. */
+export const onPhone = () => {
+  const { width, height } = view();
+  return isPhone(width, height - extent.hidden);
+};
 export const shoreOf = (width: number, height: number) =>
   shoreline(width, height - extent.hidden, extent.safe);
 
