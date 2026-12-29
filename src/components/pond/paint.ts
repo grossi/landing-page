@@ -11,7 +11,8 @@ function swim(
   index: number,
   width: number,
   height: number,
-  seconds: number
+  seconds: number,
+  coarse: boolean
 ) {
   if (!skin.naturalWidth) return;
   const top = index === 0;
@@ -47,25 +48,31 @@ function swim(
   ctx.fillRect(-1, -1, 2, 2);
   ctx.restore();
 
+  // Keep sections about four screen pixels wide even on a small phone.
+  const step = (size < 0.65 ? 8 : 4) * (coarse ? 2 : 1);
   // The shoulder is the anchor. Walk back to the nose first so the tail
   // can kick freely while the head stays almost still.
-  const step = 4;
   let px = 0;
   let py = 0;
-  for (let u = 2; u < 202; u += step) {
-    const a = angle(u);
-    px -= cos(a) * step;
-    py -= sin(a) * step;
+  for (let u = 0; u < 200; u += step) {
+    const length = Math.min(200 - u, step);
+    const a = angle(u + length / 2);
+    px -= cos(a) * length;
+    py -= sin(a) * length;
   }
-  const base = ctx.getTransform();
+  // The base frame is a uniform scale (including device density) and
+  // translation. Set the whole section's transform in one canvas call.
+  const { a: s, e: ox, f: oy } = ctx.getTransform();
+  let edge = angle(0);
   for (let u = 0; u < 568; u += step) {
-    const a = angle(u + step / 2);
+    const next = angle(u + step);
+    const a = (edge + next) / 2;
     const dx = cos(a);
     const dy = sin(a);
-    ctx.setTransform(base);
-    ctx.transform(dx, dy, -dy, dx, px, py);
+    ctx.setTransform(s * dx, s * dy, -s * dy, s * dx, ox + s * px, oy + s * py);
     // Overlap on the outside of each bend keeps neighbouring scales joined.
-    const bleed = 0.55 + 48 * Math.abs(angle(u + step) - angle(u));
+    const bleed = 0.55 + 48 * Math.abs(next - edge);
+    edge = next;
     ctx.drawImage(skin, u - bleed, 0, step + 2 * bleed, 240, -bleed, -120, step + 2 * bleed, 240);
     px += dx * step;
     py += dy * step;
@@ -174,15 +181,25 @@ export function paintPond(canvas: HTMLCanvasElement, skins: HTMLImageElement[], 
   let previous = 0;
   let frame = 0;
   let visible = true;
+  let slowFrames = 0;
+  let coarse = false;
   function draw() {
     const ctx = context!;
     ctx.clearRect(0, 0, width, height);
-    skins.forEach((skin, i) => swim(ctx, skin, i, width, height, time));
+    skins.forEach((skin, i) => swim(ctx, skin, i, width, height, time, coarse));
     surface(ctx, width, height, time, ripples);
   }
   function tick(now: number) {
-    if (now - previous > 1000 / 42) {
-      time += Math.min(0.08, (now - previous) / 1000);
+    const elapsed = now - previous;
+    if (elapsed > 1000 / 42) {
+      // Only ease the workload after sustained misses. Keep the water,
+      // lotus and type sharp regardless of the animation resolution.
+      slowFrames = elapsed > 45 ? slowFrames + 1 : 0;
+      if (!coarse && slowFrames >= 9) {
+        coarse = true;
+        setResolution();
+      }
+      time += Math.min(0.08, elapsed / 1000);
       previous = now;
       draw();
     }
@@ -193,19 +210,21 @@ export function paintPond(canvas: HTMLCanvasElement, skins: HTMLImageElement[], 
     frame = 0;
     if (document.hidden || !visible || !width || !height) return;
     draw();
+    slowFrames = 0;
     previous = performance.now();
     if (!still && !reduced.matches) frame = requestAnimationFrame(tick);
+  }
+  function setResolution() {
+    const ratio = Math.min(devicePixelRatio, coarse ? 1.4 : 2, Math.sqrt(2_400_000 / (width * height)));
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+    context!.scale(ratio, ratio);
   }
   function size() {
     width = canvas.clientWidth;
     height = canvas.clientHeight;
-    if (!width || !height) return sync();
-    // Cap fill cost on high-density screens. The painted water is a
-    // separate compositor layer, so only transparent details redraw.
-    const ratio = Math.min(devicePixelRatio, 2, Math.sqrt(2_400_000 / (width * height)));
-    canvas.width = Math.round(width * ratio);
-    canvas.height = Math.round(height * ratio);
-    context!.scale(ratio, ratio);
+    coarse = false;
+    if (width && height) setResolution();
     sync();
   }
   function disturb(e: PointerEvent) {
@@ -225,7 +244,7 @@ export function paintPond(canvas: HTMLCanvasElement, skins: HTMLImageElement[], 
   skins.forEach((skin) => skin.addEventListener('load', sync));
   canvas.addEventListener('pointerdown', disturb);
   canvas.addEventListener('pointermove', disturb);
-  reduced.addEventListener('change', sync);
+  reduced.addEventListener('change', size);
   document.addEventListener('visibilitychange', sync);
   size();
   return () => {
@@ -235,7 +254,7 @@ export function paintPond(canvas: HTMLCanvasElement, skins: HTMLImageElement[], 
     skins.forEach((skin) => skin.removeEventListener('load', sync));
     canvas.removeEventListener('pointerdown', disturb);
     canvas.removeEventListener('pointermove', disturb);
-    reduced.removeEventListener('change', sync);
+    reduced.removeEventListener('change', size);
     document.removeEventListener('visibilitychange', sync);
   };
 }
