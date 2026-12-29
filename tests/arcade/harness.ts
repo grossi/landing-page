@@ -47,6 +47,8 @@ export function mountGame(name: string) {
   const html = readFileSync(page, 'utf8');
   const load = createRequire(page);
   const code = html.match(/<script type="module">([\s\S]*?)<\/script>/)![1]
+    .replaceAll(`'/arcade/${name}/`, "'./")
+    .replaceAll("'/arcade/shared/", "'../shared/")
     .replace("import * as THREE from 'three';", '')
     .replace("import { createShipBody } from '../shared/ship.js';", '')
     .replace(/import \{.*\} from '\.\.\/shared\/runtime.js';/, '')

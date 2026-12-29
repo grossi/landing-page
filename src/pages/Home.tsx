@@ -34,11 +34,11 @@ export default function Home() {
       const p = reduced.matches ? Math.round(t) : t;
       const { style } = el;
       style.setProperty('--lift', String(p));
-      style.setProperty('--reflection', String(smooth(.01, .21, p) * (1 - smooth(.72, .96, p))));
-      style.setProperty('--name-opacity', String(1 - smooth(.01, .26, p)));
-      style.setProperty('--nav-opacity', String(smooth(0, .34, Math.abs(p - .5) - .16)));
-      style.setProperty('--content-opacity', String(smooth(.5, .95, p)));
-      setPosition(p <= 0 ? 'pond' : p >= 1 ? 'projects' : p < .5 ? 'rising' : 'landing');
+      style.setProperty('--reflection', String(smooth(0.01, 0.21, p) * (1 - smooth(0.72, 0.96, p))));
+      style.setProperty('--name-opacity', String(1 - smooth(0.01, 0.26, p)));
+      style.setProperty('--nav-opacity', String(smooth(0, 0.34, Math.abs(p - 0.5) - 0.16)));
+      style.setProperty('--content-opacity', String(smooth(0.5, 0.95, p)));
+      setPosition(p <= 0 ? 'pond' : p >= 1 ? 'projects' : p < 0.5 ? 'rising' : 'landing');
     }
     function scroll() {
       if (!el.clientHeight) return;
@@ -71,8 +71,14 @@ export default function Home() {
       paint(target);
     }
     function key(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
-          document.querySelector('dialog[open]')) return;
+      if (
+        event.defaultPrevented ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        document.querySelector('dialog[open]')
+      )
+        return;
       if (event.target instanceof Element && event.target.closest('a, button, video, input')) return;
       if (!projectsOpen && ['ArrowDown', 'PageDown', 'End', ' '].includes(event.key)) {
         event.preventDefault();
@@ -84,8 +90,15 @@ export default function Home() {
       }
     }
     function wheel(event: WheelEvent) {
-      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey ||
-          Math.abs(event.deltaX) >= Math.abs(event.deltaY) || document.querySelector('dialog[open]')) return;
+      if (
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        Math.abs(event.deltaX) >= Math.abs(event.deltaY) ||
+        document.querySelector('dialog[open]')
+      )
+        return;
 
       // A mouse notch is often much shorter than half a screen. Accumulate
       // small trackpad deltas, then turn just once until the gesture ends.
@@ -97,8 +110,12 @@ export default function Home() {
       g.at = event.timeStamp;
       const down = event.deltaY > 0;
       const page = el.querySelector('.cinema');
-      if (!moving && projectsOpen && page &&
-          (down ? page.scrollTop + page.clientHeight < page.scrollHeight : page.scrollTop > 0)) {
+      if (
+        !moving &&
+        projectsOpen &&
+        page &&
+        (down ? page.scrollTop + page.clientHeight < page.scrollHeight : page.scrollTop > 0)
+      ) {
         g.consumed = true;
         return;
       }
@@ -139,8 +156,10 @@ export default function Home() {
   return (
     <div ref={scroller} className={`journey${onPond ? ' on-pond' : ''}`} data-position={position}>
       <link rel="canonical" href={projectsOpen ? 'https://grossi.tech/projects' : 'https://grossi.tech/'} />
-      <title>{projectsOpen ? 'Projects · Gabriel Rossi' : 'Gabriel Rossi · Software Engineer & Game Developer'}</title>
-      {primed && atHome && <link rel="preload" as="image" fetchPriority="low" href={projects[0].scene?.art} />}
+      <title>
+        {projectsOpen ? 'Projects · Gabriel Rossi' : 'Gabriel Rossi · Software Engineer & Game Developer'}
+      </title>
+      {primed && atHome && <link rel="preload" as="image" fetchPriority="low" href={projects[0].image.src} />}
       <div className="chapter" aria-hidden="true" />
       <div className="stage">
         <Header />
@@ -151,7 +170,9 @@ export default function Home() {
               <Pond active={!atProjects} />
               <div className="signature" aria-hidden={projectsOpen}>
                 <h1>Gabriel Rossi</h1>
-                <p>Software Engineer <span>&amp;</span> Game Developer</p>
+                <p>
+                  Software Engineer <span>&amp;</span> Game Developer
+                </p>
               </div>
             </>
           )}

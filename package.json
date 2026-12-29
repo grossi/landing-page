@@ -7,17 +7,13 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:browser": "node --test tests/site/browser.mjs"
   },
   "dependencies": {
-    "@chakra-ui/react": "^3.0.0",
-    "@emotion/react": "^11.14.0",
-    "@emotion/styled": "^11.14.0",
     "@fontsource-variable/dm-sans": "^5.3.1",
     "@fontsource-variable/newsreader": "^5.3.1",
-    "framer-motion": "^12.42.2",
     "markdown-to-jsx": "^7.7.0",
-    "next-themes": "^0.4.6",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "react-icons": "^5.5.0",
@@ -33,6 +29,7 @@
     "@types/three": "^0.185.1",
     "@vitejs/plugin-react": "^4.3.4",
     "happy-dom": "^20.10.6",
+    "playwright": "^1.66.1",
     "prettier": "^3.3.0",
     "typescript": "^5.8.0",
     "vite": "^6.4.2",

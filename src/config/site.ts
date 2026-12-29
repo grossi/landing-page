@@ -1,6 +1,3 @@
-/** Monospace for code samples and the flight instruments. */
-export const monoFont = 'ui-monospace, "SF Mono", Menlo, monospace';
-
 interface NavItem {
   name: string;
   path: string;
@@ -25,5 +22,3 @@ export const socialLinks = {
   twitter: 'https://twitter.com/RossisFox',
   email: 'mailto:rossi@grossi.tech',
 };
-
-export type SocialLinks = typeof socialLinks;

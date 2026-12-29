@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react';
  * Markdown files are imported as asset URLs (see assetsInclude in
  * vite.config.ts) and fetched at runtime.
  */
-export function useMarkdownAsset(url: string): string {
-  const [text, setText] = useState('');
+export function useMarkdownAsset(url: string) {
+  const [text, setText] = useState<string | null>('');
 
   useEffect(() => {
     let cancelled = false;
@@ -18,7 +18,7 @@ export function useMarkdownAsset(url: string): string {
         if (!cancelled) setText(content);
       })
       .catch(() => {
-        if (!cancelled) setText('Sorry, this post failed to load. Please try again.');
+        if (!cancelled) setText(null);
       });
     return () => {
       cancelled = true;

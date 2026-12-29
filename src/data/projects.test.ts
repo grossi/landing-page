@@ -1,9 +1,9 @@
 /// <reference types="node" />
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { arcadeGames } from 'data/demos';
-import { projectGroups, projects, type ImageFile } from 'data/projects';
+import { projects } from 'data/projects';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -26,173 +26,111 @@ function webpSize(bytes: Buffer): { width: number; height: number } {
   throw new Error(`unknown WebP chunk ${chunk}`);
 }
 
-/** The file on disk behind an imported image URL (`/src/data/images/x.webp`). */
-const fileOf = (image: ImageFile): string => {
-  const path = image.src.split('?')[0];
-  expect(path, image.src).toMatch(/^\/src\/data\/images\/(?:showcase\/)?[a-z0-9-]+\.webp$/);
-  return `${repoRoot}${path.slice(1)}`;
-};
+const lock = JSON.parse(readFileSync(repoRoot + 'gamelib.lock.json', 'utf8')).files;
 
-describe('entries', () => {
-  it('are exactly the agreed list, grouped in page order', () => {
-    expect(projectGroups.map((group) => [group.id, group.projects.map((p) => p.slug)])).toEqual([
-      ['featured', ['hopping-home']],
-      ['hoshi-labs', ['hoshi-labs', 'star-survival', 'tactia-pocket']],
-      ['prototypes', ['mossmage', 'emberwatch', 'tsukikage']],
-      ['web-and-apps', ['isuzu-portfolio', 'fold-fix']],
-      ['arcade', ['meridian', 'hypertunnel', 'ephemeris']],
+function asset(url: string, limit: number) {
+  const path = url.startsWith('/src/') ? url.slice(1).split('?')[0] : 'public' + url;
+  const bytes = readFileSync(repoRoot + path);
+  expect(bytes.length, path).toBeGreaterThan(0);
+  expect(bytes.length, path).toBeLessThanOrEqual(limit);
+  expect(lock[path]?.sha256, path).toBe(createHash('sha256').update(bytes).digest('hex'));
+  return bytes;
+}
+
+describe('the published reel', () => {
+  it('shows the four selected highlights first, then the five other picks', () => {
+    expect(projects.filter((p) => p.featured).map((p) => p.slug)).toEqual([
+      'hopping-home',
+      'frostwake',
+      'star-survival',
+      'hoshi-labs',
     ]);
-    expect(projects).toEqual(projectGroups.flatMap((group) => group.projects));
+    expect(projects.map((p) => p.slug)).toEqual([
+      'hopping-home',
+      'frostwake',
+      'star-survival',
+      'hoshi-labs',
+      'ephemeris',
+      'murmur',
+      'hypertunnel',
+      'isuzu',
+      'hopping-home-maker',
+    ]);
+    expect(projects.filter((p) => p.clip).map((p) => p.slug)).toEqual([
+      'hopping-home',
+      'frostwake',
+      'star-survival',
+    ]);
   });
 
-  it('leave out what has no public link or was cut', () => {
-    for (const slug of ['pickaxe-rs', 'gamelib', 'image-gen-mcp', 'game-prototypes', 'murmur']) {
-      expect(projects.some((project) => project.slug === slug), slug).toBe(false);
-    }
-  });
-
-  it('have unique, URL-safe slugs and group ids', () => {
-    const slugs = projects.map((project) => project.slug);
-    expect(new Set(slugs).size).toBe(slugs.length);
-    for (const slug of slugs) expect(slug).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
-    const ids = projectGroups.map((group) => group.id);
+  it('keeps incoming links unambiguous, including the old group and project names', () => {
+    const ids = projects.flatMap((p) => [p.slug, ...(p.aliases ?? [])]);
     expect(new Set(ids).size).toBe(ids.length);
-    for (const group of projectGroups) expect(group.title.trim(), group.id).not.toBe('');
+    for (const id of ids) expect(id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
   });
 
-  it('carry only a name, kind, line, link and optional image', () => {
-    for (const project of projects) {
-      expect(Object.keys(project).sort(), project.slug).toEqual(
-        project.image
-          ? ['image', 'kind', 'line', 'link', 'name', 'slug']
-          : ['kind', 'line', 'link', 'name', 'slug'],
-      );
-      expect(project.name.trim(), project.slug).not.toBe('');
-      expect(['game', 'site', 'app', 'demo'], project.slug).toContain(project.kind);
-      expect(Object.keys(project.link).sort(), project.slug).toEqual(['href', 'label']);
-      expect(['PLAY', 'VISIT', 'GET', 'SOURCE'], project.slug).toContain(project.link.label);
+  it('gives each entry a name, one short line and one link', () => {
+    for (const { slug, name, line, link } of projects) {
+      expect(name.trim(), slug).not.toBe('');
+      expect(line.trim(), slug).not.toBe('');
+      expect(line, slug).not.toMatch(/[\r\n]/);
+      expect(line.trim().split(/\s+/).length, slug).toBeLessThanOrEqual(12);
+      expect(Object.keys(link).sort(), slug).toEqual(['href', 'label']);
+      expect(link.label.trim(), slug).not.toBe('');
     }
   });
 
-  it('say one line of at most 12 words', () => {
-    for (const project of projects) {
-      const words = project.line.trim().split(/\s+/);
-      expect(project.line.trim(), project.slug).not.toBe('');
-      expect(project.line, project.slug).not.toMatch(/\n/);
-      expect(words.length, `${project.slug}: "${project.line}"`).toBeLessThanOrEqual(12);
+  it('keeps the three games local, with live URLs for web games and the public store listing', () => {
+    const links = Object.fromEntries(projects.map((p) => [p.slug, p.link.href]));
+    expect(links).toEqual({
+      'hopping-home': 'https://grossi.tech/arcade/hopping-home/',
+      frostwake: 'https://grossi.tech/arcade/skull/',
+      'star-survival': 'https://play.google.com/store/apps/details?id=net.jp.hoshilabs.starsurvival',
+      'hoshi-labs': 'https://hoshilabs.jp.net/en/',
+      ephemeris: '/ephemeris',
+      murmur: '/arcade/murmur/index.html',
+      hypertunnel: '/arcade/tunnel/index.html',
+      isuzu: 'https://isuzu.work/',
+      'hopping-home-maker': 'https://hoppinghomemaker.grossi.tech/',
+    });
+    for (const href of Object.values(links)) {
+      if (href.startsWith('/arcade/')) expect(existsSync(repoRoot + 'public' + href), href).toBe(true);
     }
   });
 
-  it('use the arcade taglines from ARCADE.md', () => {
-    expect(arcadeGames.map((game) => [game.name, game.line])).toEqual([
-      ['MERIDIAN', 'low-altitude run across a changing world'],
-      ['HYPERTUNNEL', 'tunnel reflex run with a perfect chain'],
-      ['EPHEMERIS', 'daily solar-system survey'],
-    ]);
-  });
-});
-
-describe('links', () => {
-  it('are public https URLs or in-site paths, never a tailnet or local host', () => {
+  it('publishes no private addresses, credentials or internal listings', () => {
     for (const { slug, link } of projects) {
-      if (link.href.startsWith('/')) {
-        expect(link.href, slug).not.toMatch(/^\/\//);
-        continue;
-      }
-      const url = new URL(link.href);
+      const url = new URL(link.href, 'https://grossi.tech');
       expect(url.protocol, slug).toBe('https:');
-      expect(url.hostname.endsWith('.ts.net'), slug).toBe(false);
       expect(url.hostname, slug).not.toMatch(/^(localhost|.*\.local|.*\.lan|.*\.internal|[\d.]+|\[.*\])$/);
       expect(url.port + url.username + url.password, slug).toBe('');
     }
+    const text = JSON.stringify(projects);
+    expect(text).not.toMatch(
+      /ts\.net|tailnet|tailscale|localhost|127\.0\.0\.1|\/home\/|internal t(rack|esting)/i
+    );
+    expect(text.match(/net\.jp\.[a-z0-9.]+/gi)).toEqual(['net.jp.hoshilabs.starsurvival']);
   });
 
-  it('send every in-site link to a page that exists', () => {
-    for (const { slug, link } of projects.filter((project) => project.link.href.startsWith('/'))) {
-      if (link.href === '/ephemeris') continue; // a route in App.tsx
-      expect(existsSync(`${repoRoot}public${link.href}`), `${slug}: ${link.href}`).toBe(true);
-    }
-  });
-
-  it('link only the repo checked as public and the one public store listing', () => {
-    const hosts = projects.map((project) => [project.slug, project.link.href]);
-    const repos = hosts.filter(([, href]) => href.startsWith('https://github.com/'));
-    expect(repos).toEqual([['fold-fix', 'https://github.com/grossi/fold-fix']]);
-    const stores = hosts.filter(([, href]) => href.includes('play.google.com'));
-    expect(stores).toEqual([
-      ['star-survival', 'https://play.google.com/store/apps/details?id=net.jp.hoshilabs.starsurvival'],
-    ]);
-  });
-
-  it('links Hopping Home to the live web demo from any deployment', () => {
-    expect(projects.find((p) => p.slug === 'hopping-home')?.link).toEqual({
-      label: 'PLAY',
-      href: 'https://grossi.tech/arcade/hopping-home/',
-    });
-  });
-
-  it('send prototypes straight to a game, never to the prototypes index', () => {
-    for (const project of projects) {
-      const { hostname, pathname } = new URL(project.link.href, 'https://grossi.tech');
-      if (hostname !== 'game-prototypes-omega.vercel.app') continue;
-      expect(project.kind, project.slug).toBe('demo');
-      expect(project.link.label, project.slug).toBe('PLAY');
-      expect(pathname, project.slug).toMatch(/^\/games\/\d{2}_[a-z0-9_]+\/$/);
-    }
-    const demos = projects.filter((project) => project.link.href.startsWith('https://game-prototypes-omega.vercel.app/'));
-    expect(demos.map((project) => project.slug)).toEqual(['mossmage', 'emberwatch', 'tsukikage']);
-  });
-});
-
-describe('images', () => {
-  const withImages = projects.filter((project) => project.image);
-
-  it('exist for every entry but FoldFix', () => {
-    expect(projects.filter((project) => !project.image).map((project) => project.slug)).toEqual(['fold-fix']);
-  });
-
-  it('are WebP files of their stated size and within the byte limits', () => {
-    for (const project of withImages) {
-      const image = project.image!;
-      for (const [file, size, limit] of [
-        [image.large, [1280, 800], 120_000],
-        [image.small, [640, 400], 40_000],
-      ] as const) {
-        expect([file.width, file.height], project.slug).toEqual(size);
-        const path = fileOf(file);
-        expect(existsSync(path), path).toBe(true);
-        expect(webpSize(readFileSync(path)), path).toEqual({ width: file.width, height: file.height });
-        expect(statSync(path).size, path).toBeLessThanOrEqual(limit);
+  it('loads distinct, described artwork of the advertised dimensions from the library', () => {
+    const sources = projects.map((p) => p.image.src);
+    expect(new Set(sources).size).toBe(projects.length);
+    for (const { slug, image, featured, clip } of projects) {
+      expect(image.alt.length, slug).toBeGreaterThan(20);
+      expect(image.alt, slug).not.toMatch(/screenshot of|image of/i);
+      const bytes = asset(image.src, 300_000);
+      expect(webpSize(bytes), slug).toEqual({ width: image.width, height: image.height });
+      if (featured) {
+        expect(image.cutout, slug).toBeTruthy();
+        expect(image.thumbnail, slug).toBeTruthy();
+      }
+      if (image.cutout) asset(image.cutout, 100_000);
+      if (image.thumbnail) asset(image.thumbnail, 55_000);
+      if (clip) {
+        const movie = asset(clip, 5_000_000);
+        if (clip.endsWith('.mp4')) expect(movie.toString('ascii', 4, 8)).toBe('ftyp');
+        else expect(movie.readUInt32BE(0)).toBe(0x1a45dfa3);
       }
     }
-  });
-
-  it('have alt text that names what is shown', () => {
-    for (const project of withImages) {
-      const alt = project.image!.alt;
-      expect(alt.length, project.slug).toBeGreaterThan(20);
-      expect(alt, project.slug).not.toMatch(/screenshot of|image of/i);
-    }
-  });
-
-  it('are not shared between entries', () => {
-    const files = withImages.flatMap((project) => [project.image!.large.src, project.image!.small.src]);
-    expect(new Set(files).size).toBe(files.length);
-  });
-});
-
-describe('the whole data', () => {
-  it('holds no private detail', () => {
-    const text = JSON.stringify(projectGroups);
-    for (const forbidden of [
-      /ts\.net/i,
-      /tailnet|tailscale/i,
-      /localhost|127\.0\.0\.1/i,
-      /\/home\//,
-      /internal t(rack|esting)/i,
-    ]) {
-      expect(text).not.toMatch(forbidden);
-    }
-    expect(text.match(/net\.jp\.[a-z0-9.]+/gi)).toEqual(['net.jp.hoshilabs.starsurvival']);
   });
 });

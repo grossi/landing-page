@@ -24,8 +24,6 @@ export default defineConfig({
         // hashes across app-code-only deploys.
         manualChunks: {
           react: ['react', 'react-dom', 'react-router'],
-          chakra: ['@chakra-ui/react', '@emotion/react', '@emotion/styled', 'next-themes'],
-          motion: ['framer-motion'],
           three: ['three'],
         },
       },

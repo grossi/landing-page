@@ -1,7 +1,7 @@
 import React from 'react';
 import { BrowserRouter, Route, Routes, useLocation, useNavigationType } from 'react-router';
 import Home from 'pages/Home';
-import Header from 'components/layout/Header';
+import { NotFound } from 'components/layout/PageLayout';
 
 const Experience = React.lazy(() => import('pages/Experience'));
 const Blog = React.lazy(() => import('pages/Blog'));
@@ -18,7 +18,7 @@ class ChunkErrorBoundary extends React.Component<React.PropsWithChildren, { hasE
     if (this.state.hasError) {
       return (
         <p style={{ padding: '2rem', textAlign: 'center' }}>
-          Something went wrong loading this page. <a href="">Reload</a>
+          This page failed to load. <a href="">Reload</a>
         </p>
       );
     }
@@ -33,16 +33,6 @@ function ScrollToTop() {
     if (action !== 'POP' && !location.hash) window.scrollTo(0, 0);
   }, [action, location]);
   return null;
-}
-
-function NotFound() {
-  return (
-    <div className="journal">
-      <title>Page not found · Gabriel Rossi</title>
-      <Header />
-      <main><h1>Page not found</h1></main>
-    </div>
-  );
 }
 
 export default function App() {

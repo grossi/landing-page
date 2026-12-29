@@ -30,7 +30,8 @@ async function open(path: string, reduced = false) {
   vi.spyOn(window, 'matchMedia').mockReturnValue(motion);
   const scroll: ScrollToOptions[] = [];
   vi.spyOn(HTMLElement.prototype, 'scrollTo').mockImplementation(function (
-    this: HTMLElement, options: ScrollToOptions | number,
+    this: HTMLElement,
+    options: ScrollToOptions | number
   ) {
     if (typeof options === 'number' || options.top === undefined) return;
     scroll.push(options);
@@ -45,7 +46,9 @@ async function wheel(target: Element, deltaY: number, time: number, other: Wheel
   const event = new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true, ...other });
   // This version of happy-dom's WheelEvent does not inherit mouse modifiers.
   Object.defineProperties(event, { timeStamp: { value: time }, ctrlKey: { value: other.ctrlKey } });
-  await act(async () => { target.dispatchEvent(event); });
+  await act(async () => {
+    target.dispatchEvent(event);
+  });
   return event.defaultPrevented;
 }
 
@@ -56,21 +59,24 @@ async function key(key: string) {
 }
 
 describe('the journey between the pond and projects', () => {
-  it.each([false, true])('a wheel notch turns one page in either direction, reduced motion %s', async reduced => {
-    const { view, scroll } = await open('/', reduced);
-    expect(host.querySelector('h1')?.textContent).toBe('Gabriel Rossi');
-    expect(host.querySelector('main p')?.textContent).toBe('Software Engineer & Game Developer');
-    expect(host.querySelector('.film-strip, video, main button')).toBeNull();
-    await wheel(view, 100, 1000);
-    expect(location.pathname).toBe('/projects');
-    expect(view.scrollTop).toBe(844);
-    expect(host.querySelector('h1')?.textContent).toBe('Hopping Home');
-    expect(scroll).toEqual(reduced ? [] : [{ top: 844, behavior: 'smooth' }]);
-    await wheel(view, -100, 2100);
-    expect(location.pathname).toBe('/');
-    expect(view.scrollTop).toBe(0);
-    expect(host.querySelector('.cinema')).toBeNull();
-  });
+  it.each([false, true])(
+    'a wheel notch turns one page in either direction, reduced motion %s',
+    async (reduced) => {
+      const { view, scroll } = await open('/', reduced);
+      expect(host.querySelector('h1')?.textContent).toBe('Gabriel Rossi');
+      expect(host.querySelector('main p')?.textContent).toBe('Software Engineer & Game Developer');
+      expect(host.querySelector('.film-strip, video, main button')).toBeNull();
+      await wheel(view, 100, 1000);
+      expect(location.pathname).toBe('/projects');
+      expect(view.scrollTop).toBe(844);
+      expect(host.querySelector('h1')?.textContent).toBe('Hopping Home');
+      expect(scroll).toEqual(reduced ? [] : [{ top: 844, behavior: 'smooth' }]);
+      await wheel(view, -100, 2100);
+      expect(location.pathname).toBe('/');
+      expect(view.scrollTop).toBe(0);
+      expect(host.querySelector('.cinema')).toBeNull();
+    }
+  );
 
   it('accumulates a trackpad gesture and ignores its momentum, including a rebound', async () => {
     const { view } = await open('/');
@@ -121,13 +127,14 @@ describe('the journey between the pond and projects', () => {
 });
 
 describe('Cinema', () => {
-  it.each(['/projects', '/arcade'])('opens the reel on %s with the same header', async path => {
+  it.each(['/projects', '/arcade'])('opens the reel on %s with the same header', async (path) => {
     await open(path);
     expect(host.querySelector('header > nav [aria-current="page"]')?.getAttribute('href')).toBe('/projects');
     expect(host.querySelector('header > a img')?.getAttribute('src')).toBe('/star.svg');
     expect(host.querySelector('canvas,video')).toBeNull();
-    expect([...host.querySelectorAll('.film-strip button')].map(b => b.getAttribute('aria-label')))
-      .toEqual(projects.map(p => p.name));
+    expect([...host.querySelectorAll('.film-strip button')].map((b) => b.getAttribute('aria-label'))).toEqual(
+      projects.map((p) => p.name)
+    );
     for (const project of projects) {
       const card = host.querySelector<HTMLButtonElement>('[data-project="' + project.slug + '"]')!;
       await act(async () => card.click());
@@ -141,14 +148,20 @@ describe('Cinema', () => {
       const link = article.querySelector('a')!;
       expect(link.getAttribute('href')).toBe(project.link.href);
       expect(link.target === '_blank').toBe(project.link.href.startsWith('https://'));
-      expect(Boolean(article.querySelector('.watch'))).toBe(!!project.scene?.clip);
-      expect(host.querySelector('.screen img[alt]:not([alt=""])')?.getAttribute('alt'))
-        .toBe(project.scene?.alt ?? project.image?.alt);
+      expect(Boolean(article.querySelector('.watch'))).toBe(!!project.clip);
+      expect(host.querySelector('.screen img[alt]:not([alt=""])')?.getAttribute('alt')).toBe(
+        project.image.alt
+      );
     }
   });
 
-  it.each([['#arcade', 'EPHEMERIS'], ['#%66rostwake', 'Frostwake'], ['#star-survival', 'Star Survival'],
-    ['#%not-valid', 'Hopping Home']])('opens the linked project or group %s', async (hash, title) => {
+  it.each([
+    ['#arcade', 'EPHEMERIS'],
+    ['#%66rostwake', 'Frostwake'],
+    ['#star-survival', 'Star Survival'],
+    ['#isuzu-portfolio', 'isuZu portfolio'],
+    ['#%not-valid', 'Hopping Home'],
+  ])('opens the linked project or group %s', async (hash, title) => {
     await open('/projects' + hash);
     expect(host.querySelector('h1')?.textContent).toBe(title);
   });

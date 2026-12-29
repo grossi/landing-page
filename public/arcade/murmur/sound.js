@@ -14,7 +14,7 @@ export function soundscape(host) {
 
   async function load(target, name, signal) {
     try {
-      const response = await host.fetch('./assets/gamelib/' + name + '.mp3', { signal });
+      const response = await host.fetch('/arcade/murmur/assets/gamelib/' + name + '.mp3', { signal });
       if (!response.ok) return;
       const clip = await target.decodeAudioData(await response.arrayBuffer());
       if (target === context) clips[name] = clip;

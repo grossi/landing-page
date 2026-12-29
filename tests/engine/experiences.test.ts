@@ -30,8 +30,9 @@ beforeEach(() => {
         info: { render: { calls: 0, triangles: 0, lines: 0, points: 0 }, memory: { geometries: 0, textures: 0 } },
       } as unknown as THREE.WebGLRenderer,
       quality: () => qualityForLevel(governor.level), frameCount: () => 0,
-      setPaused() {}, start(callback) { frame = callback; },
-      dispose() { frame = null; tracker.dispose(); canvas.remove(); },
+      setPaused(value) { opts.onRunningChange?.(!value); },
+      start(callback) { frame = callback; opts.onRunningChange?.(true); },
+      dispose() { opts.onRunningChange?.(false); frame = null; tracker.dispose(); canvas.remove(); },
     };
     return stage;
   });

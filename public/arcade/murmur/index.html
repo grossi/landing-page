@@ -7,9 +7,9 @@
   <title>MURMUR</title>
   <link rel="icon" href="/favicon.svg">
   <link rel="stylesheet" href="/arcade/shared/projects.css">
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="/arcade/murmur/style.css">
   <script type="importmap">
-    { "imports": { "three": "../vendor/three.module.min.js" } }
+    { "imports": { "three": "/arcade/vendor/three.module.min.js" } }
   </script>
 </head>
 <body class="ready">
@@ -90,11 +90,11 @@
   </main>
 <script type="module">
 import * as THREE from 'three';
-import { startLoop, setText } from '../shared/runtime.js';
-import { createBay } from './bay.js';
-import { createBirds } from './birds.js';
-import { newFlight, fly, controls, goal, capacity } from './flight.js';
-import { soundscape } from './sound.js';
+import { startLoop, setText } from '/arcade/shared/runtime.js';
+import { createBay } from '/arcade/murmur/bay.js';
+import { createBirds } from '/arcade/murmur/birds.js';
+import { newFlight, fly, controls, goal, capacity } from '/arcade/murmur/flight.js';
+import { soundscape } from '/arcade/murmur/sound.js';
 
 const el = (id) => document.getElementById(id);
 const demo = new URLSearchParams(location.search).has('demo');

@@ -1,0 +1,199 @@
+// Run against the production build with npm run test:browser.
+// Install Chromium with npx playwright install chromium, or set CHROMIUM_PATH.
+import assert from 'node:assert/strict';
+import { before, after, test } from 'node:test';
+import { chromium } from 'playwright';
+import { preview } from 'vite';
+
+let browser, server;
+before(async () => {
+  browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH,
+    args: ['--disable-webgl'],
+  });
+  server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
+});
+after(async () => {
+  await browser?.close();
+  await server?.close();
+});
+
+async function visit(t, path, width, height, reducedMotion = 'reduce') {
+  const page = await browser.newPage({
+    baseURL: server.resolvedUrls.local[0],
+    viewport: { width, height },
+    reducedMotion,
+  });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  t.after(async () => {
+    await page.close();
+    assert.deepEqual(errors, []);
+  });
+  await page.goto(path);
+  await page.locator('main').waitFor({ state: 'attached' });
+  await page.evaluate(() => document.fonts.ready);
+  return page;
+}
+
+async function arrived(page, chapter) {
+  await page.locator('[data-position="' + chapter + '"]').waitFor({ timeout: 5000 });
+  assert.equal(new URL(page.url()).pathname, chapter === 'pond' ? '/' : '/projects');
+}
+
+for (const [width, height] of [
+  [700, 450],
+  [390, 844],
+  [1440, 900],
+]) {
+  for (const motion of ['reduce', 'no-preference']) {
+    test(`wheel and trackpad at ${width}×${height}, motion ${motion}`, async (t) => {
+      const page = await visit(t, '/', width, height, motion);
+      await arrived(page, 'pond');
+      const media = await page.evaluate(() => performance.getEntriesByType('resource').map((r) => r.name));
+      assert.ok(!media.some((url) => /\.(webm|mp4)$|\/(fjord|spellbook|studio)-/.test(url)));
+      await page.mouse.move(width / 2, height / 2);
+      await page.mouse.wheel(0, 100);
+      await arrived(page, 'projects');
+      // Separate gestures by an idle interval, including with instant cuts.
+      await page.waitForTimeout(300);
+      await page.mouse.wheel(0, -100);
+      await arrived(page, 'pond');
+      await page.waitForTimeout(300);
+      const before = await page.evaluate(() => history.length);
+      for (let i = 0; i < 6; i++) {
+        await page.mouse.wheel(0, 200);
+        await page.waitForTimeout(60);
+      }
+      await arrived(page, 'projects');
+      assert.equal(await page.evaluate(() => history.length), before + 1);
+      await page.waitForTimeout(300);
+      await page.mouse.wheel(0, -9);
+      await page.mouse.wheel(0, -11);
+      await arrived(page, 'pond');
+    });
+  }
+}
+
+// Text lets swipes through to the art below it. Include it in the browser's
+// hit test here so a positioned background concealing the text fails the test.
+async function foreground(page, selector) {
+  const obstruction = await page.locator(selector).evaluate((node) => {
+    const { x, y, width, height } = node.getBoundingClientRect();
+    const old = node.style.pointerEvents;
+    node.style.pointerEvents = 'auto';
+    const top = document.elementFromPoint(x + width / 2, y + height / 2);
+    node.style.pointerEvents = old;
+    return node.contains(top) ? null : (top?.className ?? 'outside viewport');
+  });
+  assert.equal(obstruction, null, selector + ' is covered by ' + obstruction);
+}
+
+for (const [width, height] of [
+  [1280, 800],
+  [390, 844],
+]) {
+  test(`reduced motion keeps the programme above the art at ${width}×${height}`, async (t) => {
+    const page = await visit(t, '/projects#star-survival', width, height);
+    for (const project of ['Star Survival', 'Hoshi Labs']) {
+      await page.getByRole('heading', { name: project }).waitFor();
+      for (const selector of [
+        'article h1',
+        'article p',
+        '.play-project',
+        '.film-label h2',
+        '.film-label button:last-child',
+      ]) {
+        await foreground(page, selector);
+      }
+      await page.getByRole('button', { name: 'Next project' }).click({ timeout: 3000 });
+    }
+  });
+}
+
+test('reel history, captions and user-controlled clips on the keyboard', async (t) => {
+  const page = await visit(t, '/', 1440, 900);
+  await page.getByRole('link', { name: 'Projects' }).focus();
+  await page.keyboard.press('Enter');
+  await arrived(page, 'projects');
+  for (const label of ['Hopping Home', 'Frostwake', 'Star Survival']) {
+    await page.getByRole('heading', { name: label }).waitFor();
+    assert.equal(await page.locator('video').count(), 0);
+    await page.getByRole('button', { name: 'Watch gameplay' }).click();
+    await page.getByRole('dialog').waitFor();
+    await page.waitForFunction(() => document.querySelector('video')?.currentTime > 0, null, {
+      timeout: 8000,
+    });
+    await page.keyboard.press('Escape');
+    await page.locator('video').waitFor({ state: 'detached' });
+    await page.keyboard.press('ArrowRight');
+  }
+  await page.getByRole('heading', { name: 'Hoshi Labs' }).waitFor();
+  await page.goBack();
+  await arrived(page, 'pond');
+  await page.goForward();
+  await page.getByRole('heading', { name: 'Hoshi Labs' }).waitFor();
+});
+
+test('each game has a way back to its exact project without WebGL', async (t) => {
+  const page = await visit(t, '/arcade', 390, 844);
+  for (const name of ['EPHEMERIS', 'MURMUR', 'HYPERTUNNEL']) {
+    await page.getByRole('button', { name, exact: true }).click();
+    await page.getByRole('link', { name: 'Play game — ' + name }).click();
+    await page.getByText(/needs WebGL 2/i).waitFor({ timeout: 10000 });
+    await page.getByRole('link', { name: /Projects/ }).click();
+    await page.getByRole('heading', { name }).waitFor({ timeout: 5000 });
+    assert.equal(
+      await page.locator('.film-strip button[aria-pressed=true]').getAttribute('aria-label'),
+      name
+    );
+  }
+});
+
+for (const [width, height] of [
+  [390, 844],
+  [1440, 900],
+]) {
+  test(`interior pages keep the masthead clear at ${width}×${height}`, async (t) => {
+    const page = await visit(t, '/experience', width, height);
+    async function check(title) {
+      const heading = page.getByRole('heading', { level: 1 });
+      await heading.waitFor();
+      assert.match(await heading.innerText(), title);
+      const header = await page.locator('header').boundingBox();
+      const rect = await heading.boundingBox();
+      assert.ok(rect.y >= header.y + header.height);
+      assert.equal(await page.locator('header > nav').isVisible(), width > 760);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    }
+    await check(/Experience/);
+    assert.equal(await page.locator('main li').count(), 6);
+    await page.getByRole('button', { name: 'Open menu' }).click();
+    await page.getByRole('dialog').getByRole('link', { name: 'Blog' }).click();
+    await check(/Publishing a NPM library/);
+    assert.equal(await page.locator('time').innerText(), 'June 1, 2021');
+    assert.ok(await page.locator('pre code').count());
+    await page.goto('/not-a-page');
+    await check(/Page not found/);
+    await page.getByRole('link', { name: 'Back home' }).click();
+    await arrived(page, 'pond');
+  });
+}
+
+test('MURMUR also loads when the host serves its page without a trailing slash', async (t) => {
+  const page = await visit(t, '/projects#murmur', 390, 844);
+  const missing = [];
+  page.on('response', (r) => {
+    if (r.status() >= 400) missing.push(r.url());
+  });
+  // Some static hosts serve a directory's index directly at the directory URL.
+  await page.route('**/arcade/murmur', async (route) => {
+    const response = await page.request.get('/arcade/murmur/index.html');
+    await route.fulfill({ response });
+  });
+  await page.goto('/arcade/murmur');
+  await page.getByText(/needs WebGL 2/i).waitFor({ timeout: 3000 });
+  assert.deepEqual(missing, []);
+  await page.getByRole('link', { name: /Projects/ }).click();
+  await page.getByRole('heading', { name: 'MURMUR' }).waitFor();
+});

@@ -12,7 +12,7 @@
   font-family: var(--sans);
   color-scheme: dark;
 }
-* { box-sizing: border-box; }
+*, *::before, *::after { box-sizing: border-box; }
 body {
   margin: 0;
   font: 450 1rem/1.45 var(--sans);
@@ -42,7 +42,7 @@ button:focus-visible, a:focus-visible {
 button svg, a svg { flex: none; }
 ::selection { background: #fcd29b; color: #06383c; }
 @media (prefers-reduced-motion: reduce) {
-  .site-header *, .journey *, .journal * {
+  .site-header *, .journey *, .journal *, .lost * {
     transition: none !important;
     scroll-behavior: auto !important;
     animation: none !important;

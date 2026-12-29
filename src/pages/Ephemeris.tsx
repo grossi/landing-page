@@ -54,6 +54,10 @@ const recordings: Record<FindId, string> = {
   bell: '“Five voices, one morning. I think we’ve finally found each other.”',
 };
 
+function count(value: number, unit: 'loop' | 'day') {
+  return value + ' ' + unit + (value === 1 ? '' : 's');
+}
+
 function Ephemeris() {
   const host = useRef<HTMLDivElement>(null);
   const burnZone = useRef<HTMLDivElement>(null);
@@ -346,11 +350,11 @@ function Ephemeris() {
             {closed && result ? (
               <p>
                 {result.charted
-                  ? `All five signals in ${result.charted.loops} loops. ${readCharted(storage)} days charted.`
+                  ? `All five signals in ${count(result.charted.loops, 'loop')}. ${count(readCharted(storage), 'day')} charted.`
                   : `Loop ${result.loop} ended. ${result.logged.length} of 5 signals logged.`}
                 <br />
                 {result.charted
-                  ? `Personal best · ${result.charted.best} loops`
+                  ? `Personal best · ${count(result.charted.best, 'loop')}`
                   : result.loggedNow.length
                     ? `New recordings · ${result.loggedNow.map((id) => FINDS[id].label.toLowerCase()).join(', ')}`
                     : 'Your log survives the dark.'}
@@ -439,7 +443,7 @@ function Ephemeris() {
               {surveying
                 ? 'These places are open in every loop. For a direct approach, choose Explore planets from the menu.'
                 : 'Start above the clouds in Free drift. Follow the lamps through the mountain, then look for a turn at the far opening.'}{' '}
-              Beyond the pass, follow the gliders to a glowing roost.
+              Beyond each mountain pass, follow the gliders to a glowing roost.
               {!surveying && (touch ? ' Tap the speed gauge to hover.' : ' Press H to hover.')}
             </p>
             <div className="eph-day">

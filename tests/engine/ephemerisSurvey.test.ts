@@ -93,6 +93,23 @@ async function until(at: number) {
 const savedLog = () => JSON.parse(storage.data.get(logKeyFor(SEED.label)) ?? 'null');
 
 describe('title', () => {
+  it('does not start a run from a key while the stage is still preparing', () => {
+    let onReady: () => void;
+    vi.mocked(createStage).mockImplementationOnce((host, opts) => {
+      onReady = () => opts!.onRunningChange?.(true);
+      fake = createFakeStage(host, { ...opts, onRunningChange: undefined });
+      return fake.stage;
+    });
+    mount();
+    key('keydown', 'Space');
+    key('keyup', 'Space');
+    expect(state().phase).toBe('title');
+    expect(savedLog()).toBeNull();
+    onReady!();
+    key('keydown', 'Space');
+    expect(state().phase).toBe('survey');
+  });
+
   it('opens on the title with the world moving, the relay ahead, and nothing counting', async () => {
     mount();
     await fake.advance(1);

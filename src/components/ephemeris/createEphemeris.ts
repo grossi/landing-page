@@ -292,7 +292,7 @@ export function createEphemeris(
   // the starfield are fog-free, so fog shapes emergence, not awareness.
   const sound = createSound();
   let paused = false;
-  let running = !document.hidden;
+  let running = false;
   const stage = createStage(container, {
     onRunningChange: (active) => {
       running = active;

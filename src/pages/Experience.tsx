@@ -1,23 +1,18 @@
-import React from 'react';
-import { VStack } from '@chakra-ui/react';
 import PageLayout from 'components/layout/PageLayout';
-import ExperienceHeader from 'components/timeline/ExperienceHeader';
-import Timeline from 'components/timeline/Timeline';
-import { TimelineItem } from 'components/timeline/types';
 import experienceData from 'assets/experience-data.json';
 
-const timelineItems = experienceData.experiences as TimelineItem[];
-
-const Experience: React.FC = () => {
+export default function Experience() {
   return (
-    <PageLayout maxW="container.lg">
-      <VStack gap={16}>
-        <ExperienceHeader title="Professional Journey" />
-
-        <Timeline items={timelineItems} />
-      </VStack>
+    <PageLayout title="Experience">
+      <ol className="work-history">
+        {experienceData.experiences.map(({ id, organization, title, period }) => (
+          <li key={id}>
+            <h2>{organization}</h2>
+            <span>{period.replace(' - ', ' – ')}</span>
+            <p>{title}</p>
+          </li>
+        ))}
+      </ol>
     </PageLayout>
   );
-};
-
-export default Experience;
+}

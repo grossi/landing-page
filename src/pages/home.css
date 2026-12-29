@@ -20,6 +20,7 @@
   height: 100%;
   overflow: clip;
 }
+.stage > main { height: 100%; }
 .signature {
   position: absolute;
   width: 100%;

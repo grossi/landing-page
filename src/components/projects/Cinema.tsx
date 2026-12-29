@@ -1,34 +1,28 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
-import {
-  LuArrowLeft, LuArrowRight, LuArrowUpRight, LuCirclePlay, LuPlay, LuSmartphone, LuX,
-} from 'react-icons/lu';
-import { featuredGroup, projectGroups, projects, type Project } from 'data/projects';
+import { LuArrowLeft, LuArrowRight, LuArrowUpRight, LuCirclePlay, LuPlay, LuX } from 'react-icons/lu';
+import { projects, type Project } from 'data/projects';
 import './cinema.css';
 
 const number = (i: number) => String(i).padStart(2, '0');
 const count = projects.length;
 
 function selectedProject(hash: string) {
-  let id;
+  let id: string;
   try {
     id = decodeURIComponent(hash.slice(1));
   } catch {
     return 0;
   }
-  const group = projectGroups.find((entry) => entry.id === id);
-  return Math.max(0, projects.findIndex((p) => p.slug === id || p === group?.projects[0]));
+  return Math.max(
+    0,
+    projects.findIndex((p) => p.slug === id || p.aliases?.includes(id))
+  );
 }
 
 function ProjectLink({ project }: { project: Project }) {
   const { href, label } = project.link;
   const external = href.startsWith('https://');
-  const text = {
-    PLAY: project.kind === 'demo' ? 'Play demo' : 'Play game',
-    VISIT: 'Visit site',
-    GET: 'Google Play',
-    SOURCE: 'View source',
-  }[label];
   return (
     <Link
       className="play-project"
@@ -36,10 +30,14 @@ function ProjectLink({ project }: { project: Project }) {
       reloadDocument={href.startsWith('/arcade/')}
       target={external ? '_blank' : undefined}
       rel={external ? 'noopener noreferrer' : undefined}
-      aria-label={text + ' — ' + project.name + (external ? ' (new tab)' : '')}
+      aria-label={label + ' — ' + project.name + (external ? ' (new tab)' : '')}
     >
-      {label === 'PLAY' ? <LuPlay fill="currentColor" aria-hidden /> : <LuArrowUpRight aria-hidden />}
-      {text}
+      {label.startsWith('Play ') ? (
+        <LuPlay fill="currentColor" aria-hidden />
+      ) : (
+        <LuArrowUpRight aria-hidden />
+      )}
+      {label}
     </Link>
   );
 }
@@ -52,10 +50,13 @@ function Gameplay({ title, src, active }: { title: string; src: string; active: 
   }, [active]);
   return (
     <>
-      <button className="watch" onClick={() => {
-        setOpen(true);
-        movie.current?.showModal();
-      }}>
+      <button
+        className="watch"
+        onClick={() => {
+          setOpen(true);
+          movie.current?.showModal();
+        }}
+      >
         <LuCirclePlay aria-hidden /> Watch gameplay
       </button>
       <dialog
@@ -63,33 +64,28 @@ function Gameplay({ title, src, active }: { title: string; src: string; active: 
         className="gameplay"
         aria-label={title + ' gameplay'}
         onClose={() => setOpen(false)}
-        onClick={e => { if (e.target === e.currentTarget) movie.current?.close(); }}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) movie.current?.close();
+        }}
       >
         <button aria-label="Close gameplay" onClick={() => movie.current?.close()}>
           <LuX aria-hidden />
         </button>
-        {active && open && <video controls playsInline autoPlay muted src={src} aria-label={title + ' gameplay'} />}
+        {active && open && (
+          <video controls playsInline autoPlay muted src={src} aria-label={title + ' gameplay video'} />
+        )}
       </dialog>
     </>
   );
 }
 
-function Still({ project, small = false }: { project: Project; small?: boolean }) {
-  const { image, scene } = project;
-  if (small && scene) {
-    return (
-      <>
-        <img loading="lazy" className="reel-back" src={scene.reel} alt="" />
-        <img loading="lazy" className="cutout" src={scene.cutout} alt="" />
-      </>
-    );
-  }
-  if (image) {
-    return <img loading={small ? 'lazy' : 'eager'} src={small ? image.small.src : image.large.src}
-      width={image.large.width} height={image.large.height} alt={small ? '' : image.alt} />;
-  }
-  if (scene) return <img src={scene.art} alt={scene.alt} />;
-  return <div className="no-still" aria-hidden><LuSmartphone />{project.name}</div>;
+function Thumbnail({ image }: { image: Project['image'] }) {
+  return (
+    <>
+      <img loading="lazy" src={image.thumbnail ?? image.src} alt="" />
+      {image.cutout && <img loading="lazy" className="cutout" src={image.cutout} alt="" />}
+    </>
+  );
 }
 
 export default function Cinema({ active }: { active: boolean }) {
@@ -103,8 +99,8 @@ export default function Cinema({ active }: { active: boolean }) {
   }, [hash, pathname]);
   const index = selectedProject(pathname === '/' ? last.current : hash);
   const project = projects[index];
-  const featured = featuredGroup.projects.includes(project);
-  const scene = featured ? project.scene : undefined;
+  const { image, featured = false } = project;
+  const [wide, tall] = image.focus ?? [50, 50];
   const rail = useRef<HTMLDivElement>(null);
   const previous = useRef<number | undefined>(undefined);
   const swipe = useRef<number | null>(null);
@@ -125,14 +121,23 @@ export default function Cinema({ active }: { active: boolean }) {
         behavior: animate ? 'smooth' : 'instant',
       });
     };
-    center(previous.current !== undefined && previous.current !== index &&
-      !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    center(
+      previous.current !== undefined &&
+        previous.current !== index &&
+        !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
     previous.current = index;
     const resize = () => center(false);
     window.addEventListener('resize', resize);
     function key(event: KeyboardEvent) {
-      if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented ||
-          document.querySelector('dialog[open]')) return;
+      if (
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.defaultPrevented ||
+        document.querySelector('dialog[open]')
+      )
+        return;
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
       event.preventDefault();
       select(index + (event.key === 'ArrowLeft' ? -1 : 1));
@@ -145,31 +150,50 @@ export default function Cinema({ active }: { active: boolean }) {
   }, [active, index, pathname, navigate]);
 
   return (
-    <section className="cinema" inert={!active} aria-label="Projects"
-      data-featured={!!scene} data-scene={project.slug}>
+    <section
+      className="cinema"
+      inert={!active}
+      aria-label="Projects"
+      data-featured={featured}
+      data-scene={project.slug}
+    >
       <div className="projection">
-      <div className="screen" key={project.slug}
-        onPointerDown={e => { if (e.isPrimary) swipe.current = e.clientX; }}
-        onPointerCancel={() => { swipe.current = null; }}
-        onPointerUp={e => {
-          const start = swipe.current;
-          swipe.current = null;
-          if (start !== null && Math.abs(e.clientX - start) > 48) {
-            select(index + (e.clientX < start ? 1 : -1));
-          }
-        }}>
-        {scene ? (
-          <div className="panorama" style={{ '--focus': scene.focus[0] + '%', '--portrait': scene.focus[1] + '%' } as CSSProperties}>
-            <img draggable={false} src={scene.art} alt={scene.alt} />
-            {!active && <img className="mirror" src={scene.art} alt="" />}
-          </div>
-        ) : (
-          <>
-            <div className="backdrop" aria-hidden><Still project={project} small /></div>
-            <div className="still"><Still project={project} /></div>
-          </>
-        )}
-      </div>
+        <div
+          className="screen"
+          key={project.slug}
+          onPointerDown={(e) => {
+            if (e.isPrimary) swipe.current = e.clientX;
+          }}
+          onPointerCancel={() => {
+            swipe.current = null;
+          }}
+          onPointerUp={(e) => {
+            const start = swipe.current;
+            swipe.current = null;
+            if (start !== null && Math.abs(e.clientX - start) > 48) {
+              select(index + (e.clientX < start ? 1 : -1));
+            }
+          }}
+        >
+          {featured ? (
+            <div
+              className="panorama"
+              style={{ '--focus': wide + '%', '--portrait': tall + '%' } as CSSProperties}
+            >
+              <img draggable={false} src={image.src} alt={image.alt} />
+              {!active && <img className="mirror" src={image.src} alt="" />}
+            </div>
+          ) : (
+            <>
+              <div className="backdrop" aria-hidden>
+                <img src={image.thumbnail ?? image.src} alt="" />
+              </div>
+              <div className="still">
+                <img src={image.src} width={image.width} height={image.height} alt={image.alt} />
+              </div>
+            </>
+          )}
+        </div>
       </div>
       <div className="programme">
         <div aria-live="polite" aria-atomic="true">
@@ -178,13 +202,15 @@ export default function Cinema({ active }: { active: boolean }) {
             <p>{project.line}</p>
             <div className="cinema-links">
               <ProjectLink project={project} />
-              {scene?.clip && <Gameplay title={project.name} src={scene.clip} active={active} />}
+              {project.clip && <Gameplay title={project.name} src={project.clip} active={active} />}
             </div>
           </article>
         </div>
         <div className="film-label">
           <h2>Projects</h2>
-          <span>{number(index + 1)} <i>/</i> {number(count)}</span>
+          <span>
+            {number(index + 1)} <i>/</i> {number(count)}
+          </span>
           <hr />
           <button aria-label="Previous project" onClick={() => select(index - 1)}>
             <LuArrowLeft aria-hidden />
@@ -202,7 +228,7 @@ export default function Cinema({ active }: { active: boolean }) {
               aria-pressed={entry === project}
               aria-label={entry.name}
             >
-              <Still project={entry} small />
+              <Thumbnail image={entry.image} />
               <span>{number(i + 1)}</span>
               <strong>{entry.name}</strong>
             </button>

@@ -145,19 +145,19 @@
    "via": "fetch"
   },
   "src/data/images/ephemeris.webp": {
-   "id": "4xds88cew",
+   "id": "f3c8jx73d",
    "license": null,
    "role": "primary",
-   "sha256": "a6d1943a6319060174a3a263f5d38d4b8a4c0f2675806f4e6437f8505acb1a5d",
-   "size": 27420,
+   "sha256": "a9a8afac8400fcf31df3b131c21c42f35ce80b27e547035bf3e0d7d049d58384",
+   "size": 147214,
    "via": "fetch"
   },
   "src/data/images/hypertunnel.webp": {
-   "id": "cyftkydp9",
+   "id": "wzbr2aw2k",
    "license": null,
    "role": "primary",
-   "sha256": "4fc9f674d04cb329427faa5556293d3d2f36cc2a4d9d8ad5151d23589da8d60d",
-   "size": 19986,
+   "sha256": "4eedc9cc27848ebf699eae6b58c33ef069bf84ea41f0ea3d6789c3dc12fe6ff2",
+   "size": 67204,
    "via": "fetch"
   },
   "src/data/images/isuzu-portfolio-1280.webp": {
@@ -184,12 +184,12 @@
    "size": 71358,
    "via": "fetch"
   },
-  "src/data/images/murmur.jpg": {
-   "id": "tadqya9gc",
+  "src/data/images/murmur.webp": {
+   "id": "s3v9jaryf",
    "license": null,
    "role": "primary",
-   "sha256": "0268451a030f327bfbf0f7bbc613ab345708499e37f333ddbaa38f11457379cc",
-   "size": 36662,
+   "sha256": "5d86c59fd0a61c37f8a365c397c29330c4beed96793b847d27ce39b0bef9b9f0",
+   "size": 78520,
    "via": "fetch"
   },
   "src/data/scenes/blossoms.webp": {
@@ -198,7 +198,7 @@
    "role": "primary",
    "sha256": "b35e32d7eda528edc8ac3d9dec2f57281b1f28a2af0c8aff95741245c8f9f3cc",
    "size": 23804,
-   "via": "push"
+   "via": "fetch"
   },
   "src/data/scenes/bridge.webp": {
    "id": "s4jc9rtpv",
@@ -209,12 +209,12 @@
    "via": "fetch"
   },
   "src/data/scenes/cosmos.webp": {
-   "id": "exjqeaqwv",
+   "id": "ryu22f2rt",
    "license": null,
    "role": "primary",
-   "sha256": "2e4d1e14833a26a796e84d2a2576df19a680ef86000eb8ebe73bc238578ee305",
-   "size": 8786,
-   "via": "push"
+   "sha256": "9aefa8bc8283ccfc0515d000444d2ee0d00f4b83cc0393ed249f0641afb8e3a1",
+   "size": 6938,
+   "via": "fetch"
   },
   "src/data/scenes/fjord.webp": {
    "id": "hmfuy2e4a",
@@ -246,7 +246,7 @@
    "role": "primary",
    "sha256": "bb2172a197c9b3e90cdfa8484722435f9dfae4674e557f2a44a256620cbd584e",
    "size": 13548,
-   "via": "push"
+   "via": "fetch"
   },
   "src/data/scenes/palace.webp": {
    "id": "qbujshhmv",
@@ -265,12 +265,12 @@
    "via": "fetch"
   },
   "src/data/scenes/spellbook.webp": {
-   "id": "n8q2bmtba",
+   "id": "ujkejfxsw",
    "license": null,
    "role": "primary",
-   "sha256": "e6e9b21489aefa4f3bb4f4fa9e70c3707de908f9e6cc48288ae1a995637bb99d",
-   "size": 198586,
-   "via": "push"
+   "sha256": "8d9f36476ed0faa7e95165ca32e7d8ef7d8a1a6300185b67a500911876a90294",
+   "size": 233222,
+   "via": "fetch"
   },
   "src/data/scenes/star-survival.mp4": {
    "id": "hbdxzkgat",
@@ -286,7 +286,7 @@
    "role": "primary",
    "sha256": "dbc942e48a3ed7212be21e205de6376cb2e4e4f771d68055a2aad9544f46dbcb",
    "size": 71078,
-   "via": "push"
+   "via": "fetch"
   },
   "src/data/scenes/tsuki.webp": {
    "id": "gz9eg2vkk",
@@ -302,7 +302,7 @@
    "role": "primary",
    "sha256": "e94906025c69f3ed1c6bcb1aa65cc0657fcb495cc6fa39a0ee1209ff3f098903",
    "size": 78718,
-   "via": "push"
+   "via": "fetch"
   }
  },
  "game": "landing-page",

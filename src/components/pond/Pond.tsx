@@ -8,13 +8,13 @@ import lotus from './art/lotus.webp';
 import lilies from './art/lilies.webp';
 import './pond.css';
 
-export default function Pond({ active }: { active: boolean }) {
+export default function Pond({ active, still = false }: { active: boolean; still?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const fish = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!active || !canvas.current || !fish.current) return;
-    return paintPond(canvas.current, [...fish.current.querySelectorAll('img')]);
-  }, [active]);
+    return paintPond(canvas.current, [...fish.current.querySelectorAll('img')], still);
+  }, [active, still]);
 
   return (
     <div className="pond" aria-hidden="true">
