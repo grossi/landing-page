@@ -1,23 +1,63 @@
-import bridge from 'data/scenes/bridge.webp';
-import blossoms from 'data/scenes/blossoms.webp';
-import tsuki from 'data/scenes/tsuki.webp';
-import hoppingFootage from 'data/scenes/hopping-home.webm';
-import fjord from 'data/scenes/fjord.webp';
-import palace from 'data/scenes/palace.webp';
-import sorcerer from 'data/scenes/sorcerer.webp';
-import frostFootage from 'data/scenes/frostwake.mp4';
-import spellbook from 'data/scenes/spellbook.webp';
-import cosmos from 'data/scenes/cosmos.webp';
-import witch from 'data/scenes/witch.webp';
-import starFootage from 'data/scenes/star-survival.mp4';
-import studio from 'data/scenes/studio.webp';
-import mountain from 'data/scenes/mountain.webp';
-import ephemeris from 'data/images/ephemeris.webp';
-import murmur from 'data/images/murmur.webp';
-import hypertunnel from 'data/images/hypertunnel.webp';
-import isuzuLarge from 'data/images/isuzu-portfolio-1280.webp';
-import isuzuSmall from 'data/images/isuzu-portfolio-640.webp';
-import maker from 'data/images/maker.webp';
+import hoppingBack from 'data/scenes/hopping-back.webp';
+import hoppingBridge from 'data/scenes/hopping-bridge.webp';
+import hoppingTree from 'data/scenes/hopping-tree.webp';
+import hoppingTsuki from 'data/scenes/hopping-tsuki.webp';
+import hoppingThumb from 'data/scenes/hopping-thumb.webp';
+import frostBack from 'data/scenes/frost-back.webp';
+import frostLedge from 'data/scenes/frost-ledge.webp';
+import frostThumb from 'data/scenes/frost-thumb.webp';
+import starBack from 'data/scenes/star-back.webp';
+import starWitch from 'data/scenes/star-witch.webp';
+import starThumb from 'data/scenes/star-thumb.webp';
+import hoshiBack from 'data/scenes/hoshi-back.webp';
+import hoshiThumb from 'data/scenes/hoshi-thumb.webp';
+import ephBack from 'data/scenes/eph-back.webp';
+import ephPlanet from 'data/scenes/eph-planet.webp';
+import ephThumb from 'data/scenes/eph-thumb.webp';
+import murmurBack from 'data/scenes/murmur-back.webp';
+import murmurBirds from 'data/scenes/murmur-birds.webp';
+import murmurThumb from 'data/scenes/murmur-thumb.webp';
+import tunnelCage from 'data/scenes/tunnel-cage.webp';
+import tunnelFar from 'data/scenes/tunnel-far.webp';
+import tunnelGate from 'data/scenes/tunnel-gate.webp';
+import tunnelShip from 'data/scenes/tunnel-ship.webp';
+import tunnelThumb from 'data/scenes/tunnel-thumb.webp';
+import isuzuBack from 'data/scenes/isuzu-back.webp';
+import isuzuThumb from 'data/scenes/isuzu-thumb.webp';
+import makerBack from 'data/scenes/maker-back.webp';
+import makerBough from 'data/scenes/maker-bough.webp';
+import makerThumb from 'data/scenes/maker-thumb.webp';
+import hoppingPlay from 'data/scenes/hopping-play.webm';
+import hoppingPoster from 'data/scenes/hopping-play.webp';
+import frostPlay from 'data/scenes/frost-play.mp4';
+import frostPoster from 'data/scenes/frost-play.webp';
+import starPlay from 'data/scenes/star-play.mp4';
+import starPoster from 'data/scenes/star-play.webp';
+
+/**
+ * Where a cut-out stands: `x` percent across the scene plus `dx` percent of
+ * its height, `y` percent of the height above the water, and `h` percent tall.
+ */
+export interface Spot {
+  x: number;
+  dx?: number;
+  y: number;
+  h: number;
+}
+
+export interface Layer {
+  src: string;
+  width: number;
+  height: number;
+  /** How far it moves when the camera does: 0 is the sky, 1 is right in front. */
+  depth: number;
+  /** A painting that fills the scene: its focal point in percent, on wide and tall screens. */
+  cover?: { wide: [number, number]; tall: [number, number] };
+  wide?: Spot;
+  tall?: Spot;
+  /** Hovers slightly while the scene is still. */
+  hover?: boolean;
+}
 
 export interface Project {
   slug: string;
@@ -28,22 +68,20 @@ export interface Project {
     label: 'Play demo' | 'Play game' | 'Visit site' | 'Google Play';
     href: string;
   };
-  featured?: boolean;
-  image: {
-    src: string;
-    width: number;
-    height: number;
+  scene: {
     alt: string;
-    thumbnail?: string;
-    cutout?: string;
-    /** Horizontal focal point on wide and tall screens, in percent. */
-    focus?: [number, number];
+    /** The whole scene, small: for the reel, the reflection, and until the layers have loaded. */
+    thumb: string;
+    /** Where the small picture is cut on a phone, in percent. */
+    focus: number;
+    /** Behind everything, and on the way into a game of this site. */
+    color: string;
+    layers: Layer[];
   };
-  clip?: string;
+  clip?: { src: string; poster: string; width: number; height: number };
 }
 
-// Reel order. Set featured to fill the screen with the image. A separate
-// thumbnail and transparent subject are optional for any entry.
+// Reel order.
 export const projects: Project[] = [
   {
     slug: 'hopping-home',
@@ -51,35 +89,79 @@ export const projects: Project[] = [
     name: 'Hopping Home',
     line: 'Climb to the moon with Tsuki and her mochi mallet.',
     // The two web games live outside this deployment, even on the production domain.
-    link: { label: 'Play demo', href: 'https://grossi.tech/arcade/hopping-home/' },
-    featured: true,
-    image: {
-      src: bridge,
-      width: 1920,
-      height: 1056,
-      alt: 'Tsuki stands on a vermilion bridge under falling cherry blossoms.',
-      thumbnail: blossoms,
-      cutout: tsuki,
-      focus: [60, 72],
+    link: {
+      label: 'Play demo',
+      href: 'https://grossi.tech/arcade/hopping-home/',
     },
-    clip: hoppingFootage,
+    scene: {
+      alt: 'Tsuki stands on a vermilion bridge under falling cherry blossoms.',
+      thumb: hoppingThumb,
+      focus: 72,
+      color: '#57406b',
+      layers: [
+        {
+          src: hoppingBack,
+          width: 1920,
+          height: 1040,
+          depth: 0,
+          cover: { wide: [40, 100], tall: [84, 100] },
+        },
+        {
+          src: hoppingTree,
+          width: 880,
+          height: 720,
+          depth: 0.3,
+          wide: { x: 100, dx: -14, y: 24, h: 92 },
+          tall: { x: 100, dx: -2, y: 46, h: 58 },
+        },
+        {
+          src: hoppingBridge,
+          width: 1500,
+          height: 491,
+          depth: 0.5,
+          wide: { x: 72, y: -17, h: 50 },
+          tall: { x: 58, y: -10, h: 36 },
+        },
+        {
+          src: hoppingTsuki,
+          width: 368,
+          height: 492,
+          depth: 0.62,
+          wide: { x: 72, dx: 4, y: 17.5, h: 68 },
+          tall: { x: 56, dx: 2, y: 14.4, h: 56 },
+        },
+      ],
+    },
+    clip: { src: hoppingPlay, poster: hoppingPoster, width: 1120, height: 630 },
   },
   {
     slug: 'frostwake',
     name: 'Frostwake',
     line: 'Hunt monsters across a frozen world, alone or with friends.',
     link: { label: 'Play game', href: 'https://grossi.tech/arcade/skull/' },
-    featured: true,
-    image: {
-      src: fjord,
-      width: 1024,
-      height: 500,
+    scene: {
       alt: 'A sorcerer looks across an icy fjord toward a torchlit palace.',
-      thumbnail: palace,
-      cutout: sorcerer,
-      focus: [48, 67],
+      thumb: frostThumb,
+      focus: 66,
+      color: '#12304f',
+      layers: [
+        {
+          src: frostBack,
+          width: 2048,
+          height: 1000,
+          depth: 0,
+          cover: { wide: [100, 78], tall: [71, 70] },
+        },
+        {
+          src: frostLedge,
+          width: 2048,
+          height: 1000,
+          depth: 0.4,
+          cover: { wide: [100, 78], tall: [62, 70] },
+        },
+      ],
     },
-    clip: frostFootage,
+    clip: { src: frostPlay, poster: frostPoster, width: 1024, height: 576 },
   },
   {
     slug: 'star-survival',
@@ -89,32 +171,60 @@ export const projects: Project[] = [
       label: 'Google Play',
       href: 'https://play.google.com/store/apps/details?id=net.jp.hoshilabs.starsurvival',
     },
-    featured: true,
-    image: {
-      src: spellbook,
-      width: 2130,
-      height: 1200,
-      alt: 'A golden spiral of light rises from a witch’s spellbook against a starry sky.',
-      thumbnail: cosmos,
-      cutout: witch,
-      focus: [68, 82],
+    scene: {
+      alt: 'A witch hovers among the stars, a golden spiral rising from her spellbook.',
+      thumb: starThumb,
+      focus: 74,
+      color: '#0f1038',
+      layers: [
+        {
+          src: starBack,
+          width: 1840,
+          height: 1040,
+          depth: 0,
+          cover: { wide: [100, 60], tall: [82, 60] },
+        },
+        {
+          src: starWitch,
+          width: 720,
+          height: 957,
+          depth: 0.6,
+          hover: true,
+          wide: { x: 72, y: 3, h: 93 },
+          tall: { x: 52, y: 6, h: 82 },
+        },
+      ],
     },
-    clip: starFootage,
+    clip: { src: starPlay, poster: starPoster, width: 540, height: 960 },
   },
   {
     slug: 'hoshi-labs',
     name: 'Hoshi Labs',
     line: 'My one-person game studio in Japan.',
     link: { label: 'Visit site', href: 'https://hoshilabs.jp.net/en/' },
-    featured: true,
-    image: {
-      src: studio,
-      width: 1802,
-      height: 1040,
+    scene: {
       alt: 'The gold and cream Hoshi stars shine above a mountain at twilight.',
-      thumbnail: mountain,
-      cutout: '/star.svg',
-      focus: [68, 78],
+      thumb: hoshiThumb,
+      focus: 70,
+      color: '#2b1a5c',
+      layers: [
+        {
+          src: hoshiBack,
+          width: 1802,
+          height: 1040,
+          depth: 0,
+          cover: { wide: [64, 100], tall: [72, 100] },
+        },
+        {
+          src: '/star.svg',
+          width: 64,
+          height: 64,
+          depth: 0.6,
+          hover: true,
+          wide: { x: 70, y: 54, h: 38 },
+          tall: { x: 51, y: 52, h: 34 },
+        },
+      ],
     },
   },
   {
@@ -123,11 +233,28 @@ export const projects: Project[] = [
     name: 'EPHEMERIS',
     line: 'Follow five signals across a solar system before dark.',
     link: { label: 'Play game', href: '/ephemeris' },
-    image: {
-      src: ephemeris,
-      width: 1280,
-      height: 800,
-      alt: 'A small ship flies between two planets above a sweep of golden rings.',
+    scene: {
+      alt: 'A ringed planet turns in front of a blue and copper nebula.',
+      thumb: ephThumb,
+      focus: 74,
+      color: '#040c17',
+      layers: [
+        {
+          src: ephBack,
+          width: 1600,
+          height: 900,
+          depth: 0,
+          cover: { wide: [50, 40], tall: [30, 40] },
+        },
+        {
+          src: ephPlanet,
+          width: 1130,
+          height: 800,
+          depth: 0.55,
+          wide: { x: 73, y: -8, h: 104 },
+          tall: { x: 52, dx: -4, y: -3, h: 78 },
+        },
+      ],
     },
   },
   {
@@ -135,11 +262,29 @@ export const projects: Project[] = [
     name: 'MURMUR',
     line: 'Brush past swallows along the coast to grow your flock.',
     link: { label: 'Play game', href: '/arcade/murmur/index.html' },
-    image: {
-      src: murmur,
-      width: 1280,
-      height: 800,
+    scene: {
       alt: 'A flock of swallows crosses a golden bay at dusk.',
+      thumb: murmurThumb,
+      focus: 66,
+      color: '#10293a',
+      layers: [
+        {
+          src: murmurBack,
+          width: 1920,
+          height: 1000,
+          depth: 0,
+          cover: { wide: [52, 52], tall: [68, 60] },
+        },
+        {
+          src: murmurBirds,
+          width: 838,
+          height: 384,
+          depth: 0.6,
+          hover: true,
+          wide: { x: 57, y: 9, h: 48 },
+          tall: { x: 46, y: 15, h: 40 },
+        },
+      ],
     },
   },
   {
@@ -147,11 +292,46 @@ export const projects: Project[] = [
     name: 'HYPERTUNNEL',
     line: 'Steer through the gaps as the tunnel speeds up.',
     link: { label: 'Play game', href: '/arcade/tunnel/index.html' },
-    image: {
-      src: hypertunnel,
-      width: 1280,
-      height: 800,
+    scene: {
       alt: 'A white ship approaches a gap in a wireframe tunnel.',
+      thumb: tunnelThumb,
+      focus: 70,
+      color: '#010d12',
+      layers: [
+        {
+          src: tunnelCage,
+          width: 1600,
+          height: 1600,
+          depth: 0.06,
+          wide: { x: 70, y: -62, h: 226 },
+          tall: { x: 50, y: -33, h: 176 },
+        },
+        {
+          src: tunnelFar,
+          width: 156,
+          height: 156,
+          depth: 0.16,
+          wide: { x: 70, y: 40, h: 22 },
+          tall: { x: 50, y: 46.4, h: 17.1 },
+        },
+        {
+          src: tunnelGate,
+          width: 886,
+          height: 885,
+          depth: 0.45,
+          wide: { x: 70, y: 7, h: 88 },
+          tall: { x: 50, y: 19, h: 72 },
+        },
+        {
+          src: tunnelShip,
+          width: 490,
+          height: 156,
+          depth: 0.8,
+          hover: true,
+          wide: { x: 70, y: 8, h: 11 },
+          tall: { x: 50, y: 18, h: 10 },
+        },
+      ],
     },
   },
   {
@@ -160,24 +340,52 @@ export const projects: Project[] = [
     name: 'isuZu portfolio',
     line: 'An illustrator’s gallery in Japanese and English.',
     link: { label: 'Visit site', href: 'https://isuzu.work/' },
-    image: {
-      src: isuzuLarge,
-      width: 1280,
-      height: 800,
+    scene: {
       alt: 'Two girls with pointed ears carry a basket of vegetables in an illustration by isuZu.',
-      thumbnail: isuzuSmall,
+      thumb: isuzuThumb,
+      focus: 78,
+      color: '#1f2b16',
+      layers: [
+        {
+          src: isuzuBack,
+          width: 1480,
+          height: 1046,
+          depth: 0,
+          cover: { wide: [100, 36], tall: [68, 42] },
+        },
+      ],
     },
   },
   {
     slug: 'hopping-home-maker',
     name: 'Hopping Home Maker',
     line: 'Build your own levels or try someone else’s.',
-    link: { label: 'Visit site', href: 'https://hoppinghomemaker.grossi.tech/' },
-    image: {
-      src: maker,
-      width: 1520,
-      height: 697,
+    link: {
+      label: 'Visit site',
+      href: 'https://hoppinghomemaker.grossi.tech/',
+    },
+    scene: {
       alt: 'Cherry blossoms frame a red bridge over a quiet lake.',
+      thumb: makerThumb,
+      focus: 50,
+      color: '#456f83',
+      layers: [
+        {
+          src: makerBack,
+          width: 1700,
+          height: 956,
+          depth: 0,
+          cover: { wide: [50, 74], tall: [49, 60] },
+        },
+        {
+          src: makerBough,
+          width: 506,
+          height: 503,
+          depth: 0.7,
+          wide: { x: 100, dx: -24, y: 52, h: 58 },
+          tall: { x: 100, dx: -14, y: 62, h: 42 },
+        },
+      ],
     },
   },
 ];

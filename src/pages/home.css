@@ -1,35 +1,19 @@
 .journey {
-  height: 100vh;
+  position: fixed;
+  inset: 0;
   height: 100dvh;
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  scroll-snap-type: y mandatory;
-  scrollbar-width: none;
-  background: var(--deep);
-  isolation: isolate;
-}
-.chapter {
-  height: 100%;
-  scroll-snap-align: start;
-  pointer-events: none;
-}
-.chapter:first-of-type { margin-bottom: -100dvh; }
-.stage {
-  position: sticky;
-  top: 0;
-  height: 100%;
   overflow: clip;
+  overscroll-behavior: none;
 }
-.stage > main { height: 100%; }
+.journey > main { height: 100%; touch-action: pinch-zoom; }
 .signature {
   position: absolute;
-  width: 100%;
-  top: 50%;
+  inset: 0;
+  display: grid;
+  align-content: center;
   text-align: center;
-  transform: translateY(calc(-50% - var(--lift) * 35%));
-  opacity: var(--name-opacity);
   color: var(--cream);
-  text-shadow: 0 3px 18px #00272d40;
+  text-shadow: 0 3px 18px #00272d66;
   pointer-events: none;
 }
 .signature h1 {
@@ -59,7 +43,4 @@
 }
 @media (max-height: 500px) {
   .signature p { font-size: clamp(.74rem, 3.7svh, 1rem); margin-top: .5rem; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .journey { scroll-behavior: auto; }
 }

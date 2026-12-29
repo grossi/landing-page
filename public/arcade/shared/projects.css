@@ -1,3 +1,10 @@
+/* Into and out of the site: the picture rises out of the dark, and sinks
+   back into it before the page changes (leave.js). */
+@media (prefers-reduced-motion: no-preference) {
+  canvas { animation: arrive .7s .3s ease-out backwards; }
+  @keyframes arrive { from { opacity: 0; } }
+  body.leaving > * { opacity: 0; transition: opacity .2s; animation: none; }
+}
 .game-return {
   position: fixed;
   top: max(16px, env(safe-area-inset-top));

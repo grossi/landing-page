@@ -1,7 +1,30 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { LuArrowLeft, LuArrowRight, LuArrowUpRight, LuCirclePlay, LuPlay, LuX } from 'react-icons/lu';
+import {
+  LuArrowLeft,
+  LuArrowRight,
+  LuArrowUpRight,
+  LuPlay,
+} from 'react-icons/lu';
 import { projects, type Project } from 'data/projects';
+import {
+  aim,
+  camera,
+  clamp,
+  follow,
+  redraw,
+  reducedMotion,
+  smooth,
+} from 'components/world/camera';
+import {
+  currentIndex,
+  currentSlot,
+  hold,
+  look,
+  release,
+  useSlots,
+} from './reel';
+import Gameplay from './Gameplay';
 import './cinema.css';
 
 const number = (i: number) => String(i).padStart(2, '0');
@@ -20,6 +43,25 @@ function selectedProject(hash: string) {
   );
 }
 
+/** The site's own games: the camera moves into the picture before the page changes. */
+function enter(event: MouseEvent<HTMLAnchorElement>, project: Project) {
+  const { href } = project.link;
+  if (
+    event.defaultPrevented ||
+    event.button ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  )
+    return;
+  document.documentElement.style.setProperty('--veil', project.scene.color);
+  if (!href.startsWith('/arcade/') || reducedMotion.matches) return;
+  event.preventDefault();
+  aim('push', 1);
+  window.setTimeout(() => window.location.assign(href), 380);
+}
+
 function ProjectLink({ project }: { project: Project }) {
   const { href, label } = project.link;
   const external = href.startsWith('https://');
@@ -28,6 +70,7 @@ function ProjectLink({ project }: { project: Project }) {
       className="play-project"
       to={href}
       reloadDocument={href.startsWith('/arcade/')}
+      onClick={external ? undefined : (event) => enter(event, project)}
       target={external ? '_blank' : undefined}
       rel={external ? 'noopener noreferrer' : undefined}
       aria-label={label + ' — ' + project.name + (external ? ' (new tab)' : '')}
@@ -42,182 +85,308 @@ function ProjectLink({ project }: { project: Project }) {
   );
 }
 
-function Gameplay({ title, src, active }: { title: string; src: string; active: boolean }) {
-  const [open, setOpen] = useState(false);
-  const movie = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    if (!active) movie.current?.close();
-  }, [active]);
-  return (
-    <>
-      <button
-        className="watch"
-        onClick={() => {
-          setOpen(true);
-          movie.current?.showModal();
-        }}
-      >
-        <LuCirclePlay aria-hidden /> Watch gameplay
-      </button>
-      <dialog
-        ref={movie}
-        className="gameplay"
-        aria-label={title + ' gameplay'}
-        onClose={() => setOpen(false)}
-        onClick={(e) => {
-          if (e.target === e.currentTarget) movie.current?.close();
-        }}
-      >
-        <button aria-label="Close gameplay" onClick={() => movie.current?.close()}>
-          <LuX aria-hidden />
-        </button>
-        {active && open && (
-          <video controls playsInline autoPlay muted src={src} aria-label={title + ' gameplay video'} />
-        )}
-      </dialog>
-    </>
-  );
-}
-
-function Thumbnail({ image }: { image: Project['image'] }) {
-  return (
-    <>
-      <img loading="lazy" src={image.thumbnail ?? image.src} alt="" />
-      {image.cutout && <img loading="lazy" className="cutout" src={image.cutout} alt="" />}
-    </>
-  );
-}
-
 export default function Cinema({ active }: { active: boolean }) {
   const { hash, pathname } = useLocation();
   const navigate = useNavigate();
-  // The home URL loses its fragment before the return scroll begins.
-  // Hold the last frame until the pond has covered it.
-  const last = useRef('');
-  useLayoutEffect(() => {
-    if (pathname !== '/') last.current = hash;
-  }, [hash, pathname]);
-  const index = selectedProject(pathname === '/' ? last.current : hash);
-  const project = projects[index];
-  const { image, featured = false } = project;
-  const [wide, tall] = image.focus ?? [50, 50];
+  // The home URL has no fragment. Keep the last project while the camera
+  // returns to the pond.
+  const last = useRef(hash);
+  if (pathname !== '/') last.current = hash;
+  const index = selectedProject(last.current);
+  const way = useRef(0);
+  // The last project asked for. Fast steps count from it, not from what is drawn.
+  const wanted = useRef(index);
+  const root = useRef<HTMLElement>(null);
   const rail = useRef<HTMLDivElement>(null);
-  const previous = useRef<number | undefined>(undefined);
-  const swipe = useRef<number | null>(null);
+  const marker = useRef<HTMLSpanElement>(null);
+  const titles = useRef(new Map<number, HTMLElement>());
+  const all = useSlots();
+  const slots = all.filter(
+    ({ slot }) =>
+      slot === currentSlot() || Math.abs(slot - camera.reel.value) < 1
+  );
 
-  function select(i: number) {
-    const next = projects[(i + count) % count];
-    navigate({ pathname, hash: '#' + next.slug }, { replace: true, preventScrollReset: true });
+  function select(i: number, direction = 0) {
+    const next = (i + count) % count;
+    if (next === index && hash) return;
+    way.current = direction;
+    wanted.current = next;
+    navigate(
+      { pathname, hash: '#' + projects[next].slug },
+      { replace: true, preventScrollReset: true }
+    );
   }
+  const choose = useRef(select);
+  choose.current = select;
 
   useLayoutEffect(() => {
+    wanted.current = index;
+    look(index, way.current);
+    way.current = 0;
     const strip = rail.current;
-    if (!active || !strip) return;
-    const card = strip.children[index] as HTMLButtonElement;
-    if (strip.contains(document.activeElement)) card.focus({ preventScroll: true });
-    const center = (animate: boolean) => {
-      strip.scrollTo({
-        left: card.offsetLeft - (strip.clientWidth - card.offsetWidth) / 2,
-        behavior: animate ? 'smooth' : 'instant',
-      });
+    if (strip?.contains(document.activeElement))
+      (strip.children[index] as HTMLElement).focus({ preventScroll: true });
+  }, [index]);
+
+  // Titles, the gold frame and the strip follow the same camera.
+  useLayoutEffect(() => {
+    let settled = NaN;
+    const draw = () => {
+      const lift = camera.lift.value;
+      const push = camera.push.value;
+      const seen = smooth(0.7, 0.98, lift) * (1 - smooth(0, 0.55, push));
+      const el = root.current!;
+      el.style.setProperty('--seen', String(seen));
+      el.style.setProperty('--rise', `${(1 - smooth(0.62, 1, lift)) * 46}px`);
+      const { value } = camera.reel;
+      const width = window.innerWidth;
+      for (const [slot, title] of titles.current) {
+        const d = slot - value;
+        const shown = 1 - smooth(0.03, 0.38, Math.abs(d));
+        title.style.opacity = String(shown);
+        title.style.visibility = shown ? 'inherit' : 'hidden';
+        title.style.transform = d
+          ? `translate3d(${d * width * 0.3}px, 0, 0)`
+          : 'none';
+      }
+
+      const strip = rail.current!;
+      // Leave the strip alone while it is being scrolled by hand.
+      if (value === settled && !camera.reel.held) return;
+      const low = Math.floor(value);
+      const part = value - low;
+      const cards = strip.children;
+      const at = (slot: number) => {
+        const target = currentSlot();
+        const i = (((currentIndex() + slot - target) % count) + count) % count;
+        const known = slots.find((s) => s.slot === slot)?.index ?? i;
+        return cards[known] as HTMLElement;
+      };
+      const from = at(low);
+      const to = at(low + 1);
+      const x = from.offsetLeft + (to.offsetLeft - from.offsetLeft) * part;
+      marker.current!.style.transform = `translate3d(${x}px, 0, 0)`;
+      strip.scrollLeft = x - (strip.clientWidth - from.offsetWidth) / 2;
+      if (camera.reel.resting) settled = value;
     };
-    center(
-      previous.current !== undefined &&
-        previous.current !== index &&
-        !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    );
-    previous.current = index;
-    const resize = () => center(false);
+    const resize = () => {
+      settled = NaN;
+      draw();
+    };
     window.addEventListener('resize', resize);
+    const stop = follow(draw);
+    return () => {
+      stop();
+      window.removeEventListener('resize', resize);
+    };
+  }, [all]);
+
+  useEffect(() => {
+    if (!active) return;
+    const busy = () => !!document.querySelector('dialog[open]');
     function key(event: KeyboardEvent) {
       if (
         event.altKey ||
         event.ctrlKey ||
         event.metaKey ||
         event.defaultPrevented ||
-        document.querySelector('dialog[open]')
+        busy()
       )
         return;
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
       event.preventDefault();
-      select(index + (event.key === 'ArrowLeft' ? -1 : 1));
+      const step = event.key === 'ArrowLeft' ? -1 : 1;
+      choose.current(wanted.current + step, step);
     }
-    window.addEventListener('keydown', key);
-    return () => {
-      window.removeEventListener('resize', resize);
-      window.removeEventListener('keydown', key);
+
+    // A sideways swipe on a trackpad, one project for each.
+    let at = -Infinity;
+    let distance = 0;
+    let used = false;
+    function wheel(event: WheelEvent) {
+      if (
+        event.ctrlKey ||
+        busy() ||
+        Math.abs(event.deltaX) <= Math.abs(event.deltaY)
+      )
+        return;
+      if (
+        event.target instanceof Element &&
+        event.target.closest('.film-strip')
+      )
+        return;
+      event.preventDefault();
+      if (event.timeStamp - at > 140) {
+        distance = 0;
+        used = false;
+      }
+      at = event.timeStamp;
+      distance += event.deltaX;
+      if (used || Math.abs(distance) < 40) return;
+      used = true;
+      const step = Math.sign(distance);
+      choose.current(wanted.current + step, step);
+    }
+
+    // Drag the shore with a finger or the mouse.
+    const el = root.current!;
+    let drag: {
+      id: number;
+      x: number;
+      y: number;
+      from: number;
+      on: boolean;
+      last: number;
+      at: number;
+      speed: number;
+    } | null = null;
+    function down(event: PointerEvent) {
+      if (!event.isPrimary || event.button || busy()) return;
+      if (
+        event.target instanceof Element &&
+        event.target.closest('.film-strip, .film-label button')
+      )
+        return;
+      drag = {
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        from: 0,
+        on: false,
+        last: event.clientX,
+        at: event.timeStamp,
+        speed: 0,
+      };
+    }
+    function move(event: PointerEvent) {
+      if (!drag || event.pointerId !== drag.id) return;
+      const dx = event.clientX - drag.x;
+      if (!drag.on) {
+        const dy = Math.abs(event.clientY - drag.y);
+        if (Math.abs(dx) < 8 && dy < 8) return;
+        if (dy > Math.abs(dx) || camera.lift.held) {
+          drag = null;
+          return;
+        }
+        drag.on = true;
+        drag.x = event.clientX;
+        drag.from = camera.reel.value;
+        el.dataset.drag = '';
+        try {
+          el.setPointerCapture(event.pointerId);
+        } catch {
+          // A synthetic pointer cannot be captured.
+        }
+        return;
+      }
+      const span =
+        window.innerWidth * (event.pointerType === 'touch' ? 0.86 : 0.6);
+      const seconds = Math.max(0.001, (event.timeStamp - drag.at) / 1000);
+      drag.speed =
+        drag.speed * 0.6 + ((drag.last - event.clientX) / span / seconds) * 0.4;
+      drag.last = event.clientX;
+      drag.at = event.timeStamp;
+      hold(drag.from, -dx / span);
+    }
+    function up(event: PointerEvent) {
+      if (!drag || event.pointerId !== drag.id) return;
+      const { on, speed } = drag;
+      drag = null;
+      if (!on) return;
+      delete el.dataset.drag;
+      const step = release(clamp(speed, -9, 9));
+      if (step) choose.current(wanted.current + step, step);
+    }
+    // The click at the end of a drag is not a click.
+    function click(event: globalThis.MouseEvent) {
+      if (dragged) event.preventDefault();
+      dragged = false;
+    }
+    let dragged = false;
+    const note = () => {
+      dragged = !!drag?.on;
     };
-  }, [active, index, pathname, navigate]);
+    window.addEventListener('keydown', key);
+    window.addEventListener('wheel', wheel, { passive: false });
+    el.addEventListener('pointerdown', down);
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', note);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('click', click, true);
+    return () => {
+      if (drag?.on) release(0);
+      window.removeEventListener('keydown', key);
+      window.removeEventListener('wheel', wheel);
+      el.removeEventListener('pointerdown', down);
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', note);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+      el.removeEventListener('click', click, true);
+    };
+  }, [active]);
+
+  useLayoutEffect(redraw, [all]);
 
   return (
     <section
       className="cinema"
+      ref={root}
       inert={!active}
       aria-label="Projects"
-      data-featured={featured}
-      data-scene={project.slug}
+      data-scene={projects[index].slug}
     >
-      <div className="projection">
-        <div
-          className="screen"
-          key={project.slug}
-          onPointerDown={(e) => {
-            if (e.isPrimary) swipe.current = e.clientX;
-          }}
-          onPointerCancel={() => {
-            swipe.current = null;
-          }}
-          onPointerUp={(e) => {
-            const start = swipe.current;
-            swipe.current = null;
-            if (start !== null && Math.abs(e.clientX - start) > 48) {
-              select(index + (e.clientX < start ? 1 : -1));
-            }
-          }}
-        >
-          {featured ? (
-            <div
-              className="panorama"
-              style={{ '--focus': wide + '%', '--portrait': tall + '%' } as CSSProperties}
-            >
-              {/* Keep the reel's small painting behind the full one as it loads. */}
-              {image.thumbnail && <img src={image.thumbnail} alt="" />}
-              <img draggable={false} src={image.src} alt={image.alt} />
-              {!active && <img className="mirror" src={image.src} alt="" />}
-            </div>
-          ) : (
-            <>
-              <div className="backdrop" aria-hidden>
-                <img src={image.thumbnail ?? image.src} alt="" />
-              </div>
-              <div className="still">
-                <img src={image.src} width={image.width} height={image.height} alt={image.alt} />
-              </div>
-            </>
-          )}
-        </div>
-      </div>
       <div className="programme">
-        <div aria-live="polite" aria-atomic="true">
-          <article key={project.slug}>
-            <h1>{project.name}</h1>
-            <p>{project.line}</p>
-            <div className="cinema-links">
-              <ProjectLink project={project} />
-              {project.clip && <Gameplay title={project.name} src={project.clip} active={active} />}
-            </div>
-          </article>
+        <div className="titles">
+          {slots.map(({ slot, index: i }) => {
+            const project = projects[i];
+            const now = i === index;
+            return (
+              <article
+                key={slot}
+                inert={!now}
+                aria-hidden={!now}
+                ref={(el) => {
+                  if (el) titles.current.set(slot, el);
+                  else titles.current.delete(slot);
+                }}
+              >
+                <h1>{project.name}</h1>
+                <p>{project.line}</p>
+                <div className="cinema-links">
+                  <ProjectLink project={project} />
+                  {project.clip && (
+                    <Gameplay
+                      title={project.name}
+                      clip={project.clip}
+                      active={active && now}
+                    />
+                  )}
+                </div>
+              </article>
+            );
+          })}
         </div>
+        <p className="announce" aria-live="polite">
+          {projects[index].name}
+        </p>
         <div className="film-label">
           <h2>Projects</h2>
           <span>
             {number(index + 1)} <i>/</i> {number(count)}
           </span>
           <hr />
-          <button aria-label="Previous project" onClick={() => select(index - 1)}>
+          <button
+            aria-label="Previous project"
+            onClick={() => select(wanted.current - 1, -1)}
+          >
             <LuArrowLeft aria-hidden />
           </button>
-          <button aria-label="Next project" onClick={() => select(index + 1)}>
+          <button
+            aria-label="Next project"
+            onClick={() => select(wanted.current + 1, 1)}
+          >
             <LuArrowRight aria-hidden />
           </button>
         </div>
@@ -227,14 +396,14 @@ export default function Cinema({ active }: { active: boolean }) {
               key={entry.slug}
               data-project={entry.slug}
               onClick={() => select(i)}
-              aria-pressed={entry === project}
+              aria-pressed={i === index}
               aria-label={entry.name}
             >
-              <Thumbnail image={entry.image} />
-              <span>{number(i + 1)}</span>
+              <img src={entry.scene.thumb} alt="" draggable={false} />
               <strong>{entry.name}</strong>
             </button>
           ))}
+          <span className="marker" ref={marker} aria-hidden="true" />
         </div>
       </div>
     </section>

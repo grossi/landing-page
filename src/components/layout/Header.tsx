@@ -1,31 +1,52 @@
 import { useRef } from 'react';
 import { Link, useLocation } from 'react-router';
-import { LuArrowDown, LuArrowUpRight, LuX } from 'react-icons/lu';
+import { FaGithub, FaLinkedinIn, FaXTwitter } from 'react-icons/fa6';
+import { LuArrowDown, LuArrowUpRight } from 'react-icons/lu';
 import { isCurrentPage, navItems, socialLinks } from 'config/site';
 import './header.css';
 
 const profiles = [
-  { label: 'GitHub', href: socialLinks.github },
-  { label: 'LinkedIn', href: socialLinks.linkedin },
-  { label: 'X', href: socialLinks.twitter },
+  { label: 'GitHub', href: socialLinks.github, Icon: FaGithub },
+  { label: 'LinkedIn', href: socialLinks.linkedin, Icon: FaLinkedinIn },
+  { label: 'X', href: socialLinks.twitter, Icon: FaXTwitter },
 ];
 
-export function Profiles() {
+export function Profiles({ icons = false }: { icons?: boolean }) {
   return (
-    <div className="profiles">
-      {profiles.map(({ label, href }) => (
-        <a key={label} href={href} target="_blank" rel="noopener noreferrer">
-          {label} <LuArrowUpRight aria-hidden />
+    <div className={icons ? 'profile-icons' : 'profiles'}>
+      {profiles.map(({ label, href, Icon }) => (
+        <a
+          key={label}
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={icons ? label : undefined}
+        >
+          {icons ? (
+            <Icon aria-hidden />
+          ) : (
+            <>
+              {label} <LuArrowUpRight aria-hidden />
+            </>
+          )}
         </a>
       ))}
     </div>
   );
 }
 
-function Navigation({ close }: { close?: () => void }) {
+function Navigation({
+  label,
+  away,
+  close,
+}: {
+  label: string;
+  away?: boolean;
+  close?: () => void;
+}) {
   const { pathname } = useLocation();
   return (
-    <nav aria-label={close ? 'Menu' : 'Main'}>
+    <nav aria-label={label} inert={away}>
       {navItems.map((item) => (
         <Link
           key={item.path}
@@ -34,7 +55,9 @@ function Navigation({ close }: { close?: () => void }) {
           aria-current={isCurrentPage(item, pathname) ? 'page' : undefined}
         >
           {item.name}
-          {!close && item.path === '/projects' && <LuArrowDown className="to-reel" aria-hidden />}
+          {label === 'Main' &&
+            pathname === '/' &&
+            item.path === '/projects' && <LuArrowDown aria-hidden />}
         </Link>
       ))}
       <a href={socialLinks.email} onClick={close}>
@@ -44,30 +67,43 @@ function Navigation({ close }: { close?: () => void }) {
   );
 }
 
+// One navigation at a time: along the foot of the pond at home, along the
+// top elsewhere, and behind the menu button on a phone.
 export default function Header() {
   const menu = useRef<HTMLDialogElement>(null);
   const { pathname } = useLocation();
+  const home = pathname === '/';
   const close = () => menu.current?.close();
   return (
-    <header className="site-header">
+    <header className="site-header" data-home={home}>
       <Link
         to="/"
         className="home-mark"
         aria-label="Gabriel Rossi home"
-        aria-current={pathname === '/' ? 'page' : undefined}
+        aria-current={home ? 'page' : undefined}
       >
         <img src="/star.svg" alt="" width="64" height="64" />
       </Link>
-      <Navigation />
+      <div className="nav-top">
+        <Navigation label={home ? 'Top' : 'Main'} away={home} />
+      </div>
+      <div className="icons-top" inert={home}>
+        <Profiles icons />
+      </div>
       <button
         className="open-menu"
         aria-haspopup="dialog"
         aria-label="Open menu"
+        inert={home}
         onClick={() => menu.current?.showModal()}
       >
         <span />
         <span />
       </button>
+      <div className="nav-foot" inert={!home}>
+        <Navigation label={home ? 'Main' : 'Foot'} away={!home} />
+        <Profiles icons />
+      </div>
       <dialog
         aria-label="Site menu"
         className="site-menu"
@@ -76,14 +112,15 @@ export default function Header() {
           if (event.target === event.currentTarget) close();
         }}
       >
-        <div>
-          <button aria-label="Close menu" onClick={close}>
-            <LuX aria-hidden />
-          </button>
-          <Link className="menu-home" to="/" onClick={close}>
+        <button className="close-menu" aria-label="Close menu" onClick={close}>
+          <span />
+          <span />
+        </button>
+        <div className="menu-body">
+          <Link to="/" onClick={close}>
             Home
           </Link>
-          <Navigation close={close} />
+          <Navigation label="Menu" close={close} />
           <Profiles />
         </div>
       </dialog>

@@ -1,0 +1,263 @@
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { projects, type Layer, type Project } from 'data/projects';
+import {
+  camera,
+  follow,
+  pose,
+  redraw,
+  shoreline,
+  smooth,
+} from 'components/world/camera';
+import type { Shore, Water } from 'components/world/water';
+import { currentSlot, expectMore, useSlots } from './reel';
+import './scenes.css';
+
+/** The soft edge between two neighbouring scenes, as a share of the screen. */
+export const FEATHER = 0.34;
+const NEAR = 0.52;
+const FAR = 0.1;
+
+function place({ cover, wide, tall, width, height }: Layer) {
+  const style: Record<string, string | number> = { '--ratio': width / height };
+  if (cover) {
+    [style['--wx'], style['--wy']] = cover.wide;
+    [style['--tx'], style['--ty']] = cover.tall;
+  } else {
+    for (const [name, spot] of [
+      ['w', wide!],
+      ['t', tall!],
+    ] as const) {
+      style[`--${name}x`] = spot.x;
+      style[`--${name}d`] = spot.dx ?? 0;
+      style[`--${name}y`] = spot.y;
+      style[`--${name}h`] = spot.h;
+    }
+  }
+  return style as CSSProperties;
+}
+
+function Scene({ project }: { project: Project }) {
+  const { scene } = project;
+  const [ready, setReady] = useState(false);
+  const layers = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    let gone = false;
+    // The small picture stands in until every layer can appear at once.
+    const images = [...layers.current!.querySelectorAll('img')];
+    if (images.every((image) => image.complete && image.naturalWidth)) {
+      setReady(true);
+      return;
+    }
+    Promise.all(images.map((image) => image.decode().catch(() => {}))).then(
+      () => !gone && setReady(true)
+    );
+    return () => {
+      gone = true;
+    };
+  }, []);
+  return (
+    <div
+      className="scene"
+      data-scene={project.slug}
+      data-ready={ready}
+      style={{ background: scene.color }}
+    >
+      <img
+        className="scene-thumb"
+        src={scene.thumb}
+        alt=""
+        style={{ '--focus': scene.focus + '%' } as CSSProperties}
+      />
+      <div
+        className="scene-layers"
+        ref={layers}
+        role="img"
+        aria-label={scene.alt}
+      >
+        {scene.layers.map((layer) => (
+          <div
+            key={layer.src}
+            className={layer.cover ? 'layer cover' : 'layer cut'}
+            data-depth={layer.depth}
+            style={place(layer)}
+          >
+            <img
+              className={layer.hover ? 'hover' : undefined}
+              src={layer.src}
+              width={layer.width}
+              height={layer.height}
+              alt=""
+              draggable={false}
+            />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Where a scene's small picture lies on the screen, for its reflection. */
+function boxOf(
+  project: Project,
+  width: number,
+  shore: number,
+  top: number,
+  shift: number
+): Shore['box'] {
+  const ratio = 2.09;
+  const w = Math.max(width, shore * ratio);
+  const x = (width - w) * (project.scene.focus / 100);
+  return [(w === width ? 0 : x) + shift, top, w, shore];
+}
+
+const small = new Map<string, HTMLImageElement>();
+function thumb(src: string) {
+  let image = small.get(src);
+  if (!image) {
+    image = new Image();
+    image.src = src;
+    image.onload = redraw;
+    small.set(src, image);
+  }
+  return image;
+}
+
+const painted = new WeakMap<HTMLElement, number>();
+function isPainted(frame: HTMLElement | undefined, now: number) {
+  if (!frame?.querySelector('[data-ready="true"]')) return false;
+  if (!painted.has(frame)) painted.set(frame, now);
+  return now - painted.get(frame)! > 700;
+}
+
+/** The far shore: the projects, seen by the camera while it looks up. */
+export default function Scenes({
+  water,
+  ready,
+}: {
+  water: React.RefObject<Water | null>;
+  ready: boolean;
+}) {
+  const slots = useSlots();
+  const root = useRef<HTMLDivElement>(null);
+  // Once asked for, the shore stays, out of sight above the pond.
+  const [near, setNear] = useState(ready || camera.lift.target > 0);
+  const frames = useRef(new Map<number, HTMLDivElement>());
+  const current = useRef(slots);
+  current.current = slots;
+
+  useLayoutEffect(() => {
+    if (ready) setNear(true);
+    let calm = 0;
+    return follow((_, now) => {
+      const { clientWidth: width, clientHeight: height } =
+        document.documentElement;
+      const lift = camera.lift.value;
+      if (camera.lift.target > 0) setNear(true);
+      // Fetch the neighbours when the camera has arrived, not on the way.
+      const still = camera.reel.resting && camera.lift.resting && lift === 1;
+      if (!still) calm = 0;
+      else if (!calm) calm = now;
+      expectMore(still && now - calm > 90);
+      if (still) {
+        for (const { index } of current.current)
+          water.current?.warm(thumb(projects[index].scene.thumb));
+      }
+      const el = root.current;
+      if (!el) {
+        if (water.current) water.current.shore = { wipe: -1 };
+        return;
+      }
+      const { drop } = pose(width, height);
+      const shore = shoreline(width, height);
+      const push = camera.push.value;
+      const lean = camera.lean.value;
+      // Browsers paint what is on the screen, and painting takes a moment. So
+      // a new scene first lies hidden under what is in front of it, the pond
+      // or the current scene, and only then goes to where it waits.
+      const under = !lift && !isPainted(frames.current.get(currentSlot()), now);
+      el.style.transform = `translate3d(0, ${under ? 0 : Math.max(-shore, drop)}px, 0) scale(${1 + push * 0.3})`;
+      el.style.setProperty(
+        '--shade',
+        String(smooth(0.72, 1, lift) * (1 - push))
+      );
+
+      const { value } = camera.reel;
+      const soft = width * FEATHER;
+      const shores: { d: number; shore: Shore }[] = [];
+      for (const { slot, index } of current.current) {
+        const frame = frames.current.get(slot);
+        const d = slot - value;
+        const seen = Math.abs(d) < 1;
+        if (frame) {
+          const side = seen ? 0 : Math.sign(d);
+          frame.style.zIndex = String(
+            side && !isPainted(frame, now) ? -1 : slot - current.current[0].slot
+          );
+          if (side) {
+            const shift = isPainted(frame, now) ? side * (width + soft) : 0;
+            frame.style.transform = `translate3d(${shift}px, 0, 0)`;
+            (frame.firstElementChild as HTMLElement).style.transform = 'none';
+          } else if (seen) {
+            const wipe = Math.max(0, d) * (width + soft);
+            const back = d * width * FAR;
+            frame.style.transform = `translate3d(${wipe}px, 0, 0)`;
+            (frame.firstElementChild as HTMLElement).style.transform =
+              `translate3d(${back - wipe}px, 0, 0)`;
+            for (const layer of frame.querySelectorAll<HTMLElement>('.layer')) {
+              const depth = Number(layer.dataset.depth);
+              const move =
+                d * depth * width * NEAR -
+                lean * (0.006 + depth * 0.028) * width;
+              // Near things also swing further as the camera comes up.
+              const rise = Math.max(-1, drop / shore) * depth * shore * 0.16;
+              layer.style.transform = `translate3d(${move}px, ${rise}px, 0)`;
+            }
+          }
+        }
+        if (seen) {
+          const project = projects[index];
+          shores.push({
+            d,
+            shore: {
+              image: thumb(project.scene.thumb),
+              box: boxOf(project, width, shore, drop, d * width * FAR),
+            },
+          });
+        }
+      }
+      shores.sort((a, b) => a.d - b.d);
+      if (water.current) {
+        const next = shores[1];
+        water.current.shore = {
+          near: shores[0]?.shore,
+          next: next?.shore,
+          wipe: next ? 0.5 - (next.d * (width + soft) - soft / 2) / width : -1,
+        };
+      }
+    });
+  }, [water, ready]);
+
+  useLayoutEffect(redraw, [slots, near]);
+
+  if (!near) return null;
+  return (
+    <div className="scenes" ref={root}>
+      {slots.map(({ slot, index }) => (
+        <div
+          className="frame"
+          key={slot}
+          aria-hidden={slot !== currentSlot()}
+          ref={(el) => {
+            if (el) frames.current.set(slot, el);
+            else frames.current.delete(slot);
+          }}
+        >
+          <div className="frame-inner">
+            <Scene key={projects[index].slug} project={projects[index]} />
+          </div>
+        </div>
+      ))}
+      <div className="scenes-shade" />
+    </div>
+  );
+}
