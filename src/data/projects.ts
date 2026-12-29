@@ -72,6 +72,11 @@ export interface PhoneSpot {
   y?: number;
   h?: number;
   zoom?: number;
+  /**
+   * The part of a painting's width that has to be in view, in percent. On a
+   * very tall screen the painting then ends lower, and its top fades out.
+   */
+  fit?: number;
   /** Other art, composed for an upright screen. */
   art?: { src: string; width: number; height: number };
 }
@@ -277,7 +282,7 @@ export const projects: Project[] = [
           depth: 0.2,
           wide: { x: 75, y: -22, h: 46 },
           tall: { x: 50, y: -16, h: 44 },
-          phone: { x: 50, y: -26, h: 46 },
+          phone: { x: 50, y: -25, h: 46 },
         },
         // The two of them lean out of the card: same place, a little nearer.
         {
@@ -289,9 +294,9 @@ export const projects: Project[] = [
           tall: { x: 50, y: 20, h: 61 },
           phone: {
             x: 50,
-            y: 6,
-            h: 71,
-            art: { src: hoshiCardTall, width: 992, height: 1064 },
+            y: 12.3,
+            h: 76.8,
+            art: { src: hoshiCardTall, width: 992, height: 1152 },
           },
         },
         {
@@ -303,9 +308,9 @@ export const projects: Project[] = [
           tall: { x: 50, y: 20, h: 61 },
           phone: {
             x: 50,
-            y: 6,
-            h: 71,
-            art: { src: hoshiPairTall, width: 992, height: 1064 },
+            y: 12.3,
+            h: 76.8,
+            art: { src: hoshiPairTall, width: 992, height: 1152 },
           },
         },
       ],
@@ -448,7 +453,7 @@ export const projects: Project[] = [
           height: 1046,
           depth: 0,
           cover: { wide: [100, 30], tall: [68, 42], from: 27 },
-          phone: { x: 75, y: 50 },
+          phone: { x: 69, y: 100, fit: 47.5 },
         },
       ],
     },
@@ -483,7 +488,7 @@ export const projects: Project[] = [
           depth: 0.42,
           wide: { x: 56.5, dx: 6.9, y: -3, h: 80 },
           tall: { x: 50, dx: -24, y: -3, h: 71 },
-          phone: { x: 34, dx: -15.7, y: -7, h: 71 },
+          phone: { x: 33, dx: -15.5, y: -7, h: 66.5 },
         },
         {
           src: makerTsuki,
@@ -492,7 +497,7 @@ export const projects: Project[] = [
           depth: 0.44,
           wide: { x: 56.5, y: 25.2, h: 26 },
           tall: { x: 50, dx: -29.4, y: 21.9, h: 22 },
-          phone: { x: 34, y: 37.4, h: 28 },
+          phone: { x: 33, y: 34.6, h: 27 },
         },
       ],
     },

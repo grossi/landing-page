@@ -46,6 +46,7 @@ function place({ cover, wide, tall, phone, width, height }: Layer) {
   style['--pd'] = own.dx ?? 0;
   style['--ph'] = own.h ?? 0;
   style['--pz'] = own.zoom ?? 1;
+  if (own.fit) style['--fit'] = own.fit;
   if (own.art) style['--pratio'] = own.art.width / own.art.height;
   return style as CSSProperties;
 }
@@ -114,6 +115,7 @@ function Scene({ project }: { project: Project }) {
                   : 'layer cover aside'
             }
             data-depth={layer.depth}
+            data-fit={layer.phone?.fit}
             style={place(layer)}
           >
             <picture>

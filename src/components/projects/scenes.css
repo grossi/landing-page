@@ -102,6 +102,10 @@
   .layer.cover {
     --wide: calc(max(124cqw, 101cqh * var(--ratio)) * var(--pz));
   }
+    .layer.cover[data-fit] {
+    --wide: max(124cqw, min(101cqh * var(--ratio), 100cqw * 100 / var(--fit)));
+    mask-image: linear-gradient(transparent 1%, black 17%);
+  }
   /* The title takes its room first; what is left decides the size. */
   .layer.cut {
     --unit: min((100cqh - var(--title-room)) / 76, 1.62cqw);
@@ -112,7 +116,7 @@
   }
   .scenes { --title-room: 168px; transform-origin: 50% 66%; }
     /* No line under the name leaves more room. */
-  .scene[data-scene='hoshi-labs'] { --title-room: 128px; }
+  .scene[data-scene='hoshi-labs'] { --title-room: 150px; }
   .scene-thumb { object-position: 50% 100%; }
   .scenes-shade {
     background:
