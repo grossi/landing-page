@@ -81,16 +81,28 @@ test('EPHEMERIS opens out of its picture while its code loads', async (t) => {
   try {
     await page.getByRole('link', { name: 'Play game — EPHEMERIS' }).click();
     await page.waitForURL('**/ephemeris');
-    await page.waitForTimeout(1200);
-    const veil = await page.locator('.veil').evaluate((el) => {
-      const img = el.querySelector('img');
-      return [
-        getComputedStyle(el).opacity,
-        img.naturalWidth > 0,
-        /ephemeris-wide/.test(img.currentSrc),
-      ];
-    });
-    assert.deepEqual(veil, ['1', true, true]);
+    // However slowly a busy machine draws the fade, it has to end and stay.
+    const veil = () =>
+      page.locator('.veil').evaluate((el) => {
+        const img = el.querySelector('img');
+        return [
+          getComputedStyle(el).opacity,
+          getComputedStyle(el).visibility,
+          img.naturalWidth > 0,
+          /ephemeris-wide/.test(img.currentSrc),
+        ];
+      });
+    await page.waitForFunction(
+      () => {
+        const el = document.querySelector('.veil');
+        return el && getComputedStyle(el).opacity === '1';
+      },
+      undefined,
+      { timeout: 20000 }
+    );
+    assert.deepEqual(await veil(), ['1', 'visible', true, true]);
+    await page.waitForTimeout(500);
+    assert.deepEqual(await veil(), ['1', 'visible', true, true]);
   } finally {
     code.resolve();
   }

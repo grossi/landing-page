@@ -385,11 +385,11 @@
    "via": "push"
   },
   "src/data/scenes/hoshi-pair-tall.webp": {
-   "id": "k8jtqmgf5",
+   "id": "aqwfkrhta",
    "license": null,
    "role": "primary",
-   "sha256": "1c34e4e55912893e8085a08df11b7d3da4ba086c59f5143e0cd0b83a39e194b6",
-   "size": 124842,
+   "sha256": "d5a9f9d472f7c9594558eee614ae8f94635d75ce0e997ada67308f92a22e06ce",
+   "size": 124996,
    "via": "push"
   },
   "src/data/scenes/hoshi-pair.webp": {
@@ -409,11 +409,11 @@
    "via": "push"
   },
   "src/data/scenes/hoshi-upright.webp": {
-   "id": "pm4569r9c",
+   "id": "3yea8rgy9",
    "license": null,
    "role": "primary",
-   "sha256": "3faa478acec52dfcbf2fbd6277914acbf424714617068f8cdcba07e10ea0a12e",
-   "size": 25950,
+   "sha256": "49bd38a3a751191e67d3c045bbe1fa2c28f3d92854483a4d1589e0b3eea12214",
+   "size": 25742,
    "via": "push"
   },
   "src/data/scenes/isuzu-back.webp": {
