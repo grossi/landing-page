@@ -92,3 +92,37 @@
 }
 /* Some layers are see-through: once they are up, the small picture goes. */
 .scene[data-ready='true'] .scene-thumb { opacity: 0; transition: opacity .2s .28s; }
+
+/* A phone held upright: one picture down to the water, composed for it. */
+@media (max-width: 600px) and (max-aspect-ratio: 5/6) {
+  .layer {
+    --x: var(--px); --y: var(--py); --d: var(--pd); --h: var(--ph);
+    --r: var(--pratio, var(--ratio));
+  }
+  .layer.cover {
+    --wide: calc(max(124cqw, 101cqh * var(--ratio)) * var(--pz));
+  }
+    .layer.cover[data-fit] {
+    --wide: max(124cqw, min(101cqh * var(--ratio), 100cqw * 100 / var(--fit)));
+    mask-image: linear-gradient(transparent 1%, black 17%);
+  }
+  /* The title takes its room first; what is left decides the size. */
+  .layer.cut {
+    --unit: min((100cqh - var(--title-room)) / 76, 1.62cqw);
+    height: calc(var(--h) * var(--unit));
+    width: calc(var(--h) * var(--unit) * var(--r));
+    left: calc(var(--x) * 1cqw + (var(--d) - var(--h) * var(--r) / 2) * var(--unit));
+    bottom: calc(var(--y) * var(--unit));
+  }
+  .scenes { --title-room: 168px; transform-origin: 50% 66%; }
+    /* No line under the name leaves more room. */
+  .scene[data-scene='hoshi-labs'] { --title-room: 150px; }
+  .scene-thumb { object-position: 50% 100%; }
+  .scenes-shade {
+    background:
+      /* The text does not shrink with the picture, so this has a least height. */
+      linear-gradient(#03161fd6, #03161fa8 max(15%, 104px), #03161f85 max(23%, 158px), transparent max(40%, 226px)),
+      linear-gradient(0deg, #03202999, transparent 14%);
+  }
+  .scene[data-scene='hypertunnel'] { background: radial-gradient(circle at 50% 56%, #0b3a42, #03181f 46%, #021117) !important; }
+}

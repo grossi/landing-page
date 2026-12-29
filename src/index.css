@@ -8,7 +8,7 @@
   --sun: #ffda8c;
   --pine: #073b3e;
   --deep: #03262e;
-  --edge: clamp(20px, 5.5vw, 144px);
+  --edge: max(clamp(20px, 5.5vw, 144px), env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
   font-family: var(--sans);
   color-scheme: dark;
 }

@@ -92,14 +92,14 @@ for (const [width, height] of [
         'article:not([inert]) h1',
         ...(line ? ['article:not([inert]) p'] : []),
         'article:not([inert]) .play-project',
-        '.film-label h2',
-        '.film-label button:last-child',
+        ...(width > 600
+          ? ['.film-label h2', '.film-label button:last-child']
+          : []),
+        '.film-strip [aria-pressed="true"]',
       ]) {
         await foreground(page, selector);
       }
-      await page
-        .getByRole('button', { name: 'Next project' })
-        .click({ timeout: 3000 });
+      await page.keyboard.press('ArrowRight');
     }
   });
 }

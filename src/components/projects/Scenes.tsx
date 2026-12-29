@@ -1,12 +1,21 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+} from 'react';
 import { projects, type Layer, type Project } from 'data/projects';
 import {
   camera,
   follow,
+  onPhone,
+  PHONE,
   pose,
   redraw,
-  shoreline,
+  shoreOf,
   smooth,
+  view,
 } from 'components/world/camera';
 import { preloadOpening } from 'components/world/opening';
 import type { Shore, Water } from 'components/world/water';
@@ -18,7 +27,7 @@ export const FEATHER = 0.34;
 const NEAR = 0.52;
 const FAR = 0.1;
 
-function place({ cover, wide, tall, width, height }: Layer) {
+function place({ cover, wide, tall, phone, width, height }: Layer) {
   const style: Record<string, string | number> = { '--ratio': width / height };
   if (cover) {
     [style['--wx'], style['--wy']] = cover.wide;
@@ -35,8 +44,29 @@ function place({ cover, wide, tall, width, height }: Layer) {
       style[`--${name}h`] = spot.h;
     }
   }
+  // Without a place of its own on a phone, a painting keeps the upright one.
+  const own = phone ?? {};
+  const [x, y] = cover?.tall ?? [0, 0];
+  style['--px'] = own.x ?? x;
+  style['--py'] = own.y ?? y;
+  style['--pd'] = own.dx ?? 0;
+  style['--ph'] = own.h ?? 0;
+  style['--pz'] = own.zoom ?? 1;
+  if (own.fit) style['--fit'] = own.fit;
+  if (own.art) style['--pratio'] = own.art.width / own.art.height;
   return style as CSSProperties;
 }
+
+const upright = window.matchMedia(PHONE);
+const onTurn = (tell: () => void) => {
+  upright.addEventListener('change', tell);
+  return () => upright.removeEventListener('change', tell);
+};
+/** With art of its own for a phone, a scene starts anew when the phone turns. */
+const sceneKey = ({ slug, scene }: Project, phone: boolean) =>
+  phone && scene.layers.some((layer) => layer.phone?.art)
+    ? slug + '-upright'
+    : slug;
 
 function Scene({ project }: { project: Project }) {
   const { scene } = project;
@@ -50,13 +80,23 @@ function Scene({ project }: { project: Project }) {
       setReady(true);
       return;
     }
-    Promise.all(images.map((image) => image.decode())).then(
-      () => !gone && setReady(true),
-      // Without all of them the small picture is the better one.
-      () => {}
-    );
+    let timer = 0;
+    const load = () =>
+      Promise.all(images.map((image) => image.decode())).then(
+        () => !gone && setReady(true)
+      );
+    load().catch(() => {
+      // One more try for what did not come. Without all of them the small
+      // picture is the better one.
+      timer = window.setTimeout(() => {
+        for (const image of images)
+          if (!image.naturalWidth) image.src = String(image.src);
+        load().catch(() => {});
+      }, 1500);
+    });
     return () => {
       gone = true;
+      window.clearTimeout(timer);
     };
   }, []);
   return (
@@ -66,12 +106,15 @@ function Scene({ project }: { project: Project }) {
       data-ready={ready}
       style={{ background: scene.color }}
     >
-      <img
-        className="scene-thumb"
-        src={scene.thumb}
-        alt=""
-        style={{ '--focus': scene.focus + '%' } as CSSProperties}
-      />
+      <picture>
+        <source media={PHONE} srcSet={scene.poster} />
+        <img
+          className="scene-thumb"
+          src={scene.thumb}
+          alt=""
+          style={{ '--focus': scene.focus + '%' } as CSSProperties}
+        />
+      </picture>
       <div
         className="scene-layers"
         ref={layers}
@@ -89,16 +132,22 @@ function Scene({ project }: { project: Project }) {
                   : 'layer cover aside'
             }
             data-depth={layer.depth}
+            data-fit={layer.phone?.fit}
             style={place(layer)}
           >
-            <img
-              className={layer.hover ? 'hover' : undefined}
-              src={layer.src}
-              width={layer.width}
-              height={layer.height}
-              alt=""
-              draggable={false}
-            />
+            <picture>
+              {layer.phone?.art && (
+                <source media={PHONE} srcSet={layer.phone.art.src} />
+              )}
+              <img
+                className={layer.hover ? 'hover' : undefined}
+                src={layer.src}
+                width={layer.width}
+                height={layer.height}
+                alt=""
+                draggable={false}
+              />
+            </picture>
           </div>
         ))}
       </div>
@@ -106,14 +155,23 @@ function Scene({ project }: { project: Project }) {
   );
 }
 
+/** Width by height of the upright pictures. */
+const POSTER = 390 / 692;
 /** Where a scene's small picture lies on the screen, for its reflection. */
 function boxOf(
   project: Project,
   width: number,
   shore: number,
   top: number,
-  shift: number
+  shift: number,
+  phone: boolean
 ): Shore['box'] {
+  if (phone) {
+    // The upright picture stands on the water; what is too much is sky.
+    const h = Math.max(shore, width / POSTER);
+    const w = h * POSTER;
+    return [(width - w) / 2 + shift, top + shore - h, w, h];
+  }
   const ratio = 2.09;
   const w = Math.max(width, shore * ratio);
   const x = (width - w) * (project.scene.focus / 100);
@@ -134,7 +192,11 @@ function thumb(src: string) {
 
 const painted = new WeakMap<HTMLElement, number>();
 function isPainted(frame: HTMLElement | undefined, now: number) {
-  if (!frame?.querySelector('[data-ready="true"]')) return false;
+  if (!frame) return false;
+  if (!frame.querySelector('[data-ready="true"]')) {
+    painted.delete(frame);
+    return false;
+  }
   if (!painted.has(frame)) painted.set(frame, now);
   return now - painted.get(frame)! > 700;
 }
@@ -151,6 +213,7 @@ export default function Scenes({
   named: boolean;
 }) {
   const slots = useSlots();
+  const phone = useSyncExternalStore(onTurn, () => upright.matches);
   const root = useRef<HTMLDivElement>(null);
   // Once asked for, the shore stays, out of sight above the pond.
   const [near, setNear] = useState(ready || camera.lift.target > 0);
@@ -162,8 +225,8 @@ export default function Scenes({
     if (ready) setNear(true);
     let calm = 0;
     return follow((_, now) => {
-      const { clientWidth: width, clientHeight: height } =
-        document.documentElement;
+      const { width, height } = view();
+      const phone = onPhone();
       const lift = camera.lift.value;
       if (camera.lift.target > 0) setNear(true);
       // Fetch the neighbours when the camera has arrived, not on the way.
@@ -177,7 +240,11 @@ export default function Scenes({
         const project = here && projects[here.index];
         if (project?.link.href.startsWith('/')) preloadOpening(project.slug);
         for (const { index } of current.current)
-          water.current?.warm(thumb(projects[index].scene.thumb));
+          water.current?.warm(
+            thumb(
+              phone ? projects[index].scene.poster : projects[index].scene.thumb
+            )
+          );
       }
       const el = root.current;
       if (!el) {
@@ -185,7 +252,7 @@ export default function Scenes({
         return;
       }
       const { drop } = pose(width, height);
-      const shore = shoreline(width, height);
+      const shore = shoreOf(width, height);
       const push = camera.push.value;
       const lean = camera.lean.value;
       // Browsers paint what is on the screen, and painting takes a moment. So
@@ -236,8 +303,8 @@ export default function Scenes({
           shores.push({
             d,
             shore: {
-              image: thumb(project.scene.thumb),
-              box: boxOf(project, width, shore, drop, d * width * FAR),
+              image: thumb(phone ? project.scene.poster : project.scene.thumb),
+              box: boxOf(project, width, shore, drop, d * width * FAR, phone),
             },
           });
         }
@@ -270,7 +337,10 @@ export default function Scenes({
           }}
         >
           <div className="frame-inner">
-            <Scene key={projects[index].slug} project={projects[index]} />
+            <Scene
+              key={sceneKey(projects[index], phone)}
+              project={projects[index]}
+            />
           </div>
         </div>
       ))}

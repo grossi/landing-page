@@ -5,12 +5,13 @@ import {
   camera,
   clamp,
   follow,
+  extent,
   onWater,
   pose,
   redraw,
   reducedMotion,
   setAlive,
-  shoreline,
+  shoreOf,
   smooth,
 } from './camera';
 import { createFlat } from './flat';
@@ -40,6 +41,7 @@ export default function World({
   projects: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
+  const visible = useRef<HTMLDivElement>(null);
   const plane = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLImageElement>(null);
   const skins = useRef<HTMLDivElement>(null);
@@ -70,9 +72,14 @@ export default function World({
     let timer = 0;
     const size = () => {
       const { clientWidth, clientHeight } = root.current!;
+      const seen = visible.current!;
+      extent.width = clientWidth;
+      extent.height = clientHeight;
+      extent.hidden = Math.max(0, clientHeight - seen.offsetHeight);
+      extent.safe = seen.offsetHeight - seen.clientHeight;
       document.documentElement.style.setProperty(
         '--shore',
-        shoreline(clientWidth, clientHeight) + 'px'
+        shoreOf(clientWidth, clientHeight) + 'px'
       );
       renderer.current?.resize(clientWidth, clientHeight);
       redraw();
@@ -118,6 +125,7 @@ export default function World({
     painting.addEventListener('load', load);
     const observer = new ResizeObserver(size);
     observer.observe(root.current!);
+    observer.observe(visible.current!);
     const touch = (event: PointerEvent) => {
       if (
         !event.isPrimary ||
@@ -218,6 +226,7 @@ export default function World({
 
   return (
     <div className="world" ref={root} data-surface="none" hidden={hidden}>
+      <div className="visible" ref={visible} />
       <Scenes water={renderer} ready={primed} named={projects} />
       <div className="plane" ref={plane} aria-hidden="true">
         {broken && !still && (

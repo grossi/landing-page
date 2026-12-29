@@ -12,6 +12,9 @@ import {
   camera,
   clamp,
   follow,
+  onPhone,
+  pose,
+  view,
   redraw,
   reducedMotion,
   smooth,
@@ -96,6 +99,8 @@ export default function Cinema({ active }: { active: boolean }) {
   const last = useRef(hash);
   if (pathname !== '/') last.current = hash;
   const index = selectedProject(last.current);
+  const address = useRef(pathname);
+  address.current = pathname;
   const way = useRef(0);
   // The last project asked for. Fast steps count from it, not from what is drawn.
   const wanted = useRef(index);
@@ -149,6 +154,13 @@ export default function Cinema({ active }: { active: boolean }) {
       const seen = smooth(0.7, 0.98, lift) * (1 - smooth(0, 0.55, push));
       const el = root.current!;
       el.style.setProperty('--seen', String(seen));
+      // On a phone the name stands in the sky of the picture. It comes down with it,
+      // once the picture is low enough to leave that sky free.
+      if (onPhone()) {
+        const { width: across, height: tall } = view();
+        el.style.setProperty('--sky', `${pose(across, tall).drop * 0.3}px`);
+        el.style.setProperty('--named', String(smooth(0.945, 0.99, lift)));
+      }
       el.style.setProperty('--rise', `${(1 - smooth(0.62, 1, lift)) * 46}px`);
       const { value } = camera.reel;
       const width = window.innerWidth;
@@ -195,7 +207,10 @@ export default function Cinema({ active }: { active: boolean }) {
 
   useEffect(() => {
     if (!active) return;
-    const busy = () => !!document.querySelector('dialog[open]');
+    // See Home: the address knows first where the visitor is going.
+    const busy = () =>
+      !!document.querySelector('dialog[open]') ||
+      window.location.pathname !== address.current;
     function key(event: KeyboardEvent) {
       if (
         event.altKey ||

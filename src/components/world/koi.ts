@@ -1,4 +1,4 @@
-import { camera } from './camera';
+import { camera, extent, onPhone } from './camera';
 import { foot } from './foot';
 
 // Two koi follow each other round the name. A body lies along the path its
@@ -35,19 +35,23 @@ function loop(width: number, height: number, length: number): Loop {
   const tall = width < height;
   const half = (length / BODY) * GIRTH * 0.52;
   // Round the name, and above the links.
-  const room = foot(width, height) - height / 2 - half - length * 0.072 - 6;
+  // The bars of a phone's browser cover the foot of the world. Stay in what is seen.
+  const hidden = onPhone({ width, height }) ? extent.hidden : 0;
+  const seen = height - hidden;
+  const middle = -hidden / 2;
+  const room = foot(width, seen) - seen / 2 - half - length * 0.072 - 6;
   const above: Loop = tall
     ? // The short sides of the loop lie off the screen.
       {
         x: 0,
-        y: 0,
+        y: middle,
         a: width / 2 + length * 0.52,
         up: height * 0.27,
         down: Math.min(height * 0.262, room),
       }
     : {
         x: 0,
-        y: 0,
+        y: middle,
         a: width * 0.405,
         up: height * 0.305,
         down: Math.min(height * 0.3, room),

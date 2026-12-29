@@ -52,36 +52,37 @@ for (const [from, to, name, input] of [
   ['/', '/experience', 'a wheel notch down', { deltaY: 100 }],
   ['/projects', '/experience', 'a wheel notch up', { deltaY: -100 }],
   ['/projects', '/blog', 'an arrow key', { key: 'ArrowRight' }],
+  ['/projects', '/experience', 'the key back to the pond', { key: 'ArrowUp' }],
 ]) {
-  test(`${name} right after leaving ${from} does not cancel the way to ${to}`, async (t) => {
-    const page = await visit(t, from, 1200, 760, moving);
-    await arrived(page, from === '/' ? 'pond' : 'projects');
-    await page.evaluate(
-      ([to, input]) => {
-        const links = [
-          ...document.querySelectorAll(`.site-header a[href="${to}"]`),
-        ];
-        links.find((link) => !link.closest('[inert], dialog')).click();
-        setTimeout(() => {
-          const event = input.key
-            ? new KeyboardEvent('keydown', {
-                ...input,
-                bubbles: true,
-                cancelable: true,
-              })
-            : new WheelEvent('wheel', {
-                ...input,
-                bubbles: true,
-                cancelable: true,
-              });
-          document.body.dispatchEvent(event);
-        }, 90);
-      },
-      [to, input]
-    );
-    await page.waitForTimeout(900);
-    const { pathname, hash } = new URL(page.url());
-    assert.equal(pathname + hash, to);
+  test(`${name} at once or right after leaving ${from} does not cancel the way to ${to}`, async (t) => {
+    // In the same moment as the click, before React shows the new page, and
+    // while the old page leaves.
+    for (const wait of [0, 90]) {
+      const page = await visit(t, from, 1200, 760, moving);
+      await arrived(page, from === '/' ? 'pond' : 'projects');
+      await page.evaluate(
+        ([to, input, wait]) => {
+          const links = [
+            ...document.querySelectorAll(`.site-header a[href="${to}"]`),
+          ];
+          const send = () => {
+            const how = { ...input, bubbles: true, cancelable: true };
+            document.body.dispatchEvent(
+              input.key
+                ? new KeyboardEvent('keydown', how)
+                : new WheelEvent('wheel', how)
+            );
+          };
+          links.find((link) => !link.closest('[inert], dialog')).click();
+          if (wait) setTimeout(send, wait);
+          else send();
+        },
+        [to, input, wait]
+      );
+      await page.waitForTimeout(900);
+      const { pathname, hash } = new URL(page.url());
+      assert.equal(pathname + hash, to, `after ${wait} ms`);
+    }
   });
 }
 
@@ -226,18 +227,58 @@ test('a pond picture that does not load leaves water, not a black shape', async 
   assert.ok(green > 40 && blue > 40, `the corner is ${red}, ${green}, ${blue}`);
 });
 
-test('a layer that does not load leaves the small picture of the scene', async (t) => {
-  const page = await visit(t, '/projects#star-survival', 1200, 760, 'reduce', {
-    prepare: (page) =>
-      page.route('**/assets/star-witch-*.webp', (route) => route.abort()),
+for (const [name, failures, size] of [
+  [
+    'a layer that fails once is asked for again, and the scene appears',
+    1,
+    [1200, 760],
+  ],
+  ['a layer for phones that fails once is asked for again', 1, [390, 844]],
+  [
+    'a layer that never loads leaves the small picture, after two tries',
+    9,
+    [1200, 760],
+  ],
+]) {
+  test(name, async (t) => {
+    const tall = size[0] < 600;
+    let asked = 0;
+    const page = await visit(
+      t,
+      '/projects#' + (tall ? 'hoshi-labs' : 'star-survival'),
+      ...size,
+      'reduce',
+      {
+        prepare: (page) =>
+          page.route(
+            tall
+              ? '**/assets/hoshi-pair-tall-*.webp'
+              : '**/assets/star-witch-*.webp',
+            (route) => (++asked > failures ? route.continue() : route.abort())
+          ),
+      }
+    );
+    const scene = page.locator('.frame:not([aria-hidden="true"]) .scene');
+    const small = () =>
+      scene
+        .locator('.scene-thumb')
+        .evaluate((img) => getComputedStyle(img).opacity);
+    await page.waitForTimeout(700);
+    assert.equal(await scene.getAttribute('data-ready'), 'false');
+    assert.equal(await small(), '1');
+    if (failures === 1) {
+      await page
+        .locator('.frame:not([aria-hidden="true"]) .scene[data-ready="true"]')
+        .waitFor();
+      assert.equal(asked, 2);
+    } else {
+      await page.waitForTimeout(4500);
+      assert.equal(await scene.getAttribute('data-ready'), 'false');
+      assert.equal(await small(), '1');
+      assert.equal(asked, 2);
+    }
   });
-  await page.waitForTimeout(1500);
-  const small = page.locator('.frame:not([aria-hidden="true"]) .scene-thumb');
-  assert.equal(
-    await small.evaluate((img) => getComputedStyle(img).opacity),
-    '1'
-  );
-});
+}
 
 test('losing WebGL while running falls back to the plain pond', async (t) => {
   const page = await visit(t, '/', 640, 400, moving, { prepare: live });
@@ -276,6 +317,21 @@ for (const [step, sharp] of [
       prepare: async (page) => {
         await live(page);
         await frames(page, step);
+        // Every size the canvas is given, even the one it has.
+        await page.addInitScript(() => {
+          const { get, set } = Object.getOwnPropertyDescriptor(
+            HTMLCanvasElement.prototype,
+            'width'
+          );
+          window.widths = [];
+          Object.defineProperty(HTMLCanvasElement.prototype, 'width', {
+            get,
+            set(value) {
+              if (this.matches('.world .live')) window.widths.push(value);
+              set.call(this, value);
+            },
+          });
+        });
       },
     });
     await page
@@ -287,5 +343,41 @@ for (const [step, sharp] of [
       .evaluate((canvas) => canvas.width);
     if (sharp) assert.equal(width, 240);
     else assert.ok(width < 200, `still ${width} wide`);
+    const widths = await page.evaluate(() => window.widths);
+    assert.ok(
+      widths.every((one, i) => one !== widths[i - 1]),
+      `the same size again: ${widths}`
+    );
+    // Trying whether less to draw helps must not blur the water much.
+    if (sharp) assert.ok(Math.min(...widths) > 240 * 0.6, `${widths}`);
   });
 }
+
+test('a graphics chip that keeps up with less to draw gets less to draw', async (t) => {
+  const page = await visit(t, '/', 240, 160, moving, {
+    prepare: async (page) => {
+      await live(page);
+      // 33 frames a second at full size, 60 once a third of it is gone.
+      await page.addInitScript(() => {
+        const real = window.requestAnimationFrame.bind(window);
+        let now = performance.now();
+        real(function count() {
+          const canvas = document.querySelector('.world .live');
+          now += canvas && canvas.width > 170 ? 30 : 1000 / 60;
+          real(count);
+        });
+        window.requestAnimationFrame = (draw) => real(() => draw(now));
+      });
+    },
+  });
+  await page.locator('.world[data-surface="live"]').waitFor({ timeout: 20000 });
+  const width = () =>
+    page.locator('.world .live').evaluate((canvas) => canvas.width);
+  await page.waitForFunction(
+    () => document.querySelector('.world .live').width < 170
+  );
+  const settled = await width();
+  await page.waitForTimeout(2000);
+  assert.equal(await width(), settled);
+  assert.ok(settled > 100, `${settled} wide`);
+});

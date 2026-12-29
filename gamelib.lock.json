@@ -232,6 +232,14 @@
    "size": 12930,
    "via": "push"
   },
+  "src/data/scenes/eph-upright.webp": {
+   "id": "hzmuuraqu",
+   "license": null,
+   "role": "primary",
+   "sha256": "39a5d7c73a1785e168949690356c60f56a253b89c61e7bc82de145b76fecd917",
+   "size": 19536,
+   "via": "push"
+  },
   "src/data/scenes/frost-back.webp": {
    "id": "yt3qskeec",
    "license": null,
@@ -270,6 +278,14 @@
    "role": "primary",
    "sha256": "cea286846a380213b695632f6b40ae39776c01e9c5560f0e86a3d3b625ad9642",
    "size": 36544,
+   "via": "push"
+  },
+  "src/data/scenes/frost-upright.webp": {
+   "id": "s9d4fhjab",
+   "license": null,
+   "role": "primary",
+   "sha256": "9094f6f9757df775888e55cc88c58f71fa4da0d7d68f3ee7127df1ce6ed17f5e",
+   "size": 41110,
    "via": "push"
   },
   "src/data/scenes/hopping-back.webp": {
@@ -328,6 +344,22 @@
    "size": 29726,
    "via": "fetch"
   },
+  "src/data/scenes/hopping-upright.webp": {
+   "id": "atgccd686",
+   "license": null,
+   "role": "primary",
+   "sha256": "623a13f698334de7b7252d546ca2a69df895f6ac385a999d5390cf981131ec5c",
+   "size": 26404,
+   "via": "push"
+  },
+  "src/data/scenes/hoshi-card-tall.webp": {
+   "id": "tnkwjsswh",
+   "license": null,
+   "role": "primary",
+   "sha256": "8c2dbe8959fe8e1f57fe9ca018b7dd2483f488d33d4865b119180fe380e658a4",
+   "size": 42246,
+   "via": "push"
+  },
   "src/data/scenes/hoshi-card.webp": {
    "id": "x36hbw3kt",
    "license": null,
@@ -352,6 +384,14 @@
    "size": 9554,
    "via": "push"
   },
+  "src/data/scenes/hoshi-pair-tall.webp": {
+   "id": "k8jtqmgf5",
+   "license": null,
+   "role": "primary",
+   "sha256": "1c34e4e55912893e8085a08df11b7d3da4ba086c59f5143e0cd0b83a39e194b6",
+   "size": 124842,
+   "via": "push"
+  },
   "src/data/scenes/hoshi-pair.webp": {
    "id": "zem9cx38m",
    "license": null,
@@ -368,6 +408,14 @@
    "size": 13468,
    "via": "push"
   },
+  "src/data/scenes/hoshi-upright.webp": {
+   "id": "pm4569r9c",
+   "license": null,
+   "role": "primary",
+   "sha256": "3faa478acec52dfcbf2fbd6277914acbf424714617068f8cdcba07e10ea0a12e",
+   "size": 25950,
+   "via": "push"
+  },
   "src/data/scenes/isuzu-back.webp": {
    "id": "uan4uvffm",
    "license": null,
@@ -382,6 +430,14 @@
    "role": "primary",
    "sha256": "c45a7d9175fb51714ce5ebe9bc9cec461c2b34dfee9a7390e856f6420ad14071",
    "size": 30512,
+   "via": "push"
+  },
+  "src/data/scenes/isuzu-upright.webp": {
+   "id": "3wswu3b83",
+   "license": null,
+   "role": "primary",
+   "sha256": "70a10e79e7f118b62cfcb07ac2f5cf629dd34bf88f989ebfa4df6a248d93d40c",
+   "size": 45712,
    "via": "push"
   },
   "src/data/scenes/maker-back.webp": {
@@ -416,6 +472,14 @@
    "size": 21952,
    "via": "push"
   },
+  "src/data/scenes/maker-upright.webp": {
+   "id": "mgckbjv77",
+   "license": null,
+   "role": "primary",
+   "sha256": "8001bad4a838f0cb81f3f4c93409b7c2e43d68bb67a11307e7dca7fca7b7e547",
+   "size": 23390,
+   "via": "push"
+  },
   "src/data/scenes/murmur-back.webp": {
    "id": "yfp83y6hp",
    "license": null,
@@ -438,6 +502,14 @@
    "role": "primary",
    "sha256": "ab6640d23471c27612161e37a1033ceee4f7732c7e13e5270a80218bc1a68c9f",
    "size": 16340,
+   "via": "push"
+  },
+  "src/data/scenes/murmur-upright.webp": {
+   "id": "ma3v5ubap",
+   "license": null,
+   "role": "primary",
+   "sha256": "93655a5968548e17a86647d559a5c054f7aded5c5b266f1f18eace636c9edda7",
+   "size": 17752,
    "via": "push"
   },
   "src/data/scenes/star-back.webp": {
@@ -470,6 +542,14 @@
    "role": "primary",
    "sha256": "99b6d3f5f57cab7f5f83891246654a1d1fd1d1b918be204b7d099656afae3b66",
    "size": 10786,
+   "via": "push"
+  },
+  "src/data/scenes/star-upright.webp": {
+   "id": "gtgbw625d",
+   "license": null,
+   "role": "primary",
+   "sha256": "8d0be1aeb7155a2acf384b7e2c5f8d36425af03d13d0f4455d2f0d307801dd0e",
+   "size": 19940,
    "via": "push"
   },
   "src/data/scenes/star-witch.webp": {
@@ -518,6 +598,14 @@
    "role": "primary",
    "sha256": "5a8c780f9bb8b79f5f47e83e58b007aa4375722468f9634ab6661b89305c1b03",
    "size": 13484,
+   "via": "push"
+  },
+  "src/data/scenes/tunnel-upright.webp": {
+   "id": "abw52prm2",
+   "license": null,
+   "role": "primary",
+   "sha256": "3a67dd95f5c4a78e1287d0e786e9366e8ba4a6b3ef8b9bd750662b403a7ab595",
+   "size": 29748,
    "via": "push"
   }
  },
