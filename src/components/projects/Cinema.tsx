@@ -180,6 +180,8 @@ export default function Cinema({ active }: { active: boolean }) {
               className="panorama"
               style={{ '--focus': wide + '%', '--portrait': tall + '%' } as CSSProperties}
             >
+              {/* Keep the reel's small painting behind the full one as it loads. */}
+              {image.thumbnail && <img src={image.thumbnail} alt="" />}
               <img draggable={false} src={image.src} alt={image.alt} />
               {!active && <img className="mirror" src={image.src} alt="" />}
             </div>

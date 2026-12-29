@@ -129,6 +129,36 @@ for (const [width, height] of [
   });
 }
 
+test('the reel keeps a scene visible while the full painting downloads', async (t) => {
+  const page = await visit(t, '/projects', 1440, 900);
+  const card = page.getByRole('button', { name: 'Star Survival', exact: true });
+  const preview = await card.locator('img').first().evaluate(async (img) => {
+    await img.decode();
+    return img.currentSrc;
+  });
+  const download = Promise.withResolvers();
+  const art = /\/spellbook[^/]*\.webp/;
+  await page.route(art, async (route) => {
+    await download.promise;
+    await route.continue();
+  });
+  try {
+    const requested = page.waitForRequest(art);
+    await card.click();
+    await requested;
+    await page.waitForFunction(
+      (src) =>
+        [...document.querySelectorAll('.panorama img')].some(
+          (img) => img.currentSrc === src && img.naturalWidth && img.clientWidth >= innerWidth
+        ),
+      preview
+    );
+  } finally {
+    download.resolve();
+  }
+  await page.locator('.panorama img:not([alt=""])').evaluate((img) => img.decode());
+});
+
 test('Forward can reverse Back before the first animated scroll frame', async (t) => {
   const page = await visit(t, '/projects#frostwake', 390, 844, 'no-preference');
   await page.getByRole('link', { name: 'Gabriel Rossi home' }).click();

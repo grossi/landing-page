@@ -26,10 +26,9 @@
   display: block;
 }
 .panorama { position: absolute; inset: 0; }
-.panorama img { object-position: var(--focus) 40%; }
+.panorama img { position: absolute; inset: 0; object-position: var(--focus) 40%; }
 .cinema[data-scene='frostwake'] .panorama { top: -8%; }
 .panorama .mirror {
-  position: absolute;
   top: 100%;
   opacity: var(--reflection);
   transform: translateY(-27%) scaleY(-.46);
