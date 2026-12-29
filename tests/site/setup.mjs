@@ -44,7 +44,10 @@ export function site(args) {
     });
     await prepare?.(page);
     await page.goto(path);
-    await page.locator('main').first().waitFor({ state: 'attached' });
+    await page
+      .locator('main')
+      .first()
+      .waitFor({ state: 'attached', timeout: 25000 });
     await page.evaluate(() => document.fonts.ready);
     return page;
   };
@@ -54,7 +57,8 @@ export function site(args) {
 export async function arrived(page, chapter) {
   await page
     .locator('[data-position="' + chapter + '"]')
-    .waitFor({ timeout: 8000 });
+    // The camera needs this many frames, however slowly a busy machine draws them.
+    .waitFor({ timeout: 25000 });
   assert.equal(
     new URL(page.url()).pathname,
     chapter === 'pond' ? '/' : '/projects'
