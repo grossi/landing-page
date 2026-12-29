@@ -15,7 +15,7 @@ export default function PageLayout({ title, children }: PageProps) {
   const Heading = title === 'Blog' ? 'p' : 'h1';
   return (
     <div className="journal">
-      <title>{title} · Gabriel Rossi</title>
+      <title>{`${title} · Gabriel Rossi`}</title>
       <Header />
       <main>
         <div className="journal-cover">

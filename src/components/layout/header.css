@@ -33,7 +33,7 @@
   width: clamp(30px, 2.9vw, 48px);
   height: 2px;
   background: currentColor;
-  box-shadow: 0 1px 6px #08232899;
+  box-shadow: 0 1px 2px #00171dde, 0 1px 7px #042124de;
 }
 .open-menu:hover { transform: scaleX(.85); }
 .site-header a { text-decoration: none; }

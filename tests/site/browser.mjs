@@ -129,6 +129,28 @@ for (const [width, height] of [
   });
 }
 
+test('Forward can reverse Back before the first animated scroll frame', async (t) => {
+  const page = await visit(t, '/projects#frostwake', 390, 844, 'no-preference');
+  await page.getByRole('link', { name: 'Gabriel Rossi home' }).click();
+  await arrived(page, 'pond');
+  const wentBack = page.waitForURL('**/projects#frostwake');
+  // Return as soon as Back has mounted the incoming project. The old
+  // smooth scroll must not complete after the visitor has left it.
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      if (!document.querySelector('[data-scene="frostwake"]')) return;
+      observer.disconnect();
+      history.forward();
+    });
+    observer.observe(document.querySelector('main'), { childList: true });
+    history.back();
+  });
+  await wentBack;
+  await page.waitForURL('**/');
+  await page.waitForTimeout(1100);
+  await arrived(page, 'pond');
+});
+
 test('reel history, captions and user-controlled clips on the keyboard', async (t) => {
   const page = await visit(t, '/', 1440, 900);
   await page.getByRole('link', { name: 'Projects' }).focus();
@@ -175,25 +197,27 @@ for (const [width, height] of [
 ]) {
   test(`interior pages keep the masthead clear at ${width}×${height}`, async (t) => {
     const page = await visit(t, '/experience', width, height);
-    async function check(title) {
+    async function check(title, pageName) {
       const heading = page.getByRole('heading', { level: 1, name: title });
       await heading.waitFor();
       assert.match(await heading.innerText(), title);
+      assert.equal(await page.title(), pageName + ' · Gabriel Rossi');
+      assert.equal(await page.locator('head title').count(), 1);
       const header = await page.locator('header').boundingBox();
       const rect = await heading.boundingBox();
       assert.ok(rect.y >= header.y + header.height);
       assert.equal(await page.locator('header > nav').isVisible(), width > 950);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
     }
-    await check(/Experience/);
+    await check(/Experience/, 'Experience');
     assert.equal(await page.locator('main li').count(), 6);
     await page.getByRole('button', { name: 'Open menu' }).click();
     await page.getByRole('dialog').getByRole('link', { name: 'Blog' }).click();
-    await check(/Publishing a NPM library/);
+    await check(/Publishing a NPM library/, 'Blog');
     assert.equal(await page.locator('time').innerText(), 'June 1, 2021');
     assert.ok(await page.locator('pre code :is(.hljs-string, .hljs-keyword, .hljs-literal)').count());
     await page.goto('/not-a-page');
-    await check(/Page not found/);
+    await check(/Page not found/, 'Page not found');
     await page.getByRole('link', { name: 'Back home' }).click();
     await arrived(page, 'pond');
   });

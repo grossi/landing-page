@@ -19,6 +19,7 @@ export default function Home() {
   const navigate = useNavigate();
   const scroller = useRef<HTMLDivElement>(null);
   const first = useRef(true);
+  const moving = useRef(false);
   const gesture = useRef({ at: -Infinity, distance: 0, consumed: false });
   const [position, setPosition] = useState<'pond' | 'rising' | 'landing' | 'projects'>(
     projectsOpen ? 'projects' : 'pond'
@@ -29,7 +30,7 @@ export default function Home() {
     const el = scroller.current!;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     let target = projectsOpen ? 1 : 0;
-    let moving = false;
+    let correction = 0;
     function paint(t: number) {
       const p = reduced.matches ? Math.round(t) : t;
       const { style } = el;
@@ -48,19 +49,19 @@ export default function Home() {
       const p = scrollTop <= 1 ? 0 : scrollTop >= clientHeight - 1 ? 1 : scrollTop / clientHeight;
       paint(p);
       if (p !== 0 && p !== 1) return;
-      if (moving && p !== target) return;
-      moving = false;
+      if (moving.current && p !== target) return;
+      moving.current = false;
       if (p !== target) {
         target = p;
         navigate(p ? '/projects' : '/');
       }
     }
     function settle() {
-      moving = false;
+      moving.current = false;
       scroll();
     }
     function jump() {
-      moving = false;
+      moving.current = false;
       el.scrollTop = el.clientHeight * target;
       paint(target);
     }
@@ -68,8 +69,13 @@ export default function Home() {
       jump();
       first.current = false;
     } else if (Math.abs(el.scrollTop - el.clientHeight * target) > 1) {
-      moving = true;
+      moving.current = true;
       el.scrollTo({ top: el.clientHeight * target, behavior: 'smooth' });
+    } else if (moving.current) {
+      // Back then Forward before the first scroll event. Cancel the queued
+      // animation and re-align after any frame already on the compositor.
+      jump();
+      correction = requestAnimationFrame(jump);
     } else {
       paint(target);
     }
@@ -114,7 +120,7 @@ export default function Home() {
       const down = event.deltaY > 0;
       const page = el.querySelector('.cinema');
       if (
-        !moving &&
+        !moving.current &&
         projectsOpen &&
         page &&
         (down ? page.scrollTop + page.clientHeight < page.scrollHeight : page.scrollTop > 0)
@@ -123,7 +129,7 @@ export default function Home() {
         return;
       }
       event.preventDefault();
-      if (moving || g.consumed || down === projectsOpen) return;
+      if (moving.current || g.consumed || down === projectsOpen) return;
       g.distance += event.deltaY * (event.deltaMode === 0 ? 1 : 40);
       if (Math.abs(g.distance) < 18) return;
       g.consumed = true;
@@ -136,6 +142,7 @@ export default function Home() {
     window.addEventListener('keydown', key);
     reduced.addEventListener('change', jump);
     return () => {
+      if (correction) cancelAnimationFrame(correction);
       el.removeEventListener('wheel', wheel);
       el.removeEventListener('scroll', scroll);
       el.removeEventListener('scrollend', settle);
