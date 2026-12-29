@@ -28,6 +28,7 @@ export function mount({ THREE, createShipBody, storage = safeStorage(), random =
   };
 
   const game = createGame({ random, storage });
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(innerWidth, innerHeight);
@@ -157,6 +158,11 @@ export function mount({ THREE, createShipBody, storage = safeStorage(), random =
   }
 
   function tick(dt) {
+    if (game.state === 'menu' && reducedMotion.matches) {
+      view.render(renderer, 0);
+      paint(0);
+      return false;
+    }
     game.step(dt, readSteer(dt));
     const roll = view.roll;
     view.render(renderer, dt);
@@ -187,6 +193,7 @@ export function mount({ THREE, createShipBody, storage = safeStorage(), random =
   for (const type of RELEASES) addEventListener(type, release);
   document.addEventListener('visibilitychange', release);
   const loop = startLoop(tick);
+  reducedMotion.addEventListener('change', loop.wake);
   const leave = event => { if (event.persisted === false) dispose(); };
   addEventListener('pagehide', leave);
   let disposed = false;
@@ -194,6 +201,7 @@ export function mount({ THREE, createShipBody, storage = safeStorage(), random =
   function dispose() {
     if (disposed) return;
     disposed = true;
+    reducedMotion.removeEventListener('change', loop.wake);
     loop.dispose();
     input.dispose();
     removeEventListener('resize', resize);

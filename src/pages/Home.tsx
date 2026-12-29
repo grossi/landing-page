@@ -41,8 +41,11 @@ export default function Home() {
       setPosition(p <= 0 ? 'pond' : p >= 1 ? 'projects' : p < 0.5 ? 'rising' : 'landing');
     }
     function scroll() {
-      if (!el.clientHeight) return;
-      const p = Math.min(1, Math.max(0, el.scrollTop / el.clientHeight));
+      const { scrollTop, clientHeight } = el;
+      if (!clientHeight) return;
+      // The browser rounds clientHeight but keeps subpixels in scrollTop.
+      // A snapped screen must be interactive at fractional display scales too.
+      const p = scrollTop <= 1 ? 0 : scrollTop >= clientHeight - 1 ? 1 : scrollTop / clientHeight;
       paint(p);
       if (p !== 0 && p !== 1) return;
       if (moving && p !== target) return;

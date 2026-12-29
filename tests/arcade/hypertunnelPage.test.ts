@@ -75,6 +75,7 @@ afterEach(() => {
   page?.dispose();
   page = undefined;
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe('HYPERTUNNEL page', () => {
@@ -103,6 +104,37 @@ describe('HYPERTUNNEL page', () => {
     // Autorepeat while the key is held is not another press.
     send(window, 'keydown', { code: 'Space', repeat: true });
     expect(game.state).toBe('play');
+  });
+
+  it('parks a reduced-motion title, reacts to preference changes and wakes on a tap', () => {
+    vi.useFakeTimers();
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const matches = vi.spyOn(media, 'matches', 'get').mockReturnValue(true);
+    vi.spyOn(window, 'matchMedia').mockReturnValue(media);
+    const { game, renderer } = open(124);
+    const frames = () => (renderer as unknown as Renderer).frames;
+    vi.advanceTimersByTime(80);
+    expect(text('best')).toBe('BEST 124');
+    expect(frames()).toBeGreaterThan(0);
+    const start = frames();
+    vi.advanceTimersByTime(300);
+    expect(frames()).toBe(start);
+    expect(game.dist).toBe(0);
+    matches.mockReturnValue(false);
+    media.dispatchEvent(new Event('change'));
+    vi.advanceTimersByTime(100);
+    expect(game.dist).toBeGreaterThan(0);
+    matches.mockReturnValue(true);
+    media.dispatchEvent(new Event('change'));
+    vi.advanceTimersByTime(100);
+    const still = frames();
+    vi.advanceTimersByTime(300);
+    expect(frames()).toBe(still);
+    touch('pointerdown', 5, 200);
+    vi.advanceTimersByTime(80);
+    expect(game.state).toBe('play');
+    expect(frames()).toBeGreaterThan(still);
+    expect(game.dist).toBeGreaterThan(0);
   });
 
   it('starts on a click or a tap as well', () => {

@@ -99,6 +99,7 @@ import { soundscape } from '/arcade/murmur/sound.js';
 const el = (id) => document.getElementById(id);
 const demo = new URLSearchParams(location.search).has('demo');
 const canvas = el('flight');
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
@@ -257,6 +258,10 @@ function guide() {
 }
 
 function tick(dt) {
+  if (state === 'ready' && reducedMotion.matches) {
+    draw();
+    return false;
+  }
   time += dt;
   if (state === 'playing' || demo) {
     adjustResolution(dt);
@@ -350,6 +355,9 @@ function key(e) {
   }
 }
 
+function motionChanged() {
+  if (state === 'ready') loop.wake();
+}
 function visibility() {
   if (document.hidden) pause();
 }
@@ -398,6 +406,7 @@ function dispose() {
   input.dispose();
   audio.dispose();
   for (const [name, fn] of Object.entries(events)) window.removeEventListener(name, fn);
+  reducedMotion.removeEventListener('change', motionChanged);
   document.removeEventListener('visibilitychange', visibility);
   canvas.removeEventListener('webglcontextlost', contextLost);
   canvas.removeEventListener('webglcontextrestored', restored);
@@ -408,6 +417,7 @@ function dispose() {
 
 if (renderer) {
   for (const [name, fn] of Object.entries(events)) window.addEventListener(name, fn);
+  reducedMotion.addEventListener('change', motionChanged);
   document.addEventListener('visibilitychange', visibility);
   canvas.addEventListener('webglcontextlost', contextLost);
   canvas.addEventListener('webglcontextrestored', restored);

@@ -5,7 +5,7 @@ import * as THREE from '../../public/arcade/vendor/three.module.min.js';
 import { createShipBody } from '../../public/arcade/shared/ship.js';
 
 /** Execute the shipped scripts, replacing only browser surfaces and drawing. */
-export function mountGame(name: string) {
+export function mountGame(name: string, reducedMotion = false) {
   let now = 0;
   let frame: ((now: number) => void) | undefined;
   const elements = new Map<string, any>();
@@ -25,8 +25,10 @@ export function mountGame(name: string) {
     },
   });
   const target = new EventTarget();
+  const media = Object.assign(new EventTarget(), { matches: reducedMotion });
   const host: Record<string, any> = {
     createShipBody,
+    matchMedia: () => media,
     THREE: { ...THREE, WebGLRenderer: class {
       domElement = {};
       dispose() {}

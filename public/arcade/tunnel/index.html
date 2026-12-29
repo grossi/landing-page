@@ -47,8 +47,13 @@
   .record { font-size: 13px; letter-spacing: .3em; }
   .blink { animation: blink 1.2s steps(2) infinite; font-size: 13px; letter-spacing: .3em; }
   @keyframes blink { 50% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .blink { animation: none; }
+  }
   .hidden { display: none; }
-  .hud:has(#menu.hidden) ~ .game-return {
+  /* Both sides of the screen belong to the player's thumbs during a run. */
+  .hud:has(#menu.hidden):has(#over.hidden) ~ .game-return { display: none; }
+  .hud:has(#over:not(.hidden)) ~ .game-return {
     top: auto;
     bottom: max(8px, env(safe-area-inset-bottom));
   }

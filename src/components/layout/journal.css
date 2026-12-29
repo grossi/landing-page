@@ -154,9 +154,10 @@
     right: 0;
     mask-image: linear-gradient(to bottom, black 35%, #000c 65%, transparent);
   }
-  .journal .pond .lotus { width: 26%; top: -5%; right: -4%; }
+  .journal .pond canvas { height: 114%; top: -7%; }
+  .journal .pond .lotus { width: 26%; top: -9%; right: -7%; }
   .journal .pond .lilies { width: 28%; bottom: 3%; }
-  .journal-cover :is(h1, p) { font-size: min(15vw, 6.45rem); }
+  .journal-cover :is(h1, p) { font-size: min(14.1vw, 5.4rem); }
   .journal-body { padding: 0 var(--edge); width: min(100%, 48rem); }
   .work-history li:first-child { padding-top: 0; }
   .work-history h2 { font-size: clamp(1.92rem, 7vw, 2.5rem); }

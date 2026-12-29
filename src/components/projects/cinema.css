@@ -238,7 +238,14 @@
 }
 @media (max-aspect-ratio: 6/5) {
   .screen { bottom: 24%; }
-  .cinema[data-scene='star-survival'] .screen { bottom: 28%; }
+  /* On shorter screens keep the characters' faces and the
+     sorcerer's silhouette above the project title. */
+  .cinema[data-featured='true'] .screen { bottom: clamp(24%, 300px - 13svh, 42%); }
+  .cinema[data-scene='star-survival'] .screen { bottom: clamp(28%, 300px - 13svh, 42%); }
+  .cinema[data-scene='frostwake'] .screen { bottom: clamp(37%, 298px, 53%); }
+  .cinema[data-scene='frostwake'] .screen::after {
+    background: linear-gradient(#01192380, transparent 29%, transparent 65%, var(--deep));
+  }
   .panorama img { object-position: var(--portrait) center; }
   .screen::after {
     background: linear-gradient(to bottom, #07182287, transparent 23%, transparent 44%, #03262ec4 80%, var(--deep) 100%);
@@ -260,8 +267,9 @@
     inset: 0;
     background: linear-gradient(#011b2abf, transparent 32%);
   }
-  .programme article { padding-block: 34svh 4svh; }
-  .cinema[data-featured='false'] article { padding-top: 49svh; }
+  /* Margin auto anchors the reel. Leave room for multi-line titles on
+     shorter phones and let the programme rise into the fade if needed. */
+  .programme article { padding-block: max(94px, 27svh) 4svh; }
   .cinema h1, .cinema[data-featured='false'] h1 { font-size: min(11.5vw, 9svh); max-width: none; }
   .cinema p, .cinema[data-featured='false'] p { max-width: 38ch; }
 }
@@ -288,6 +296,13 @@
   .play-project { padding: 0 12px; }
   .cinema-links > :is(a,button) { font-size: .8rem; }
 }
+@media (max-height: 700px) and (orientation: portrait) {
+  .screen .still { height: 53%; }
+  .film-strip button { flex-basis: 136px; }
+  .film-strip strong { font-size: .75rem; }
+  .cinema-links { margin-top: 13px; }
+  .cinema-links > :is(a,button) { height: 44px; }
+}
 @media (max-height: 600px) and (orientation: landscape) {
   .programme { padding-bottom: 8px; }
   .programme article { padding-block: 64px 12px; }
@@ -304,12 +319,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .screen, .programme { transform: none; }
-}
-@media (max-aspect-ratio: 6/5) {
-  .cinema[data-scene='frostwake'] .screen { bottom: 37%; }
-  .cinema[data-scene='frostwake'] .screen::after {
-    background: linear-gradient(#01192380, transparent 29%, transparent 65%, var(--deep));
-  }
 }
 .film-strip [data-project='hoshi-labs'] .cutout {
   height: 61%;

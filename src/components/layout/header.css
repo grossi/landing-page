@@ -111,7 +111,7 @@
   gap: 8px;
 }
 .profiles a { font-size: .94rem; }
-@media (max-width: 760px) {
+@media (max-width: 950px) {
   .site-header { --top: max(12px, 2.35svh, env(safe-area-inset-top)); }
   .home-mark { margin-left: -5px; }
   .open-menu { margin-right: -7px; gap: 7px; }

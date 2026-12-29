@@ -10,6 +10,20 @@ function seededFlight() {
 
 const glide = { keys: {}, pointerActive: false, pointer: { x: 0, y: 0 } };
 
+it('rests on the title with reduced motion, then starts the flight on request', () => {
+  const game = mountGame('murmur', true);
+  game.advance(16);
+  expect(game.run('renders')).toBeGreaterThan(0);
+  expect(game.scheduled).toBe(false);
+  game.advance(200);
+  expect(game.run('time')).toBe(0);
+  game.event('keydown', { code: 'Enter' });
+  game.advance(16);
+  expect(game.run('flight.time')).toBeGreaterThan(0);
+  expect(game.scheduled).toBe(true);
+  game.event('pagehide', { persisted: false });
+});
+
 it.each([20, 60, 120])(
   'gathers the first free bird in flight and pulls back gradually at %i Hz',
   (hz) => {
