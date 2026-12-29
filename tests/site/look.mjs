@@ -187,36 +187,31 @@ test('the typeface of Hoshi Labs is only fetched when that title is next', async
 test('a clip opens out of its button', async (t) => {
   const page = await visit(t, '/projects', 1200, 760, moving);
   await arrived(page, 'projects');
-  const { button, sizes } = await page.evaluate(
-    () =>
-      new Promise((resolve) => {
-        const button = document.querySelector('article:not([inert]) .watch');
-        const from = button.getBoundingClientRect();
-        const start = performance.now();
-        const sizes = [];
-        button.click();
-        const look = () => {
-          const box = document
-            .querySelector('.gameplay[open]')
-            .getBoundingClientRect();
-          sizes.push({
-            x: box.x + box.width / 2,
-            y: box.y + box.height / 2,
-            width: box.width,
-          });
-          if (performance.now() - start < 900) requestAnimationFrame(look);
-          else
-            resolve({
-              button: {
-                x: from.x + from.width / 2,
-                y: from.y + from.height / 2,
-              },
-              sizes,
-            });
-        };
-        look();
-      })
-  );
+  const { button, sizes } = await page.evaluate(() => {
+    const button = document.querySelector('article:not([inert]) .watch');
+    const middle = (el) => {
+      const box = el.getBoundingClientRect();
+      return {
+        x: box.x + box.width / 2,
+        y: box.y + box.height / 2,
+        width: box.width,
+      };
+    };
+    const from = middle(button);
+    button.click();
+    const clip = document.querySelector('.gameplay[open]');
+    // Look at set moments of the move, so that it does not matter how many
+    // frames a busy machine draws.
+    const move = clip
+      .getAnimations()
+      .find((one) => one.transitionProperty === 'transform');
+    move.pause();
+    const sizes = [0, 0.1, 0.2, 0.3, 1].map((part) => {
+      move.currentTime = move.effect.getComputedTiming().endTime * part;
+      return middle(clip);
+    });
+    return { button: from, sizes };
+  });
   const [first] = sizes;
   const last = sizes.at(-1);
   assert.ok(first.width < last.width / 4, `${first.width} to ${last.width}`);

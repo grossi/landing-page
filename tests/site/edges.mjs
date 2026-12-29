@@ -301,8 +301,10 @@ const frames = (page, step) =>
   page.addInitScript((step) => {
     const real = window.requestAnimationFrame.bind(window);
     let now = performance.now();
+    window.drawn = 0;
     real(function count() {
       now += step;
+      window.drawn++;
       real(count);
     });
     window.requestAnimationFrame = (draw) => real(() => draw(now));
@@ -337,7 +339,12 @@ for (const [step, sharp] of [
     await page
       .locator('.world[data-surface="live"]')
       .waitFor({ timeout: 20000 });
-    await page.waitForTimeout(3500);
+    // The water decides by frames, not by the clock: three times fifteen until
+    // it is sharp again. A busy machine takes its time over them.
+    const from = await page.evaluate(() => window.drawn);
+    await page.waitForFunction((from) => window.drawn > from + 100, from, {
+      timeout: 60000,
+    });
     const width = await page
       .locator('.world .live')
       .evaluate((canvas) => canvas.width);
