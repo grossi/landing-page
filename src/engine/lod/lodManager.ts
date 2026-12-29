@@ -67,6 +67,7 @@ import {
   lodGeometryKey,
   type RadialField,
 } from 'engine/lod/geometry';
+import { shareAsset } from 'engine/render/assets';
 
 /** Cross-dissolve duration for rung transitions, in seconds (< dwell 0.5s). */
 export const LOD_FADE_S = 0.35;
@@ -247,6 +248,9 @@ export interface LodRegistration {
    * except `anchor.scale` of the meshes the manager adds, which it drives.
    */
   anchor: THREE.Object3D;
+  /** Caller-owned opaque surface. Uses the same displacement with triangle
+   * indices, true radii and atomic level swaps instead of wire dissolves. */
+  surface?: THREE.Material;
   /** Target wireframe opacity; defaults to the archetype's house value. */
   baseOpacity?: number;
   /** Ladder cap for this body; defaults to the archetype cap. */
@@ -324,8 +328,8 @@ export interface LodManager {
 }
 
 interface Slot {
-  mesh: THREE.LineSegments;
-  material: THREE.LineBasicMaterial;
+  mesh: THREE.LineSegments | THREE.Mesh;
+  material: THREE.Material;
   /** Icosphere level of this slot's geometry (keys the haze direction table). */
   level: IcosphereLevel;
   /** Whether the haze pass has written non-white vertex colors here. */
@@ -344,6 +348,7 @@ interface ScaleTarget {
 }
 
 interface BodyState {
+  surface?: THREE.Material;
   seed: number;
   radius: number;
   kind: LodBodyKind;
@@ -388,7 +393,7 @@ const GRATICULE_PARALLELS = 8;
 const GRATICULE_CIRCLE_SEGMENTS = 48;
 
 // Shared unit-sphere lat/long graticule (scaled per body; module scope,
-// intentionally never disposed — same convention as engine/render/assets).
+// never disposed by a body — same convention as engine/render/assets).
 let graticuleGeometry: THREE.BufferGeometry | null = null;
 const getGraticuleGeometry = (): THREE.BufferGeometry => {
   if (graticuleGeometry) return graticuleGeometry;
@@ -414,7 +419,7 @@ const getGraticuleGeometry = (): THREE.BufferGeometry => {
       push(theta, (((s + 1) % GRATICULE_CIRCLE_SEGMENTS) / GRATICULE_CIRCLE_SEGMENTS) * Math.PI * 2);
     }
   }
-  graticuleGeometry = new THREE.BufferGeometry();
+  graticuleGeometry = shareAsset(new THREE.BufferGeometry());
   graticuleGeometry.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(points), 3));
   graticuleGeometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1);
   return graticuleGeometry;
@@ -448,7 +453,7 @@ const getCloudGeometry = (): THREE.BufferGeometry => {
       }
     }
   }
-  cloudGeometry = new THREE.BufferGeometry();
+  cloudGeometry = shareAsset(new THREE.BufferGeometry());
   cloudGeometry.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(points), 3));
   cloudGeometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1);
   return cloudGeometry;
@@ -540,7 +545,7 @@ export function createLodManager(scene: THREE.Scene, opts: LodManagerOptions = {
     // with another approach's stale fade baked in
     clearHaze(slot);
     body.anchor.remove(slot.mesh);
-    slot.material.dispose(); // geometry stays in the LRU cache
+    if (!body.surface) slot.material.dispose(); // geometry stays in the LRU cache
     cache.release(slot.cacheKey); // …and becomes evictable again
   };
 
@@ -549,7 +554,7 @@ export function createLodManager(scene: THREE.Scene, opts: LodManagerOptions = {
       releaseSlot(body, body.previous);
       body.previous = null;
     }
-    if (body.current) body.current.material.opacity = body.baseOpacity;
+    if (body.current && !body.surface) body.current.material.opacity = body.baseOpacity;
     body.fading = false;
   };
 
@@ -563,13 +568,15 @@ export function createLodManager(scene: THREE.Scene, opts: LodManagerOptions = {
     body.previous = body.current;
     body.fadeFrom = body.level;
     if (geometry) {
-      const material = new THREE.LineBasicMaterial({
+      const material = body.surface ?? new THREE.LineBasicMaterial({
         color: 0xffffff,
         transparent: true,
         opacity: 0,
         depthWrite: false,
       });
-      const mesh = new THREE.LineSegments(geometry, material);
+      const mesh = body.surface
+        ? new THREE.Mesh(geometry, material)
+        : new THREE.LineSegments(geometry, material);
       mesh.scale.setScalar(body.lastScale);
       body.anchor.add(mesh);
       cache.retain(cacheKey); // never evicted out from under the live mesh
@@ -590,6 +597,7 @@ export function createLodManager(scene: THREE.Scene, opts: LodManagerOptions = {
     body.dwell = 0;
     body.fadeT = 0;
     body.fading = true;
+    if (body.surface) finishFade(body);
   };
 
   const cancelPending = (body: BodyState): void => {
@@ -605,7 +613,16 @@ export function createLodManager(scene: THREE.Scene, opts: LodManagerOptions = {
       return;
     }
     const level = target as IcosphereLevel;
-    const key = lodGeometryKey(body.seed, body.kind, body.radius, level);
+    const kind = body.surface ? `solid-${body.kind}` : body.kind;
+    const key = lodGeometryKey(body.seed, kind, body.radius, level);
+    const store = (geometry: THREE.BufferGeometry) => {
+      if (body.surface) {
+        // The queue has already prepared this topology. Each cache entry
+        // owns its GL buffer, only the CPU triangle table is shared.
+        geometry.setIndex(new THREE.BufferAttribute(getIcosphereTables(level).triIndex, 1));
+      }
+      cache.set(key, geometry);
+    };
     const cached = cache.get(key);
     if (cached) {
       beginFade(body, target, cached, key);
@@ -615,7 +632,7 @@ export function createLodManager(scene: THREE.Scene, opts: LodManagerOptions = {
     const amplitude = level === 1 ? 0 : body.preset.amplitude;
     if (level <= SYNC_LEVEL_MAX) {
       const geometry = buildLodGeometrySync(getIcosphereTables(level), body.field, body.radius, amplitude);
-      cache.set(key, geometry);
+      store(geometry);
       beginFade(body, target, geometry, key);
       return;
     }
@@ -624,7 +641,7 @@ export function createLodManager(scene: THREE.Scene, opts: LodManagerOptions = {
     queue
       .enqueue({ key, tables: level, field: body.field, radius: body.radius, amplitude, priority: px })
       .then((geometry) => {
-        if (geometry) cache.set(key, geometry); // keep even a stale build — re-approach is free
+        if (geometry) store(geometry); // keep even a stale build — re-approach is free
         if (body.pendingLevel !== target) return; // cancelled or superseded
         body.pendingLevel = -1;
         if (!geometry || body.disposed) return;
@@ -797,6 +814,7 @@ export function createLodManager(scene: THREE.Scene, opts: LodManagerOptions = {
     register(registration) {
       const kind = registration.kind;
       const body: BodyState = {
+        surface: registration.surface,
         seed: registration.seed,
         radius: registration.radius,
         kind,
@@ -822,7 +840,7 @@ export function createLodManager(scene: THREE.Scene, opts: LodManagerOptions = {
         dotIndex: freeDotSlots.pop() ?? -1,
         graticule: null,
         clouds: null,
-        lastScale: SCALE_RAMP_FLOOR,
+        lastScale: registration.surface ? 1 : SCALE_RAMP_FLOOR,
         disposed: false,
       };
       bodies.add(body);
@@ -884,7 +902,7 @@ export function createLodManager(scene: THREE.Scene, opts: LodManagerOptions = {
         body.anchor.getWorldPosition(worldPosition);
         const centerDistance = cameraPosition.distanceTo(worldPosition);
         const surfaceDistance = Math.max(centerDistance - body.radius, 1e-3);
-        const scale = apparentScale(surfaceDistance, body.radius);
+        const scale = body.surface ? 1 : apparentScale(surfaceDistance, body.radius);
         body.lastScale = scale;
         if (body.current) body.current.mesh.scale.setScalar(scale);
         if (body.previous) body.previous.mesh.scale.setScalar(scale);
@@ -904,6 +922,12 @@ export function createLodManager(scene: THREE.Scene, opts: LodManagerOptions = {
         body.dwell += dt;
         const cap = biasedMaxLevel(body.maxLevel, lodBias);
         if (body.coldStart) {
+          // A queued build can take several frames. Keep an opaque coarse
+          // surface in front of stars and rings from the very first one.
+          if (body.surface && body.level === 0 && coldStartLevel(px, cap) > SYNC_LEVEL_MAX) {
+            requestLevel(body, SYNC_LEVEL_MAX, px);
+            body.coldStart = true;
+          }
           // cold-start fast path: the first placement jumps straight to the
           // rung the current px justifies — a sector streaming in with the
           // ship already close must not spend a dwell window per rung
@@ -957,7 +981,7 @@ export function createLodManager(scene: THREE.Scene, opts: LodManagerOptions = {
           }
         }
 
-        if (body.kind === 'planet' && surfaceShells) {
+        if (!body.surface && body.kind === 'planet' && surfaceShells) {
           const terrain = terrainPresence(body);
           updateGraticule(body, surfaceDistance, scale, terrain);
           updateClouds(body, surfaceDistance, scale, terrain, dt);
@@ -965,7 +989,7 @@ export function createLodManager(scene: THREE.Scene, opts: LodManagerOptions = {
 
         // far-limb haze while skimming: fade the side of the wireframe
         // facing away from the camera so the body extends beyond sight
-        if (surfaceHaze && (body.current !== null || body.previous !== null)) {
+        if (!body.surface && surfaceHaze && (body.current !== null || body.previous !== null)) {
           const strength = hazeStrength(surfaceDistance, body.radius);
           if (strength > 0.001 || body.current?.hazed || body.previous?.hazed) {
             // body→camera direction in the anchor's local frame (where the

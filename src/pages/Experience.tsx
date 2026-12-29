@@ -1,23 +1,44 @@
-import React from 'react';
-import { VStack } from '@chakra-ui/react';
+import { useState } from 'react';
 import PageLayout from 'components/layout/PageLayout';
-import ExperienceHeader from 'components/timeline/ExperienceHeader';
-import Timeline from 'components/timeline/Timeline';
-import { TimelineItem } from 'components/timeline/types';
 import experienceData from 'assets/experience-data.json';
 
-const timelineItems = experienceData.experiences as TimelineItem[];
+type Job = (typeof experienceData.experiences)[number];
 
-const Experience: React.FC = () => {
+function Row({ id, organization, title, period, description, skills }: Job) {
+  const [open, setOpen] = useState(false);
+  const details = `job-${id}`;
   return (
-    <PageLayout maxW="container.lg">
-      <VStack gap={16}>
-        <ExperienceHeader title="Professional Journey" />
+    <li data-open={open}>
+      <h2>
+        <button
+          aria-expanded={open}
+          aria-controls={details}
+          onClick={() => setOpen(!open)}
+        >
+          {organization}
+          <i aria-hidden="true" />
+        </button>
+      </h2>
+      <span>{period.replace(' - ', ' – ')}</span>
+      <p>{title}</p>
+      <div className="job" id={details} inert={!open}>
+        <div>
+          <p>{description}</p>
+          <p className="skills">{skills.join(', ')}</p>
+        </div>
+      </div>
+    </li>
+  );
+}
 
-        <Timeline items={timelineItems} />
-      </VStack>
+export default function Experience() {
+  return (
+    <PageLayout title="Experience">
+      <ol className="work-history">
+        {experienceData.experiences.map((job) => (
+          <Row key={job.id} {...job} />
+        ))}
+      </ol>
     </PageLayout>
   );
-};
-
-export default Experience;
+}

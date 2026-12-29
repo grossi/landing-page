@@ -1,0 +1,35 @@
+/* The picture a game opens on, under the game itself (passage.js). */
+.opening img {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.opening) canvas { transition: opacity .6s; }
+  html:has(.opening):not(.drawn) canvas { opacity: 0; }
+  .opening ~ :is(main, .hud, .game-return) { animation: arrive .5s ease-out backwards; }
+  @keyframes arrive { from { opacity: 0; } }
+  body.leaving > :not(.opening) { opacity: 0; transition: opacity .2s; animation: none; }
+}
+.game-return {
+  position: fixed;
+  top: max(16px, env(safe-area-inset-top));
+  left: max(clamp(18px, 3vw, 46px), env(safe-area-inset-left));
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: none;
+  color: #fff9e7;
+  font: 600 15px/1.4 system-ui, sans-serif;
+  letter-spacing: .02em;
+  text-shadow: 0 1px 5px #021619;
+}
+.game-return:hover { color: #ffda8c; }
+.game-return:focus-visible {
+  outline: 2px solid #ffda8c;
+  outline-offset: 3px;
+}

@@ -51,7 +51,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { createShipBody } from '../shared/ship.js';
-import { createInput, startLoop, setText } from '../shared/runtime.js';
+import { createInput, startLoop, setText, trackCamera } from '../shared/runtime.js';
 
 const flightEuler = new THREE.Euler();
 const inverseShip = new THREE.Quaternion();
@@ -143,6 +143,7 @@ const scoreEl = document.getElementById('score'), timerEl = document.getElementB
       menuEl = document.getElementById('menu'), overEl = document.getElementById('over'),
       overTitle = document.getElementById('overTitle'), finalEl = document.getElementById('finalScore');
 
+const cameraMoved = trackCamera(camera);
 let state = 'menu', score = 0, timeLeft = 35, boost = false, lockUntil = 0;
 const vel = new THREE.Vector3();
 const yawPitch = { yaw: 0, pitch: 0 };
@@ -155,7 +156,7 @@ function reset() {
   vel.set(0, 0, 0);
   for (const a of asteroids) placeAsteroid(a, true);
   placeBeacon();
-  state = 'play';
+  state = 'play'; loop.wake();
   menuEl.classList.add('hidden'); overEl.classList.add('hidden');
 }
 function gameOver(title) {
@@ -276,15 +277,18 @@ function tick(dt, now) {
   camera.quaternion.slerp(ship.quaternion, Math.min(1, dt * 6));
   updateAsteroidBatches();
   renderer.render(scene, camera);
+  const moving = cameraMoved();
+  return state === 'play' || moving; // menu and game over hold still once the camera settles
 }
 for (const a of asteroids) placeAsteroid(a, true); // menu backdrop
 placeBeacon();
-startLoop(tick);
+const loop = startLoop(tick);
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  loop.wake();
 });
 if (DEMO) setTimeout(reset, 400);
 </script>

@@ -9,7 +9,7 @@ export interface Disposable {
  * Consumers `track()` what they create (optionally into a named scope, e.g.
  * a sector key) and the stage frees everything tracked on teardown. Shared
  * module-scope assets from engine/render/assets are simply never tracked,
- * so they survive every mount/unmount cycle by construction.
+ * so tearing down one consumer never takes them from another.
  */
 export interface ResourceTracker {
   /** Registers a resource for disposal and returns it, for inline use. */

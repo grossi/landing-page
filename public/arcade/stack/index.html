@@ -103,7 +103,7 @@ function reset() {
   stack = [{ mesh: base, w: SIZE, d: SIZE, x: 0, z: 0 }];
   camY = 0;
   spawnMoving();
-  state = 'play';
+  state = 'play'; loop.wake();
   menuEl.classList.add('hidden'); overEl.classList.add('hidden');
   scoreEl.classList.remove('hidden');
   setText(scoreEl, '0'); setText(comboEl, '');
@@ -215,13 +215,15 @@ function tick(dt) {
   camera.lookAt(0, camY + 1, 0);
 
   renderer.render(scene, camera);
+  return state !== 'menu'; // the tower keeps turning after game over
 }
-startLoop(tick);
+const loop = startLoop(tick);
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  loop.wake();
 });
 if (DEMO) setTimeout(reset, 400);
 </script>

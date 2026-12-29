@@ -44,7 +44,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { createShipBody } from '../shared/ship.js';
-import { createInput, startLoop, setText } from '../shared/runtime.js';
+import { createInput, startLoop, setText, trackCamera } from '../shared/runtime.js';
 
 const DEMO = new URLSearchParams(location.search).has('demo');
 const scene = new THREE.Scene();
@@ -143,6 +143,7 @@ const scoreEl = document.getElementById('score'), multEl = document.getElementBy
       bestEl = document.getElementById('best'), menuEl = document.getElementById('menu'),
       overEl = document.getElementById('over'), finalEl = document.getElementById('finalScore');
 
+const cameraMoved = trackCamera(camera);
 let state = 'menu', px = 0, py = 8, vx = 0, vy = 0, speed = 0, score = 0, lockUntil = 0;
 let best = +(localStorage.getItem('gc_best') || 0);
 setText(bestEl, 'BEST ' + Math.floor(best));
@@ -162,7 +163,7 @@ function reset() {
       updateRowVisual(buildings[r]);
     }
   }
-  state = 'play';
+  state = 'play'; loop.wake();
   menuEl.classList.add('hidden'); overEl.classList.add('hidden');
 }
 function gameOver() {
@@ -254,14 +255,17 @@ function tick(dt) {
   camera.position.z = 17;
   camera.lookAt(px, py, -40);
   renderer.render(scene, camera);
+  const moving = cameraMoved();
+  return state === 'play' || moving; // menu and game over hold still once the camera settles
 }
 for (let r = 0; r < ROWS; r++) rollRow(buildings[r], -60 - r * ROW_D); // menu backdrop
-startLoop(tick);
+const loop = startLoop(tick);
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  loop.wake();
 });
 if (DEMO) setTimeout(reset, 400);
 </script>

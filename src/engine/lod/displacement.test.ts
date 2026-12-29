@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mulberry32 } from 'engine/core/rng';
+import { getIcosphereTables } from 'engine/lod/icosphere';
 import {
   ASTEROID_PROFILE,
   getCraterSpecs,
@@ -152,5 +153,42 @@ describe('getCraterSpecs', () => {
       expect(radius).toBeGreaterThanOrEqual(0.08);
       expect(radius).toBeLessThanOrEqual(0.3);
     }
+  });
+});
+
+describe('fill', () => {
+  /** Icosphere directions (shared noise cells) followed by scattered ones (none shared). */
+  const dirs = Float32Array.from([
+    ...getIcosphereTables(4).dirs,
+    ...sampleDirs(1500, 21).flat(),
+    // poles, axes and exact lattice lines, where a cell index could go wrong
+    ...[[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0.5, 0.5, Math.SQRT1_2], [-0.5, -0.5, -Math.SQRT1_2]].flat(),
+  ]);
+  const count = dirs.length / 3;
+
+  it.each([
+    ['planet', PLANET_PROFILE],
+    ['asteroid', ASTEROID_PROFILE],
+    ['star', STAR_PROFILE],
+    ['craters only', { ...PLANET_PROFILE, octaves: 0 }],
+    ['many overlapping craters', { ...PLANET_PROFILE, craterCount: 60 }],
+  ] as [string, DisplacementProfile][])('gives exactly the single-point values: %s', (_, profile) => {
+    for (const seed of [0, 1, 1234, 0x7fffffff, 0xffffffff]) {
+      const field = makeDisplacementField(seed, profile);
+      const out = new Float64Array(count);
+      field.fill(dirs, 0, count, out);
+      const wrong = out.findIndex((v, i) => !Object.is(v + 0, field(dirs[i * 3], dirs[i * 3 + 1], dirs[i * 3 + 2]) + 0));
+      expect(wrong, `seed ${seed}`).toBe(-1);
+    }
+  });
+
+  it('does not depend on where a run starts or on what the buffer held before', () => {
+    const field = makeDisplacementField(77, PLANET_PROFILE);
+    const whole = new Float64Array(count);
+    field.fill(dirs, 0, count, whole);
+    const part = new Float64Array(300).fill(9);
+    field.fill(dirs, 1111, 1311, part);
+    expect(part.subarray(0, 200)).toEqual(whole.subarray(1111, 1311));
+    expect(part[200]).toBe(9); // nothing written past the run
   });
 });

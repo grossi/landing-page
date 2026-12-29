@@ -134,7 +134,7 @@ export function createDeepField(
 
   // Mount-owned GPU resources (point clouds, fresh wireframe materials) are
   // tracked so stage.dispose() frees them; the shared unit geometries from
-  // engine/render/assets are never tracked and never disposed.
+  // engine/render/assets are never tracked; the last live stage releases them.
   const wire = (opacity: number) => tracker.track(wireMat(opacity));
 
   // LOD ladder for the drifting planets: they resolve from a dot to a

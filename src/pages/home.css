@@ -1,0 +1,46 @@
+.journey {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  overflow: clip;
+  overscroll-behavior: none;
+}
+.journey > main { height: 100%; touch-action: pinch-zoom; }
+.signature {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  text-align: center;
+  color: var(--cream);
+  text-shadow: 0 3px 18px #00272d66;
+  pointer-events: none;
+}
+.signature h1 {
+  position: relative;
+  top: .05em;
+  font: 385 min(10.35vw, 16.56svh)/1 var(--display);
+  font-variation-settings: 'opsz' 72;
+  letter-spacing: -.0336em;
+  padding-right: .0336em;
+}
+.signature p {
+  margin-top: min(.36vw, .58svh);
+  font-weight: 465;
+  font-size: clamp(1rem, min(1.67vw, 2.67svh), 2.2rem);
+  letter-spacing: .025em;
+  color: #fff1cc;
+}
+.signature span { padding: 0 .22em; }
+@media (max-aspect-ratio: 6/5) {
+  .signature h1 { font-size: 14vw; }
+  .signature p { font-size: 2.95vw; margin-top: 2vw; }
+}
+@media (max-width: 680px) and (orientation: portrait) {
+  .signature h1 { font-size: 15.6vw; }
+  .signature p { margin-top: 2.5vw; font-size: 3.85vw; }
+  .signature span { padding: 0 .05em; }
+}
+@media (max-height: 500px) {
+  .signature p { font-size: clamp(.74rem, 3.7svh, 1rem); margin-top: .5rem; }
+}

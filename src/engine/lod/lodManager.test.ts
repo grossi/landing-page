@@ -26,6 +26,7 @@ import {
   SCALE_RAMP_FLOOR,
   SCALE_RAMP_NEAR,
 } from 'engine/lod/lodManager';
+import { holdSharedAssets, releaseSharedAssets } from 'engine/render/assets';
 
 const VIEW_H = 800;
 
@@ -827,6 +828,29 @@ describe('createLodManager', () => {
     expect(anchor.children).toHaveLength(0); // shells cleaned up with the body
   });
 
+  it('leaves the shared shell geometries to the last stage, not to a body or manager', async () => {
+    holdSharedAssets();
+    const scene = new THREE.Scene();
+    const lod = createLodManager(scene, { surfaceShells: true });
+    const anchor = new THREE.Group();
+    anchor.position.set(0, 0, -14);
+    scene.add(anchor);
+    lod.register({ seed: 71, radius: 10, kind: 'planet', anchor });
+    for (let i = 0; i < 6; i++) {
+      lod.update(makeCamera(), VIEW_H, 0.6);
+      await flush();
+    }
+    const disposed = vi.fn();
+    const shells = shellMeshes(anchor);
+    expect(shells).toHaveLength(2);
+    for (const shell of shells) shell.geometry.addEventListener('dispose', disposed);
+    lod.dispose();
+    expect(disposed).not.toHaveBeenCalled();
+    releaseSharedAssets();
+    expect(disposed).toHaveBeenCalledTimes(2);
+    for (const shell of shells) shell.geometry.removeEventListener('dispose', disposed);
+  });
+
   it('shares one unit geometry per shell across bodies (material per body)', async () => {
     const scene = new THREE.Scene();
     const lod = createLodManager(scene, { surfaceShells: true });
@@ -888,5 +912,39 @@ describe('createLodManager', () => {
     lod.register({ seed: 21, radius: 10, kind: 'planet', anchor: new THREE.Group() });
     lod.dispose();
     expect(scene.children.length).toBe(before);
+  });
+});
+
+describe('opaque terrain', () => {
+  it('occludes the far hemisphere during a cold build and every level swap, without taking ownership of the paint', async () => {
+    const scene = new THREE.Scene();
+    const camera = makeCamera();
+    const lod = createLodManager(scene, { jobBudgetMs: 1 });
+    const anchor = new THREE.Group();
+    scene.add(anchor);
+    const surface = new THREE.MeshBasicMaterial();
+    const release = vi.spyOn(surface, 'dispose');
+    const body = lod.register({ anchor, kind: 'planet', radius: 10, seed: 27, surface });
+    const ray = new THREE.Raycaster(new THREE.Vector3(0.15, 0.32, 0), new THREE.Vector3(0, 0, -1));
+
+    for (const distance of [15, 15, 15, 15, 170, 170, 170, 170]) {
+      anchor.position.z = -distance;
+      lod.update(camera, VIEW_H, 0.6);
+      scene.updateMatrixWorld(true);
+      expect(body.liveSlotCount).toBe(1);
+      const hits = ray.intersectObject(anchor);
+      expect(hits).toHaveLength(1);
+      expect(hits[0].distance).toBeGreaterThan(distance - 11);
+      expect(hits[0].distance).toBeLessThan(distance - 9);
+      expect((hits[0].object as THREE.Mesh).material).toBe(surface);
+      expect(surface.opacity).toBe(1);
+      await flush();
+    }
+    expect(body.level).toBe(2);
+    lod.unregister(body);
+    expect(anchor.children).toHaveLength(0);
+    lod.dispose();
+    expect(release).not.toHaveBeenCalled();
+    surface.dispose();
   });
 });

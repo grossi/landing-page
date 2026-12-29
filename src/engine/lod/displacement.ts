@@ -167,6 +167,90 @@ function rimBump(t: number): number {
   return q * q;
 }
 
+/** A field that can also fill a run of vertices at once, bit for bit the same. */
+export interface BatchField {
+  (x: number, y: number, z: number): number;
+  /** out[i - start] = field(dirs[i]) for i in [start, end). */
+  fill(dirs: Float32Array, start: number, end: number, out: Float64Array): void;
+}
+
+/** Maps a sign-flipped int32 hash onto [-1, 1): exactly cornerValue's arithmetic. */
+const INT_TO_UNIT = 1 / 2147483648;
+
+/**
+ * Adds amp * valueNoise(dir * f) for a run of vertices, bit for bit. Neighbours
+ * in an icosphere's vertex order often share a noise cell, so the eight corner
+ * values are kept until the cell changes, and a new cell shares hashCoords' x
+ * and y rounds between its corners (14 rounds instead of 24).
+ */
+function addOctave(
+  dirs: Float32Array, start: number, end: number, out: Float64Array,
+  f: number, amp: number, seed: number,
+): void {
+  let cx = NaN;
+  let cy = NaN;
+  let cz = NaN;
+  let c000 = 0; let c100 = 0; let c010 = 0; let c110 = 0;
+  let c001 = 0; let c101 = 0; let c011 = 0; let c111 = 0;
+  for (let i = start, p = start * 3; i < end; i++, p += 3) {
+    const x = dirs[p] * f;
+    const y = dirs[p + 1] * f;
+    const z = dirs[p + 2] * f;
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const iz = Math.floor(z);
+    if (ix !== cx || iy !== cy || iz !== cz) {
+      cx = ix;
+      cy = iy;
+      cz = iz;
+      let h0 = Math.imul(seed ^ Math.imul(ix, 0x9e3779b1), 0x85ebca6b);
+      h0 ^= h0 >>> 13;
+      let h1 = Math.imul(seed ^ Math.imul(ix + 1, 0x9e3779b1), 0x85ebca6b);
+      h1 ^= h1 >>> 13;
+      const y0 = Math.imul(iy, 0xc2b2ae35);
+      const y1 = Math.imul(iy + 1, 0xc2b2ae35);
+      let h00 = Math.imul(h0 ^ y0, 0x27d4eb2f);
+      h00 ^= h00 >>> 13;
+      let h10 = Math.imul(h1 ^ y0, 0x27d4eb2f);
+      h10 ^= h10 >>> 13;
+      let h01 = Math.imul(h0 ^ y1, 0x27d4eb2f);
+      h01 ^= h01 >>> 13;
+      let h11 = Math.imul(h1 ^ y1, 0x27d4eb2f);
+      h11 ^= h11 >>> 13;
+      const z0 = Math.imul(iz, 0x165667b1);
+      const z1 = Math.imul(iz + 1, 0x165667b1);
+      let h = Math.imul(h00 ^ z0, 0x9e3779b1);
+      c000 = (h ^ (h >>> 16) ^ 0x80000000) * INT_TO_UNIT;
+      h = Math.imul(h10 ^ z0, 0x9e3779b1);
+      c100 = (h ^ (h >>> 16) ^ 0x80000000) * INT_TO_UNIT;
+      h = Math.imul(h01 ^ z0, 0x9e3779b1);
+      c010 = (h ^ (h >>> 16) ^ 0x80000000) * INT_TO_UNIT;
+      h = Math.imul(h11 ^ z0, 0x9e3779b1);
+      c110 = (h ^ (h >>> 16) ^ 0x80000000) * INT_TO_UNIT;
+      h = Math.imul(h00 ^ z1, 0x9e3779b1);
+      c001 = (h ^ (h >>> 16) ^ 0x80000000) * INT_TO_UNIT;
+      h = Math.imul(h10 ^ z1, 0x9e3779b1);
+      c101 = (h ^ (h >>> 16) ^ 0x80000000) * INT_TO_UNIT;
+      h = Math.imul(h01 ^ z1, 0x9e3779b1);
+      c011 = (h ^ (h >>> 16) ^ 0x80000000) * INT_TO_UNIT;
+      h = Math.imul(h11 ^ z1, 0x9e3779b1);
+      c111 = (h ^ (h >>> 16) ^ 0x80000000) * INT_TO_UNIT;
+    }
+    const tx = x - ix;
+    const ty = y - iy;
+    const tz = z - iz;
+    const fx = tx * tx * (3 - 2 * tx);
+    const fy = ty * ty * (3 - 2 * ty);
+    const fz = tz * tz * (3 - 2 * tz);
+    const x00 = c000 + (c100 - c000) * fx;
+    const x10 = c010 + (c110 - c010) * fx;
+    const x01 = c001 + (c101 - c001) * fx;
+    const x11 = c011 + (c111 - c011) * fx;
+    const near = x00 + (x10 - x00) * fy;
+    out[i - start] += amp * (near + (x01 + (x11 - x01) * fy - near) * fz);
+  }
+}
+
 /**
  * Build the displacement field for one body.
  *
@@ -178,7 +262,7 @@ function rimBump(t: number): number {
 export function makeDisplacementField(
   seed: number,
   profile: DisplacementProfile,
-): (x: number, y: number, z: number) => number {
+): BatchField {
   const { octaves, lacunarity, gain, baseFrequency, baseBoost, craterDepth } = profile;
 
   // Per-octave seeds and amplitudes, precomputed. Golden-ratio stride
@@ -198,7 +282,11 @@ export function makeDisplacementField(
 
   const craters = getCraterSpecs(seed, profile.craterCount);
 
-  return (x: number, y: number, z: number): number => {
+  // acos is monotone, so a direction whose dot is safely below a crater's
+  // outer cosine can only take the `t >= 1.15` exit.
+  const outerCos = craters.map((c) => Math.cos(1.15 * c.radius) - 1e-9);
+
+  const field = ((x: number, y: number, z: number): number => {
     let value = 0;
 
     if (norm > 0) {
@@ -222,5 +310,33 @@ export function makeDisplacementField(
     }
 
     return clamp(value, -1, 1);
+  }) as BatchField;
+
+  field.fill = (dirs, start, end, out) => {
+    const count = end - start;
+    out.fill(0, 0, count);
+    if (norm > 0) {
+      let f = baseFrequency;
+      for (let o = 0; o < octaves; o++) {
+        addOctave(dirs, start, end, out, f, octaveAmps[o], octaveSeeds[o] | 0);
+        f *= lacunarity;
+      }
+      for (let i = 0; i < count; i++) out[i] /= norm;
+    }
+    for (let k = 0; k < craters.length; k++) {
+      const { dir, radius } = craters[k];
+      const [dx, dy, dz] = dir;
+      const outer = outerCos[k];
+      for (let i = 0, p = start * 3; i < count; i++, p += 3) {
+        const raw = dirs[p] * dx + dirs[p + 1] * dy + dirs[p + 2] * dz;
+        if (raw < outer) continue;
+        const t = Math.acos(clamp(raw, -1, 1)) / radius;
+        if (t >= 1.15) continue;
+        if (t < 1) out[i] -= craterDepth * (1 - fade(t));
+        out[i] += 0.25 * craterDepth * rimBump(t);
+      }
+    }
+    for (let i = 0; i < count; i++) out[i] = clamp(out[i], -1, 1);
   };
+  return field;
 }
