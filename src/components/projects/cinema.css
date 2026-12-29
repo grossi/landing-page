@@ -299,7 +299,8 @@
     margin: 0;
     gap: 20px;
   }
-    .cinema-links > :is(a, button) { height: 50px; font-size: 1rem; white-space: nowrap; }
+    /* With large text a label takes two lines, and the button grows with it. */
+  .cinema-links > :is(a, button) { height: auto; min-height: 50px; padding-block: 5px; font-size: 1rem; line-height: 1.1; }
   .play-project { padding: 0 24px; }
   /* Swiping, the reel and the arrow keys do what this row did. */
   .film-label { display: none; }
@@ -320,7 +321,7 @@
 }
 @media (max-width: 600px) and (max-aspect-ratio: 5/6) and (max-height: 699px) {
   .cinema-links { top: calc(var(--shore) + 12px); }
-  .cinema-links > :is(a, button) { height: 46px; font-size: .94rem; }
+  .cinema-links > :is(a, button) { min-height: 46px; font-size: .94rem; }
   .film-strip { --card: 76px; }
 }
 @media (max-width: 379px) and (max-aspect-ratio: 5/6) {

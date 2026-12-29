@@ -261,3 +261,169 @@ test('turning the phone changes to the other composition and back', async (t) =>
     false
   );
 });
+
+for (const [width, height] of [
+  [800, 1190],
+  [1280, 700],
+  [844, 334],
+]) {
+  test(`the bars of a browser do not move the picture at ${width}×${height}`, async (t) => {
+    const page = await visit(t, '/projects', width, height);
+    // The world reaches 56 px under the bars, or there are none.
+    const at = async (covered) => {
+      await page.evaluate(
+        ([covered]) => {
+          document.querySelector('.world').style.height = 'calc(100dvh + 56px)';
+          document.querySelector('.visible').style.height = covered
+            ? '100dvh'
+            : 'calc(100dvh + 56px)';
+        },
+        [covered]
+      );
+      await page.waitForTimeout(200);
+      const sizes = await page.evaluate(() =>
+        ['.world', '.visible'].map(
+          (name) => document.querySelector(name).offsetHeight
+        )
+      );
+      assert.deepEqual(sizes, [height + 56, covered ? height : height + 56]);
+      return shore(page);
+    };
+    assert.equal(await at(true), await at(false));
+  });
+}
+
+for (const [width, height, scale] of [
+  [390, 844, 1.15],
+  [360, 640, 1.3],
+  [360, 640, 1.5],
+  [320, 568, 1.3],
+]) {
+  test(`the buttons stay on a ${width}×${height} screen with text at ${Math.round(scale * 100)}%`, async (t) => {
+    const page = await visit(t, '/projects', width, height, 'reduce', {
+      isMobile: true,
+      hasTouch: true,
+    });
+    const wrong = [];
+    for (const slug of ['hopping-home', 'frostwake', 'star-survival']) {
+      await show(page, slug);
+      for (const size of [1, scale]) {
+        await page.evaluate(
+          (size) =>
+            (document.documentElement.style.fontSize = size * 100 + '%'),
+          size
+        );
+        const all = await page
+          .locator('article:not([inert]) .cinema-links > :is(a, button)')
+          .evaluateAll((buttons) =>
+            buttons.map((el) => {
+              const { left, right, top, bottom } = el.getBoundingClientRect();
+              const range = document.createRange();
+              range.selectNodeContents(el);
+              const text = range.getBoundingClientRect();
+              return {
+                left,
+                right,
+                top,
+                bottom,
+                textTop: text.top,
+                textBottom: text.bottom,
+                lines: new Set(
+                  [...range.getClientRects()].map((r) => Math.round(r.bottom))
+                ).size,
+              };
+            })
+          );
+        const [card] = await boxes(page, '.film-strip [aria-pressed="true"]');
+        for (const box of all) {
+          const ok =
+            box.left >= 0 &&
+            box.right <= width &&
+            box.bottom <= card.top &&
+            box.textTop >= box.top - 1 &&
+            box.textBottom <= box.bottom + 1;
+          if (!ok)
+            wrong.push(
+              `${slug} at ${size}: ${JSON.stringify(box)}, reel at ${card.top}`
+            );
+          if (size === 1 && width >= 360 && box.bottom - box.top > 51)
+            wrong.push(`${slug}: a label in two lines at normal size`);
+        }
+      }
+    }
+    assert.deepEqual(wrong, []);
+  });
+}
+
+for (const failures of [0, 1]) {
+  test(`turning the phone shows the small picture until the other art ${failures ? 'came at the second try' : 'is there'}`, async (t) => {
+    let asked = 0;
+    const page = await visit(t, '/projects#hoshi-labs', 844, 390, 'reduce', {
+      isMobile: true,
+      hasTouch: true,
+      prepare: (page) =>
+        page.route('**/assets/hoshi-pair-tall-*.webp', async (route) => {
+          if (++asked <= failures) return route.abort();
+          await new Promise((done) => setTimeout(done, 900));
+          await route.continue();
+        }),
+    });
+    const scene = page.locator('.frame:not([aria-hidden="true"]) .scene');
+    const ready = page.locator(
+      '.frame:not([aria-hidden="true"]) .scene[data-ready="true"]'
+    );
+    await ready.waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(400);
+    assert.equal(await scene.getAttribute('data-ready'), 'false');
+    assert.match(
+      await scene.locator('.scene-thumb').evaluate((img) => img.currentSrc),
+      /-upright-/
+    );
+    assert.equal(
+      await scene
+        .locator('.scene-thumb')
+        .evaluate((img) => getComputedStyle(img).opacity),
+      '1'
+    );
+    await ready.waitFor();
+    assert.equal(asked, failures + 1);
+    const box = await painted(page, { art: 'hoshi-pair-tall' });
+    assert.ok(box.left >= 0 && box.right <= 390, JSON.stringify(box));
+  });
+}
+
+test('the phone’s own margins stay free', async (t) => {
+  const margins = async (page, insets) => {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets });
+    await page.waitForTimeout(200);
+  };
+  const inView = async (page, selector) =>
+    (await boxes(page, selector)).filter((box) => box.right > box.left);
+  const phone = { isMobile: true, hasTouch: true };
+  const upright = await visit(t, '/projects', 390, 844, 'reduce', phone);
+  await margins(upright, { top: 47, bottom: 34 });
+  for (const box of [
+    ...(await inView(upright, 'article:not([inert]) :is(h1, p, a, button)')),
+    ...(await inView(upright, '.film-strip [aria-pressed="true"]')),
+  ])
+    assert.ok(box.top >= 47 && box.bottom <= 844 - 34, JSON.stringify(box));
+  for (const [path, selector] of [
+    ['/projects', 'article:not([inert]) :is(h1, p, a, button)'],
+    ['/experience', 'main :is(h1, h2, p)'],
+    ['/blog', 'main :is(h1, h2, p)'],
+    ['/nowhere', 'main :is(h1, p, a)'],
+    ['/ephemeris', '.eph-top > a'],
+  ]) {
+    const page = await visit(t, path, 844, 390, 'reduce', phone);
+    await margins(page, { left: 59, right: 59 });
+    const all = await inView(page, selector);
+    assert.ok(all.length, path);
+    for (const box of all)
+      assert.ok(
+        box.left >= 58.5 && box.right <= 844 - 58.5,
+        `${path} ${JSON.stringify(box)}`
+      );
+  }
+});

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest';
-import { camera, extent, isPhone, pose, shoreline } from './camera';
+import { camera, extent, isPhone, pose, shoreOf } from './camera';
 import { foot } from './foot';
 import { BODY, createKoi, GIRTH, SEGMENTS, swim } from './koi';
 
@@ -162,8 +162,40 @@ describe('a phone', () => {
   });
 
   it('leaves the same room for the thumb at the foot of any height', () => {
-    expect(844 - shoreline(390, 844)).toBe(932 - shoreline(430, 932));
-    expect(shoreline(390, 844, 34)).toBe(shoreline(390, 844) - 34);
+    expect(844 - shoreOf(390, 844)).toBe(932 - shoreOf(430, 932));
+    const open = shoreOf(390, 844);
+    extent.safe = 34;
+    expect(shoreOf(390, 844)).toBe(open - 34);
+  });
+
+  it('alone moves its picture and its koi with the bars of the browser', () => {
+    const paths = (width: number, height: number) => {
+      const seen: number[] = [];
+      watch(width, height, 20, (boxes) => {
+        for (const box of boxes) seen.push(box.top, box.bottom);
+      });
+      return seen;
+    };
+    for (const [width, height] of [
+      [800, 1190],
+      [1280, 700],
+      [844, 334],
+      // Upright and narrow only with what the bars cover.
+      [600, 730],
+    ]) {
+      extent.hidden = 0;
+      const shore = isPhone(width, height)
+        ? height * 0.548
+        : shoreOf(width, height);
+      const koi = paths(width, height);
+      extent.hidden = 56;
+      expect(shoreOf(width, height)).toBe(shore);
+      expect(paths(width, height)).toEqual(koi);
+    }
+    extent.hidden = 0;
+    const open = shoreOf(390, 844);
+    extent.hidden = 56;
+    expect(shoreOf(390, 844)).toBe(open - 56);
   });
 
   it('keeps the koi off what the bars of the browser cover', () => {

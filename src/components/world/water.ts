@@ -218,8 +218,11 @@ export function createWater(
     ratio =
       Math.min(devicePixelRatio, 2, Math.sqrt(2_600_000 / (width * height))) *
       quality;
-    canvas.width = Math.round(width * ratio);
-    canvas.height = Math.round(height * ratio);
+    const w = Math.round(width * ratio);
+    const h = Math.round(height * ratio);
+    // Setting a size, even the same one, makes the browser clear the canvas.
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
   }
   function drop(x: number, y: number, strength: number) {
     rings.set([x, y, 0, strength], (ring++ % RINGS) * 4);
@@ -294,7 +297,7 @@ export function createWater(
       slow =
         seconds > (capped ? 0.036 : 0.0255) ? slow + 1 : Math.max(0, slow - 1);
       if (slow > 14) {
-        if (quality > 0.5) quality *= 0.8;
+        if (quality > (seconds < 0.036 ? 0.7 : 0.5)) quality *= 0.8;
         else if (!capped && seconds < 0.036) {
           capped = true;
           quality = 1;

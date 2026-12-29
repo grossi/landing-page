@@ -114,18 +114,17 @@ export function view() {
   return { width: clientWidth, height: clientHeight };
 }
 /** Judged, as in CSS, by what the browser's bars leave free. */
-export const onPhone = () => {
-  const { width, height } = view();
-  return isPhone(width, height - extent.hidden);
-};
-export const shoreOf = (width: number, height: number) =>
-  shoreline(width, height - extent.hidden, extent.safe);
+export const onPhone = ({ width, height } = view()) =>
+  isPhone(width, height - extent.hidden);
 
 /** Where the horizon rests on the projects page, from the top of the screen. */
-export function shoreline(width: number, height: number, safe = 0) {
-  // On a phone the picture is as tall as it can be: what is left is for the
-  // button and the reel, in reach of a thumb.
-  if (isPhone(width, height)) return height - safe - (height < 700 ? 136 : 152);
+export function shoreOf(width: number, height: number) {
+  if (onPhone({ width, height })) {
+    // The picture is as tall as it can be: what is left of the part in view is
+    // for the button and the reel, in reach of a thumb.
+    const seen = height - extent.hidden;
+    return seen - extent.safe - (seen < 700 ? 136 : 152);
+  }
   if (height <= 560 && width > height) return height * 0.74;
   if (width < height * 1.2) return height * (height < 700 ? 0.52 : 0.548);
   return height * 0.765;

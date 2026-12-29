@@ -1,4 +1,10 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+} from 'react';
 import { projects, type Layer, type Project } from 'data/projects';
 import {
   camera,
@@ -50,6 +56,17 @@ function place({ cover, wide, tall, phone, width, height }: Layer) {
   if (own.art) style['--pratio'] = own.art.width / own.art.height;
   return style as CSSProperties;
 }
+
+const upright = window.matchMedia(PHONE);
+const onTurn = (tell: () => void) => {
+  upright.addEventListener('change', tell);
+  return () => upright.removeEventListener('change', tell);
+};
+/** With art of its own for a phone, a scene starts anew when the phone turns. */
+const sceneKey = ({ slug, scene }: Project, phone: boolean) =>
+  phone && scene.layers.some((layer) => layer.phone?.art)
+    ? slug + '-upright'
+    : slug;
 
 function Scene({ project }: { project: Project }) {
   const { scene } = project;
@@ -175,7 +192,11 @@ function thumb(src: string) {
 
 const painted = new WeakMap<HTMLElement, number>();
 function isPainted(frame: HTMLElement | undefined, now: number) {
-  if (!frame?.querySelector('[data-ready="true"]')) return false;
+  if (!frame) return false;
+  if (!frame.querySelector('[data-ready="true"]')) {
+    painted.delete(frame);
+    return false;
+  }
   if (!painted.has(frame)) painted.set(frame, now);
   return now - painted.get(frame)! > 700;
 }
@@ -192,6 +213,7 @@ export default function Scenes({
   named: boolean;
 }) {
   const slots = useSlots();
+  const phone = useSyncExternalStore(onTurn, () => upright.matches);
   const root = useRef<HTMLDivElement>(null);
   // Once asked for, the shore stays, out of sight above the pond.
   const [near, setNear] = useState(ready || camera.lift.target > 0);
@@ -315,7 +337,10 @@ export default function Scenes({
           }}
         >
           <div className="frame-inner">
-            <Scene key={projects[index].slug} project={projects[index]} />
+            <Scene
+              key={sceneKey(projects[index], phone)}
+              project={projects[index]}
+            />
           </div>
         </div>
       ))}

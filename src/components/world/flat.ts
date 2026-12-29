@@ -212,6 +212,7 @@ export function createFlat(
     setWater() {},
     warm() {},
     resize(w, h) {
+      if (w === width && h === height) return;
       width = w;
       height = h;
       coarse = false;

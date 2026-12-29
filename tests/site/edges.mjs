@@ -317,6 +317,21 @@ for (const [step, sharp] of [
       prepare: async (page) => {
         await live(page);
         await frames(page, step);
+        // Every size the canvas is given, even the one it has.
+        await page.addInitScript(() => {
+          const { get, set } = Object.getOwnPropertyDescriptor(
+            HTMLCanvasElement.prototype,
+            'width'
+          );
+          window.widths = [];
+          Object.defineProperty(HTMLCanvasElement.prototype, 'width', {
+            get,
+            set(value) {
+              if (this.matches('.world .live')) window.widths.push(value);
+              set.call(this, value);
+            },
+          });
+        });
       },
     });
     await page
@@ -328,6 +343,13 @@ for (const [step, sharp] of [
       .evaluate((canvas) => canvas.width);
     if (sharp) assert.equal(width, 240);
     else assert.ok(width < 200, `still ${width} wide`);
+    const widths = await page.evaluate(() => window.widths);
+    assert.ok(
+      widths.every((one, i) => one !== widths[i - 1]),
+      `the same size again: ${widths}`
+    );
+    // Trying whether less to draw helps must not blur the water much.
+    if (sharp) assert.ok(Math.min(...widths) > 240 * 0.6, `${widths}`);
   });
 }
 
