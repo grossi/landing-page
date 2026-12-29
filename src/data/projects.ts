@@ -9,7 +9,10 @@ import frostThumb from 'data/scenes/frost-thumb.webp';
 import starBack from 'data/scenes/star-back.webp';
 import starWitch from 'data/scenes/star-witch.webp';
 import starThumb from 'data/scenes/star-thumb.webp';
-import hoshiBack from 'data/scenes/hoshi-back.webp';
+import hoshiCard from 'data/scenes/hoshi-card.webp';
+import hoshiHorizon from 'data/scenes/hoshi-horizon.webp';
+import hoshiNight from 'data/scenes/hoshi-night.webp';
+import hoshiPair from 'data/scenes/hoshi-pair.webp';
 import hoshiThumb from 'data/scenes/hoshi-thumb.webp';
 import ephBack from 'data/scenes/eph-back.webp';
 import ephPlanet from 'data/scenes/eph-planet.webp';
@@ -71,6 +74,8 @@ export interface Project {
   name: string;
   /** One line under the name, where the picture does not say it. */
   line?: string;
+  /** A typeface of its own for the name (cinema.css). */
+  font?: 'fredoka';
   link: {
     label: 'Play demo' | 'Play game' | 'Visit site' | 'Google Play';
     href: string;
@@ -207,29 +212,45 @@ export const projects: Project[] = [
   {
     slug: 'hoshi-labs',
     name: 'Hoshi Labs',
-    line: 'My one-person game studio in Japan.',
+    font: 'fredoka',
     link: { label: 'Visit site', href: 'https://hoshilabs.jp.net/en/' },
     scene: {
-      alt: 'The gold and cream Hoshi stars shine above a mountain at twilight.',
+      alt: 'Tsuki and the little witch burst out of a glowing gold card above a cream planet.',
       thumb: hoshiThumb,
-      focus: 70,
-      color: '#2b1a5c',
+      focus: 78,
+      color: '#1b1640',
       layers: [
         {
-          src: hoshiBack,
-          width: 1802,
+          src: hoshiNight,
+          width: 1920,
           height: 1040,
           depth: 0,
-          cover: { wide: [64, 100], tall: [72, 100] },
+          cover: { wide: [50, 0], tall: [74, 0] },
         },
         {
-          src: '/star.svg',
-          width: 64,
-          height: 64,
-          depth: 0.6,
-          hover: true,
-          wide: { x: 70, y: 54, h: 38 },
-          tall: { x: 51, y: 52, h: 34 },
+          src: hoshiHorizon,
+          width: 2400,
+          height: 420,
+          depth: 0.2,
+          wide: { x: 75, y: -22, h: 46 },
+          tall: { x: 50, y: -16, h: 44 },
+        },
+        // The two of them lean out of the card: same place, a little nearer.
+        {
+          src: hoshiCard,
+          width: 1472,
+          height: 992,
+          depth: 0.4,
+          wide: { x: 100, dx: -53.5, y: 5, h: 81 },
+          tall: { x: 50, y: 20, h: 61 },
+        },
+        {
+          src: hoshiPair,
+          width: 1472,
+          height: 992,
+          depth: 0.47,
+          wide: { x: 100, dx: -53.5, y: 5, h: 81 },
+          tall: { x: 50, y: 20, h: 61 },
         },
       ],
     },

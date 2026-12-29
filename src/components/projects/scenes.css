@@ -72,7 +72,6 @@
   from { transform: translateY(1.1%) rotate(-.35deg); }
   to { transform: translateY(-1.3%) rotate(.45deg); }
 }
-.scene[data-scene='hoshi-labs'] .cut img { filter: drop-shadow(0 0 5cqh #ffcf7390); }
 .scene[data-scene='hopping-home'] .layer:nth-child(4) img { transform: scaleX(-1); }
 .scene[data-scene='hypertunnel'] { background: radial-gradient(circle at 74% 50%, #0b3a42, #03181f 46%, #021117) !important; }
 .scenes-shade {

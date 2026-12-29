@@ -158,6 +158,29 @@ test('the first view of a phone stays light', async (t) => {
   );
 });
 
+test('the typeface of Hoshi Labs is only fetched when that title is next', async (t) => {
+  const asked = [];
+  const page = await visit(t, '/projects', 1200, 760, 'reduce', {
+    prepare: (page) =>
+      page.on('request', (request) => {
+        if (/fredoka/.test(request.url())) asked.push(request.url());
+      }),
+  });
+  await page.waitForTimeout(1000);
+  assert.deepEqual(asked, []);
+  await page.locator('[data-project="hoshi-labs"]').click();
+  const title = page.locator('article:not([inert]) h1');
+  await page.waitForFunction(() =>
+    document.fonts.check("600 1em 'Fredoka Hoshi'")
+  );
+  assert.equal(await title.innerText(), 'Hoshi Labs');
+  assert.match(
+    await title.evaluate((el) => getComputedStyle(el).fontFamily),
+    /^"?Fredoka Hoshi/
+  );
+  assert.equal(asked.length, 1);
+});
+
 test('a clip opens out of its button', async (t) => {
   const page = await visit(t, '/projects', 1200, 760, moving);
   await arrived(page, 'projects');

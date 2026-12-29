@@ -109,6 +109,12 @@ export default function Cinema({ active }: { active: boolean }) {
       slot === currentSlot() || Math.abs(slot - camera.reel.value) < 1
   );
 
+  // The letters of a title are there before it is, also when it is only next.
+  useEffect(() => {
+    if (all.some(({ index: i }) => projects[i].font === 'fredoka'))
+      void document.fonts?.load("600 1em 'Fredoka Hoshi'").catch(() => {});
+  }, [all]);
+
   // Going anywhere else takes back a click on Play.
   useEffect(() => () => window.clearTimeout(departure), [active, key]);
 
@@ -351,6 +357,7 @@ export default function Cinema({ active }: { active: boolean }) {
             return (
               <article
                 key={slot}
+                data-font={project.font}
                 inert={!now}
                 aria-hidden={!now}
                 ref={(el) => {

@@ -34,6 +34,21 @@
   max-width: 58vw;
   text-wrap: balance;
 }
+/* Hoshi Labs has the typeface of its own site: only these letters, and only
+   fetched once that title is next. */
+@font-face {
+  font-family: 'Fredoka Hoshi';
+  src: url('./fonts/fredoka-hoshi.woff2') format('woff2');
+  font-weight: 300 700;
+  font-display: swap;
+}
+.cinema [data-font='fredoka'] h1 {
+  font-family: 'Fredoka Hoshi', 'DM Sans Variable', sans-serif;
+  font-weight: 600;
+  font-size: min(6.7vw, 12.6svh);
+  letter-spacing: -.022em;
+  margin-bottom: .16em;
+}
 .titles p {
   color: #fff8e8;
   font-size: clamp(1rem, 1.39vw, 1.38rem);
@@ -222,6 +237,7 @@
   .programme { padding-bottom: max(3.1svh, env(safe-area-inset-bottom)); }
   .titles { padding-bottom: 3svh; }
   .cinema h1 { font-size: min(11.7vw, 9svh); margin-block: .26em .12em; }
+  .cinema [data-font='fredoka'] h1 { font-size: min(12.4vw, 9svh); }
   .cinema-links { gap: 17px; margin-top: 20px; }
   .cinema-links > :is(a,button) { font-size: .9rem; gap: 7px; height: 47px; }
   .play-project { padding: 0 17px; }

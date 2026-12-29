@@ -144,6 +144,14 @@
    "size": 314,
    "via": "fetch"
   },
+  "src/components/projects/fonts/fredoka-hoshi.woff2": {
+   "id": "t724s5px9",
+   "license": "SIL Open Font License 1.1",
+   "role": "primary",
+   "sha256": "ccb7202a11e8829726fca804032f1a69246dc219fc18282dce05ec9b55ac7c4d",
+   "size": 2360,
+   "via": "push"
+  },
   "src/components/world/art/kohaku.webp": {
    "id": "j62r55eh7",
    "license": null,
@@ -320,20 +328,44 @@
    "size": 29726,
    "via": "fetch"
   },
-  "src/data/scenes/hoshi-back.webp": {
-   "id": "cs2rw6yg7",
+  "src/data/scenes/hoshi-card.webp": {
+   "id": "x36hbw3kt",
    "license": null,
    "role": "primary",
-   "sha256": "26e5941b2cee78c03d958b967b11a839c6b4b6bc30d7c81d98895f01cd73fda8",
-   "size": 43982,
+   "sha256": "7625ad5528ca4f29d838d002cfe984d79bcae5d9e564861a73db29b53079d755",
+   "size": 49260,
+   "via": "push"
+  },
+  "src/data/scenes/hoshi-horizon.webp": {
+   "id": "ntppersv4",
+   "license": null,
+   "role": "primary",
+   "sha256": "b84308091a2bc9bd605fb3130aa964fcd8a09e2c71072e5f2d596b56204b47d4",
+   "size": 15110,
+   "via": "push"
+  },
+  "src/data/scenes/hoshi-night.webp": {
+   "id": "epg85hn7w",
+   "license": null,
+   "role": "primary",
+   "sha256": "cad58972a928e01aeb6b33264f1d48b82e3893e27b387151947121a782d21911",
+   "size": 9554,
+   "via": "push"
+  },
+  "src/data/scenes/hoshi-pair.webp": {
+   "id": "zem9cx38m",
+   "license": null,
+   "role": "primary",
+   "sha256": "da03bc82b4e2e8a1fa770507cc92b38f245e88209d88aa1d0ed07866bcc1423d",
+   "size": 130942,
    "via": "push"
   },
   "src/data/scenes/hoshi-thumb.webp": {
-   "id": "za4mt8c28",
+   "id": "djecc56xa",
    "license": null,
    "role": "primary",
-   "sha256": "00749f33e3afa3d81ddb64dbb6fe27d96e666ee9892477beca36acf93b8daaee",
-   "size": 9834,
+   "sha256": "b23b38e75c8ee2c0ae9cd962fa4d9058f18d0ba047089e8d8499859fea969b13",
+   "size": 13468,
    "via": "push"
   },
   "src/data/scenes/isuzu-back.webp": {

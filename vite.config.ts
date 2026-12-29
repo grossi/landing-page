@@ -60,6 +60,8 @@ export default defineConfig({
     ],
   },
   build: {
+    // A font inside the stylesheet would be fetched by everybody.
+    assetsInlineLimit: (path) => (path.endsWith('.woff2') ? false : undefined),
     rollupOptions: {
       output: {
         // Vendor chunks load in parallel (modulepreload) and keep stable

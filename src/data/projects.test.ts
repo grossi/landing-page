@@ -89,8 +89,9 @@ describe('the published reel', () => {
       expect(Object.keys(link).sort(), slug).toEqual(['href', 'label']);
       expect(link.label.trim(), slug).not.toBe('');
     }
-    // The owner took this one away: its picture shows a level being built.
+    // The owner took these two away.
     expect(projects.filter((p) => !p.line).map((p) => p.slug)).toEqual([
+      'hoshi-labs',
       'hopping-home-maker',
     ]);
   });

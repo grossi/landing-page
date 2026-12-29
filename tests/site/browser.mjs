@@ -83,11 +83,14 @@ for (const [width, height] of [
 ]) {
   test(`reduced motion keeps the programme above the art at ${width}×${height}`, async (t) => {
     const page = await visit(t, '/projects#star-survival', width, height);
-    for (const project of ['Star Survival', 'Hoshi Labs']) {
+    for (const [project, line] of [
+      ['Star Survival', true],
+      ['Hoshi Labs', false],
+    ]) {
       await page.getByRole('heading', { name: project }).waitFor();
       for (const selector of [
         'article:not([inert]) h1',
-        'article:not([inert]) p',
+        ...(line ? ['article:not([inert]) p'] : []),
         'article:not([inert]) .play-project',
         '.film-label h2',
         '.film-label button:last-child',
