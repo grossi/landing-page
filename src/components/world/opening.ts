@@ -14,7 +14,7 @@ function subscribe(listener: () => void) {
 
 export const openingOf = (slug: string, shape: 'wide' | 'tall') =>
   `/arcade/shared/openings/${slug}-${shape}.webp`;
-/** The same condition as in index.html and projects.css. */
+/** The same condition as in index.html and the pages of the games. */
 export const TALL = '(max-aspect-ratio: 1/1)';
 
 export function open(slug: string) {

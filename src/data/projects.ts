@@ -119,9 +119,9 @@ export interface Project {
     thumb: string;
     /** The same for a phone. */
     poster: string;
-    /** Where the small picture is cut on a phone, in percent. */
+    /** Where the sides of `thumb` are cut when they do not fit, in percent. */
     focus: number;
-    /** Behind everything, and on the way into a game of this site. */
+    /** Behind everything. */
     color: string;
     layers: Layer[];
   };

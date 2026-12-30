@@ -18,11 +18,6 @@ export function mountGame(name: string, reducedMotion = false) {
       }));
       return elements.get(id);
     },
-    createElement() {
-      return { getContext: () => ({
-        createRadialGradient: () => ({ addColorStop() {} }), fillRect() {},
-      }) };
-    },
   });
   const target = new EventTarget();
   const media = Object.assign(new EventTarget(), { matches: reducedMotion });
