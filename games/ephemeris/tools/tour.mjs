@@ -2,21 +2,14 @@
 // it was not tried in before is made again in the middle of a flight, and is felt
 // (web/programs.js). It must list none.
 //   node tools/tour.mjs [URL]
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { launch } from './browser.mjs';
+import { launch, openGame, serve } from './browser.mjs';
+import { args, failed, finish, say } from './common.mjs';
 import { turn } from './turn.mjs';
 
-const server = process.argv[2] ? null : spawn(process.execPath, [fileURLToPath(new URL('../serve.mjs', import.meta.url)), '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
-const url = process.argv[2] ?? await new Promise((r) => server.stdout.once('data', (d) => r(String(d).trim())));
-let bad = 0;
 await turn(1);
-const browser = await launch();
-const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
-page.on('pageerror', (e) => { bad++; console.log(String(e).slice(0, 700)); });
-page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/GL Driver Message \(OpenGL, Performance/.test(m.text())) { bad++; console.log(m.text().slice(0, 500)); } });
-await page.goto(`${url}?seed=20261127`);
-await page.waitForFunction(() => window.__EPHEMERIS_BLOOD?.settled(), null, { timeout: 60000, polling: 50 });
+const url = args[0] ?? await serve(), browser = await launch();
+// here every warning counts, but for those on how fast something is
+const page = await openGame(browser, url, { size: [640, 360], trouble: (text) => say(false, text.slice(0, 700)), warnings: /^(?!.*GL Driver Message \(OpenGL, Performance)/ });
 const out = await page.evaluate(async () => {
   const b = window.__EPHEMERIS_BLOOD, { exports: e, game } = b, gl = b.renderer.gl; b.stop();
   for (let k = 0; k < 7; k++) for (let i = 0; i < 7; i++) for (const up of [0.6, 9, 90, 700, ...(k === 6 ? [-4, -30, -110] : [])]) { // (and down the sea)
@@ -36,9 +29,8 @@ const out = await page.evaluate(async () => {
   for (let n = 0; n < 260; n++) { b.step(1 / 30); if (n % 20 === 0) await new Promise((r) => setTimeout(r)); }
   return { strangers: [...b.renderer.strangers], error: gl.getError() };
 });
-for (const what of out.strangers) console.log(`FAIL not tried before it was drawn: ${what}`);
-if (out.error) console.log(`FAIL WebGL error ${out.error}`);
-if (!out.strangers.length && !out.error && !bad) console.log('ok   every program was tried in every way it is drawn');
+for (const what of out.strangers) say(false, `not tried before it was drawn: ${what}`);
+if (out.error) say(false, `WebGL error ${out.error}`);
+if (!failed) say(true, 'every program was tried in every way it is drawn');
 await browser.close();
-server?.kill();
-process.exit(out.strangers.length || out.error || bad ? 1 : 0);
+finish();

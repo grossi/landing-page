@@ -3,36 +3,28 @@
 // holding, and the way down to every world. Each check has a page of its own.
 //   node checks/page.mjs [URL] [OUT_DIR]   (starts a server of its own without a URL)
 //   ONLY=desk,twoPages node checks/page.mjs      only these parts: the names at the end of this file
-import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { launch } from '../tools/browser.mjs';
+import { drawn, launch, openGame, serve, settled } from '../tools/browser.mjs';
+import { WORLDS, args, finish, say } from '../tools/common.mjs';
 import { JUMP, SWITCH, descend } from '../tools/handover.mjs';
 import { turn } from '../tools/turn.mjs';
 import { createPace } from '../web/pace.js';
 import { Game } from './core.mjs';
 import { fly } from './pilot.mjs';
-const [given, out = '/tmp/ephemeris-look'] = process.argv.slice(2);
-const server = given ? null : spawn(process.execPath, [fileURLToPath(new URL('../serve.mjs', import.meta.url)), '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
-const url = given || (await new Promise((resolve) => server.stdout.once('data', (d) => resolve(String(d).trim()))));
+const [given, out = '/tmp/ephemeris-look'] = args;
 mkdirSync(out, { recursive: true });
 const only = process.env.ONLY?.split(',');
 await turn(!only || only.includes('landing') ? 2 : 1); // that one times frames
-const browser = await launch();
-const results = [];
+const url = given || await serve(), browser = await launch();
 // (said at once: a check that hangs is found by what it said last)
-const check = (what, ok, note = '') => { results.push(ok); console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${note ? `  (${note})` : ''}`); };
-async function open(options = {}, seed = '20261127') {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...options });
-  const page = await context.newPage();
-  page.on('pageerror', (error) => check(`no page error: ${error}`, false));
-  page.on('console', (m) => { if (m.type() === 'error') check(`no console error: ${m.text()}`, false); });
-  await page.goto(`${url}?seed=${seed}`);
-  await page.waitForSelector('.eph-page[data-drawn=true]');
-  // a flight waits for every shader: here that is over before anything is timed
-  await page.waitForFunction(() => window.__EPHEMERIS_BLOOD.renderer.has(), null, { timeout: 60000, polling: 50 });
-  return page;
-}
+const check = (what, ok, note = '') => say(ok, `${what}${note ? `  (${note})` : ''}`);
+/** A flight waits for every shader: here that is over before anything is timed. */
+const shaded = async (page) => { await drawn(page); await page.waitForFunction(() => window.__EPHEMERIS_BLOOD.renderer.has(), null, { timeout: 60000, polling: 50 }); };
+const open = (options) => openGame(browser, url, { ready: shaded, trouble: (text, where) => check(`no ${where} error: ${text}`, false), ...options });
+/** A phone in the hand. */
+const HAND = { size: [390, 844], density: 2, hasTouch: true, isMobile: true };
+/** The loop runs out with nobody's hands on it, and without a picture: to draw 14,000 of them takes the GPU two minutes. */
+const runOut = (page) => page.evaluate(() => { const b = window.__EPHEMERIS_BLOOD; b.fly(245 * 60, [], { until: (s) => s.phase !== 'survey' }); b.step(0); });
 const text = (page, id) => page.textContent(`#${id}`);
 
 async function controls() {
@@ -81,17 +73,7 @@ async function controls() {
   check('leaving a loop goes back to the title', (await phase()) === 'title');
   // the end of a loop stands until somebody means to go on
   await page.click('#begin');
-  // (four minutes go by without a picture: to draw 14,000 of them takes the GPU another two)
-  await page.evaluate(() => {
-    const { exports: e, game, collect, step } = window.__EPHEMERIS_BLOOD, hands = e.blood_alloc(64, 16) >>> 0, state = e.blood_alloc(768, 16) >>> 0;
-    for (let i = 0; i < 245 * 60; i++) {
-      new Float64Array(e.memory.buffer, hands, 8).fill(0);
-      e.eph_frame(game, 1 / 60, innerWidth, innerHeight, hands, 8, state, 96);
-      if (i % 20 === 0) collect();
-      if (new Float64Array(e.memory.buffer, state, 1)[0] !== 1) break;
-    }
-    step(0);
-  });
+  await runOut(page);
   for (let i = 0; i < 12; i++) { await page.keyboard.press('KeyD'); await page.waitForTimeout(280); }
   const stands = await phase();
   await page.keyboard.press('Space');
@@ -103,24 +85,22 @@ async function wholeLoop() {
   const day = '20270101', game = new Game(day);
   game.frame(1 / 60, 0, 0, false);
   const flight = fly(game).inputs;
-  const page = await open({}, day);
+  const page = await open({ seed: day });
   await page.click('#begin');
   await page.evaluate((frames) => {
     // the recorded flight, without waiting for the clock
-    const { exports: e, game, stop, collect, step } = window.__EPHEMERIS_BLOOD;
-    stop();
+    const b = window.__EPHEMERIS_BLOOD, { exports: e, game } = b;
+    b.stop();
     e.eph_start(game, 1, -1);
     e.eph_act(game, 0);
     e.eph_forget(game);
     e.eph_start(game, 0, -1);
-    const hands = e.blood_alloc(64, 16) >>> 0, state = e.blood_alloc(512, 16) >>> 0;
     frames.forEach(([x, y, burn, act], i) => {
       if (act) e.eph_act(game, act);
-      new Float64Array(e.memory.buffer, hands, 8).set([x, y, 0, 0, 0, 0, 0, burn]);
-      e.eph_frame(game, 1 / 60, 1280, 720, hands, 8, state, 64);
-      if (i % 20 === 0) collect();
+      b.fly(1, [x, y, burn]);
+      if (i % 20 === 0) b.collect();
     });
-    step(1 / 60);
+    b.step(1 / 60);
   }, flight);
   check('the pilot charts the system', (await text(page, 'title')) === 'System charted', await text(page, 'blurb'));
   await page.screenshot({ path: `${out}/page-charted.png` });
@@ -129,13 +109,13 @@ async function wholeLoop() {
   const run = await page.evaluate(() => { const { exports: e, game } = window.__EPHEMERIS_BLOOD; e.eph_start(game, 0, -1); return JSON.parse(window.__EPHEMERIS_BLOOD.text(3)).logged.length; });
   check('a charted day keeps its log when it is flown again', run === 5);
   await page.reload();
-  await page.waitForSelector('.eph-page[data-drawn=true]');
+  await drawn(page);
   check('and read back after a reload', (await text(page, 'guide')).endsWith('5/5') && (await text(page, 'begin')) === 'One-loop run');
   await page.click('#guide');
   check('the journal lists what each find told', (await page.locator('#bookbody article').count()) === 5);
 }
 async function phone() {
-  const page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const page = await open(HAND);
   await page.screenshot({ path: `${out}/page-phone-title.png` });
   await page.tap('#begin');
   await page.waitForTimeout(300);
@@ -157,7 +137,7 @@ async function phone() {
 /** A flight that is left waits: paused, left and kept, the page closed on it, given up, of another day. */
 async function leaving(name, options, touch) {
   const press = (page, id) => (touch ? page.tap(`#${id}`) : page.click(`#${id}`)), phase = (page) => page.getAttribute('#page', 'data-phase');
-  const page = await open(options), at = () => page.evaluate(() => { const b = window.__EPHEMERIS_BLOOD, e = b.exports, p = e.blood_alloc(768, 16) >>> 0; e.eph_debug(b.game, p, 96); const d = [...new Float64Array(e.memory.buffer, p, 96)]; e.blood_free(p, 768); return { p: d.slice(0, 3), left: d[12], speed: d[11] }; });
+  const page = await open(options), at = () => page.evaluate(() => { const b = window.__EPHEMERIS_BLOOD, room = (b.room ??= b.module.take(768)); b.exports.eph_debug(b.game, room, 96); const d = [...b.module.f64(room, 96)]; return { p: d.slice(0, 3), left: d[12], speed: d[11] }; });
   const kept = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes('.flight.')).sort().join());
   check(`${name}: nothing to go on with at first`, !(await page.isVisible('#again')) && (await kept()) === '');
   await press(page, 'begin');
@@ -176,7 +156,7 @@ async function leaving(name, options, touch) {
   check(`${name}: the title offers it first, and says where it is and how much is left`, (await phase(page)) === 'title' && first === 'again' && /Loop 1 waits \w+ Storm Anchorage/.test(blurb) && /3:3\d until dark/.test(blurb), blurb);
   // the page is closed, and opened again
   await page.reload();
-  await page.waitForSelector('.eph-page[data-drawn=true]');
+  await drawn(page);
   await press(page, 'again');
   // a hand that comes too soon, while it is still being made ready, does not start it
   const hasty = await page.evaluate(() => document.getElementById('loading').dataset.open === 'true');
@@ -205,7 +185,7 @@ async function leaving(name, options, touch) {
   await page.waitForTimeout(300);
   await page.goto('about:blank');
   await page.goto(`${url}?seed=20261127`);
-  await page.waitForSelector('.eph-page[data-drawn=true]');
+  await drawn(page);
   await press(page, 'again');
   await page.waitForTimeout(200);
   const lost = (await at()).left - on.left;
@@ -229,27 +209,17 @@ async function leaving(name, options, touch) {
   check(`${name}: a drift does not take the place of a loop, nor the loop its`, (await kept()).split(',').length === 2 && /Loop 2 waits/.test(await text(page, 'blurb')) && (await text(page, 'free')) === 'Back to drift', await kept());
   await page.click('#again');
   await page.keyboard.press('KeyD');
-  // (four minutes go by without a picture: to draw 14,000 of them takes the GPU another two)
-  await page.evaluate(() => {
-    const { exports: e, game, collect, step } = window.__EPHEMERIS_BLOOD, hands = e.blood_alloc(64, 16) >>> 0, state = e.blood_alloc(768, 16) >>> 0;
-    for (let i = 0; i < 245 * 60; i++) {
-      new Float64Array(e.memory.buffer, hands, 8).fill(0);
-      e.eph_frame(game, 1 / 60, innerWidth, innerHeight, hands, 8, state, 96);
-      if (i % 20 === 0) collect();
-      if (new Float64Array(e.memory.buffer, state, 1)[0] !== 1) break;
-    }
-    step(0);
-  });
+  await runOut(page);
   check(`${name}: a loop that has ended leaves none`, (await phase(page)) === 'closed' && !(await kept()).includes('loop'), await kept());
   // another day's; and one that is damaged, or from another version
   const other = await page.context().newPage();
   await other.goto(`${url}?seed=20261126`);
-  await other.waitForSelector('.eph-page[data-drawn=true]');
+  await drawn(other);
   await other.evaluate(() => localStorage.removeItem('ephemeris.flight.20261127.drift'));
   await other.click('#begin');
   await other.waitForTimeout(500);
   await other.goto(`${url}?seed=20261127`);
-  await other.waitForSelector('.eph-page[data-drawn=true]');
+  await drawn(other);
   const where = await text(other, 'blurb');
   await other.click('#again');
   await other.waitForFunction(() => location.search.includes('20261126') && document.querySelector('#poise') && !document.querySelector('#poise').hidden, null, { timeout: 15000 });
@@ -260,7 +230,7 @@ async function leaving(name, options, touch) {
   await last.addInitScript((it) => { localStorage.setItem('ephemeris.flight.20261126.loop', it); localStorage.setItem('ephemeris.flight.20261126.drift', '{"junk":'); }, hurt);
   last.on('pageerror', (error) => check(`no page error: ${error}`, false));
   await last.goto(`${url}?seed=20261126`);
-  await last.waitForSelector('.eph-page[data-drawn=true]');
+  await drawn(last);
   check(`${name}: a damaged one is let go of, and nothing breaks`, !(await last.isVisible('#again')) && (await phase(last)) === 'title');
   await Promise.all([page.close(), other.close(), last.close()]);
 }
@@ -321,9 +291,8 @@ async function lostAndDragged() {
 /** The screen before the game says how far it is, gives way to the title, and comes
  *  back for whoever is quicker than the shaders: not a second of the loop is lost to it. */
 async function loadingScreen() {
-  const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
   // shaders of its own, which no machine has kept from last time
-  await page.addInitScript((salt) => {
+  const page = await open({ ready: null, before: (page) => page.addInitScript((salt) => {
     const gl = WebGL2RenderingContext.prototype, was = gl.shaderSource;
     let n = 0;
     gl.shaderSource = function (shader, text) {
@@ -333,11 +302,10 @@ async function loadingScreen() {
     window.__said = [];
     const look = () => { const l = document.getElementById('loading'); if (l) window.__said.push([l.dataset.open === 'true', Number(l.getAttribute('aria-valuenow'))]); setTimeout(look, 20); };
     look();
-  }, 1 + (Date.now() % 1e6) / 1e3);
-  await page.goto(`${url}?seed=20261127`);
+  }, 1 + (Date.now() % 1e6) / 1e3) });
   await page.waitForTimeout(700);
   await page.screenshot({ path: `${out}/page-loading.png` });
-  await page.waitForSelector('.eph-page[data-drawn=true]', { timeout: 60000 });
+  await drawn(page);
   // and it does not come back over the title, whatever drifts into view there
   await page.waitForTimeout(1500);
   const looks = await page.evaluate(() => window.__said.splice(0)), shut = looks.findIndex(([open]) => !open), first = looks.slice(0, shut).map(([, share]) => share);
@@ -357,10 +325,7 @@ async function loadingScreen() {
 async function lostEarly() {
   const said = [];
   for (const after of [0, 60, 250]) {
-    const page = await (await browser.newContext({ viewport: { width: 640, height: 360 } })).newPage();
-    page.on('pageerror', (e) => said.push(String(e).slice(0, 90)));
-    page.on('console', (m) => { if (m.type() === 'error') said.push(m.text().slice(0, 90)); });
-    await page.goto(`${url}?seed=20261127`);
+    const page = await open({ size: [640, 360], ready: null, trouble: (text) => said.push(text.slice(0, 90)) });
     await page.waitForFunction(() => window.__EPHEMERIS_BLOOD);
     await page.waitForTimeout(after);
     await page.evaluate(() => {
@@ -381,14 +346,12 @@ async function lostEarly() {
 /** A game that cannot start says why, where it can be read: `hidden` alone says nothing of that. */
 async function cannotStart() {
   const said = [];
-  for (const break_ of [
+  for (const before of [
     (page) => page.addInitScript(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return kind === 'webgl2' ? null : get.call(this, kind, ...rest); }; }),
     (page) => page.route('**/ephemeris.wasm', (route) => route.abort()),
     (page) => page.addInitScript(() => { const gl = WebGL2RenderingContext.prototype, get = gl.getProgramParameter; gl.getProgramParameter = function (program, what) { return what === this.LINK_STATUS ? false : get.call(this, program, what); }; }),
   ]) {
-    const page = await (await browser.newContext({ viewport: { width: 1000, height: 560 } })).newPage();
-    await break_(page);
-    await page.goto(`${url}?seed=20261127`);
+    const page = await open({ size: [1000, 560], ready: null, before, trouble: null });
     said.push(await page.waitForFunction(() => {
       const box = document.getElementById('trouble'), { x, y, width, height } = box.getBoundingClientRect();
       let shown = box.contains(document.elementFromPoint(x + width / 2, y + height / 2)) ? 1 : 0;
@@ -401,9 +364,7 @@ async function cannotStart() {
   check('a game that cannot start says so where it can be read', said.every(Boolean) && /WebGL 2/.test(said[0]), said.join(' | ').slice(0, 160));
 }
 async function leftovers() {
-  const context = await browser.newContext({ viewport: { width: 640, height: 360 } });
-  const page = await context.newPage();
-  await page.addInitScript(() => {
+  const page = await open({ size: [640, 360], ready: settled, before: (page) => page.addInitScript(() => {
     const gl = WebGL2RenderingContext.prototype, held = (window.__held = {});
     for (const what of ['Buffer', 'VertexArray', 'Texture', 'Framebuffer', 'Query']) {
       held[what] = 0;
@@ -411,9 +372,7 @@ async function leftovers() {
       gl[`create${what}`] = function () { held[what]++; return make.call(this); };
       gl[`delete${what}`] = function (x) { if (x) held[what]--; return drop.call(this, x); };
     }
-  });
-  await page.goto(`${url}?seed=20261127`);
-  await page.waitForFunction(() => window.__EPHEMERIS_BLOOD?.settled(), null, { timeout: 60000, polling: 100 });
+  }) });
   const [before, after] = await page.evaluate(() => {
     const b = window.__EPHEMERIS_BLOOD, { exports: e, game } = b;
     b.stop();
@@ -434,10 +393,8 @@ async function leftovers() {
   await page.close();
 }
 async function waysDown() {
-  const page = await open({ viewport: { width: 1120, height: 630 } });
-  await page.waitForFunction(() => window.__EPHEMERIS_BLOOD?.settled(), null, { timeout: 60000, polling: 100 });
-  const said = [];
-  for (let kind = 0; kind < 7; kind++) {
+  const page = await open({ size: [1120, 630], ready: settled }), said = [];
+  for (const kind of WORLDS.keys()) {
     const { worst, swap } = await descend(page, kind);
     said.push([!!swap && worst.jump > 0 && swap.jump <= SWITCH && worst.jump <= JUMP, `${(swap?.jump ?? -1).toFixed(1)} and ${worst.jump.toFixed(1)}`]);
   }
@@ -484,7 +441,7 @@ async function twoPages() {
   other.on('pageerror', (error) => check(`no page error: ${error}`, false));
   const stored = () => one.evaluate(() => ({ log: JSON.parse(localStorage.getItem('ephemeris.log.20261127') ?? 'null'), flights: Object.keys(localStorage).filter((k) => k.includes('.flight.')).length, places: localStorage.getItem('ephemeris.places') }));
   await other.goto(`${url}?seed=20261127`);
-  await other.waitForSelector('.eph-page[data-drawn=true]');
+  await drawn(other);
   // one starts a loop and is paused; the other, open all the while, offers to go on with it
   await one.bringToFront();
   await one.click('#begin');
@@ -524,7 +481,6 @@ async function landing() {
   });
   check('a landing keeps up with the screen', frames >= 150, `${(frames / 3).toFixed(0)} fps, module ${cost[cost.length >> 1].toFixed(2)} ms a frame, worst ${cost.at(-1).toFixed(1)}`);
 }
-const HAND = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
 const PARTS = {
   sharpness, flying: () => Promise.all([controls(), wholeLoop(), phone()]),
   desk: () => leaving('desk', {}, false), hand: () => leaving('hand', HAND, true), twoPages,
@@ -535,5 +491,4 @@ const PARTS = {
 for (const name of only ?? []) if (!PARTS[name]) throw new Error(`no part ${name}: ${Object.keys(PARTS)}`);
 for (const name in PARTS) if (!only || only.includes(name)) await PARTS[name]();
 await browser.close();
-server?.kill();
-process.exit(results.every(Boolean) ? 0 : 1);
+finish();

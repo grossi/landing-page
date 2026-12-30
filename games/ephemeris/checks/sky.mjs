@@ -1,17 +1,21 @@
 // What the hole bends is a sky painted for it, worlds and all. Here the real renderer
 // draws the real game on a WebGL that only keeps count: no GPU, some seconds.
 //   node checks/sky.mjs
+import { finish, say } from '../tools/common.mjs';
 import { Game, e } from './core.mjs';
 import { toward } from './gates.mjs';
 
 globalThis.location = { search: '' };
 const { createRenderer } = await import('../web/gl.js'), { read, sceneOf } = await import('../web/state.js');
-const names = new Map(); let next = 4096;
-const C = (n) => { if (!names.has(n)) { const b = n.replace(/\d+$/, ''); if (/^(TEXTURE|COLOR_ATTACHMENT)\d+$/.test(n)) { if (!names.has(b + '#')) { names.set(b + '#', next); next += 64; } return names.get(b + '#') + Number(n.slice(b.length)); }
-  names.set(n, next); next += 64; } return names.get(n); };
+const numbers = new Map();
+/** The number of a constant of WebGL's: any will do, if those that are counted, as TEXTURE3 is, lie in a row. */
+const C = (name) => {
+  const [, row, nth] = /^(TEXTURE|COLOR_ATTACHMENT)(\d+)$/.exec(name) ?? [name, name, 0];
+  if (!numbers.has(row)) numbers.set(row, 4096 + 64 * numbers.size);
+  return numbers.get(row) + Number(nth);
+};
 const calls = { list: [], on: false };
 function mockGL() {
-  const st = { fb: {}, depthMask: true, unit: 0, tex: {}, prog: null };
   let id = 1;
   const fn = {
     getExtension: (n) => (/lose/i.test(n) || /timer/.test(n) ? null : new Proxy({ clipControlEXT() {} }, { get: (t, k) => t[k] ?? C(`${n}.${String(k)}`) })),
@@ -37,13 +41,12 @@ function mockGL() {
   return gl;
 }
 function open(g, w = 1280, h = 720) {
-  const gl = mockGL(), canvas = { width: w, height: h, getContext: () => gl };
-  const r = createRenderer(canvas);
+  const gl = mockGL(), r = createRenderer({ width: w, height: h, getContext: () => gl });
   r.noise(new Float64Array(65536));
   while (!r.warm(8));
   let frames = 0;
   g.on = { mesh: r.upload };
-  return { gl, r, canvas,
+  return { r,
     /** One frame of game and picture, as host.js does. */
     step(dt, x = 0, y = 0, burn = false) {
       const s = g.frame(dt, x, y, burn, w, h);
@@ -61,8 +64,6 @@ function painted(work) {
   const first = C('TEXTURE_CUBE_MAP_POSITIVE_X');
   return calls.list.filter((c) => c[0] === 'framebufferTexture2D' && c[3] >= first && c[3] < first + 6).length;
 }
-let bad = 0;
-const say = (ok, text) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); };
 const g = new Game('20261127'), v = open(g);
 
 // among the worlds the hole is far off: it may cost next to nothing
@@ -104,4 +105,4 @@ for (const dir of [[1, 0.13, 0], [-1, 0.13, 0], [0, 0.13, -1], [0.2, 1, 0.1]]) {
 say(entries === 8 && peopled === 8, `there are worlds on the sky that is bent: on ${peopled} of ${entries} ways in`);
 say(kept === peopled, `and they are still there behind a ship that has gone over the edge: on ${kept} of ${peopled}`);
 say(most <= 2, `never more than ${most} sides are painted in a frame near the hole`);
-process.exit(bad ? 1 : 0);
+finish();

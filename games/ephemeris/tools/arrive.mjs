@@ -19,16 +19,14 @@
 // The waves, the weather and all that moves of itself hold still, and are left out, or
 // they would be all there is to see. The clock is the tool's own: a machine that is busy
 // flies more slowly, but a worker's work takes as much of the flight as it would have.
-import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { launch } from './browser.mjs';
+import { launch, openGame, serve } from './browser.mjs';
+import { WORLDS, args, flag, option } from './common.mjs';
 import { turn } from './turn.mjs';
 
-const args = process.argv.slice(2), option = (name) => { const i = args.indexOf(name); return i < 0 ? null : args.splice(i, 2)[1]; };
-const given = option('--url'), out = option('--out'), listed = args.includes('--list');
-const names = args.filter((a) => !a.startsWith('--'));
-const flights = names.length ? names : [0, 1, 2, 3, 4, 5, 6].flatMap((k) => [`down${k}`, `low${k}`]);
+const given = option('--url'), out = option('--out'), listed = flag('--list');
+const flights = args.length ? args : WORLDS.flatMap((_, k) => [`down${k}`, `low${k}`]);
 
 /** Runs before the page does: a clock that can be held, and workers that keep to it. */
 export const heldClock = () => {
@@ -59,15 +57,16 @@ export const heldClock = () => {
 /** One flight, in the page. */
 const watch = async ([name, pictures]) => {
   const b = window.__EPHEMERIS_BLOOD, clock = window.__clock, { exports: e, game } = b, r = b.renderer, gl = r.gl;
-  const STRIDE = 112, EXTRA = 28, W = 640, H = 360, LAG = 12, kind = Number(name.slice(-1)), low = name.startsWith('low');
+  const { HEAD, KIT, PLANET, PROGRAM, SIGNALS, STRIDE } = await import('/arcade/ephemeris/layout.js'), { GROUND, FLOOD, AIR, WEATHER, CLOUDS, SCENERY, SHIP, EFFECT } = PROGRAM;
+  const W = 640, H = 360, LAG = 12, kind = Number(name.slice(-1)), low = name.startsWith('low');
   b.stop();
   b.pin(1);
   // (the page was asked to have everything ready: from here on it comes as it does for a player)
   b.release?.();
   gl.invalidateFramebuffer = () => {};
-  const debug = (b.debugAt ??= e.blood_alloc(768, 16) >>> 0), told = (b.toldAt ??= e.blood_alloc(192, 16) >>> 0);
-  const look = () => { e.eph_debug(game, debug, 96); const d = new Float64Array(e.memory.buffer, debug, 96); return { p: [...d.slice(0, 3)], nose: [...d.slice(57, 60)], crown: [...d.slice(60, 63)], altitude: d[20], speed: d[11] }; };
-  const place = (i) => { e.eph_place(game, kind, i, told, 24); const v = new Float64Array(e.memory.buffer, told, 24), row = (k) => [...v.slice(k * 3, k * 3 + 3)]; return { goal: row(0), foot: row(1), up: row(2), right: row(3), aft: row(4), scale: v[15], radius: v[19] }; };
+  const { take, f64 } = b.module, room = (b.room ??= take(768));
+  const look = () => { e.eph_debug(game, room, 96); const d = f64(room, 96); return { p: [...d.slice(0, 3)], nose: [...d.slice(57, 60)], crown: [...d.slice(60, 63)], altitude: d[20], speed: d[11] }; };
+  const place = (i) => { e.eph_place(game, kind, i, room, 24); const v = f64(room, 24), row = (k) => [...v.slice(k * 3, k * 3 + 3)]; return { goal: row(0), foot: row(1), up: row(2), right: row(3), aft: row(4), scale: v[15], radius: v[19] }; };
   const add = (a, c, k = 1) => a.map((v, i) => v + c[i] * k), sub = (a, c) => add(a, c, -1), dot = (a, c) => a[0] * c[0] + a[1] * c[1] + a[2] * c[2], unit = (a) => { const n = Math.hypot(...a) || 1; return a.map((v) => v / n); };
   const cross = (a, c) => [a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]];
 
@@ -146,11 +145,12 @@ const watch = async ([name, pictures]) => {
     if (!radii.has(id) || radii.get(id)[0] !== kept) { let m = 0; if (kept) for (let i = 0; i < kept[1].length; i += kept[0]) m = Math.max(m, Math.hypot(kept[1][i], kept[1][i + 1], kept[1][i + 2])); radii.set(id, [kept, m]); }
     return radii.get(id)[1];
   };
-  const LOOSE = new Set([3, 4, 5, 11, 17, 30, 31, 32, 40]);
-  const first = new Map(), OF_WORLD = (id) => id > 100 || [8, 9, 10, 14, 15, 16].includes(id), owner = (d, at) => (OF_WORLD(d[at]) ? d[at + EXTRA + 22] : -1);
+  const LOOSE = new Set(['GLOW', 'POINTS', 'DOTS', 'RINGS', 'MOTES', 'SHIP', 'PLUME', 'STREAM', 'PUFFS'].map((name) => PROGRAM[name]));
+  const LAYERS = { [GROUND]: 'ground', [FLOOD]: 'flood', [WEATHER]: 'sky', [CLOUDS]: 'clouds', [AIR]: 'air', [SCENERY]: 'built' };
+  const first = new Map(), OF_WORLD = (id) => id > EFFECT || id in LAYERS, owner = (d, at) => (OF_WORLD(d[at]) ? d[at + PLANET.tag] : -1);
   let world = null, before = new Map(), arrivals = [], still = new Map();
   /** What a draw is to be called. */
-  const called = (id, at, d) => (id === 8 ? 'ground' : id === 9 ? 'flood' : id === 14 ? 'sky' : id === 15 ? 'clouds' : id === 10 ? 'air' : id === 16 ? (d[at + 6] > 0 ? 'growth' : 'built') : id > 100 ? `effect ${id - 100}` : 'space');
+  const called = (id, at, d) => (id === SCENERY && d[at + HEAD.list] > 0 ? 'growth' : id > EFFECT ? `effect ${id - EFFECT}` : LAYERS[id] ?? 'space');
   const real = (b.realRender ??= r.render);
   let list = null, frameOf = null;
   r.render = (d, n, s) => {
@@ -163,37 +163,39 @@ const watch = async ([name, pictures]) => {
     const [d, n] = list, kept = new Float32Array(n * STRIDE), whose = [];
     let k = 0;
     world = null;
-    for (let i = 0; i < n; i++) if (d[i * STRIDE] === 8 && d[i * STRIDE + EXTRA] === kind && d[i * STRIDE + EXTRA + 1] === 0) { world ??= d.slice(i * STRIDE + 8, i * STRIDE + 24); }
-    for (let i = 0; i < n; i++) if (OF_WORLD(d[i * STRIDE]) && !first.has(owner(d, i * STRIDE))) first.set(owner(d, i * STRIDE), Float32Array.of(...d.subarray(i * STRIDE + 80, i * STRIDE + 112), d[i * STRIDE + EXTRA + 15]));
+    for (let at = 0; at < n * STRIDE; at += STRIDE) {
+      if (d[at] === GROUND && d[at + PLANET.kind] === kind && d[at + PLANET.seed] === 0) world ??= d.slice(at + HEAD.model, at + HEAD.color);
+      if (OF_WORLD(d[at]) && !first.has(owner(d, at))) first.set(owner(d, at), { signals: d.slice(at + SIGNALS, at + STRIDE), level: d[at + PLANET.level] });
+    }
     // how much of each thing the renderer shows: it brings in slowly what is put on the list all at once
     const shown = new Map();
-    if (second) { const { list: u, count } = second.unfold(d, n, frameOf, canvas.height); for (let i = 0; i < count; i++) { const at = i * STRIDE, id = u[at + 1] >= 2e6 ? u[at + 1] - (u[at + 1] % 4) : u[at + 1], key = `${u[at]}:${id}:${u[at + 20].toFixed(2)}`; shown.set(key, Math.max(shown.get(key) ?? 0, u[at + 27])); } }
+    if (second) { const { list: u, count } = second.unfold(d, n, frameOf, canvas.height); for (let i = 0; i < count; i++) { const at = i * STRIDE, mesh = u[at + HEAD.mesh], id = mesh >= KIT.FIRST ? mesh - (mesh % 4) : mesh, key = `${u[at]}:${id}:${u[at + HEAD.place].toFixed(2)}`; shown.set(key, Math.max(shown.get(key) ?? 0, u[at + HEAD.alpha])); } }
     const standing = new Map();
     const now = new Map(), seen = new Map(), T = world && [world[12], world[13], world[14]];
     for (let i = 0; i < n; i++) {
-      const at = i * STRIDE, id = d[at];
+      const at = i * STRIDE, id = d[at], mesh = d[at + HEAD.mesh], scale = d[at + PLANET.unit];
       if (LOOSE.has(id)) continue;
       const what = called(id, at, d);
-      if (world && (id === 16 || id > 100) && !(d[at + 6] > 0)) {
+      if (world && (id === SCENERY || id > EFFECT) && !(d[at + HEAD.list] > 0)) {
         // where it stands in the world's own frame: what has moved since moves of itself
-        const m = d.subarray(at + 8, at + 24), rel = [m[12] - T[0], m[13] - T[1], m[14] - T[2]], own = [0, 4, 8].map((c) => rel[0] * world[c] + rel[1] * world[c + 1] + rel[2] * world[c + 2]);
+        const m = d.subarray(at + HEAD.model, at + HEAD.color), rel = [m[12] - T[0], m[13] - T[1], m[14] - T[2]], own = [0, 4, 8].map((c) => rel[0] * world[c] + rel[1] * world[c + 1] + rel[2] * world[c + 2]);
         const turned = [0, 4, 8].flatMap((c) => [0, 4].map((q) => m[q] * world[c] + m[q + 1] * world[c + 1] + m[q + 2] * world[c + 2]));
-        const nth = seen.get(`${id}:${d[at + 1]}`) ?? 0, key = `${id}:${d[at + 1]}:${nth}`;
-        seen.set(`${id}:${d[at + 1]}`, nth + 1);
-        const size = reach(d[at + 1]) * Math.max(Math.hypot(m[0], m[1], m[2]), Math.hypot(m[4], m[5], m[6]), Math.hypot(m[8], m[9], m[10])), off = Math.max(size, Math.hypot(m[12], m[13], m[14]));
-        now.set(key, { what, mesh: d[at + 1], px: (size / off) * 2 * frameOf.lens[1] * 360, alpha: second ? shown.get(`${id}:${d[at + 1]}:${d[at + 20].toFixed(2)}`) ?? 0 : d[at + 27], of: `${id}:${d[at + 1]}`, own, near: Math.max(1.5 * d[at + EXTRA + 3], size * 0.5) });
-        if (id > 100) continue;
+        const of = `${id}:${mesh}`, nth = seen.get(of) ?? 0;
+        seen.set(of, nth + 1);
+        const size = reach(mesh) * Math.max(Math.hypot(m[0], m[1], m[2]), Math.hypot(m[4], m[5], m[6]), Math.hypot(m[8], m[9], m[10])), off = Math.max(size, Math.hypot(m[12], m[13], m[14]));
+        now.set(`${of}:${nth}`, { what, mesh, px: (size / off) * 2 * frameOf.lens[1] * 360, alpha: second ? shown.get(`${of}:${d[at + HEAD.place].toFixed(2)}`) ?? 0 : d[at + HEAD.alpha], of, own, near: Math.max(1.5 * scale, size * 0.5) });
+        if (id > EFFECT) continue;
         // it moves of itself if one like it stood close by a moment ago, and none just here. (They
         // are not told apart by their order: that changes whenever one of them comes or goes)
-        const here = own.concat(turned), gap = (o, from, to) => Math.max(...here.slice(from, to).map((v, j) => Math.abs(v - o[from + j]))), had = (still.get(d[at + 1]) ?? []).filter((o) => gap(o, 0, 3) < 2 * d[at + EXTRA + 3]);
-        (standing.get(d[at + 1]) ?? standing.set(d[at + 1], []).get(d[at + 1])).push(here);
-        if (had.length && !had.some((o) => gap(o, 0, 9) < 0.002)) moving.add(d[at + 1]);
-        if (moving.has(d[at + 1])) continue;
-      } else if (id > 100) continue;
+        const here = own.concat(turned), gap = (o, from, to) => Math.max(...here.slice(from, to).map((v, j) => Math.abs(v - o[from + j]))), had = (still.get(mesh) ?? []).filter((o) => gap(o, 0, 3) < 2 * scale);
+        (standing.get(mesh) ?? standing.set(mesh, []).get(mesh)).push(here);
+        if (had.length && !had.some((o) => gap(o, 0, 9) < 0.002)) moving.add(mesh);
+        if (moving.has(mesh)) continue;
+      } else if (id > EFFECT) continue;
       kept.set(d.subarray(at, at + STRIDE), k * STRIDE);
       // (the clocks that its world sends along, and how high its flood stands)
       const clocks = first.get(owner(d, at));
-      if (clocks) { kept.set(clocks.subarray(0, 32), k * STRIDE + 80); kept[k * STRIDE + EXTRA + 15] = clocks[32]; }
+      if (clocks) { kept.set(clocks.signals, k * STRIDE + SIGNALS); kept[k * STRIDE + PLANET.level] = clocks.level; }
       whose.push(what);
       k++;
     }
@@ -203,7 +205,7 @@ const watch = async ([name, pictures]) => {
     return { kept, k, whose };
   };
   /** The ship from the eye, in space. */
-  const shipOf = () => { const [d, n] = list; for (let i = 0; i < n; i++) if (d[i * STRIDE] === 30) return [...d.subarray(i * STRIDE + 20, i * STRIDE + 23)]; return [0, 0, -1]; };
+  const shipOf = () => { const [d, n] = list; for (let at = 0; at < n * STRIDE; at += STRIDE) if (d[at] === SHIP) return [...d.subarray(at + HEAD.place, at + HEAD.place + 3)]; return [0, 0, -1]; };
   const moving = new Set();
   const time = { time: null };
 
@@ -338,15 +340,8 @@ const watch = async ([name, pictures]) => {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await turn(1);
-  const server = given ? null : spawn(process.execPath, [fileURLToPath(new URL('../serve.mjs', import.meta.url)), '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
-  const url = given ?? await new Promise((done) => server.stdout.once('data', (d) => done(String(d).trim())));
-  const browser = await launch();
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-  page.on('pageerror', (e) => { console.log(String(e.stack ?? e).slice(0, 900)); process.exit(1); });
-  page.on('console', (m) => { if (m.type() === 'error') { console.log(m.text().slice(0, 1500)); process.exit(1); } });
-  await page.addInitScript(heldClock);
-  await page.goto(`${url}?seed=20261127`);
-  await page.waitForFunction(() => window.__EPHEMERIS_BLOOD?.settled(), null, { timeout: 60000, polling: 100 });
+  const url = given ?? await serve(), browser = await launch();
+  const page = await openGame(browser, url, { before: (page) => page.addInitScript(heldClock) });
   if (out) mkdirSync(out, { recursive: true });
   const where = (m) => `${(m.t).toFixed(1)} s, ${m.high > 1e6 ? 'in space' : `${m.high.toFixed(0)} km up`}, ${['left', 'left of the middle', 'middle', 'right of the middle', 'right'][Math.floor((m.part % 16) / 3.21)]} ${['at the bottom', 'below', 'level', 'above', 'at the top'][Math.floor(Math.floor(m.part / 16) / 1.81)]}`;
   const share = (by) => Object.entries(by).sort((a, c) => c[1] - a[1]).slice(0, 3).map(([w, v]) => `${w} ${(v * 100).toFixed(2)}`).join(', ');
@@ -359,6 +354,4 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     got.kept.forEach((k, i) => k.shots.forEach((u, j) => writeFileSync(`${out}/${name}-${i}-${'abc'[j]}.png`, Buffer.from(u.split(',')[1], 'base64'))));
   }
   await browser.close();
-  server?.kill();
-  process.exit(0);
 }

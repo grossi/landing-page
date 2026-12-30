@@ -4,6 +4,7 @@
 // behind its gate, by the rule of the world it is on. In four minutes.
 //   node checks/pilot.mjs [day ...]        says what it does
 //   node checks/pilot.mjs --month 202702   every day of a month, in short
+import { args, failed, finish, option, say as verdict } from '../tools/common.mjs';
 import { Game } from './core.mjs';
 import { DT, add, belled, cross, dot, leave, len, sub, through, toward, unit } from './gates.mjs';
 
@@ -120,16 +121,13 @@ export function fly(g, say = () => {}) {
 const where = (g, [world, place]) => { const w = g.text(2).worlds[world]; return `${w.stops[place].name}, ${w.route}`; };
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const given = process.argv.slice(2), month = given[0] === '--month' ? given[1] : null;
-  const days = month ? Array.from({ length: new Date(Date.UTC(+month.slice(0, 4), +month.slice(4), 0)).getUTCDate() }, (_, i) => month + String(i + 1).padStart(2, '0')) : given;
-  let bad = 0;
+  const month = option('--month'), days = month ? Array.from({ length: new Date(Date.UTC(+month.slice(0, 4), +month.slice(4), 0)).getUTCDate() }, (_, i) => month + String(i + 1).padStart(2, '0')) : args;
   for (const day of days.length ? days : ['20261127', '20261230', '20270101', '20270214', 'khevel']) {
     const g = new Game(day);
     g.frame(DT, 0, 0, false);
-    const got = fly(g, given.length && !month ? console.log : undefined), d = g.debug();
-    if (got.length < 5) bad++;
-    console.log(`${got.length === 5 ? 'ok  ' : 'FAIL'} ${day}: ${got.map(([n, t]) => `${n} ${t}s`).join(', ')}; the bell at ${where(g, d.bellAt)}, from ${d.bell.toFixed(0)}; the light at ${where(g, d.light)}`);
+    const got = fly(g, args.length ? console.log : undefined), d = g.debug();
+    verdict(got.length === 5, `${day}: ${got.map(([n, t]) => `${n} ${t}s`).join(', ')}; the bell at ${where(g, d.bellAt)}, from ${d.bell.toFixed(0)}; the light at ${where(g, d.light)}`);
   }
-  if (month) console.log(`${days.length - bad} of ${days.length} days charted in one loop`);
-  process.exit(bad ? 1 : 0);
+  if (month) console.log(`${days.length - failed} of ${days.length} days charted in one loop`);
+  finish();
 }

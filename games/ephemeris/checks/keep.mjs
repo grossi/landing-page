@@ -2,8 +2,9 @@
 // that was just opened, must go on as the first does: with the same hands, to the
 // last bit, for as long as is watched. And what is not such a flight is refused.
 //   node checks/keep.mjs [part of a name ...]
+import { args, finish, picked, say } from '../tools/common.mjs';
 import { Game, e } from './core.mjs';
-import { DT, add, sub, toward, unit } from './gates.mjs';
+import { DT, add, len, sub, toward, unit } from './gates.mjs';
 
 const DAY = '20261127', SECONDS = 12;
 /** Somebody who flies about: the same every time. */
@@ -28,7 +29,6 @@ const until = (g, test, hands = () => [0, 0, false], most = 3000) => { for (let 
 /** Toward something that is named, on the burn. */
 const to = (name) => (i, g) => { const p = at(g, name), s = toward(g.debug(), [p.x, p.y, p.z]); return [s.x, s.y, s.off < 0.4]; };
 
-const len3 = (v) => Math.hypot(...v);
 const MOMENTS = {
   'on the way to the relay': (g) => { g.start(0); run(g, 200, () => [0, 0, true]); },
   'among the worlds': (g) => { g.start(0); run(g, 1500); },
@@ -45,7 +45,7 @@ const MOMENTS = {
   'while the relay is logged': (g) => { g.start(0); until(g, (d) => d.scan > 0.3, (i, h) => { const f = h.debug().finds[0], s = toward(h.debug(), [f.x, f.y, f.z]); return [s.x, s.y, h.debug().dist > 1300 && s.off < 0.3]; }); },
   'where the hole pulls': (g) => { g.start(0); beside(g, 6, 5); run(g, 60); },
   'on an orbit that H holds': (g) => { g.start(0); beside(g, 5); run(g, 2, () => [0, 0, false]); g.act(2); run(g, 500, () => [0, 0, false]); },
-  'thrown by the spin, on the way out': (g) => { g.start(1, -1); beside(g, 13, -5.6); until(g, (d) => len3(d.p.map((v, k) => v - d.mouth[k])) < 10.5 * 4400, () => [0, 0, true]); until(g, (d) => len3(d.p.map((v, k) => v - d.mouth[k])) > 12 * 4400, () => [0, 0, false]); },
+  'thrown by the spin, on the way out': (g) => { g.start(1, -1); beside(g, 13, -5.6); until(g, (d) => len(sub(d.p, d.mouth)) < 10.5 * 4400, () => [0, 0, true]); until(g, (d) => len(sub(d.p, d.mouth)) > 12 * 4400, () => [0, 0, false]); },
   'just let go of, with H asked for': (g) => { g.start(1, -1); fall(g); until(g, (d) => d.side === 2); until(g, (d) => d.side !== 2); g.act(2); run(g, 3, () => [0, 0, false]); },
   'at the start of the passage': (g) => { g.start(0); fall(g); until(g, (d) => d.side === 2); run(g, 30, () => [0, 0, false]); },
   'in the dark of the hole': (g) => { g.start(0); fall(g); until(g, (d) => d.side === 2); run(g, 215, () => [0, 0, false]); },
@@ -58,10 +58,12 @@ const MOMENTS = {
   'far out in the open': (g) => { g.start(1, -1); e.eph_warp(g.h, 200000, 30000, -90000, 0, 0, 0); run(g, 900, () => [0.1, 0.05, true]); },
 };
 
-const only = process.argv.slice(2), same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i] || (Number.isNaN(v) && Number.isNaN(b[i])));
-let bad = 0, most = 0, longest = 0;
+const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i] || (Number.isNaN(v) && Number.isNaN(b[i])));
+/** What must be the same in the numbers of a frame: all but how much of the ground and the models is made, and whether the page has news. */
+const seen = (v) => [...v.slice(0, 32), ...v.slice(37)];
+let most = 0, longest = 0;
 for (const [name, go] of Object.entries(MOMENTS)) {
-  if (only.length && !only.some((o) => name.includes(o))) continue;
+  if (!picked(name)) continue;
   const g = new Game(DAY);
   g.frame(DT, 0, 0, false);
   go(g);
@@ -78,16 +80,15 @@ for (const [name, go] of Object.entries(MOMENTS)) {
     const [x, y, burn] = hands(i);
     if (i === 400) { g.act(2); again.act(2); }
     const a = g.frame(DT, x, y, burn), b = again.frame(DT, x, y, burn);
-    if (!same(a.slice(0, 32).concat(a.slice(37)), b.slice(0, 32).concat(b.slice(37)))) { apart = i + 1; wrong.push(`apart after ${apart} frames, in number ${a.findIndex((v, k) => v !== b[k] && (k < 32 || k > 36))}`); }
+    if (!same(seen(a), seen(b))) { apart = i + 1; wrong.push(`apart after ${apart} frames, in number ${a.findIndex((v, k) => v !== b[k] && (k < 32 || k > 36))}`); }
     if (i % 6 === 0 && JSON.stringify(g.text(0)) !== JSON.stringify(again.text(0))) wrong.push(`says something else after ${i} frames: ${g.text(0).ping} | ${again.text(0).ping}`);
   }
   if (!wrong.length && !same(g.putDown(), again.putDown())) wrong.push('the same to see, but something kept of it is not');
-  if (wrong.length) bad++;
-  console.log(`${wrong.length ? 'FAIL' : 'ok  '} ${name}: ${w.place}${w.clock ? `, ${w.clock} left` : ''}, ${(kept.length / 1024).toFixed(0)} KB${wrong.length ? `; ${wrong.join('; ')}` : ''}`);
+  say(!wrong.length, `${name}: ${w.place}${w.clock ? `, ${w.clock} left` : ''}, ${(kept.length / 1024).toFixed(0)} KB${wrong.length ? `; ${wrong.join('; ')}` : ''}`);
   e.eph_free(g.h);
   e.eph_free(again.h);
 }
-if (!only.length) {
+if (!args.length) {
   // what is damaged, or of another day, changes nothing
   const g = new Game(DAY), other = new Game('20261128');
   g.start(0);
@@ -95,10 +96,9 @@ if (!only.length) {
   const kept = g.putDown(), before = g.putDown(), odd = [new Uint8Array(0), kept.slice(0, 20), kept.slice(0, -1), new Uint8Array(4000)];
   for (let i = 0; i < 40; i++) { const k = kept.slice(); k[Math.floor((i / 40) * k.length)] ^= 1 << i % 8; odd.push(k); }
   const taken = odd.filter((k) => g.takeUp(k)).length + (other.takeUp(kept) ? 1 : 0), untouched = same(g.putDown(), before);
-  if (taken || !untouched) bad++;
-  console.log(`${taken || !untouched ? 'FAIL' : 'ok  '} ${odd.length} damaged ones and one of another day: ${taken} taken up${untouched ? '' : ', and the flight at hand was harmed'}`);
+  say(!taken && untouched, `${odd.length} damaged ones and one of another day: ${taken} taken up${untouched ? '' : ', and the flight at hand was harmed'}`);
   const times = [];
   for (let i = 0; i < 60; i++) { const t = performance.now(); g.putDown(); times.push(performance.now() - t); }
   console.log(`     at most ${(most / 1024).toFixed(0)} KB; putting one down takes ${times.sort((a, b) => a - b)[30].toFixed(2)} ms, taking it up at most ${longest.toFixed(0)} ms`);
 }
-process.exit(bad ? 1 : 0);
+finish();

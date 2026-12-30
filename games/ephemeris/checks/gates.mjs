@@ -1,8 +1,9 @@
 // How to get past each world's gate: the rules of the seven worlds, as hands
 // on the stick. The pilot uses these to log the day's light, which is the
 // proof that a gate opens to whoever knows its world.
-//   node checks/gates.mjs [world.place ...]             each gate, from three sides, at several hours
-//   node checks/gates.mjs --without [world.place ...]   flown straight at, by somebody who knows nothing
+//   node checks/gates.mjs [part of world.place ...]             each gate, from three sides, at several hours
+//   node checks/gates.mjs --without [part of world.place ...]   flown straight at, by somebody who knows nothing
+import { WORLDS, finish, flag, picked, say } from '../tools/common.mjs';
 import { Game } from './core.mjs';
 
 export const DT = 1 / 60;
@@ -234,19 +235,14 @@ function straight(g, world, place) {
 }
 
 /** Every gate there is, as [world, place]. */
-export function gates(g) {
-  const out = [];
-  for (let k = 0; k < 7; k++) g.text(2).worlds[k].stops.forEach((s, i) => { if (s.key) out.push([k, i]); });
-  return out;
-}
+const gates = (g) => WORLDS.flatMap((_, k) => g.text(2).worlds[k].stops.flatMap((s, i) => (s.key ? [[k, i]] : [])));
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const without = process.argv[2] === '--without', only = process.argv.slice(without ? 3 : 2);
-  let bad = 0;
+  const without = flag('--without');
   for (const [k, i] of gates(new Game('20261127'))) {
-    if (only.length && !only.includes(`${k}.${i}`)) continue;
+    if (!picked(`${k}.${i}`)) continue;
     const took = [];
-    let name = '';
+    let name = '', right = true;
     for (const [at, side] of [[20, 0.4], [110, 2.5], [170, 4.6]]) {
       const g = new Game('20261127');
       g.start(1, k);
@@ -269,11 +265,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         stay = r < now.reach ? stay + DT : 0;
         if (stay > 1.5) when = d.age - began;
       }
-      if (!when !== without) bad++;
+      right &&= !when === without;
       took.push(when ? `${without ? 'IN, ' : ''}${when.toFixed(0)} s` : `${without ? '' : 'NOT IN, '}${near.toFixed(1)} km off`);
     }
-    console.log(`${took.some((t) => t.includes('IN')) ? 'FAIL' : 'ok  '} ${k}.${i} ${name}: at 0:20, 1:50 and 2:50 into the loop: ${took.join(', ')}`);
+    say(right, `${k}.${i} ${name}: at 0:20, 1:50 and 2:50 into the loop: ${took.join(', ')}`);
   }
-  process.exit(bad ? 1 : 0);
+  finish();
 }
 function whole(g, k) { return g.place(k, 99); }

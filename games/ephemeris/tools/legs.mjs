@@ -10,6 +10,7 @@
 //   EPHEMERIS_WASM=old.wasm flies another build; BRIEF=1 prints the sums only
 import { Game, e } from '../checks/core.mjs';
 import { DT, add, dot, len, sub, toward, unit } from '../checks/gates.mjs';
+import { args, flag } from './common.mjs';
 
 const DEG = 180 / Math.PI, brief = !!process.env.BRIEF;
 const pad = (v, n, d = 0) => (Number.isFinite(v) ? v.toFixed(d) : '-').padStart(n);
@@ -145,9 +146,6 @@ function taps() {
   e.eph_free(g.h);
 }
 
-const given = process.argv.slice(2);
-if (given.includes('--open')) inTheOpen();
-if (given.includes('--tap')) taps();
-if (given.includes('--wander')) wander();
-const legs = given.filter((a) => /^\d-\d$/.test(a));
-for (const l of legs.length || given.length ? legs : ['0-3', '3-5', '6-1']) leg(...l.split('-').map(Number));
+const others = [['--open', inTheOpen], ['--tap', taps], ['--wander', wander]].filter(([name]) => flag(name));
+for (const [, fly] of others) fly();
+for (const l of args.length || others.length ? args : ['0-3', '3-5', '6-1']) leg(...l.split('-').map(Number));
