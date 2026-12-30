@@ -3,14 +3,14 @@ import { createBend } from './bend.js';
 import { createBloom } from './bloom.js';
 import { MIX, UNITS, blend, cull } from './calls.js';
 import { createChoice } from './choice.js';
+import { createClock } from './clock.js';
 import { createLooks } from './kits.js';
 import { EXTRA, EYELET, HEAD, MESH, PLANET, PROGRAM, SIGNALS, STRIDE, TILE_FLOATS, TILE_INDEX, TILE_SLOTS } from './layout.js';
 import { createMeshes } from './meshes.js';
-import { BLOCK, LEVELS, MIPS, createNear } from './near.js';
 import { createNoise } from './noise.js';
 import { createPrograms } from './programs.js';
 import { createRehearsal } from './rehearse.js';
-import { FADE } from './skins.js';
+import { createSkinMaps } from './skinmaps.js';
 import { ROWS, effectOf, isSmall, isSoft, mixOf } from './table.js';
 import { cross, dot, long } from './vectors.js';
 import { worlds } from './worlds/index.js';
@@ -35,97 +35,15 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
   const PROLOGUE = clip ? '#version 300 es\n#define REVERSED\n' : '#version 300 es\n';
   const prologue = (text) => (farther && text.includes('CONSERVATIVE') ? `${PROLOGUE}#extension GL_EXT_conservative_depth : require\n#define CONSERVATIVE\n` : PROLOGUE);
   const DEPTH = clip ? gl.DEPTH_COMPONENT32F : gl.DEPTH_COMPONENT24;
-  const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
   // a height is a half float, and what is not drawn on has no mipmaps made of it
   const mips = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
-  const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
 
-  // ---- programs ----
+  const noise = createNoise(gl);
   const { rehearse, drawnAs, strangers } = createRehearsal(gl, { depth: DEPTH, samples: SAMPLES, light: mips ? gl.RGBA16F : gl.RGBA8 });
   const programs = createPrograms(gl, { prologue, units: UNITS, rehearse: (p) => (p.key === 'gasNoise' ? noise.paintBlock(p) : rehearse(p)) });
   const choice = createChoice(programs), { find } = choice;
 
-  const meshes = createMeshes(gl, kept), noise = createNoise(gl);
-
-  // ---- textures ----
-  const cube = () => {
-    const t = gl.createTexture();
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_CUBE_MAP, t);
-    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_CUBE_MAP, k, v);
-    if (aniso) gl.texParameterf(gl.TEXTURE_CUBE_MAP, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
-    return t;
-  };
-  const blank = cube();
-  for (let f = 0; f < 6; f++) gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + f, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-  gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
-  const skins = new Map();
-  const halves = (bytes) => new Uint16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2);
-  // skins of which some faces are still to come, by their planet
-  const coming = new Map();
-  const forget = (made) => { if (made) { gl.deleteTexture(made.a); gl.deleteTexture(made.b); } };
-  /** One face of a baked planet, `size` x `size` x 4 bytes twice. They come one to a
-   *  frame: six at once are 12 MB, and are felt. */
-  function skinFace(tag, size, f, a, b) {
-    let made = coming.get(tag);
-    if (made?.size !== size) {
-      forget(made);
-      made = { size, a: cube(), b: cube() };
-      coming.set(tag, made);
-    }
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_CUBE_MAP, made.a);
-    gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + f, 0, gl.RGBA8, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, a);
-    gl.bindTexture(gl.TEXTURE_CUBE_MAP, made.b);
-    gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + f, 0, gl.RG16F, size, size, 0, gl.RG, gl.HALF_FLOAT, halves(b));
-  }
-  /** All six are there. A finer skin starts as blurred as the last was, and sharpens. */
-  function skinDone(tag, now) {
-    const made = coming.get(tag), old = skins.get(tag);
-    if (!made) return;
-    coming.delete(tag);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_CUBE_MAP, made.b);
-    if (mips) gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
-    else gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.bindTexture(gl.TEXTURE_CUBE_MAP, made.a);
-    gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
-    forget(old);
-    skins.set(tag, { ...made, born: old ? old.born : now, came: now, coarser: old ? Math.log2(made.size / old.size) : 0 });
-  }
-  const dropSkin = (tag) => {
-    forget(skins.get(tag));
-    forget(coming.get(tag));
-    skins.delete(tag);
-    coming.delete(tag);
-  };
-  const sharpen = (k, now) => {
-    if (!k.coarser) return;
-    const least = k.coarser * Math.max(0, 1 - (now - k.came) / FADE);
-    for (const t of [k.a, k.b]) {
-      gl.bindTexture(gl.TEXTURE_CUBE_MAP, t);
-      gl.texParameterf(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_LOD, least);
-    }
-    if (least === 0) k.coarser = 0;
-  };
-
-  // The ground near the ship, in pictures one inside the other: see near.js
-  const near = createNear(phone ? 8 : 14), nearSize = near.across * BLOCK, nearAt = new Float32Array(LEVELS * 4), nearAxes = new Float32Array(LEVELS * 9), nearTexel = new Float32Array(LEVELS);
-  for (const [unit, format] of [[13, gl.RGBA8], [14, gl.RG16F]]) {
-    gl.activeTexture(gl.TEXTURE0 + unit);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, MIPS, format, nearSize, nearSize, LEVELS);
-    for (const [key, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.REPEAT], [gl.TEXTURE_WRAP_T, gl.REPEAT]]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, key, v);
-    if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
-  }
-  /** Puts one block in its place, with its smaller likenesses. */
-  function nearBlock({ layer, column, row }, a, b) {
-    for (const [unit, format, type, data] of [[13, gl.RGBA, gl.UNSIGNED_BYTE, a], [14, gl.RG, gl.HALF_FLOAT, halves(b)]]) {
-      gl.activeTexture(gl.TEXTURE0 + unit);
-      const wide = unit === 13 ? 4 : 2;
-      for (let m = 0, size = BLOCK, from = 0; m < MIPS; from += size * size * wide, m++, size /= 2) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, m, column * size, row * size, layer, size, size, 1, format, type, data, from);
-    }
-  }
+  const meshes = createMeshes(gl, kept), skins = createSkinMaps(gl, { mips, across: phone ? 8 : 14 }), clock = createClock(gl, programs);
 
   // the sun's view of the ground round the ship
   const sunView = gl.createTexture(), sunBuffer = gl.createFramebuffer();
@@ -387,22 +305,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     }
     if (u.signals) gl.uniform1fv(u.signals, d, at + SIGNALS, 32);
     if (u.params) gl.uniform1fv(u.params, d, at + PLANET.params, 16);
-    if (u.skinA) {
-      const k = skins.get(d[at + PLANET.tag]);
-      if (u.nearAt) {
-        near.told(s.plain ? null : d[at + PLANET.tag], nearAxes, nearAt, nearTexel);
-        gl.uniform4fv(u.nearAt, nearAt);
-        gl.uniformMatrix3fv(u.nearAxes, false, nearAxes);
-        gl.uniform1fv(u.nearTexel, nearTexel);
-      }
-      gl.uniform1f(u.skinned, k ? Math.min(1, (s.now - k.born) / 0.6) : 0);
-      gl.uniform1f(u.texel, k ? (1.5708 * d[at + PLANET.stretch]) / k.size : 1);
-      gl.activeTexture(gl.TEXTURE1);
-      if (k) sharpen(k, s.now);
-      gl.bindTexture(gl.TEXTURE_CUBE_MAP, k ? k.a : blank);
-      gl.activeTexture(gl.TEXTURE2);
-      gl.bindTexture(gl.TEXTURE_CUBE_MAP, k ? k.b : blank);
-    }
+    if (u.skinA) skins.tell(u, d, at, s);
     if (u.drift) {
       const m = worlds[d[x]].motes ?? {};
       gl.uniform3fv(u.drift, m.drift ?? [0, 0, 0]);
@@ -707,27 +610,8 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
   depthOf(true);
   gl.clearColor(0, 0, 0, 1);
 
-  // ---- what a frame takes, by the GPU's own clock ----
-  const asked = [];
-  let took = null;
-  /** Times one frame in three, and reads what is ready of those before. */
-  function timed(frame, work) {
-    if (!timer) return work();
-    while (asked.length && gl.getQueryParameter(asked[0], gl.QUERY_RESULT_AVAILABLE)) {
-      const q = asked.shift();
-      if (!gl.getParameter(timer.GPU_DISJOINT_EXT)) took = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6 || null;
-      gl.deleteQuery(q);
-    }
-    if (frame % 3 || asked.length > 4) return work();
-    const q = gl.createQuery();
-    gl.beginQuery(timer.TIME_ELAPSED_EXT, q);
-    work();
-    gl.endQuery(timer.TIME_ELAPSED_EXT);
-    asked.push(q);
-  }
-
   /** Draws `count` entries of the list. `s` holds the frame's lens, view and weather. */
-  const render = (d, count, s) => timed(s.frame, () => paint(...choice.drawable(d, count), s));
+  const render = (d, count, s) => clock.timed(s.frame, () => paint(...choice.drawable(d, count), s));
   function paint(given, many, s) {
     meshes.ground.indexes = s.terrain;
     const { list: d, count, hidden } = looks.unfold(given, many, s, canvas.height);
@@ -822,28 +706,13 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     const light = bloom.needs(d, count, s.ground);
     if (light.strength > 0) { copyScene(); bloom.show(scene, canvas.width, canvas.height, light, s.time); } else show();
   }
-  // ---- pictures handed over and not painted yet ----
-  const owed = [];
-  /** Marks the end of a frame. Only for frames the browser asks for: a fence is not
-   *  seen to pass before the page has gone back to it. */
-  function owe() {
-    owed.push({ fence: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), since: performance.now() });
-  }
-  /** True while the GPU is stuck on something, this page's or another's. More
-   *  work would only pile up, and the page would have to wait for room. */
-  function behind() {
-    while (owed.length && gl.getSyncParameter(owed[0].fence, gl.SYNC_STATUS) === gl.SIGNALED) gl.deleteSync(owed.shift().fence);
-    return programs.busy > 30 || (owed.length > 1 && performance.now() - owed[0].since > 120);
-  }
-  /** How many pictures are on their way. */
-  function queued() { behind(); return owed.length; }
   return {
-    near, nearBlock,
+    near: skins.near, nearBlock: skins.nearBlock,
     gl, kept, picture, sizes: meshes.sizes, kitMesh: meshes.kitMesh, kitDrop: meshes.kitDrop, upload: meshes.upload,
     /** Another eye on the list, for whoever measures what is put on it. */
-    looksAnew: () => createLooks(meshes.all), tile: meshes.tile, stitch: meshes.stitch, noise: noise.take, render, skinFace, skinDone, skins, dropSkin, lacks: choice.lacks, owe, behind, queued, strangers,
+    looksAnew: () => createLooks(meshes.all), tile: meshes.tile, stitch: meshes.stitch, noise: noise.take, render, skinFace: skins.skinFace, skinDone: skins.skinDone, skins: skins.skins, dropSkin: skins.dropSkin, lacks: choice.lacks, owe: clock.owe, behind: clock.behind, queued: clock.queued, strangers,
     /** True when something large can be uploaded without the page having to wait. */
-    get open() { return !programs.busy && !behind(); },
+    get open() { return !programs.busy && !clock.behind(); },
     /** Goes on with the shaders, before a frame; `most` as in programs.js. True when all are ready. */
     warm(most) {
       programs.turn(most);
@@ -853,7 +722,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     /** How far along they are, 0 to 1. */
     get made() { return programs.done / programs.of; },
     /** ms the GPU took for a frame lately, or null where it does not say. */
-    get took() { return took; },
+    get took() { return clock.took; },
     /** What the hole bends: for the checks. */
     get skies() { return skies; },
   };
