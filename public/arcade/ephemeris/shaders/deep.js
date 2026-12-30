@@ -65,7 +65,7 @@ const float WET = 1.7;
 vec3 seaLight(float down, float day) { return mix(SEA_PALE, SEA_DEEP, smoothstep(0., .55, down)) * (.35 + .75 * day); }`;
 
 /** For what may be drawn once for each of a list. */
-const LISTED = `${TOLD}
+export const LISTED = `${TOLD}
 layout(location = 2) in vec2 more;
 layout(location = 4) in vec3 ix; layout(location = 5) in vec3 iy; layout(location = 6) in vec3 iz; layout(location = 7) in vec3 ip;
 layout(location = 8) in vec4 own;

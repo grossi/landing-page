@@ -1,7 +1,38 @@
 // Things seen from space that are the same everywhere: the sky, stars, rings,
 // moons, wires, glows.
 import { AT_END, DEPTH, DEPTH_SEEN, HEAD, NOISE, fragment, vertex } from './common.js';
-import { DEEP, FINISH, HASH, TOLD, WATER } from './deep.js';
+import { DEEP, FINISH, HASH, LISTED, TOLD, WATER } from './deep.js';
+
+// What a ring is like `r` radii out, its color and its cover, where a pixel is `px` radii wide; and
+// how much light the planet's shadow leaves there. told: 0 to 2 twelve numbers for one beyond
+// home; 3 the planet's radius, km, and whether it is home's; 4 the planet from the camera; 7 the
+// way to the sun. The cover is in src/rings.blood as well (`ring_cover`), for the pieces.
+const RING = `
+float number(int k) { return told[(k - 1) >> 2][(k - 1) & 3]; }
+float ringLit(float r, float across) { return smoothstep(.86, 1.08, r * sqrt(max(0., 1. - min(0., across) * min(0., across)))); }
+vec4 ringAt(float r, float px) {
+  // ringlets a few km wide, for near by
+  float km = r * told[3].x, thread = .5 * (grain(vec3(km / 14., 3.5, 1.5)) - .5) * (1. - smoothstep(4., 9., px * told[3].x)) + .5 * (grain(vec3(km / 4., 9.5, 4.5)) - .5) * (1. - smoothstep(1.2, 2.8, px * told[3].x));
+  if (told[3].y > .5) {
+    float wave = .5 + .5 * sin(105. * r + 3. * sin(r * 24.));
+    float strands = .5 + .5 * cos(553. * r + 7. * sin(r * 67.)) * (1. - smoothstep(.0010, .0034, px));
+    float gap = smoothstep(.0, .012, abs(r - 1.75) - .029);
+    gap *= smoothstep(.0, .008, abs(r - 2.03) - .012);
+    float edge = smoothstep(1.24, 1.52, r) * (1. - smoothstep(2., 2.28, r));
+    vec3 color = mix(vec3(.48, .39, .47), vec3(1., .82, .58), .5 + .5 * sin(17. * r));
+    color += vec3(.29, .26, .19) * (wave * .55 + strands * .5);
+    return vec4(color * (1. + thread * .5), gap * edge * (.42 + .18 * wave + .21 * strands + .16 * sin(32. * r)) * (1. + thread));
+  }
+  float in_ = 1.26 + .5 * number(1), out_ = min(2.27, in_ + .10 + .95 * number(2) * number(2)), x = (r - in_) / (out_ - in_);
+  // broad belts, ringlets in them, and one or two gaps
+  float belts = grain(vec3(r * mix(5., 22., number(3)), number(4) * 90., 1.5)), fine_ = mix(.5, grain(vec3(r * 140., number(5) * 90., 2.5)), 1. - smoothstep(.002, .006, px));
+  float a = smoothstep(0., .05, x) * smoothstep(1., .93, x) * (.10 + .75 * smoothstep(.25, .7, belts + .4 * (fine_ - .5)));
+  for (int i = 0; i < 2; i++) { float at = mix(.2, .85, number(6 + i)), wide = .010 + .05 * number(8 + i); a *= .06 + .94 * smoothstep(wide * .8, wide * 1.2 + px * 3., abs(x - at)); }
+  float hue = number(10);
+  vec3 one = .62 + .38 * cos(6.2832 * (hue + vec3(0., .12, .24))), two = .50 + .40 * cos(6.2832 * (hue + .18 + .3 * number(11) + vec3(0., .16, .32)));
+  vec3 color = mix(two, one, smoothstep(.3, .7, grain(vec3(r * 9., 5.5, number(12) * 90.)))) * (.75 + .5 * fine_);
+  return vec4(color * (1. + thread * .5), a * (1. + thread));
+}`;
 
 const plain = (body, decl = '') => fragment(`${DEPTH} uniform vec4 color; ${decl}
 float clearAir() { float d = 5.5e-5 * (reach - 1.); return exp(-d * d); }
@@ -380,34 +411,72 @@ void main() {
   float a = exp(-r * 4.) + exp(-r * 15.) + flare * smoothstep(.94, 1., tint.x);
   pixel = vec4(mix(vec3(.48, .78, 1.), vec3(1., .72, .46), tint.y), a * (.38 + 1.5 * tint.x));
 }`)],
-  // own: 0 the number of the planet it is round, 0 at home. Beyond, a ring has its
-  // own width, gaps and colors
-  rings: [ball, fragment(`${BALL} ${NOISE} uniform float own[8];
-float number(float k) { return fract(sin(own[0] * 12.9898 + k * 78.233) * 43758.5453); }
+  // The sheet a ring is from far. It is as good as flat, so near the eye it would fill the
+  // screen on one side of its plane or the other: there it thins out, and leaves the
+  // field to the pieces that it is made of
+  rings: [ball, fragment(`${DEPTH} in vec3 local, radial, eye; uniform float alpha; ${TOLD} ${NOISE} ${HASH} ${RING}
+// Grains in the sheet, about 1 in the mean: one to a cell at most, round on the screen
+// however flat the sheet lies there. \`p\` in km, \`px\` what turns those into pixels, \`dot_\` its radius in them
+float grains(vec2 p, float cell, mat2 px, float dot_) {
+  vec2 c = floor(p / cell);
+  vec3 h = hash3(ivec3(c, int(cell * 8.))), g = hash3(ivec3(c, 77 + int(cell * 8.)));
+  float off = length(px * (p - (c + .5 + (h.xy - .5) * .56) * cell)), size = dot_ * (.5 + .7 * h.z * h.z);
+  return step(g.x, .7) * (1. - smoothstep(size - .5, size + .6, off)) * (.5 + 1.6 * g.y);
+}
 void main() {
   writeDepth();
-  float r = length(local.xy);
-  float across = dot(normalize(radial), sun);
-  float shadow = smoothstep(.86, 1.08, r * sqrt(max(0., 1. - min(0., across) * min(0., across))));
-  float wave = .5 + .5 * sin(105. * r + 3. * sin(r * 24.));
-  float strands = .5 + .5 * cos(553. * r + 7. * sin(r * 67.)) * (1. - smoothstep(.0010, .0034, fwidth(r)));
-  float gap = smoothstep(.0, .012, abs(r - 1.75) - .029);
-  gap *= smoothstep(.0, .008, abs(r - 2.03) - .012);
-  float edge = smoothstep(1.24, 1.52, r) * (1. - smoothstep(2., 2.28, r));
-  float a = gap * edge * (.42 + .18 * wave + .21 * strands + .16 * sin(32. * r));
-  vec3 color = mix(vec3(.48, .39, .47), vec3(1., .82, .58), .5 + .5 * sin(17. * r));
-  color += vec3(.29, .26, .19) * (wave * .55 + strands * .5);
-  if (own[0] > 0.) {
-    float in_ = 1.26 + .5 * number(1.), out_ = min(2.27, in_ + .10 + .95 * number(2.) * number(2.)), px = fwidth(r), x = (r - in_) / (out_ - in_);
-    // broad belts, ringlets in them, and one or two gaps
-    float belts = grain(vec3(r * mix(5., 22., number(3.)), number(4.) * 90., 1.5)), fine_ = mix(.5, grain(vec3(r * 140., number(5.) * 90., 2.5)), 1. - smoothstep(.002, .006, px));
-    a = smoothstep(0., .05, x) * smoothstep(1., .93, x) * (.10 + .75 * smoothstep(.25, .7, belts + .4 * (fine_ - .5)));
-    for (int i = 0; i < 2; i++) { float at = mix(.2, .85, number(6. + float(i))), wide = .010 + .05 * number(8. + float(i)); a *= .06 + .94 * smoothstep(wide * .8, wide * 1.2 + px * 3., abs(x - at)); }
-    float hue = number(10.);
-    vec3 one = .62 + .38 * cos(6.2832 * (hue + vec3(0., .12, .24))), two = .50 + .40 * cos(6.2832 * (hue + .18 + .3 * number(11.) + vec3(0., .16, .32)));
-    color = mix(two, one, smoothstep(.3, .7, grain(vec3(r * 9., 5.5, number(12.) * 90.)))) * (.75 + .5 * fine_);
+  float r = length(local.xy), away = length(eye);
+  vec4 ring = ringAt(r, fwidth(r));
+  vec2 p = local.xy * told[3].x, dx = dFdx(p), dy = dFdy(p);
+  // a pixel far off is long, and across it all there is only the mean
+  float wide = max(length(dx), length(dy)), slim = abs(dx.x * dy.y - dx.y * dy.x) / max(wide, 1e-6);
+  float level = max(log2(wide * 4.), -3.), low = floor(level), k = level - low, much = (1. - smoothstep(.7, 2.2, wide)) * sqrt(min(1., slim / max(wide, 1e-6)));
+  float grain_ = 1.;
+  if (much > .01) {
+    mat2 px = inverse(mat2(dx, dy) + mat2(1e-6, 0., 0., 1e-6));
+    grain_ = .72 + 1.5 * mix(grains(p, exp2(low), px, exp2(low) / wide * .25), grains(p, exp2(low + 1.), px, exp2(low) / wide * .5), k);
   }
-  pixel = vec4(color * (.2 + .8 * shadow), a * alpha);
+  float a = ring.a * mix(1., grain_, much) * smoothstep(90., 1300., away);
+  pixel = vec4(ring.rgb * (.2 + .8 * ringLit(r, dot(normalize(radial), told[7].xyz))), min(a, 1.) * alpha);
+}`)],
+  // One of the pieces a ring is made of (src/rings.blood). They come relative to the camera.
+  // own: 0 a number of its own, 1 how fast it turns, 2 how far out it is, in radii, 3 how much of it is seen
+  piece: [vertex('place = world; vec3 out_ = world - told[4].xyz; tint = ringAt(own.z, 0.).rgb; lit_ = ringLit(length(out_) / told[3].x, dot(normalize(out_), told[7].xyz));', `${LISTED} ${NOISE} ${RING}
+out vec3 local, slope, place, tint; out float pit, lit_; flat out vec2 kind;
+vec3 placed() {
+  mat3 m = mat3(ix, iy, iz), r = roll(normalize(fract(own.x * vec3(7.3, 61.7, 311.)) - vec3(.5, .31, .47)), own.x * 6.3 + time * own.y);
+  local = position; pit = more.x; kind = vec2(own.x, own.w);
+  slope = m * (r * extra.xyz);
+  return ip + m * (r * position);
+}`, 'placed()'), fragment(`${DEPTH} ${TOLD} ${NOISE} ${FINISH}
+in vec3 local, slope, place, tint; in float pit, lit_; flat in vec2 kind;
+void main() {
+  writeDepth();
+  vec3 q = local + kind.x * 17., eye = normalize(-place), sun = told[7].xyz, n = normalize(slope), face = normalize(cross(dFdx(place), dFdy(place)));
+  float px = length(fwidth(local));
+  n = normalize(mix(n, face * sign(dot(face, eye)), .4));
+  // lumps on it, finer and finer as it comes nearer
+  float lumps = 0., f = 5., tall = 1.;
+  for (int i = 0; i < 5; i++) {
+    float seen = 1. - smoothstep(.12, .5, px * f);
+    if (seen <= 0.) break;
+    vec3 p = q * f + float(i) * 11.;
+    vec3 way = vec3(grain(p), grain(p + 19.), grain(p + 41.)) - .5;
+    n = normalize(n + way * seen * tall * .85);
+    lumps += (way.x + way.y) * seen * tall;
+    f *= 3.1; tall *= .8;
+  }
+  // ice, with dust on it in the hollows
+  vec3 ice = ink(min(tint * .92, vec3(1.))), dust = ice * vec3(.40, .33, .30);
+  vec3 color = mix(ice, dust, clamp(smoothstep(.38, .62, grain(q * 2.1) * .7 + .15 + lumps * .22) * .85 + pit * .5, 0., 1.)) * (.6 + .5 * kind.x);
+  float day = max(0., dot(n, sun)), behind = max(0., -dot(n, sun)) * pow(max(0., -dot(eye, sun)), 3.);
+  vec3 light = (vec3(2., 1.8, 1.55) * day + .5 * behind + .07) * lit_ + .03;
+  float glint = pow(max(0., dot(n, normalize(sun + eye))), 60.) * lit_ * (1. - pit);
+  vec3 lit = color * light + vec3(1., .96, .9) * glint * .2;
+  // it is let in a sample of a pixel at a time, each piece at its own moment
+  float a = clamp(kind.y * 1.3 - .3 * kind.x, 0., 1.);
+  if (a < .02) discard;
+  pixel = vec4(finish(lit), a);
 }`)],
   // `color` is a star's own
   star: [ball, fragment(`${BALL} ${NOISE} ${WELLING} uniform vec4 color;
@@ -445,14 +514,42 @@ void main() {
   plasma += color.rgb * pow(1. - face, 5.) * .5;
   pixel = vec4(plasma, alpha);
 }`)],
-  moon: [ball, fragment(`${BALL} ${NOISE}
+  moon: [ball, fragment(`${BALL} ${NOISE} ${HASH} uniform mat4 model;
+// craters of one size: how they lean the ground, and how deep it is there
+vec4 bowls(vec3 p, int own_) {
+  vec4 sum = vec4(0.);
+  ivec3 c = ivec3(floor(p - .5));
+  for (int i = 0; i < 8; i++) {
+    ivec3 g = c + ivec3(i & 1, (i >> 1) & 1, i >> 2);
+    vec3 h = hash3(g + own_), o = p - vec3(g) - .5 - (h - .5) * .5;
+    float r = .12 + .34 * h.x * h.y, x = length(o) / r;
+    if (x > 1.6) continue;
+    float lip = (x - 1.) / .2;
+    sum.xyz += normalize(o) * ((x < 1. ? x * x * 1.6 : 0.) - lip * exp(-lip * lip) * 1.2);
+    // the floor is dark, the lip pale
+    sum.w += smoothstep(1., .55, x) - .7 * exp(-lip * lip);
+  }
+  return sum;
+}
 void main() {
   writeDepth();
-  vec3 n = normalize(radial);
-  float a = mist(local * 6.), b = mist(local * 32. + a);
-  vec3 rock = mix(vec3(.35, .24, .23), vec3(1., .85, .68), smoothstep(.39, .76, a * .7 + b * .5));
+  vec3 n = normalize(radial), l = normalize(local);
+  float px = length(fwidth(l)) + 1e-6;
+  float a = mist(l * 6.), b = mist(l * 32. + a);
+  // finer and finer as it comes nearer, each before it would be missed
+  vec4 pit = vec4(0.);
+  float dust = 0.;
+  for (int i = 0; i < 4; i++) {
+    float f = 4.5 * exp2(1.75 * float(i)), seen = 1. - smoothstep(.06, .3, px * f);
+    if (seen <= 0.) break;
+    pit += bowls(l * f + 7. * float(i), 40 * i) * seen * (1. - .16 * float(i));
+    dust += (mist(l * f * 9.) - .5) * seen * .5;
+  }
+  vec3 rock = mix(vec3(.35, .24, .23), vec3(1., .85, .68), smoothstep(.39, .76, a * .7 + b * .5 + dust * .16));
+  rock *= clamp(1. - .22 * pit.w + dust * .35, .4, 1.3);
+  vec3 lean = pit.xyz - l * dot(pit.xyz, l), m = normalize(n - mat3(model) * lean / length(model[0].xyz) * .33);
   float day = smoothstep(-.08, .13, dot(n, sun) + .26 * (b - .5));
-  pixel = vec4(rock * (.075 + day * (.22 + .76 * max(0., dot(n, sun)))) + vec3(.01, .012, .04), 1.);
+  pixel = vec4(rock * (.075 + day * (.22 + .76 * max(0., dot(m, sun)))) + vec3(.01, .012, .04), 1.);
 }`)],
   // lays in a flood that was painted small, over the sky that is behind it. Its color
   // is multiplied by its cover, so an edge is as soft as a texel is wide. Depth that

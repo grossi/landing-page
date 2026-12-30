@@ -22,7 +22,7 @@ import { ROWS, effectOf, isSmall, isSoft, mixOf } from './table.js';
 import { inView } from './vectors.js';
 import { worlds } from './worlds/index.js';
 
-const { HOLE, GROUND, FLOOD, AIR, SKY, DOTS, WEATHER, CLOUDS, STAR, SCENERY, MOTES } = PROGRAM;
+const { HOLE, GROUND, FLOOD, AIR, SKY, DOTS, WEATHER, CLOUDS, STAR, SCENERY, MOTES, PIECE } = PROGRAM;
 const FAR = 1000000, NEAR = 0.008; // planet km; without EXT_clip_control nothing is seen past the first
 // Samples to a pixel. It never changes: every shader would have to be made again for it.
 const SAMPLES = 4;
@@ -227,13 +227,13 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
         }
       }
       const mix = mixOf(effectOf(d, at), d[at + HEAD.blend]);
-      drawnAs(p, 'picture', id === SCENERY ? MIX.COVER : mix);
+      drawnAs(p, 'picture', id === SCENERY || id === PIECE ? MIX.COVER : mix);
       if (mix !== mixed) blend(gl, mixed = mix);
       if (d[at + HEAD.cull] !== culled) cull(gl, culled = d[at + HEAD.cull]);
       // the sea is seen through but still stands in front of what is behind it
       gl.depthMask((mix === MIX.NONE && id !== SKY) || id === FLOOD || id === HOLE || id === GROUND);
       drawUniforms(p, d, at, s);
-      cover(id === SCENERY);
+      cover(id === SCENERY || id === PIECE);
       if (id === HOLE) bend.tell(p.at, d, at);
       if (tile !== undefined) small.tellTile(p.at, tile, d, at);
       meshes.draw(d, at, id === MOTES ? worlds[d[at + PLANET.kind]].motes?.count ?? 0 : undefined);
