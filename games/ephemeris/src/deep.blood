@@ -1004,7 +1004,8 @@ pub const STAR_DWARF: u64 = 2
 pub const STAR_EATEN: u64 = 3
 pub const STAR_COMPANION: u64 = 4
 
-/// How large a star is drawn, in its own radii.
+/// How large a star is drawn, in its own radii. A ship is thrown off at 1.3 of them
+/// (`step_heat`), and no star may stand out that far, with what its shader adds.
 pub fn Body.drawn(b: Body) -> f64 { match b.sort { STAR_GIANT => 1.18, STAR_DWARF => 0.44, STAR_EATEN => 0.94, _ => 1.0 } }
 
 /// What a star's shader is told: 0 its sort, 1 a number of its own, 2 its radius, 3 how far
@@ -1242,6 +1243,28 @@ test "newborn stars push out, and two stars carry round the way they go" {
     // but not where there is no gas to go round
     let bare = one_of(4, 1)
     assert sector_push(bare, madd(bare.at(0), v3(1.0, 0.0, 0.0), 400.0), 30.0, 0.016, 1.0).length() == 0.0
+}
+
+test "five sorts of sun, and a dark companion lets nothing stay inside it" {
+    assert forms(3) == 5
+    for form in 0..forms(3) {
+        let c = one_of(3, form)
+        assert c.bodies[0].sort == form
+        // a flight keeps how what spins is turned, in order: beside the sun there must be nothing that does
+        let spins: u64 = 0
+        for m in c.motions { if m is .Spin { node, rate: _ } { spins += 1; assert node == c.bodies[0].node } }
+        assert spins == 1
+        let program = if form == STAR_EATEN { P_FLARE } else { P_MOON }
+        let i = node_with(c, program)
+        assert (i < c.nodes.len()) == (form == STAR_EATEN || form == STAR_COMPANION)
+        if i == c.nodes.len() { continue }
+        let n = c.nodes[i].world
+        // clear of its star, however far that is drawn out
+        assert dist(n.t, c.at(c.bodies[0].node)) > c.bodies[0].radius * 1.4
+        let ship = madd(n.t, math.DVec3.X, 5.0)
+        for _ in 0..90 { ship = madd(ship, sector_push(c, ship, 30.0, 0.016, 1.0), 0.016) }
+        assert dist(ship, n.t) > if form == STAR_EATEN { 45.0 } else { n.x.length() }
+    }
 }
 
 test "home keeps its sky, and each region has one of its own" {
