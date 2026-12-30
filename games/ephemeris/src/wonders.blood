@@ -738,7 +738,7 @@ test "a marvel is as hard as it is large" {
         for s in w.c.stones {
             let middle = w.c.nodes[0].world.t.add(s.at)
             let ship = madd(middle, math.DVec3.X, s.r * 0.6)
-            for _ in 0..200 { ship = madd(ship, sector_push(w.c, ship, 1.0, 0.016), 0.016) }
+            for _ in 0..200 { ship = madd(ship, sector_push(w.c, ship, 1.0, 0.016, 1.0), 0.016) }
             assert dist(ship, middle) > s.r
         }
     }

@@ -1,0 +1,534 @@
+/// What else was left out here, beside the station of hulks.blood: a ship with torn
+/// sails, a train of tanks, a mirror, a cage for a garden, and a tower that broke. And
+/// whoever flies a sail over a comet. Planet km, about the middle of each. A derelict
+/// has to keep within 273 of it: the ship is held off there.
+namespace eph
+
+/// Thin, torn, and the light comes through.
+const CLOTH: f64 = 3.0
+const CARGO: u64 = 44
+
+/// One of six, by the form of its sector (`forms` in world.blood says how many there are).
+pub fn derelicts(mut c: Content, mut d: Depot) {
+    match c.form {
+        1 => torn_ship(mut c, mut d)
+        2 => tank_train(mut c, mut d)
+        3 => great_mirror(mut c, mut d)
+        4 => garden_cage(mut c, mut d)
+        5 => split_tower(mut c, mut d)
+        _ => station(mut c, mut d)
+    }
+}
+
+/// Stands a model in a sector, turned and moved as `n` says.
+priv fn left_behind(mut c: Content, mut d: Depot, m: Model, n: Node) -> u64 {
+    let mesh = d.add(MODEL_STRIDE, m.verts.clone(), 0)
+    c.owned.push(mesh)
+    let paint = craft(mesh, 1.0)
+    paint.told[0] = 9.0
+    c.add(Node { parent: 0, paint, ..n })
+}
+
+/// Small lights of one color at some places, each a flare of its own.
+priv fn beacons(mut c: Content, at: [math.DVec3], size: f64, color: u32) {
+    for p in at { let _ = c.add(Node { parent: 0, pos: p, paint: flare(size, color, 0.03, 0.4) }) }
+}
+
+// ---- a hull like a whale's, broken across the back ----
+
+const RIBS: u64 = 26
+const HULL_LONG: f64 = 250.0
+
+/// Half the hull's height at `u`, 0 at the stern to 1 at the bow.
+priv fn girth(u: f64) -> f64 { 12.0 + 40.0 * (std.f64.PI * (0.16 + 0.8 * u)).sin().max(0.0).pow(0.8) }
+
+/// Round the hull at rib `i`: `e` runs from one rail, under the keel, to the
+/// other.
+priv fn skin(i: u64, e: f64, grow: f64) -> math.DVec3 {
+    let u = i.to_f64() / RIBS.to_f64()
+    let g = girth(u) * grow
+    let a = std.f64.PI * (1.0 + e) + (e - 0.5) * 0.7
+    v3((u * 2.0 - 1.0) * HULL_LONG, a.sin() * g * 1.12, a.cos() * g * 0.82)
+}
+
+priv fn hull(bow: bool) -> Model {
+    let m = Model.new(if bow { 84 } else { 83 })
+    let from: u64 = if bow { 16 } else { 0 }
+    let to: u64 = if bow { RIBS } else { 15 }
+    for i in from..to + 1 {
+        let hurt = if bow { 1.0 - smoothstep(i.to_f64(), 16.0, 21.0) } else { smoothstep(i.to_f64(), 8.0, 15.0) }
+        m.sways(METAL)
+        m.paint(DARK_HULL)
+        let full: u64 = 14
+        let n = full - (if m.rand() < hurt * 0.7 { 2 + m.rng.below(5) } else { 0 })
+        let rib = [skin(i, k.to_f64() / full.to_f64(), 0.97) for k in 0..n + 1]
+        m.tube(rib, [1.9f64 for _ in 0..n + 1], 4)
+        if i == to { continue }
+        for k in 0..full {
+            let e = k.to_f64() / full.to_f64()
+            let f = (k + 1).to_f64() / full.to_f64()
+            if m.rand() < 0.05 + 0.85 * hurt { continue }
+            // a stripe in the owner's color, and a row of ports under the rail
+            m.paint(if k == 2 || k == 11 { LIVERY } else if m.rand() < 0.18 { DARK_HULL } else { HULL })
+            m.sways(if k == 3 || k == 10 { DECKS } else if bow && k == 1 && i > 20 { SCRIPT } else { METAL })
+            m.quad(skin(i, e, 1.0), skin(i + 1, e, 1.0), skin(i + 1, f, 1.0), skin(i, f, 1.0))
+        }
+        // the deck, where it is left
+        if m.rand() > 0.15 + 0.8 * hurt {
+            m.sways(METAL)
+            m.paint(0x7c6a58)
+            m.quad(skin(i, 0.06, 0.95), skin(i, 0.94, 0.95), skin(i + 1, 0.94, 0.95), skin(i + 1, 0.06, 0.95))
+        }
+    }
+    m.sways(METAL)
+    m.paint(IRON)
+    let keel = [skin(i, 0.5, 1.04) for i in from..to + 1]
+    m.tube(keel, Vec.filled<f64>(keel.len(), 3.4), 6)
+    for e in [0.0f64, 1.0] {
+        let rail = [skin(i, e, 1.0) for i in from..to + 1]
+        m.tube(rail, Vec.filled<f64>(rail.len(), 1.7), 5)
+    }
+    if bow {
+        // the prow runs out to a point with a dead lamp on it
+        let tip = v3(HULL_LONG + 74.0, 34.0, 0.0)
+        m.tube([skin(to, 0.5, 1.0), v3(HULL_LONG + 34.0, 6.0, 0.0), tip], [3.4, 2.4, 0.8], 6)
+        for e in [0.0f64, 1.0] { m.tube([skin(to, e, 1.0), tip], [1.7, 0.8], 4) }
+        m.lantern(madd(tip, UP, -9.0), 5.0, 0x4a4844, 0.0)
+        wreck_mast(mut m, 118.0, 118.0)
+    } else {
+        // the house aft in three steps, dark but for the bridge
+        let steps: [(f64, f64, f64, f64); 3] = [(-176.0, 22.0, 30.0, 26.0), (-184.0, 48.0, 21.0, 20.0), (-190.0, 68.0, 13.0, 14.0)]
+        for (x, y, wide, tall) in steps {
+            m.paint(HULL)
+            m.sways(DECKS)
+            m.put(v3(x, y, 0.0), v3(0.0, 0.39, 0.04), v3(wide * 1.25, tall, wide * 0.82))
+            m.prism(8, 0.86)
+            m.sways(METAL)
+            m.paint(LIVERY)
+            m.put(v3(x, y + tall * 0.99, 0.0), v3(0.0, 0.39, 0.04), v3(wide * 1.18, 1.8, wide * 0.78))
+            m.prism(8, 1.0)
+        }
+        m.light(0xffc878, 2.2)
+        m.put(v3(-177.5, 74.0, 0.0), v3(0.0, 0.0, 0.04), v3(3.0, 3.4, 13.0))
+        m.box()
+        m.whole()
+        m.paint(IRON)
+        m.tube([v3(-206.0, 30.0, 0.0), v3(-210.0, 98.0, 0.0)], [7.0, 5.4], 9)
+        m.tube([v3(-190.0, 82.0, 0.0), v3(-192.0, 118.0, 0.0)], [0.9, 0.3], 4)
+        // three bells of the engines; one is still warm
+        for k in 0..3u64 {
+            let a = k.to_f64() * 2.094 + 0.52
+            m.paint(IRON)
+            m.put(v3(-HULL_LONG - 2.0, 4.0 + a.sin() * 17.0, a.cos() * 17.0), v3(0.0, 0.0, std.f64.HALF_PI), math.DVec3.ONE)
+            m.lathe([(6.0, 0.0), (7.0, 9.0), (12.0, 22.0), (15.5, 38.0)], 14) { i, j => !(k == 1 && i == 2 && j > 3 && j < 8) }
+            if k == 0 {
+                m.light(0xff5a1e, 1.5)
+                m.lathe([(0.0, 7.0), (6.6, 7.5)], 14, all)
+            }
+        }
+        m.whole()
+        wreck_mast(mut m, -70.0, 150.0)
+    }
+    m
+}
+
+/// A place on a sail: `z` along its yard, `down` from it.
+priv fn yard_at(yard: math.DVec3, wide: f64, tilt: f64, z: f64, down: f64) -> math.DVec3 {
+    yard.add(v3(9.0 * (z / wide) * (z / wide) + down * 0.12, z * tilt - down, z))
+}
+
+/// A mast with two yards and what is left of its sails.
+priv fn wreck_mast(mut m: Model, x: f64, tall: f64) {
+    m.whole()
+    m.sways(METAL)
+    m.paint(IRON)
+    m.tube([v3(x, 10.0, 0.0), v3(x + 4.0, tall * 0.6, 2.0), v3(x + 16.0, tall, 5.0)], [2.6, 1.9, 0.9], 6)
+    for k in 0..2u64 {
+        let y = tall * (0.5 + 0.36 * k.to_f64())
+        let wide = 84.0 - 26.0 * k.to_f64()
+        let tilt = 0.14 - 0.3 * k.to_f64()
+        let yard = v3(x + 5.0, y, 0.0)
+        m.sways(METAL)
+        m.paint(IRON)
+        m.tube([yard_at(yard, wide, tilt, -wide, 0.0), yard_at(yard, wide, tilt, 0.0, 0.0), yard_at(yard, wide, tilt, wide, 0.0)], [0.7, 1.4, 0.7], 5)
+        m.sways(CLOTH)
+        for i in 0..16u64 {
+            // each strip is torn off somewhere, and frays to a point
+            let left = 12.0 + 38.0 * m.rand() * m.rand()
+            m.paint(if (i + k) % 5 == 1 { LIVERY } else if m.rand() < 0.3 { 0xa89d88 } else { 0xc6b99f })
+            let a = (i.to_f64() / 8.0 - 1.0) * wide
+            let b = ((i + 1).to_f64() / 8.0 - 1.0) * wide
+            if m.rand() < 0.2 { continue }
+            let n: u64 = 4
+            for j in 0..n {
+                let p = left * j.to_f64() / n.to_f64()
+                let q = left * (j + 1).to_f64() / n.to_f64()
+                m.quad(yard_at(yard, wide, tilt, a, p), yard_at(yard, wide, tilt, a, q), yard_at(yard, wide, tilt, b, q), yard_at(yard, wide, tilt, b, p))
+            }
+            let c = mix(a, b, m.rand())
+            m.tri(yard_at(yard, wide, tilt, a, left), yard_at(yard, wide, tilt, c, left + 5.0 + 14.0 * m.rand()), yard_at(yard, wide, tilt, b, left))
+        }
+    }
+}
+
+/// A lantern shut like a bud, as the wreck carried them.
+priv fn bud() -> Vec<f32> {
+    let m = Model.new(85)
+    m.sways(GLASS)
+    for k in 0..6u64 {
+        let a = k.to_f64() * 1.0472
+        m.paint(if k % 2 == 0 { 0x6f8c90 } else { 0x57737c })
+        let line: [(f64, f64); 5] = [(0.12, -1.0), (0.5, -0.5), (0.62, 0.0), (0.42, 0.6), (0.0, 1.15)]
+        for i in 0..4u64 {
+            let (r, y) = line[i]
+            let (s, z) = line[i + 1]
+            m.quad(polar(a, r, y), polar(a + 1.12, r, y), polar(a + 1.12, s, z), polar(a, s, z))
+        }
+    }
+    m.sways(METAL)
+    m.paint(BRASS)
+    m.lathe([(0.0, -1.3), (0.3, -1.22), (0.34, -0.92)], 10, all)
+    m.put(v3(0.0, -1.5, 0.0), math.DVec3.ZERO, math.DVec3.splat(0.2))
+    m.arc(0.0, std.f64.TAU, 0.3, 0.3, 10)
+    m.verts.clone()
+}
+
+/// The lanterns that fell out of the hold, in a long curve.
+priv fn cargo() -> Vec<f32> {
+    let r = Rng.new(86)
+    let out: Vec<f32> = []
+    for i in 0..CARGO {
+        let u = i.to_f64() / CARGO.to_f64()
+        let at = cargo_way(u).add(v3(r.mid(), r.mid(), r.mid()).scale(16.0 + 50.0 * u)).scale(0.78)
+        list(mut out, Xf.of(at, anywhere(mut r), math.DVec3.splat(4.5 + 3.5 * r.next())), r.next(), r.mid() * 0.7, r.next(), r.next())
+    }
+    out
+}
+priv fn cargo_way(u: f64) -> math.DVec3 { v3(44.0 + 60.0 * u, -14.0 - 190.0 * u, 26.0 + 210.0 * u * u) }
+
+
+priv fn torn_ship(mut c: Content, mut d: Depot) {
+    let k = math.DVec3.splat(0.74)
+    let _ = left_behind(mut c, mut d, hull(false), Node { parent: 0, size: k })
+    // the bow has begun to turn away
+    let _ = left_behind(mut c, mut d, hull(true), Node { parent: 0, pos: v3(12.0, -16.0, 10.0), rot: v3(0.10, -0.16, -0.20), size: k })
+    let shut = d.add(MODEL_STRIDE, bud(), 0)
+    c.owned.push(shut)
+    listed(mut c, mut d, shut, cargo(), craft(shut, 0.5))
+    beacons(mut c, [v3(-138.0, 58.0, 0.0)], 60.0, 0xffc878)
+}
+
+// ---- tanks on a string ----
+
+/// The string they are on, `u` from 0 to 1.
+priv fn train_at(u: f64) -> math.DVec3 { v3((u - 0.5) * 462.0, 26.0 * (u * 5.0).sin(), 34.0 * (u * 3.4 + 0.6).cos()) }
+
+priv fn tank_train(mut c: Content, mut d: Depot) {
+    let m = Model.new(c.salt ^ 0x7a41)
+    for i in 0..12u64 {
+        m.sways(METAL)
+        m.paint(IRON)
+        m.truss(train_at(i.to_f64() / 12.0), train_at((i + 1).to_f64() / 12.0), 9.0, 3, 0.8)
+    }
+    let burst = 2 + c.salt.to_u64() % 4
+    let tanks: u64 = 8
+    for i in 0..tanks {
+        let u = 0.17 + 0.76 * i.to_f64() / (tanks - 1).to_f64()
+        let at = train_at(u)
+        let r = 25.0 + 9.0 * m.rand()
+        let shape: [(f64, f64); 7] = [(0.03, -1.0), (0.50, -0.866), (0.866, -0.5), (1.0, 0.0), (0.866, 0.5), (0.50, 0.866), (0.03, 1.0)]
+        m.put(at, v3(0.0, 0.7 * i.to_f64(), std.f64.HALF_PI), math.DVec3.splat(r))
+        m.sways(METAL)
+        m.paint([HULL, 0xc9bda8, 0x8f9aa0, LIVERY][(c.salt.to_u64() + i * 3) % 4])
+        // the one that burst has its side out
+        let open = i == burst
+        m.lathe(shape, 18) { a, k => !(open && (k + a) % 18 < 7 && a > 0 && a < 5) }
+        m.paint(IRON)
+        for y in [-0.42f64, 0.42] { m.lathe([(0.93, y - 0.03), (0.96, y), (0.93, y + 0.03)], 18, all) }
+        m.whole()
+    }
+    // the tug at the head of them, and its three bells
+    let head = train_at(0.0)
+    m.put(head.add(v3(-14.0, 6.0, 0.0)), v3(0.0, 0.0, std.f64.HALF_PI), math.DVec3.ONE)
+    m.sways(DECKS)
+    m.paint(HULL)
+    m.lathe([(17.0, -20.0), (21.0, -8.0), (21.0, 16.0), (12.0, 26.0)], 10, all)
+    m.sways(METAL)
+    m.paint(LIVERY)
+    m.lathe([(0.0, 27.0), (12.0, 26.0)], 10, all)
+    m.lathe([(0.0, -20.5), (17.0, -20.0)], 10, all)
+    m.whole()
+    let c0 = c.salt
+    for k in 0..3u64 {
+        let a = k.to_f64() * 2.094
+        m.paint(IRON)
+        m.tube([head.add(v3(4.0, a.sin() * 26.0, a.cos() * 26.0)), head.add(v3(-24.0, a.sin() * 34.0, a.cos() * 34.0))], [3.0, 8.0], 10)
+        m.tube([head, head.add(v3(4.0, a.sin() * 26.0, a.cos() * 26.0))], [1.4, 1.4], 4)
+    }
+    let _ = left_behind(mut c, mut d, m, Node { parent: 0 })
+    // what was in it froze as it came out
+    let r = Rng.new(c0 ^ 0x1ce)
+    let from = train_at(0.17 + 0.76 * burst.to_f64() / (tanks - 1).to_f64())
+    let lots = [Vec.new<f32>() for _ in 0..2]
+    for i in 0..170u64 {
+        let far = 24.0 + 190.0 * r.next() * r.next()
+        let way = unit(v3(0.5 * r.mid(), 0.75 + 0.5 * r.mid(), 0.7 * r.mid() + 0.2))
+        list(mut lots[i % 2], Xf.of(from.add(way.scale(far)), anywhere(mut r), math.DVec3.splat(1.0 + 7.0 * r.next() * r.next() * r.next())), r.next(), r.mid() * 0.5, r.next(), r.next())
+    }
+    for i in 0..2u64 { listed(mut c, mut d, M_STONE + i.to_u32(), lots[i].clone(), Paint { near: PLAIN, ..rock_paint(ICE) }) }
+    beacons(mut c, [train_at(0.0).add(v3(-14.0, 34.0, 0.0)), train_at(1.0).add(v3(6.0, 0.0, 0.0))], 46.0, 0xff5a3a)
+}
+
+// ---- a mirror ----
+
+/// How the bowl of the mirror runs: how deep it is `r` out.
+priv fn bowl(x: f64, y: f64) -> math.DVec3 { v3(x, y, (x * x + y * y) / 640.0 - 60.0) }
+
+priv fn great_mirror(mut c: Content, mut d: Depot) {
+    let m = Model.new(c.salt ^ 0x3177)
+    let tile = 15.5
+    // something went through it: a hole, with the panes about it gone or bent
+    let hx = m.span(-110.0, 110.0)
+    let hy = m.span(-90.0, 90.0)
+    for i in -9i64..10 { for j in -9i64..10 {
+        let x = (i.to_f64() + 0.5 * j.to_f64()) * tile * 1.732
+        let y = j.to_f64() * tile * 1.5
+        let out = std.f64.hypot(x, y)
+        if out > 214.0 || out < 16.0 { continue }
+        let near = std.f64.hypot(x - hx, y - hy)
+        if near < 34.0 || m.rand() < 0.04 + 0.75 * (1.0 - smoothstep(near, 34.0, 92.0)) + 0.35 * smoothstep(out, 170.0, 214.0) { continue }
+        let bent = if near < 105.0 { m.span(-5.0, 9.0) } else { 0.0 }
+        let mid = bowl(x, y).add(v3(0.0, 0.0, bent))
+        m.sways(CELLS)
+        m.paint(if m.rand() < 0.12 { 0x6d6048 } else { 0xb99b58 })
+        for k in 0..6u64 {
+            let a = ring_at(k, 6)
+            let b = ring_at(k + 1, 6)
+            let p = bowl(x + a.sin() * tile * 0.96, y + a.cos() * tile * 0.96)
+            let q = bowl(x + b.sin() * tile * 0.96, y + b.cos() * tile * 0.96)
+            m.tri(mid, p, q)
+        }
+    } }
+    m.sways(METAL)
+    m.paint(IRON)
+    // what holds it, from behind
+    for k in 0..9u64 {
+        let a = ring_at(k, 9)
+        m.tube([v3(0.0, 0.0, -84.0), bowl(a.sin() * 110.0, a.cos() * 110.0).add(v3(0.0, 0.0, -13.0)), bowl(a.sin() * 220.0, a.cos() * 220.0).add(v3(0.0, 0.0, -2.0))], [3.2, 2.0, 1.0], 5)
+    }
+    for r in [70.0f64, 145.0, 220.0] { m.tube([bowl(ring_at(k % 36, 36).sin() * r, ring_at(k % 36, 36).cos() * r).add(v3(0.0, 0.0, -4.0)) for k in 0..37u64], [1.2f64 for _ in 0..37], 4) }
+    // three legs to where it looked, and the room there; one of them has let go
+    let eye = v3(0.0, 0.0, 128.0)
+    for k in 0..3u64 {
+        let a = k.to_f64() * 2.094 + 0.4
+        let foot = bowl(a.sin() * 200.0, a.cos() * 200.0)
+        m.paint(DARK_HULL)
+        if k == 1 { m.truss(foot, foot.lerp(eye, 0.55).add(v3(18.0, 26.0, 0.0)), 6.0, 9, 0.7) } else { m.truss(foot, eye, 6.0, 16, 0.7) }
+    }
+    m.put(eye, v3(std.f64.HALF_PI, 0.0, 0.0), math.DVec3.ONE)
+    m.sways(DECKS)
+    m.paint(HULL)
+    m.lathe([(13.0, -22.0), (17.0, -14.0), (17.0, 12.0), (8.0, 22.0)], 12, all)
+    m.sways(METAL)
+    m.paint(LIVERY)
+    m.lathe([(0.0, 23.0), (8.0, 22.0)], 12, all)
+    m.light(0xbfe6ff, 2.4)
+    m.lathe([(0.0, -23.0), (13.0, -22.0)], 12, all)
+    m.whole()
+    let turned = anywhere(mut m.rng)
+    let away = turn(turned, eye.scale(1.3))
+    let _ = left_behind(mut c, mut d, m, Node { parent: 0, rot: facing(unit(away)) })
+    beacons(mut c, [unit(away).scale(100.0)], 80.0, 0xbfe6ff)
+}
+
+// ---- a garden in a cage ----
+
+priv fn garden_cage(mut c: Content, mut d: Depot) {
+    let m = Model.new(c.salt ^ 0x6a12)
+    let ico = icosahedron().split().split()
+    let size = 246.0
+    let torn = unit(v3(m.rng.mid(), m.rng.mid(), m.rng.mid()))
+    for f in 0..ico.tris.len() / 3 {
+        let p = [ico.dir(ico.tris[f * 3 + k].to_u64()) for k in 0..3u64]
+        let mid = unit(p[0].add(p[1]).add(p[2]))
+        // one side of it is open to the night
+        let hurt = smoothstep(mid.dot(torn), 0.35, 0.8)
+        m.sways(METAL)
+        m.paint(if f % 5 == 0 { BRASS } else { IRON })
+        for k in 0..3u64 {
+            if ico.tris[f * 3 + k] > ico.tris[f * 3 + (k + 1) % 3] || m.rand() < 0.75 * hurt { continue }
+            m.tube([p[k].scale(size), p[(k + 1) % 3].scale(size)], [1.7, 1.7], 5)
+        }
+        if m.rand() < 0.07 * (1.0 - hurt) {
+            m.sways(GLASS)
+            m.paint(0x7fb0a4)
+            m.tri(p[0].scale(size * 0.992), p[1].scale(size * 0.992), p[2].scale(size * 0.992))
+        }
+    }
+    // the ground of it, the house, and trees that went on without anybody
+    m.sways(METAL)
+    m.paint(0x4d4a38)
+    m.put(v3(0.0, -46.0, 0.0), math.DVec3.ZERO, v3(104.0, 46.0, 104.0))
+    m.rock(0.22)
+    m.sways(CLOTH)
+    m.paint(0x6c7a3a)
+    m.put(v3(0.0, -24.0, 0.0), math.DVec3.ZERO, v3(100.0, 15.0, 100.0))
+    m.dome()
+    m.whole()
+    for i in 0..46u64 {
+        let a = i.to_f64() * 2.399_963
+        let r = 13.0 * (i.to_f64() + 2.0).sqrt()
+        let foot = v3(a.sin() * r, -12.0 - 0.0011 * r * r, a.cos() * r)
+        let tall = 14.0 + 30.0 * m.rand() * m.rand()
+        m.sways(CLOTH)
+        m.paint(0x5a4632)
+        m.tube([foot, foot.add(v3(0.0, tall, 0.0))], [1.5, 0.7], 5)
+        m.paint([0x5f8a3eu32, 0x8f9a3c, 0xb0683a][m.rng.below(3)])
+        m.put(foot.add(v3(0.0, tall, 0.0)), v3(m.rand(), m.rand() * 6.0, 0.0), v3(6.0 + tall * 0.28, 5.0 + tall * 0.24, 6.0 + tall * 0.28))
+        m.dome()
+        m.whole()
+    }
+    m.paint(HULL)
+    m.sways(DECKS)
+    m.put(v3(0.0, 8.0, 0.0), math.DVec3.ZERO, v3(15.0, 24.0, 15.0))
+    m.prism(8, 0.8)
+    m.whole()
+    m.lantern(v3(0.0, 44.0, 0.0), 7.0, LAMP, 3.2)
+    // four cables hold it in the middle; one is slack
+    m.paint(IRON)
+    for k in 0..4u64 {
+        let a = ring_at(k, 4) + 0.5
+        let out = v3(a.sin() * size, 0.0, a.cos() * size)
+        let foot = v3(a.sin() * 92.0, -34.0, a.cos() * 92.0)
+        m.tube([foot, foot.lerp(out, 0.5).add(v3(0.0, if k == 2 { -44.0 } else { -3.0 }, 0.0)), out], [1.1, 0.9, 1.1], 4)
+    }
+    let n = left_behind(mut c, mut d, m, Node { parent: 0 })
+    // (its lamp lights the leaves)
+    c.nodes[n].paint.told[5] = 44.0
+    c.nodes[n].paint.told[6] = 150.0
+    beacons(mut c, [v3(0.0, 44.0, 0.0)], 150.0, 0xffd890)
+}
+
+// ---- a tower that broke ----
+
+priv fn split_tower(mut c: Content, mut d: Depot) {
+    for half in 0..2u64 {
+        let m = Model.new(c.salt ^ (0x70e4 + half.to_u32()))
+        let up = half == 1
+        // floors, narrower the higher they are; each half ends in what tore
+        let y = if up { 18.0 } else { -262.0 }
+        let end = if up { 212.0 } else { -14.0 }
+        let i: u64 = 0
+        while y < end {
+            let u = (y + 262.0) / 474.0
+            let r = 46.0 * (1.0 - 0.72 * u) + 3.0 * ((i % 3).to_f64() - 1.0)
+            let tall = std.f64.min(end - y, 16.0 + 14.0 * m.rand())
+            let near = 1.0 - smoothstep(if up { y - 18.0 } else { -14.0 - y - tall }, 0.0, 40.0)
+            m.sways(if i % 4 == 3 { CELLS } else { DECKS })
+            m.paint(if i % 4 == 3 { 0x2a3f66 } else if m.rand() < 0.25 { DARK_HULL } else { HULL })
+            let gone = [m.rand() < 0.75 * near for _ in 0..12]
+            m.lathe([(r, y), (r * 0.97, y + tall - 2.0)], 12) { _i, k => !gone[k] }
+            m.sways(METAL)
+            m.paint(if i % 4 == 0 { LIVERY } else { IRON })
+            m.lathe([(r * 0.97, y + tall - 2.0), (r * 1.10, y + tall - 1.0), (r * 0.94, y + tall)], 12, all)
+            y += tall
+            i += 1
+        }
+        m.sways(METAL)
+        m.paint(IRON)
+        m.tube([v3(0.0, if up { -20.0 } else { -258.0 }, 0.0), v3(0.0, if up { 214.0 } else { 18.0 }, 0.0)], [5.0, 4.0], 8)
+        for k in 0..7u64 {
+            // rods that stick out of the break
+            let a = ring_at(k, 7)
+            let (r, y0, y1) = if up { (17.0f64, 26.0f64, -8.0 - 18.0 * m.rand()) } else { (22.0f64, -24.0f64, 6.0 + 20.0 * m.rand()) }
+            m.tube([polar(a, r, y0), polar(a + 0.2, r * 1.2, y1)], [0.9, 0.5], 4)
+        }
+        if up {
+            m.tube([v3(0.0, 210.0, 0.0), v3(0.0, 238.0, 0.0)], [2.0, 0.4], 5)
+        } else {
+            // piers for ships, on three sides, each with a lamp
+            for k in 0..3u64 {
+                let a = ring_at(k, 3) + 0.3
+                let y0 = -196.0 + 58.0 * k.to_f64()
+                m.paint(DARK_HULL)
+                m.truss(polar(a, 36.0, y0), polar(a, 168.0 - 20.0 * k.to_f64(), y0), 8.0, 11, 0.7)
+                m.lantern(polar(a, 176.0 - 20.0 * k.to_f64(), y0), 6.0, 0xffb45a, 2.0)
+            }
+        }
+        let _ = left_behind(mut c, mut d, m, if up { Node { parent: 0, pos: v3(24.0, 14.0, -8.0), rot: v3(0.09, 0.4, -0.30) } } else { Node { parent: 0 } })
+    }
+    beacons(mut c, [polar(0.3, 176.0, -196.0), polar(0.3 + 2.0944, 156.0, -138.0)], 60.0, 0xffb45a)
+}
+
+// ---- whoever rides a comet: a pod on a line, under a sail ----
+
+/// The sail at angle `a`, `v` of the way out to its hem.
+priv fn sail_at(a: f64, v: f64) -> math.DVec3 { v3(a.cos() * 78.0 * v, 34.0 + a.sin() * 62.0 * v, 196.0 - 46.0 * v * v) }
+/// The line from the pod down to the comet.
+priv fn line_at(u: f64) -> math.DVec3 { v3(4.0 * (u * 7.0).sin(), 2.0 - 58.0 * u, 40.0 - 40.0 * u * u) }
+
+/// +Z is downwind, away from the sun; the comet is below.
+priv fn kite() -> Model {
+    let m = Model.new(89)
+    let seat = v3(0.0, 6.0, 44.0)
+    for g in 0..12u64 {
+        let a = ring_at(g, 12)
+        let b = ring_at(g + 1, 12)
+        m.sways(CLOTH)
+        for i in 1..6u64 {
+            let p = i.to_f64() / 6.0
+            let q = (i + 1).to_f64() / 6.0
+            // the wreck's colors, and patches where they gave out
+            m.paint(if g == 4 && i == 3 { 0x7d8f8a } else if g == 9 && i == 4 { 0xc9a55a } else if g % 3 == 0 { LIVERY } else { 0xe2d5ba })
+            m.quad(sail_at(a, p), sail_at(b, p), sail_at(b, q), sail_at(a, q))
+        }
+        m.sways(METAL)
+        m.paint(0xcbbfa6)
+        m.tube([sail_at(a, 1.0), seat], [0.35, 0.3], 3)
+        m.paint(IRON)
+        m.tube([sail_at(a, 0.17), sail_at(a, 0.6), sail_at(a, 1.0)], [0.7, 0.6, 0.4], 3)
+    }
+    // the pod, open at the front, with someone in it
+    m.paint(LIVERY)
+    m.put(seat, v3(std.f64.HALF_PI, 0.0, 0.0), math.DVec3.ONE)
+    m.lathe([(0.0, -9.0), (5.0, -7.5), (7.5, -2.0), (7.8, 5.0)], 14, all)
+    m.paint(BRASS)
+    m.lathe([(7.8, 5.0), (8.8, 5.6), (7.8, 6.4)], 14, all)
+    m.sways(GLASS)
+    m.paint(0x86b8b4)
+    m.lathe([(7.4, 6.0), (6.6, 10.0), (4.2, 13.0), (0.0, 14.4)], 14) { i, k => !(i < 2 && k > 5 && k < 9) }
+    m.sways(METAL)
+    m.paint(0x2c2a30)
+    m.put(seat.add(v3(0.0, -1.0, -5.5)), math.DVec3.ZERO, v3(3.6, 5.4, 2.6))
+    m.box()
+    m.put(seat.add(v3(0.0, 3.2, -6.0)), math.DVec3.ZERO, math.DVec3.splat(1.5))
+    m.dome()
+    m.light(LAMP, 3.0)
+    m.put(seat.add(v3(3.4, -1.0, -8.0)), math.DVec3.ZERO, math.DVec3.splat(1.5))
+    m.gem()
+    m.whole()
+    // the line down to the comet, with flags on it
+    m.paint(0xcbbfa6)
+    m.tube([line_at(i.to_f64() / 12.0) for i in 0..13u64], Vec.filled<f64>(13, 0.45), 4)
+    m.sways(CLOTH)
+    for i in 1..10u64 {
+        let p = line_at(i.to_f64() / 10.5)
+        m.paint(if i % 2 == 0 { LIVERY } else { 0xe2d5ba })
+        m.tri(p, p.add(v3(0.0, -3.4, 0.4)), p.add(v3(1.0, -1.4, 8.0)))
+    }
+    m
+}
+
+/// Somebody out here holds a sail to the light of the stars, over the comet at `node`.
+pub fn comet_rider(mut c: Content, mut d: Depot, node: u64, size: f64) {
+    // downwind is +Z of it, and up as nearly up as that allows; its line ends in the ice
+    let down = FIXED_SUN.neg()
+    let up = unit(madd(UP, down, -UP.dot(down)))
+    let side = up.cross(down)
+    let rot = v3(std.f64.atan2(-down.y, down.z), down.x.asin(), std.f64.atan2(-up.x, side.x))
+    let foot = line_at(1.0)
+    let pos = madd(up.scale(0.80), side.scale(foot.x).add(up.scale(foot.y)).add(down.scale(foot.z)), -1.0 / size)
+    let n = left_behind(mut c, mut d, kite(), Node { parent: 0 })
+    c.nodes[n] = Node { parent: node.to_i64(), pos, rot, size: math.DVec3.splat(1.0 / size), ..c.nodes[n] }
+    let _ = c.add(Node { parent: n.to_i64(), pos: v3(3.4, 5.0, 36.0), paint: flare(26.0, 0xffe2a4, 0.05, 0.3) })
+}

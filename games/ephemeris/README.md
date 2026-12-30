@@ -62,7 +62,7 @@ There are also giants of banded cloud to dive into, and likes of four of the hom
 
 | | |
 |---|---|
-| `src/` | The game, all of it. `game.blood` has the state, the phases and the frame; `space.blood` streams the sectors round the ship, `plunge.blood` has the way through the Eyelet, `readout.blood` the speed. Below that: `flight`, `hole` and `ship`, the ground (`ground`, `surface`, `tiles`, `scatter`), what is built (`model`, `kit`), `rings.blood`, what a ring is made of near by, and `draw.blood`, the list of what to draw. `root.blood` is what the page can call. |
+| `src/` | The game, all of it. `game.blood` has the state, the phases and the frame; `space.blood` streams the sectors round the ship, `plunge.blood` has the way through the Eyelet, `readout.blood` the speed. Below that: `flight`, `hole` and `ship`, the ground (`ground`, `surface`, `tiles`, `scatter`), what is built (`model`, `kit`), `rings.blood`, what a ring is made of near by, `deep.blood`, `hulks.blood` and `wrecks.blood`, what lies between the planets, and `draw.blood`, the list of what to draw. `root.blood` is what the page can call. |
 | `src/worlds/` | One file for each home world (the sea has a second, for what lives in it), one for the land of the bare planets beyond (`7_strange`), one for what stands on it (`7_things`), one for the giants, and [how to make another](src/worlds/README.md). |
 | `web/` | The page. `host.js` has the day, the frame and the life of the renderer; `hud.js` the speed, `menu.js` the title, the pause and the controls, `flights.js` and `shelf.js` the flights that were left, `store.js` what the browser keeps. It holds no rules, and uses no library. |
 | `web/module.js`, `web/state.js`, `web/layout.js` | What the module and the page tell each other: how its exports are called, the numbers of a frame by name, and what is where in a draw. The checks use them too, and a test compares `layout.js` with the Blood sources. |
@@ -92,6 +92,10 @@ No world opens or closes in the view by more than about six degrees a second, wh
 - Nothing changes its size, rises or slides to come into view; it did once, and it was the first thing a player saw. What grows or lies about is let in a grain at a time where it is about three to seven pixels of 1080 high, as a speck of a few faces (`src/scatter.blood`). From space it is not there: the edge of a world would have a fringe of it, and its face be noise. So the largest come in over most of the way down, each at its own moment, and high up nothing small is drawn where the ground is seen aslant (`inSpace` in `web/shaders/world.js`); only landmarks stand out against the sky. All of it is made ahead of the ship, up to 2,000 plants a frame, the most urgent patch first. What a world draws by itself is let in the same way, with `Show.let_in`, or is drawn from so far off that it needs no help. `node checks/still.mjs` watches all of this.
 - One planet radius up the tiles take over from the ball seen from space. Both are drawn there, and the ball fades.
 - The ground is never late: every tile a frame needs is made in that frame. On the way down, and at the title for the world you leave from, they are made ahead of time, a few a frame.
+
+## What lies between the planets
+
+Each kind of sector has several forms (`Content.form`; `FORMS` says how many), dealt out by its cell so that two of a kind side by side, along an axis, never have the same: seven of a field of rock (`asteroids`), of a cloud (`cloud`) and of how slabs stand (`slab_set`), six derelicts (`src/wrecks.blood`), five pulsars, three sorts of double star and of comets, and seven moons. A form never draws from the sector's own stream, only from its `salt`: the stream is what places and names everything, and `checks/universe.mjs` holds it to that.
 
 ## A ring from near by
 

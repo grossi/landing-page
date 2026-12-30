@@ -514,7 +514,7 @@ void main() {
   plasma += color.rgb * pow(1. - face, 5.) * .5;
   pixel = vec4(plasma, alpha);
 }`)],
-  moon: [ball, fragment(`${BALL} ${NOISE} ${HASH} uniform mat4 model;
+  moon: [ball, fragment(`${BALL} ${NOISE} ${HASH} uniform mat4 model; uniform vec4 told[13];
 // craters of one size: how they lean the ground, and how deep it is there
 vec4 bowls(vec3 p, int own_) {
   vec4 sum = vec4(0.);
@@ -533,6 +533,8 @@ vec4 bowls(vec3 p, int own_) {
 }
 void main() {
   writeDepth();
+  // told: 0 which: dust, ice, two faces, sulphur, iron, grooves or a dark one; and a number of its own
+  int look = int(told[0].x + .5);
   vec3 n = normalize(radial), l = normalize(local);
   float px = length(fwidth(l)) + 1e-6;
   float a = mist(l * 6.), b = mist(l * 32. + a);
@@ -547,9 +549,43 @@ void main() {
   }
   vec3 rock = mix(vec3(.35, .24, .23), vec3(1., .85, .68), smoothstep(.39, .76, a * .7 + b * .5 + dust * .16));
   rock *= clamp(1. - .22 * pit.w + dust * .35, .4, 1.3);
+  vec3 glow = vec3(0.);
+  if (look > 0) {
+    float own_ = told[0].y, fine_ = 1. - smoothstep(.02, .12, px * 9.), wide_ = mist(l * 2.3 + own_);
+    float few = look == 1 || look == 3 ? .25 : 1.;
+    pit *= few;
+    if (look == 1) {
+      // ice, and the cracks in it
+      vec3 w = l * 3.1 + own_ + (wide_ - .5) * 1.6;
+      float c1 = pow(1. - abs(2. * grain(w) - 1.), 14.), c2 = pow(1. - abs(2. * grain(w * 2.7 + 9.) - 1.), 16.) * fine_;
+      rock = mix(vec3(.62, .72, .80), vec3(.94, .96, .98), smoothstep(.3, .7, wide_ + .4 * dust));
+      rock = mix(rock, vec3(.55, .30, .22), clamp(c1 + .7 * c2, 0., 1.) * .75);
+    } else if (look == 2) {
+      // one side has swept up all the soot of its way
+      float side = smoothstep(-.12, .12, l.x + (wide_ - .5) * .5 + (b - .5) * .3);
+      rock = mix(vec3(.13, .10, .09), vec3(.86, .83, .78), side) * (.75 + .5 * b);
+    } else if (look == 3) {
+      // sulphur, and what still boils under it
+      rock = mix(vec3(.93, .80, .38), vec3(.95, .93, .74), smoothstep(.4, .7, wide_)) * (.8 + .4 * b);
+      float vent = grain(l * 5.2 + own_ * 3.), ring = smoothstep(.70, .76, vent);
+      rock = mix(rock, vec3(.80, .33, .12), smoothstep(.60, .70, vent) * .8);
+      rock = mix(rock, vec3(.07, .04, .04), ring);
+      glow = vec3(1.4, .42, .06) * smoothstep(.79, .86, vent) * (.7 + .3 * sin(time * .6 + vent * 60.));
+    } else if (look == 4) {
+      rock = mix(vec3(.30, .13, .09), vec3(.78, .42, .26), smoothstep(.3, .75, a * .6 + b * .5)) * (.8 + .4 * wide_);
+    } else if (look == 5) {
+      // grooves, as if it had been combed one way and then another
+      vec3 way = grain(l * 1.7 + own_) > .5 ? vec3(.8, .5, .33) : vec3(-.3, .75, .59);
+      float g = sin(dot(l, way) * 62. + 5. * wide_) * (1. - smoothstep(.014, .034, px));
+      rock = mix(vec3(.42, .45, .47), vec3(.80, .80, .76), .5 + .5 * g * smoothstep(.35, .55, b + .1)) * (.75 + .5 * a);
+    } else {
+      rock = mix(vec3(.10, .10, .13), vec3(.26, .24, .27), b) + vec3(.5, .52, .5) * smoothstep(.70, .8, grain(l * 7. + own_)) * .5;
+    }
+    rock *= clamp(1. - .22 * pit.w + dust * .3, .4, 1.3);
+  }
   vec3 lean = pit.xyz - l * dot(pit.xyz, l), m = normalize(n - mat3(model) * lean / length(model[0].xyz) * .33);
   float day = smoothstep(-.08, .13, dot(n, sun) + .26 * (b - .5));
-  pixel = vec4(rock * (.075 + day * (.22 + .76 * max(0., dot(m, sun)))) + vec3(.01, .012, .04), 1.);
+  pixel = vec4(rock * (.075 + day * (.22 + .76 * max(0., dot(m, sun)))) + vec3(.01, .012, .04) + glow, 1.);
 }`)],
   // lays in a flood that was painted small, over the sky that is behind it. Its color
   // is multiplied by its cover, so an edge is as soft as a texel is wide. Depth that
