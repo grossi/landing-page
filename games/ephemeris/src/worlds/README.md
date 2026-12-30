@@ -46,7 +46,7 @@ A sort is a row in five places of `7_strange.blood` (its name, air, colors, `STR
 - `s.p` is for noise finer than 1 km (use 1, 2, 4 .. 64 lumps a km); `s.q` for anything broader.
 - Both meshes of a world, the ball from space and its tiles, are on screen together while one fades into the other. Choose a look by `s.grainy` or `s.range`, never by `tiled`, and run `node tools/handover.mjs OUT N` to see.
 - `roofed: true` says no sun reaches the ground under the flood. An effect on `M_SPHERE` about the middle of the world is its sky: paint it with `sunned(color, cover, ray)` and say `over: true`.
-- What is hidden is not shaded, but only as long as a shader leaves `gl_FragDepth` alone. A flood that moves its own surface says `deepens: true`; one that is all cloud can say `small: true` and be painted at half size.
+- What is hidden is not shaded, but only as long as a shader leaves `gl_FragDepth` alone. A flood that moves its own surface says `deepens: true`; one that is all cloud can say `small: true` and be painted at half size. One that hills stand out of, with specks of sky near the edge of the world seen from high up, says `gapless: true`; it moves far shores a little from over 20 km up, so only the Dial does.
 - Volumes to march through are effects with `soft: true`: painted at half size, all in one go. End the march at `room()`, the distance to the first solid thing.
 - `drift_(q, f)` fades with the pixel, `stirred(q, f, far)` curls the place it is read at. Cloud needs both, or it looks like a grid of lumps.
 - `node tools/gpu.mjs --parts 'world 3'` says what each layer costs. Aim for 8 ms in all at 1280 x 720 on an M2.
