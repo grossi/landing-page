@@ -7,6 +7,7 @@ import { createBloom } from './bloom.js';
 import { MIX, UNITS, addPart, bind, blend, canvasOf, copy, cull } from './calls.js';
 import { createChoice } from './choice.js';
 import { createClock } from './clock.js';
+import { sunCover } from './cover.js';
 import { createHeavens } from './heavens.js';
 import { createLooks } from './kits.js';
 import { EXTRA, HEAD, MESH, PLANET, PROGRAM, SIGNALS, STRIDE } from './layout.js';
@@ -99,6 +100,8 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     if (u.screen) gl.uniform1f(u.screen, s.half ?? canvas.height * 0.5);
     if (u.sunMatrix) gl.uniformMatrix4fv(u.sunMatrix, false, s.sunMatrix ?? new Float32Array(16));
     if (u.shade) gl.uniform1f(u.shade, s.shade ?? 0);
+    if (u.before) gl.uniform4fv(u.before, s.cover.before);
+    if (u.hides) gl.uniform1f(u.hides, s.cover.hides);
   }
   /** How far off a program takes its things to be. What is out in space, seen from
    *  under a world's sky, is behind all of that world, however near the next one is;
@@ -116,13 +119,12 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     const by = 1 / Math.log2(FAR + 1);
     if (u.depth) gl.uniform2f(u.depth, -(FAR + NEAR) / (FAR - NEAR), (-2 * FAR * NEAR) / (FAR - NEAR));
     if (u.depthBy) gl.uniform1f(u.depthBy, by * (out ? 0.1 : 0.9));
-    if (u.depthFrom) gl.uniform1f(u.depthFrom, out ? (nearer ? 0.8 : 0.9) : by * 0.9 * Math.log2(1 - nearer));
+    if (u.depthFrom) gl.uniform1f(u.depthFrom, out ? 0.9 : by * 0.9 * Math.log2(1 - nearer));
   }
   function drawUniforms(p, d, at, s) {
     const u = p.at, id = d[at], out = d[at + HEAD.mode] >= 8;
-    // one look of the ground laid over the other stands a little in front of it,
-    // and in a sky the sun before the planets: nothing here would dim for an eclipse
-    depths(p, out, id === GROUND || id === SCENERY ? d[at + HEAD.size] : out && id === STAR ? 1000 : 0);
+    // one look of the ground laid over the other stands a little in front of it
+    depths(p, out, id === GROUND || id === SCENERY ? d[at + HEAD.size] : 0);
     if (u.model) gl.uniformMatrix4fv(u.model, false, d, at + HEAD.model, 16);
     if (u.color) gl.uniform4fv(u.color, d, at + HEAD.color, 4);
     if (u.alpha) gl.uniform1f(u.alpha, d[at + HEAD.alpha]);
@@ -164,6 +166,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
   function paint(given, many, s) {
     meshes.ground.indexes = s.terrain;
     const { list: d, count, hidden } = looks.unfold(given, many, s, canvas.height);
+    s.cover = sunCover(d, count);
     noise.use();
     sun.paint(d, count, s);
     heavens.paint(d, count, s);
