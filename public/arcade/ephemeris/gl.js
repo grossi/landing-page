@@ -1,37 +1,21 @@
 // The renderer: draws the list the Blood game hands over, and nothing else.
 import { createBend } from './bend.js';
-import { SOURCES as BLOOM, createBloom } from './bloom.js';
-import * as eyelet from './shaders/hole.js';
-import * as space from './shaders/space.js';
-import { GAS } from './shaders/deep.js';
+import { createBloom } from './bloom.js';
+import { MIX, UNITS, blend, cull } from './calls.js';
+import { createChoice } from './choice.js';
 import { createLooks } from './kits.js';
+import { EXTRA, EYELET, HEAD, MESH, PLANET, PROGRAM, SIGNALS, STRIDE, TILE_FLOATS, TILE_INDEX, TILE_SLOTS } from './layout.js';
 import { BLOCK, LEVELS, MIPS, createNear } from './near.js';
 import { createPrograms } from './programs.js';
-import { EXTRA, EYELET, HEAD as DRAW, MESH, PLANET, PROGRAM, SIGNALS, STRIDE, TILE_FLOATS, TILE_INDEX, TILE_SLOTS } from './layout.js';
+import { createRehearsal } from './rehearse.js';
 import { FADE } from './skins.js';
+import { ROWS, effectOf, isSmall, isSoft, mixOf } from './table.js';
 import { cross, dot, long } from './vectors.js';
-import { DIVED, programsOf } from './shaders/world.js';
-import { AT_END, HEAD, fragment } from './shaders/common.js';
 import { worlds } from './worlds/index.js';
 
 const FAR = 200000, NEAR = 0.008;
-// Program ids, as src/world.blood numbers them. From 8 on, each world has its own.
-const SHARED = { 1: 'flat', 3: 'glow', 4: 'points', 5: 'dots', 6: 'sky', 7: 'stars', 11: 'rings', 12: 'star', 13: 'moon',
-  20: 'rock', 21: 'slab', 22: 'craft', 23: 'nebula', 24: 'tail', 25: 'beam', 26: 'flare', 27: 'ripple', 28: 'haze', 29: 'whirl', 30: 'ship', 31: 'plume', 32: 'stream', 33: 'corona', 34: 'jar', 18: 'hole', 40: 'puffs', 41: 'hush' };
-const OWN = { 8: 'ground', 9: 'flood', 10: 'air', 14: 'weather', 15: 'clouds', 16: 'scenery', 17: 'motes' };
-// How each is blended when it is drawn: 0 not at all, 1 over, 2 added, 3 over and already
-// multiplied. A look that is not here is made in the middle of a flight, and is felt.
-const LOOKS = { flat: [0, 1], glow: [2], points: [1, 2], dots: [1], sky: [0], stars: [2], rings: [1], star: [0], moon: [0, 1], rock: [0, 1], slab: [0, 1], craft: [0, 1],
-  nebulaLaid: [1], tailLaid: [1, 2], beamLaid: [1, 2], flare: [1, 2], ripple: [1, 2], haze: [1, 2], whirl: [1, 2], ship: [0], plume: [2], stream: [1, 2], corona: [2], jar: [0, 1, 2], hole: [1], holeNear: [1],
-  puffs: [1], hush: [1], softly: [3], floodLaid: [3], ground: [0, 1], groundNear: [0], flood: [0, 1], air: [2], weatherLaid: [3], cloudsLaid: [3], scenery: [0], motes: [1], groundDeep: [0, 1], floodDeep: [0, 1] };
-// The sky and the clouds are painted at half size too, before the picture is, and laid into it.
-const LAID = { 14: 'weatherLaid', 15: 'cloudsLaid' };
 const { HOLE, GROUND, FLOOD, AIR, SKY, STARS, DOTS, WEATHER, CLOUDS, STAR, SCENERY, MOTES, EFFECT } = PROGRAM;
-// Clouds and tails are painted small, each on a tile of one sheet, then laid over the picture.
-const SOFT = { 23: 'nebulaLaid', 24: 'tailLaid', 25: 'beamLaid' }, TILES = [2, 4];
-// What of space is painted into the sky that the hole bends, so that a world behind the
-// eye is seen round it as well: worlds, their air and rings, suns, moons, and what is built.
-const ROUND = new Set([3, 8, 10, 11, 12, 13, 20, 21, 22, 34]);
+const TILES = [2, 4]; // of the sheet that clouds and tails are painted on
 const GROUND_STRIDE = 11;
 const EACH_FRAME = new Set([MESH.DUST, MESH.DOTS, MESH.WAKE, MESH.FIRE, MESH.MIST]); // the game sends them afresh every frame
 // Samples to a pixel. It never changes: every shader would have to be made again for it.
@@ -42,9 +26,6 @@ const PLANTED = 7; // the stride of a list of plants
 const TOLD = Object.entries({ seed: 1, radius: 1, unit: 1, altitude: 1, skyUp: 3, lampPosition: 3, shipAt: 3, lampDirection: 3, stretch: 1, level: 1, stuff: 1, under: 1, anchor: 3, tiled: 1,
   sunWide: 1, eyeAt: 3, shipDir: 3, minWidth: 1, addGlow: 1, stands: 3, span: 2 }).map(([name, size]) => [name, PLANET[name], size]);
 
-// dims the sky behind everything as day comes up over it
-const HUSH = [`${HEAD}layout(location = 0) in vec3 position; void main() { gl_Position = vec4(position.xy * 2., 0., 1.); ${AT_END} }`, fragment('uniform vec4 color; void main() { pixel = color; }')];
-
 /** `kept` is the geometry of a renderer whose context was lost, to go on with. */
 export function createRenderer(canvas, kept = new Map(), phone = false) {
   const gl = canvas.getContext('webgl2', { antialias: false, depth: false, alpha: false, powerPreference: 'high-performance' });
@@ -54,128 +35,16 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
   const farther = clip && gl.getExtension('EXT_conservative_depth');
   const PROLOGUE = clip ? '#version 300 es\n#define REVERSED\n' : '#version 300 es\n';
   const prologue = (text) => (farther && text.includes('CONSERVATIVE') ? `${PROLOGUE}#extension GL_EXT_conservative_depth : require\n#define CONSERVATIVE\n` : PROLOGUE);
+  const DEPTH = clip ? gl.DEPTH_COMPONENT32F : gl.DEPTH_COMPONENT24;
   const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
   // a height is a half float, and what is not drawn on has no mipmaps made of it
   const mips = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
   const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
 
-  // ---- programs: see programs.js ----
-  const UNITS = { atlas: 0, skinA: 1, skinB: 2, sunView: 3, gas: 4, sheet: 5, sheetDepth: 6, heavensAt: 7, scene: 8, depthSeen: 9, layer: 10, floodPaint: 11, floodDepth: 12, nearA: 13, nearB: 14, otherAt: 10 };
-  const programs = createPrograms(gl, { prologue, units: UNITS, rehearse });
-  programs.declare({ gasNoise: GAS, ...space.SOURCES, ...eyelet.SOURCES, hush: HUSH, ...BLOOM });
-  const ofWorld = (kind) => [...programs.keys()].filter((key) => key.endsWith(`:${kind}`));
-  // a world whole is seen from afar long before what is on it
-  const whole = (kind) => ['ground', 'air', 'flood', 'clouds', 'cloudsLaid'].map((name) => `${name}:${kind}`);
-  const kinds = [6, 0, 1, 2, 3, 4, 5, 7, 8];
-  for (const kind of kinds) programs.declare(Object.fromEntries(Object.entries(programsOf(worlds[kind])).map(([name, source]) => [`${name}:${kind}`, source])));
-  programs.want(kinds.flatMap(whole));
-  /** The key of what a draw asks for. */
-  const names = new Map();
-  function keyOf(id, kind, d, o) {
-    // from near the hole its shadow is a window
-    if (id === HOLE && d && (d[o + EYELET.within] >= 0 || long(d, o + DRAW.place) < eyelet.SHOWS * d[o + EYELET.radius])) return 'holeNear';
-    if (SHARED[id]) return SHARED[id];
-    // within a deep sea a shader of its own, and the tiles of the world at hand have one too
-    if (d && worlds[kind]?.water && d[o + PLANET.under] > 0 && DIVED.includes(OWN[id])) return `${OWN[id]}Deep:${kind}`;
-    if (id === GROUND && d && d[o + PLANET.tiled] > 0) return `groundNear:${kind}`;
-    const at = id * 16 + kind;
-    if (!names.has(at)) {
-      const key = id > 100 ? `effect${id - 100}:${kind}` : `${OWN[id]}:${kind}`;
-      names.set(at, programs.has(key) ? key : null);
-    }
-    return names.get(at);
-  }
-  const find = (id, kind, d, at) => programs.get(keyOf(id, kind, d, at));
-  /** Tells of a draw in a way that `rehearse` did not try. */
-  const strangers = new Set();
-  function drawnAs(p, into, mix) {
-    if (p.looks[into] & (1 << mix)) return;
-    p.looks[into] |= 1 << mix;
-    strangers.add(`${p.key} in ${into} ${mix}`);
-  }
-  // a pixel or so of every kind of picture that is painted here
-  const scraps = new Map();
-  function scrap(what) {
-    if (scraps.has(what)) return gl.bindFramebuffer(gl.FRAMEBUFFER, scraps.get(what));
-    const into = gl.createFramebuffer();
-    scraps.set(what, into);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, into);
-    const paint = (format, at, many) => {
-      const part = gl.createRenderbuffer();
-      gl.bindRenderbuffer(gl.RENDERBUFFER, part);
-      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, many, format, 4, 4);
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, part);
-    };
-    const far = clip ? gl.DEPTH_COMPONENT32F : gl.DEPTH_COMPONENT24;
-    if (what === 'picture') { paint(gl.RGB8, gl.COLOR_ATTACHMENT0, SAMPLES); paint(far, gl.DEPTH_ATTACHMENT, SAMPLES); }
-    if (what === 'small') { paint(gl.RGBA8, gl.COLOR_ATTACHMENT0, 4); paint(far, gl.DEPTH_ATTACHMENT, 4); }
-    if (what === 'plain') paint(gl.RGBA8, gl.COLOR_ATTACHMENT0, 0);
-    if (what === 'light') paint(mips ? gl.RGBA16F : gl.RGBA8, gl.COLOR_ATTACHMENT0, 0);
-    if (what === 'sheet') { paint(gl.RGBA8, gl.COLOR_ATTACHMENT0, 0); paint(gl.RGBA8, gl.COLOR_ATTACHMENT1, 0); gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]); }
-    if (what === 'shadow') { paint(gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT, 0); gl.drawBuffers([gl.NONE]); }
-  }
-  /** Every way a program is drawn: what into, and how blended. 4 is with the picture's samples covered in part, 5 as the veil is. */
-  function looksOf(key) {
-    const [name, kind] = key.split(':'), w = worlds[kind];
-    if (name.startsWith('shadow')) return [['shadow', 0]];
-    if (Object.hasOwn(BLOOM, name)) return [name === 'bloomShown' ? ['screen', 0] : ['light', name === 'bloomLarger' ? 6 : 0]];
-    // (more of them than there are tiles for are drawn as they are)
-    if (Object.values(SOFT).includes(`${name}Laid`)) return [['sheet', 0], ['picture', name === 'nebula' ? 1 : 2]];
-    if (name.startsWith('effect')) {
-      const e = w.effects[name.slice(6) - 1];
-      return [e.soft ? ['plain', 5] : ['picture', e.over ? 3 : e.add ? 2 : 1]];
-    }
-    if (name === 'flood' && w.small) return [['small', 0]];
-    if (name === 'weather' || name === 'weatherDeep' || name === 'clouds') return [['plain', 3]];
-    if (name === 'scenery' || name === 'sceneryDeep') return [['picture', 4]];
-    const looks = (LOOKS[name] ?? []).map((mix) => ['picture', mix]);
-    return looks;
-  }
-  function blendAs(mix) {
-    if (mix === 0 || mix === 4) return gl.disable(gl.BLEND);
-    gl.enable(gl.BLEND);
-    if (mix === 5) gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    else gl.blendFunc(mix === 3 || mix === 6 ? gl.ONE : gl.SRC_ALPHA, mix === 2 || mix === 6 ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
-  }
-  /** Draws a point's worth with a new program in every way it will be drawn, before the frame is. */
-  function rehearse(p) {
-    if (p.key === 'gasNoise') return cloud(p);
-    gl.useProgram(p.program);
-    gl.bindVertexArray(null);
-    gl.viewport(0, 0, 1, 1);
-    gl.disable(gl.CULL_FACE);
-    for (const [into, mix] of looksOf(p.key)) {
-      p.looks[into] |= 1 << mix;
-      if (into === 'screen') gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      else scrap(into);
-      blendAs(mix);
-      if (mix === 4) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
-    }
-    gl.disable(gl.BLEND);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  }
-  /** What of this frame cannot be drawn yet, as keys; those are made next. What
-   *  stands on a world, or blows about it, may still be missing `far` from it. */
-  function lacks(d, count, far) {
-    if (programs.done === programs.of) return [];
-    const need = new Set(['gasNoise', 'softly', 'floodLaid', 'shadow', ...Object.keys(BLOOM)]);
-    for (let i = 0; i < count; i++) {
-      const id = d[i * STRIDE], kind = d[i * STRIDE + EXTRA], key = keyOf(id, kind, d, i * STRIDE);
-      if (!key) continue;
-      need.add(key);
-      if (SOFT[id]) need.add(SOFT[id]);
-      // on the way in there is no time to wait for the other
-      if (id === HOLE) need.add('holeNear');
-      if (id === GROUND && !far) need.add(`shadowGround:${kind}`);
-      if (id === SCENERY) need.add(`shadowScenery:${kind}`);
-      if (LAID[id]) need.add(`${LAID[id]}:${kind}`);
-    }
-    const missing = [...need].filter((key) => !programs.get(key));
-    if (missing.length) programs.want(missing);
-    return missing.filter((key) => !far || !key.includes(':') || /^(ground|groundNear|air|flood):/.test(key));
-  }
+  // ---- programs ----
+  const { rehearse, drawnAs, strangers } = createRehearsal(gl, { depth: DEPTH, samples: SAMPLES, light: mips ? gl.RGBA16F : gl.RGBA8 });
+  const programs = createPrograms(gl, { prologue, units: UNITS, rehearse: (p) => (p.key === 'gasNoise' ? cloud(p) : rehearse(p)) });
+  const choice = createChoice(programs), { find } = choice;
 
   // ---- meshes ----
   const meshes = new Map();
@@ -452,7 +321,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, picture.into);
     if (size === picture.size) return;
     picture.size = size;
-    for (const [part, at, format] of [[picture.color, gl.COLOR_ATTACHMENT0, gl.RGB8], [picture.depth, gl.DEPTH_ATTACHMENT, clip ? gl.DEPTH_COMPONENT32F : gl.DEPTH_COMPONENT24]]) {
+    for (const [part, at, format] of [[picture.color, gl.COLOR_ATTACHMENT0, gl.RGB8], [picture.depth, gl.DEPTH_ATTACHMENT, DEPTH]]) {
       gl.bindRenderbuffer(gl.RENDERBUFFER, part);
       gl.renderbufferStorageMultisample(gl.RENDERBUFFER, SAMPLES, format, canvas.width, canvas.height);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, part);
@@ -474,7 +343,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     if (veil.size !== picture.size) {
       const k = Math.min(0.5, Math.max(0.4, Math.sqrt(300000 / (width * height))));
       Object.assign(veil, { size: picture.size, w: Math.ceil(width * k), h: Math.ceil(height * k) });
-      for (const [t, unit, format, w, h, filter, into, at] of [[veil.depth, 9, clip ? gl.DEPTH_COMPONENT32F : gl.DEPTH_COMPONENT24, width, height, gl.NEAREST, veil.depthTo, gl.DEPTH_ATTACHMENT], [veil.paint, 10, gl.RGBA8, veil.w, veil.h, gl.LINEAR, veil.into, gl.COLOR_ATTACHMENT0]]) {
+      for (const [t, unit, format, w, h, filter, into, at] of [[veil.depth, 9, DEPTH, width, height, gl.NEAREST, veil.depthTo, gl.DEPTH_ATTACHMENT], [veil.paint, 10, gl.RGBA8, veil.w, veil.h, gl.LINEAR, veil.into, gl.COLOR_ATTACHMENT0]]) {
         gl.activeTexture(gl.TEXTURE0 + unit);
         gl.bindTexture(gl.TEXTURE_2D, t);
         if (unit === 9) gl.texImage2D(gl.TEXTURE_2D, 0, format, w, h, 0, gl.DEPTH_COMPONENT, clip ? gl.FLOAT : gl.UNSIGNED_INT, null);
@@ -495,30 +364,28 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.clearColor(0, 0, 0, 1);
-    gl.enable(gl.BLEND);
-    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    blend(gl, MIX.VEIL);
     let current = null;
     for (let i = 0; i < count; i++) {
       const at = i * STRIDE;
       if (!isSoft(d, at)) continue;
-      const p = find(d[at], d[at + EXTRA], d, at), m = meshes.get(d[at + 1]);
+      const p = find(d, at), m = meshes.get(d[at + 1]);
       if (!p) continue;
       if (p !== current) {
-        drawnAs(p, 'plain', 5);
+        drawnAs(p, 'plain', MIX.VEIL);
         gl.useProgram(p.program);
         frameUniforms(p, s);
         gl.uniform2f(p.at.across, veil.w, veil.h);
         current = p;
       }
-      if (d[at + 4] === 0) gl.disable(gl.CULL_FACE);
-      else { gl.enable(gl.CULL_FACE); gl.cullFace(d[at + 4] === 1 ? gl.BACK : gl.FRONT); }
+      cull(gl, d[at + HEAD.cull]);
       drawUniforms(p, d, at, s);
       drawMesh(m, d, at);
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, picture.into);
     gl.viewport(0, 0, width, height);
     const p = programs.get('softly');
-    drawnAs(p, 'picture', 3);
+    drawnAs(p, 'picture', MIX.LAID);
     gl.activeTexture(gl.TEXTURE10);
     gl.bindTexture(gl.TEXTURE_2D, veil.paint);
     gl.useProgram(p.program);
@@ -530,7 +397,6 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.enable(gl.DEPTH_TEST);
   }
-  const isSoft = (d, at) => d[at] > 100 && worlds[d[at + EXTRA]].effects[d[at] - 101].soft;
 
   // painted with four samples to a texel, so that its edges have a slope to them
   const small = { paint: gl.createTexture(), depth: gl.createTexture(), into: gl.createFramebuffer(), colors: gl.createRenderbuffer(), depths: gl.createRenderbuffer(), many: gl.createFramebuffer(), w: 0, h: 0 };
@@ -538,9 +404,9 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
   function paintFlood(d, count, s) {
     let at = -1;
     for (let i = 0; i < count && at < 0; i++) if (isSmall(d, i * STRIDE)) at = i * STRIDE;
-    const p = at < 0 ? null : find(FLOOD, d[at + EXTRA], d, at);
+    const p = at < 0 ? null : find(d, at);
     if (!p) return;
-    drawnAs(p, 'small', 0);
+    drawnAs(p, 'small', MIX.NONE);
     const k = Math.min(1, Math.max(0.42, Math.sqrt(300000 / (canvas.width * canvas.height)))), w = Math.ceil(canvas.width * k), h = Math.ceil(canvas.height * k);
     if (small.w !== w || small.h !== h) {
       Object.assign(small, { w, h });
@@ -549,12 +415,12 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
         gl.activeTexture(gl.TEXTURE0 + unit);
         gl.bindTexture(gl.TEXTURE_2D, t);
         if (unit === 11) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-        else gl.texImage2D(gl.TEXTURE_2D, 0, clip ? gl.DEPTH_COMPONENT32F : gl.DEPTH_COMPONENT24, w, h, 0, gl.DEPTH_COMPONENT, clip ? gl.FLOAT : gl.UNSIGNED_INT, null);
+        else gl.texImage2D(gl.TEXTURE_2D, 0, DEPTH, w, h, 0, gl.DEPTH_COMPONENT, clip ? gl.FLOAT : gl.UNSIGNED_INT, null);
         for (const [key, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, key, v);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, part, gl.TEXTURE_2D, t, 0);
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, small.many);
-      for (const [part, at, format] of [[small.colors, gl.COLOR_ATTACHMENT0, gl.RGBA8], [small.depths, gl.DEPTH_ATTACHMENT, clip ? gl.DEPTH_COMPONENT32F : gl.DEPTH_COMPONENT24]]) {
+      for (const [part, at, format] of [[small.colors, gl.COLOR_ATTACHMENT0, gl.RGBA8], [small.depths, gl.DEPTH_ATTACHMENT, DEPTH]]) {
         gl.bindRenderbuffer(gl.RENDERBUFFER, part);
         gl.renderbufferStorageMultisample(gl.RENDERBUFFER, 4, format, w, h);
         gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, part);
@@ -569,8 +435,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     gl.clearColor(0, 0, 0, 1);
     gl.useProgram(p.program);
     frameUniforms(p, s);
-    if (d[at + 4] === 0) gl.disable(gl.CULL_FACE);
-    else { gl.enable(gl.CULL_FACE); gl.cullFace(d[at + 4] === 1 ? gl.BACK : gl.FRONT); }
+    cull(gl, d[at + HEAD.cull]);
     drawUniforms(p, d, at, s);
     drawMesh(meshes.get(d[at + 1]), d, at);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, small.many);
@@ -579,7 +444,6 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
-  const isSmall = (d, at) => d[at] === FLOOD && worlds[d[at + EXTRA]].small;
 
   const haze = { into: gl.createFramebuffer(), of: new Map([[WEATHER, gl.createTexture()], [CLOUDS, gl.createTexture()]]), w: 0, h: 0 };
   /** Paints the sky and the clouds of the world at hand at half size, each by itself. */
@@ -595,7 +459,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       }
     }
     for (let i = 0; i < count; i++) {
-      const at = i * STRIDE, t = haze.of.get(d[at]), p = t && find(d[at], d[at + EXTRA], d, at);
+      const at = i * STRIDE, t = haze.of.get(d[at]), p = t && find(d, at);
       if (!p) continue;
       gl.bindTexture(gl.TEXTURE_2D, null);
       gl.bindFramebuffer(gl.FRAMEBUFFER, haze.into);
@@ -605,10 +469,9 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.clearColor(0, 0, 0, 1);
-      drawnAs(p, 'plain', 3);
-      blendAs(3);
-      if (d[at + 4] === 0) gl.disable(gl.CULL_FACE);
-      else { gl.enable(gl.CULL_FACE); gl.cullFace(d[at + 4] === 1 ? gl.BACK : gl.FRONT); }
+      drawnAs(p, 'plain', MIX.LAID);
+      blend(gl, MIX.LAID);
+      cull(gl, d[at + HEAD.cull]);
       gl.useProgram(p.program);
       frameUniforms(p, s);
       drawUniforms(p, d, at, s);
@@ -620,8 +483,8 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
   /** Lays one of them into the picture, on the side of its ball that is seen first. */
   function layHaze(p, d, at, s) {
     gl.useProgram(p.program);
-    drawnAs(p, 'picture', 3);
-    blendAs(3);
+    drawnAs(p, 'picture', MIX.LAID);
+    blend(gl, MIX.LAID);
     // over the clouds it is the outside, under them and in the sky the inside
     const deck = Math.hypot(d[at + 8], d[at + 9], d[at + 10]) + Math.max(0, d[at + EXTRA + 15] - 13) * d[at + EXTRA + 3], out = d[at] === CLOUDS && Math.hypot(d[at + 20], d[at + 21], d[at + 22]) > deck;
     gl.enable(gl.CULL_FACE);
@@ -682,16 +545,16 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     // one look of the ground laid over the other stands a little in front of it,
     // and in a sky the sun before the planets: nothing here would dim for an eclipse
     const out = isOut(d, at);
-    depths(p, out, d[at] === GROUND || d[at] === SCENERY ? d[at + DRAW.size] : out && d[at] === STAR ? 1000 : 0);
-    if (u.model) gl.uniformMatrix4fv(u.model, false, d, at + DRAW.model, 16);
-    if (u.color) gl.uniform4fv(u.color, d, at + DRAW.color, 4);
-    if (u.alpha) gl.uniform1f(u.alpha, d[at + DRAW.alpha]);
-    if (u.size) gl.uniform1f(u.size, d[at + DRAW.size] * (d[at] === DOTS ? s.ratio : 1));
+    depths(p, out, d[at] === GROUND || d[at] === SCENERY ? d[at + HEAD.size] : out && d[at] === STAR ? 1000 : 0);
+    if (u.model) gl.uniformMatrix4fv(u.model, false, d, at + HEAD.model, 16);
+    if (u.color) gl.uniform4fv(u.color, d, at + HEAD.color, 4);
+    if (u.alpha) gl.uniform1f(u.alpha, d[at + HEAD.alpha]);
+    if (u.size) gl.uniform1f(u.size, d[at + HEAD.size] * (d[at] === DOTS ? s.ratio : 1));
     if (u.sun) gl.uniform3fv(u.sun, d, at + PLANET.sunDirection, 3);
-    if (u.listed) gl.uniform1f(u.listed, d[at + DRAW.list] > 0 ? 1 : 0);
+    if (u.listed) gl.uniform1f(u.listed, d[at + HEAD.list] > 0 ? 1 : 0);
     if (u.own) gl.uniform1fv(u.own, d, x, d[at] === HOLE ? 50 : 8);
     if (u.told) gl.uniform4fv(u.told, d, x, 52);
-    if (d[at] < GROUND || SHARED[d[at]]) return;
+    if (ROWS[d[at]] && !ROWS[d[at]].own) return;
     for (const [name, k, size] of TOLD) {
       if (!u[name]) continue;
       if (size === 3) gl.uniform3fv(u[name], d, at + k, 3);
@@ -779,7 +642,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       const hull = d[o + 1] === MESH.HULL;
       const p = programs.get(hull ? 'shadow' : `${id === 8 ? 'shadowGround' : 'shadowScenery'}:${kind}`);
       if (!p) continue;
-      drawnAs(p, 'shadow', 0);
+      drawnAs(p, 'shadow', MIX.NONE);
       gl.useProgram(p.program);
       frameUniforms(p, s);
       drawUniforms(p, d, o, s);
@@ -831,7 +694,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     if (board) return board;
     board = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, board);
-    for (const [format, at] of [[gl.RGB8, gl.COLOR_ATTACHMENT0], [clip ? gl.DEPTH_COMPONENT32F : gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]]) {
+    for (const [format, at] of [[gl.RGB8, gl.COLOR_ATTACHMENT0], [DEPTH, gl.DEPTH_ATTACHMENT]]) {
       const part = gl.createRenderbuffer();
       gl.bindRenderbuffer(gl.RENDERBUFFER, part);
       gl.renderbufferStorageMultisample(gl.RENDERBUFFER, SAMPLES, format, HEAVENS, HEAVENS);
@@ -853,9 +716,9 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     for (let i = 0; i < count; i++) {
       const o = i * STRIDE;
       if (d[o] !== SKY && d[o] !== STARS) continue;
-      const p = find(d[o], 0), mix = d[o] === SKY ? 0 : 2;
+      const p = find(d, o), mix = d[o] === SKY ? MIX.NONE : MIX.ADD;
       drawnAs(p, 'picture', mix);
-      blendAs(mix);
+      blend(gl, mix);
       gl.useProgram(p.program);
       frameUniforms(p, mine);
       drawUniforms(p, d, o, mine);
@@ -868,15 +731,14 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       const t = d.subarray(o + 20, o + 23), away = Math.hypot(...t), wide = d[o] === GROUND || d[o] === STAR ? d[o + EXTRA + 2] || 700 : Math.max(1.1 * Math.max(d[o + 5], Math.hypot(d[o + 8], d[o + 9], d[o + 10])), d[o + 6] > 0 ? (meshes.get(d[o + 6])?.spread ?? 0) * Math.hypot(d[o + 8], d[o + 9], d[o + 10]) : 0);
       // not on this side of the sky at all
       if (dot(t, ahead) < 0.57 * away - 1.3 * wide) continue;
-      const p = find(d[o], d[o + EXTRA], d, o), m = meshes.get(d[o + 1]);
+      const p = find(d, o), m = meshes.get(d[o + 1]);
       if (!p || !m) continue;
       one.set(d.subarray(o, o + STRIDE));
       if (grown < 1) for (const j of [5, 8, 9, 10, 12, 13, 14, 16, 17, 18]) one[j] *= grown;
       const mix = one[3];
       drawnAs(p, 'picture', mix);
-      blendAs(mix);
-      if (one[4] === 0) gl.disable(gl.CULL_FACE);
-      else { gl.enable(gl.CULL_FACE); gl.cullFace(one[4] === 1 ? gl.BACK : gl.FRONT); }
+      blend(gl, mix);
+      cull(gl, one[HEAD.cull]);
       gl.depthMask(mix === 0);
       gl.useProgram(p.program);
       frameUniforms(p, mine);
@@ -934,7 +796,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     const grown = side.some((v) => v) ? d[hole + EXTRA + 46] : 1, near = radii < 14, round = [];
     if (near && !(s.ground?.altitude < 200 * s.ground?.scale) && grown > 0.01) for (let i = 0; i < count; i++) {
       const o = i * STRIDE, t = d.subarray(o + 20, o + 23);
-      if (ROUND.has(d[o]) && (Math.hypot(...t) > off || dot(t, c) < 0.5 * off * Math.hypot(...t))) round.push(o);
+      if (ROWS[d[o]]?.bent && (Math.hypot(...t) > off || dot(t, c) < 0.5 * off * Math.hypot(...t))) round.push(o);
     }
     // solid things first, for they hide the rest
     round.sort((a, b) => (d[a + 3] > 0) - (d[b + 3] > 0) || Math.hypot(...d.subarray(b + 20, b + 23)) - Math.hypot(...d.subarray(a + 20, a + 23)));
@@ -990,7 +852,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
   function soften(d, count, s) {
     // as many pixels on a phone as on a wide screen: a quarter of 1280 x 720
     const tile = new Map(), k = Math.min(1, Math.sqrt(230400 / (canvas.width * canvas.height))), w = Math.ceil(canvas.width * k), h = Math.ceil(canvas.height * k);
-    for (let i = count - 1; i >= 0 && tile.size < TILES[0] * TILES[1]; i--) if (SOFT[d[i * STRIDE]]) tile.set(i, tile.size);
+    for (let i = count - 1; i >= 0 && tile.size < TILES[0] * TILES[1]; i--) if (ROWS[d[i * STRIDE]]?.sheet) tile.set(i, tile.size);
     if (!tile.size) return tile;
     gl.bindFramebuffer(gl.FRAMEBUFFER, sheet.into);
     if (sheet.w !== w || sheet.h !== h) {
@@ -1013,8 +875,8 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     gl.enable(gl.CULL_FACE);
     gl.cullFace(gl.FRONT);
     for (const [i, n] of tile) {
-      const p = find(d[i * STRIDE]);
-      drawnAs(p, 'sheet', 0);
+      const p = find(d, i * STRIDE);
+      drawnAs(p, 'sheet', MIX.NONE);
       gl.useProgram(p.program);
       const part = share(d, i * STRIDE);
       gl.viewport((n % TILES[0]) * w, Math.floor(n / TILES[0]) * h, Math.round(w * part), Math.round(h * part));
@@ -1055,17 +917,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
   }
 
   /** Draws `count` entries of the list. `s` holds the frame's lens, view and weather. */
-  /** The list without what cannot be drawn yet. */
-  function drawable(d, count) {
-    const out = new Float32Array(count * STRIDE);
-    let n = 0;
-    for (let i = 0; i < count; i++) {
-      const at = i * STRIDE, id = d[at];
-      if (find(id, d[at + EXTRA], d, at) && (!SOFT[id] || programs.get(SOFT[id])) && (!LAID[id] || programs.get(`${LAID[id]}:${d[at + EXTRA]}`))) out.set(d.subarray(at, at + STRIDE), n++ * STRIDE);
-    }
-    return [out, n];
-  }
-  const render = (d, count, s) => timed(s.frame, () => paint(...(programs.done === programs.of ? [d, count] : drawable(d, count)), s));
+  const render = (d, count, s) => timed(s.frame, () => paint(...choice.drawable(d, count), s));
   function paint(given, many, s) {
     ground.indexes = s.terrain;
     const { list: d, count, hidden } = looks.unfold(given, many, s, canvas.height);
@@ -1084,7 +936,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     gl.depthMask(true);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const seen = new Set();
-    let current = null, blend = -1, cull = -1, soft = -1, shared = false;
+    let current = null, mixed = -1, culled = -1, soft = -1, shared = false;
     for (let i = 0; i < count; i++) if (isSoft(d, i * STRIDE)) soft = i;
     for (let i = 0; i < count; i++) {
       const at = i * STRIDE, id = d[at];
@@ -1094,40 +946,39 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
           shared = false;
           paintVeil(d, count, s);
           current = null;
-          blend = cull = -1;
+          mixed = culled = -1;
         }
         continue;
       }
-      if (id === HOLE) { copyScene(); bend.behind(picture.into, canvas.width, canvas.height, clip ? gl.DEPTH_COMPONENT32F : gl.DEPTH_COMPONENT24); }
+      if (id === HOLE) { copyScene(); bend.behind(picture.into, canvas.width, canvas.height, DEPTH); }
       if (isSmall(d, at)) {
         const p = programs.get('floodLaid');
-        drawnAs(p, 'picture', 3);
+        drawnAs(p, 'picture', MIX.LAID);
         gl.useProgram(p.program);
         gl.uniform2f(p.at.across, canvas.width, canvas.height);
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        blend(gl, MIX.LAID);
         gl.disable(gl.CULL_FACE);
         gl.depthMask(true);
         gl.bindVertexArray(null);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         current = null;
-        blend = cull = -1;
+        mixed = culled = -1;
         continue;
       }
       if (hidden[i]) continue;
       // (a world that is behind the eye has up to 40,000 points all the same; its air goes an eighth farther out)
       if ((id === GROUND || id === AIR) && d[at + 1] !== MESH.TERRAIN && !inView(d.subarray(at + 20, at + 23), d[at + EXTRA + 2] * 1.15, s)) continue;
-      if (LAID[id]) {
-        const p = programs.get(`${LAID[id]}:${d[at + EXTRA]}`);
-        if (!p || !find(id, d[at + EXTRA], d, at)) continue;
+      if (id === WEATHER || id === CLOUDS) {
+        const p = choice.layer(d, at);
+        if (!p || !find(d, at)) continue;
         if (shared) gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
         shared = false;
         layHaze(p, d, at, s);
         current = null;
-        blend = cull = -1;
+        mixed = culled = -1;
         continue;
       }
-      const m = meshes.get(d[at + 1]), p = m && (tile.has(i) ? programs.get(SOFT[id]) : find(id, d[at + EXTRA], d, at));
+      const m = meshes.get(d[at + 1]), p = m && (tile.has(i) ? choice.layer(d, at) : find(d, at));
       if (!p) continue;
       if (p !== current) {
         gl.useProgram(p.program);
@@ -1137,21 +988,12 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
           frameUniforms(p, s);
         }
       }
-      // (the sky brings its own share, so that the sun can add to it)
-      const effect = id > 100 && worlds[d[at + EXTRA]].effects[id - 101];
-      const mix = effect.over ? 3 : effect.add ? 2 : d[at + 3];
-      drawnAs(p, 'picture', id === SCENERY ? 4 : mix);
-      if (mix !== blend) blendAs(blend = mix);
-      if (d[at + 4] !== cull) {
-        cull = d[at + 4];
-        if (cull === 0) gl.disable(gl.CULL_FACE);
-        else {
-          gl.enable(gl.CULL_FACE);
-          gl.cullFace(cull === 1 ? gl.BACK : gl.FRONT);
-        }
-      }
+      const mix = mixOf(effectOf(d, at), d[at + HEAD.blend]);
+      drawnAs(p, 'picture', id === SCENERY ? MIX.COVER : mix);
+      if (mix !== mixed) blend(gl, mixed = mix);
+      if (d[at + HEAD.cull] !== culled) cull(gl, culled = d[at + HEAD.cull]);
       // the sea is seen through but still stands in front of what is behind it
-      gl.depthMask((blend === 0 && id !== SKY) || id === FLOOD || id === HOLE || id === GROUND);
+      gl.depthMask((mixed === MIX.NONE && id !== SKY) || id === FLOOD || id === HOLE || id === GROUND);
       drawUniforms(p, d, at, s);
       if ((id === SCENERY) !== shared) {
         shared = id === SCENERY;
@@ -1190,7 +1032,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     near, nearBlock,
     gl, kept, picture, sizes, kitMesh, kitDrop, upload,
     /** Another eye on the list, for whoever measures what is put on it. */
-    looksAnew: () => createLooks(meshes), tile, stitch, noise, render, skinFace, skinDone, skins, dropSkin, lacks, owe, behind, queued, strangers,
+    looksAnew: () => createLooks(meshes), tile, stitch, noise, render, skinFace, skinDone, skins, dropSkin, lacks: choice.lacks, owe, behind, queued, strangers,
     /** True when something large can be uploaded without the page having to wait. */
     get open() { return !programs.busy && !behind(); },
     /** Goes on with the shaders, before a frame; `most` as in programs.js. True when all are ready. */
@@ -1198,17 +1040,9 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       programs.turn(most);
       return programs.done === programs.of;
     },
-    /** The shaders of these worlds first. */
-    hurry: (kinds) => programs.want(kinds.flatMap((kind) => [...whole(kind), ...ofWorld(kind)])),
-    /** True once every shader of these worlds, or of all, is ready. */
-    has: (kinds) => [...programs.keys()].every((key) => programs.get(key) || (kinds && key.includes(':') && !kinds.includes(Number(key.split(':')[1])))),
+    hurry: choice.hurry, has: choice.has, madeOf: choice.madeOf,
     /** How far along they are, 0 to 1. */
     get made() { return programs.done / programs.of; },
-    /** The same for one world: all of it, or what is seen of it from afar. */
-    madeOf(kind, all) {
-      const keys = (all ? ofWorld(kind) : whole(kind)).filter(programs.has);
-      return keys.filter(programs.get).length / keys.length;
-    },
     /** ms the GPU took for a frame lately, or null where it does not say. */
     get took() { return took; },
     /** What the hole bends: for the checks. */
