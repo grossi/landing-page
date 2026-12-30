@@ -1,6 +1,7 @@
 // A long flight, watching the module's memory: node checks/soak.mjs space|ground|holes
+import { args, finish, say } from '../tools/common.mjs';
 import { e, Game } from './core.mjs';
-const ground = process.argv[2] === 'ground', holes = process.argv[2] === 'holes', g = new Game('khevel'), seen = [];
+const [where] = args, ground = where === 'ground', holes = where === 'holes', g = new Game('khevel'), seen = [];
 // a fall makes a whole new neighbourhood: it takes more of them before memory has its size
 const FRAMES = holes ? 84000 : 42000, EACH = FRAMES / 6;
 g.start(1, ground ? 2 : -1);
@@ -12,6 +13,7 @@ for (let i = 0; i < FRAMES; i++) {
   if (i % EACH === EACH - 1) seen.push((e.memory.buffer.byteLength / 1048576).toFixed(0));
 }
 const d = g.debug();
-console.log(`${process.argv[2]}: MB after each ${EACH} frames: ${seen.join(' ')}; ended ${(Math.hypot(...d.p) / 1000).toFixed(0)} Mm out`);
+console.log(`${where}: MB after each ${EACH} frames: ${seen.join(' ')}; ended ${(Math.hypot(...d.p) / 1000).toFixed(0)} Mm out`);
 const grown = seen.at(-1) - seen[2];
-if (grown > 6) { console.log(`FAIL ${process.argv[2]}: still growing, ${grown} MB since the third reading`); process.exit(1); }
+if (grown > 6) say(false, `${where}: still growing, ${grown} MB since the third reading`);
+finish();

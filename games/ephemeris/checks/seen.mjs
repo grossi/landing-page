@@ -2,9 +2,8 @@
 // away without a word, and the ship is then thrown by nothing: here each view is
 // drawn once whole and once without each moving part, and the two are compared.
 //   node checks/seen.mjs [name ...]
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { launch } from '../tools/browser.mjs';
+import { launch, openGame, serve } from '../tools/browser.mjs';
+import { finish, picked, say } from '../tools/common.mjs';
 import { turn } from '../tools/turn.mjs';
 
 // Where to stand, as `park` in tools/shoot.mjs has it, and when. Then what must
@@ -33,44 +32,33 @@ const VIEWS = {
   'the dark at the bottom': { park: [6, 5.6, -9.5, -66, 90, 0], at: 3, stay: 27, shows: [['what goes round there', 1, 1500]] },
   'the hairs of the Ear': { park: [6, 14.03, -72.03, 5, 100, -8], at: 120, shows: [['the hairs', 26, 10000]] },
 };
-const only = process.argv.slice(2);
 await turn(1);
-const server = spawn(process.execPath, [fileURLToPath(new URL('../serve.mjs', import.meta.url)), '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
-const url = await new Promise((r) => server.stdout.once('data', (d) => r(String(d).trim())));
-const browser = await launch();
-const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
-let bad = 0;
-page.on('pageerror', (e) => { bad++; console.log(String(e).slice(0, 600)); });
-await page.goto(`${url}?seed=20261127`);
-await page.waitForFunction(() => window.__EPHEMERIS_BLOOD?.settled(), null, { timeout: 60000, polling: 100 });
+const browser = await launch(), page = await openGame(browser, await serve(), { size: [960, 540], trouble: (text) => say(false, text.slice(0, 600)) });
 for (const [name, view] of Object.entries(VIEWS)) {
-  if (only.length && !only.some((o) => name.includes(o))) continue;
+  if (!picked(name)) continue;
   const parts = await page.evaluate(async (v) => {
-    const b = window.__EPHEMERIS_BLOOD, { exports: e, game } = b, gl = b.renderer.gl;
+    const b = window.__EPHEMERIS_BLOOD, { exports: e, game } = b, gl = b.renderer.gl, { HEAD, PROGRAM, STRIDE } = await import('/arcade/ephemeris/layout.js');
     b.stop();
-    const hands = (b.hands ??= e.blood_alloc(64, 16) >>> 0), state = (b.state ??= e.blood_alloc(512, 16) >>> 0);
-    const fly = (n) => { for (let i = 0; i < n; i++) { new Float64Array(e.memory.buffer, hands, 8).fill(0); e.eph_frame(game, 1 / 60, innerWidth, innerHeight, hands, 8, state, 64); if (i % 20 === 19) b.collect(); } };
     e.eph_start(game, 1, v.park[0]);
-    fly(Math.round(v.at * 60));
+    b.fly(Math.round(v.at * 60));
     e.eph_park(game, ...v.park);
-    fly(v.stay ? v.stay * 60 : 20);
+    b.fly(v.stay ? v.stay * 60 : 20);
     b.step(0);
     // what has come since the last picture takes half a second to be all there
     await new Promise((r) => setTimeout(r, 600));
     for (let i = 0; i < 4; i++) b.step(0);
     const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, whole = new Uint8Array(w * h * 4), other = new Uint8Array(w * h * 4);
     const read = (into) => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, into); };
-    const draw = (b.draw ??= b.renderer.render), seen = [];
-    let kinds = [];
+    const draw = (b.draw ??= b.renderer.render), seen = [], kinds = [], kindOf = (d, at) => `${d[at]}:${d[at + HEAD.mesh]}`;
     // a moving part is a mesh of the scenery's drawn one by one, or an effect
-    b.renderer.render = (d, n, s) => { for (let i = 0; i < n; i++) { const p = d[i * 112]; if (p > 100 || (p === 16 && !d[i * 112 + 6])) kinds.push(`${p}:${d[i * 112 + 1]}`); } draw(d, n, s); };
+    b.renderer.render = (d, n, s) => { for (let at = 0; at < n * STRIDE; at += STRIDE) if (d[at] > PROGRAM.EFFECT || (d[at] === PROGRAM.SCENERY && !d[at + HEAD.list])) kinds.push(kindOf(d, at)); draw(d, n, s); };
     b.step(0);
     read(whole);
     for (const kind of new Set(kinds)) {
       b.renderer.render = (d, n, s) => {
         const kept = new Float32Array(d.length);
         let k = 0;
-        for (let i = 0; i < n; i++) if (`${d[i * 112]}:${d[i * 112 + 1]}` !== kind) kept.set(d.subarray(i * 112, i * 112 + 112), k++ * 112);
+        for (let at = 0; at < n * STRIDE; at += STRIDE) if (kindOf(d, at) !== kind) kept.set(d.subarray(at, at + STRIDE), k++ * STRIDE);
         draw(kept, k, s);
       };
       b.step(0);
@@ -84,10 +72,8 @@ for (const [name, view] of Object.entries(VIEWS)) {
   }, view);
   for (const [what, times, pixels, effect] of view.shows) {
     const best = parts.filter(([kind, n]) => (effect ? kind.startsWith(`${100 + effect}:`) : kind.startsWith('16:')) && n >= times).reduce((m, p) => Math.max(m, p[2]), 0);
-    if (best < pixels) bad++;
-    console.log(`${best < pixels ? 'FAIL' : 'ok  '} ${name}: ${what} ${best ? `changes ${best} pixels` : 'cannot be seen'}`);
+    say(best >= pixels, `${name}: ${what} ${best ? `changes ${best} pixels` : 'cannot be seen'}`);
   }
 }
 await browser.close();
-server.kill();
-process.exit(bad ? 1 : 0);
+finish();

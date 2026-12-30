@@ -6,11 +6,10 @@
 //   node checks/fall.mjs --pictures 'hands off'   only that way in, and only by pictures
 // A jump is a change that the frames on both sides of it do not lead up to: a
 // fast thing may change a lot from frame to frame, but then it does so for a while.
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { finish, flag, picked, say } from '../tools/common.mjs';
 import { Game, e } from './core.mjs';
+import { DT, dot, len, sub } from './gates.mjs';
 
-const DT = 1 / 60, len = (v) => Math.hypot(...v), sub = (a, b) => a.map((v, i) => v - b[i]), dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
 /** Ways in: from which mouth, how many radii out, on which side, where the nose points from there, the stick and the burn. */
 const WAYS = {
   'hands off': { from: [4, 0.5, 0.1, 0.85], look: [0, 0, 0] },
@@ -20,9 +19,8 @@ const WAYS = {
 };
 /** Of 255: the brightest spot of a picture that is dark. */
 const DARK = 6;
-const asked = process.argv.slice(2).filter((a) => !a.startsWith('--')), chosen = Object.entries(WAYS).filter(([name]) => !asked.length || asked.includes(name));
-let bad = 0, cuts = 0;
-const say = (ok, text) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); };
+const numbers = flag('--numbers'), pictures = flag('--pictures'), proof = flag('--proof'), chosen = Object.entries(WAYS).filter(([name]) => picked(name));
+let cuts = 0;
 
 /** Values that stand out from those around them: [frame, how many times what is usual there]. */
 function jumps(v, least, times) {
@@ -61,8 +59,7 @@ function begin(g, way) {
 }
 const place = (way, m, R) => { const [r, ...s] = way.from, n = len(s), at = m.map((v, i) => v + (s[i] / n) * r * R); return [...at, ...m.map((v, i) => v + way.look[i] * R)]; };
 
-const proof = process.argv.includes('--proof');
-if (!process.argv.includes('--pictures') && !proof) for (const [name, way] of chosen) {
+if (!pictures && !proof) for (const [name, way] of chosen) {
   const g = new Game('20261127'), m = begin(g, way), R = g.raw()[81];
   e.eph_warp(g.h, ...place(way, m, R));
   g.frame(DT, 0, 0, false);
@@ -91,43 +88,34 @@ if (!process.argv.includes('--pictures') && !proof) for (const [name, way] of ch
   e.eph_free(g.h);
 }
 
-if (!process.argv.includes('--numbers')) {
-  const { launch } = await import('../tools/browser.mjs'), { turn } = await import('../tools/turn.mjs');
-  await turn(1);
-  const server = spawn(process.execPath, [fileURLToPath(new URL('../serve.mjs', import.meta.url)), '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
-  process.on('exit', () => server.kill());
-  const url = await new Promise((r) => server.stdout.once('data', (d) => r(String(d).trim())));
-  const browser = await launch();
-  const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
-  page.on('pageerror', (error) => { console.log(String(error).slice(0, 900)); process.exit(1); });
-  page.on('console', (m) => { if (m.type() === 'error') { console.log(m.text().slice(0, 1200)); process.exit(1); } });
-  if (proof) await page.route('**/shaders/hole.js', async (route) => {
+if (!numbers) {
+  const { launch, openGame, serve, settled } = await import('../tools/browser.mjs'), { turn } = await import('../tools/turn.mjs');
+  const turned = (page) => page.route('**/shaders/hole.js', async (route) => {
     const res = await route.fetch(), text = await res.text(), wrong = text.replace('textureLod(otherAt, across(d)', 'textureLod(otherAt, d');
     if (wrong === text) throw new Error('there is nothing to turn the wrong way');
     await route.fulfill({ response: res, body: wrong });
   });
-  await page.goto(`${url}?seed=20261127`);
-  await page.waitForFunction(() => window.__EPHEMERIS_BLOOD?.settled([]), null, { timeout: 60000, polling: 100 });
+  await turn(1);
+  const browser = await launch(), page = await openGame(browser, await serve(), { size: [640, 360], before: proof ? turned : undefined, ready: (page) => settled(page, []) });
   for (const [name, way] of chosen) {
     const got = await page.evaluate(async (way) => {
       const b = window.__EPHEMERIS_BLOOD, { exports: e, game } = b, gl = b.renderer.gl;
       b.stop();
-      b.pin(1, 4);
-      const hands = (b.hands ??= e.blood_alloc(64, 16) >>> 0), state = (b.state ??= e.blood_alloc(768, 16) >>> 0);
-      const fly = (x, y, burn, dt = 1 / 60) => { new Float64Array(e.memory.buffer, hands, 8).set([x, y, 0, 0, 0, 0, 0, burn ? 1 : 0]); e.eph_frame(game, dt, innerWidth, innerHeight, hands, 8, state, 64); b.collect(); };
-      const told = () => { e.eph_debug(game, state, 96); return new Float64Array(e.memory.buffer, state, 96).slice(); };
+      b.pin(1);
+      const room = (b.room ??= b.module.take(768)), fly = (hands, dt) => b.fly(1, hands, { dt, each: 1 });
+      const told = () => { e.eph_debug(game, room, 96); return b.module.f64(room, 96).slice(); };
       e.eph_start(game, 1, -1);
-      fly(0, 0, 0);
+      fly();
       let d = told();
       if (way.far) {
         e.eph_warp(game, d[52] + 5000, d[53], d[54], d[52], d[53], d[54]);
-        for (let i = 0; i < 1500 && told()[55] !== 0; i++) fly(0, 0, 0);
+        for (let i = 0; i < 1500 && told()[55] !== 0; i++) fly();
         d = told();
       }
       const m = [...d.slice(52, 55)], R = d[81] || 700, [r, ...s] = way.from, n = Math.hypot(...s);
       e.eph_warp(game, ...m.map((v, i) => v + (s[i] / n) * r * R), ...m.map((v, i) => v + way.look[i] * R));
       // both skies are painted by then, as on any real way in
-      for (let i = 0; i < 12; i++) { fly(0, 0, 0); b.step(0); }
+      for (let i = 0; i < 12; i++) { fly(); b.step(0); }
       const W = 80, H = 45, w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, all = new Uint8Array(w * h * 4), diffs = [], dark = [], at = [];
       const take = () => { b.step(0); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, all); };
       const seams = [], bright = [];
@@ -142,7 +130,7 @@ if (!process.argv.includes('--numbers')) {
             take();
             was = all.slice();
             if (old && side === told()[55]) { let sum = 0; for (let k = 0; k < was.length; k += 4) sum += Math.abs(was[k] - old[k]) + Math.abs(was[k + 1] - old[k + 1]) + Math.abs(was[k + 2] - old[k + 2]); usual = Math.max(usual, sum / (was.length * 0.75)); }
-            fly(...hold, 1 / 6000);
+            fly(hold, 1 / 6000);
             if (told()[55] !== side) {
               take();
               let sum = 0;
@@ -152,7 +140,7 @@ if (!process.argv.includes('--numbers')) {
             }
           }
           last = null;
-        } else fly(...hold);
+        } else fly(hold);
         take();
         const now = new Float32Array(W * H * 3);
         for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) {
@@ -195,8 +183,10 @@ if (!process.argv.includes('--numbers')) {
     if (process.env.V) console.log(got.bright.map((v, i) => `${i - edge}=${v.toFixed(0)}`).filter((_, i) => i % 10 === 0).join(' '), got.diffs.map((v, i) => `${i - edge}:${v.toFixed(1)}`).join(' '));
   }
   await browser.close();
-  server.kill();
 }
 // the proof is that the seam is seen, and not that something else is wrong
-if (proof) console.log(cuts ? 'ok   a sky turned the wrong way is seen' : 'FAIL a sky turned the wrong way is not seen');
-process.exit((proof ? !cuts : bad) ? 1 : 0);
+if (proof) {
+  console.log(cuts ? 'ok   a sky turned the wrong way is seen' : 'FAIL a sky turned the wrong way is not seen');
+  process.exit(cuts ? 0 : 1);
+}
+finish();

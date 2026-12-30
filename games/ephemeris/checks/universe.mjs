@@ -3,6 +3,7 @@
 //   node checks/universe.mjs [--record]
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { finish, flag, say } from '../tools/common.mjs';
 import { e, seedOf, string } from './core.mjs';
 
 const file = new URL('./universe.json', import.meta.url), now = {};
@@ -13,11 +14,11 @@ for (const day of ['20261127', 'khevel']) {
     now[`${day} ${x},${y},${z} ${cell.name}`] = createHash('sha1').update(JSON.stringify(cell)).digest('hex').slice(0, 10);
   }
 }
-if (process.argv[2] === '--record') {
+if (flag('--record')) {
   writeFileSync(file, `${JSON.stringify(now, null, 1)}\n`);
   console.log(`recorded ${Object.keys(now).length} sectors`);
 } else {
   const then = JSON.parse(readFileSync(file)), moved = Object.keys(then).filter((k) => then[k] !== now[k]);
-  console.log(moved.length ? `FAIL ${moved.length} sectors have changed, such as ${moved.slice(0, 3).join('; ')}` : `ok   ${Object.keys(now).length} sectors are where they were`);
-  process.exit(moved.length ? 1 : 0);
+  say(!moved.length, moved.length ? `${moved.length} sectors have changed, such as ${moved.slice(0, 3).join('; ')}` : `${Object.keys(now).length} sectors are where they were`);
+  finish();
 }

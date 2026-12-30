@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { WORLDS, args, finish, picked, say } from '../tools/common.mjs';
 import { NUMBERS } from '../web/state.js';
 
 const EACH = 60;
@@ -15,9 +16,9 @@ const low = (i) => [0.35 * Math.sin(i / 70), i < 500 ? -0.1 : 0.02, i % 500 > 26
 /** By name: what to do before, the hands, and how many frames. */
 const FLIGHTS = {
   ...Object.fromEntries(['20261127', '20270103', 'khevel'].map((day) => [`loop ${day}`, { day, begin: (g) => g.start(0), hands: steer, frames: 1500 }])),
-  ...Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((k) => [`world ${k}`, { begin: (g) => g.start(1, k), hands: low, frames: 1500 }])),
+  ...Object.fromEntries(WORLDS.map((_, k) => [`world ${k}`, { begin: (g) => g.start(1, k), hands: low, frames: 1500 }])),
   // a loop let run in orbit, so that each world's hours come round
-  ...Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((k) => [`hours ${k}`, { begin: (g) => { g.start(1, k); g.act(2); }, hands: () => [0, 0, false], frames: 1200, dt: 0.05 }])),
+  ...Object.fromEntries(WORLDS.map((_, k) => [`hours ${k}`, { begin: (g) => { g.start(1, k); g.act(2); }, hands: () => [0, 0, false], frames: 1200, dt: 0.05 }])),
   dive: { begin: (g) => { g.start(1, 6); g.park(6, 7.02, -7.6, -26, 300, 5); }, hands: (i) => [0.1 * Math.sin(i / 60), -0.15, i % 300 > 200], frames: 1500 },
   fall: { begin(g, e) { g.start(1, -1); const m = g.debug().mouth, R = g.raw()[81]; e.eph_warp(g.h, m[0] + 2.2 * R, m[1] + 0.3 * R, m[2], ...m); }, hands: (i) => [0.1 * Math.sin(i / 90), 0, false], frames: 1500 },
   far: { begin(g, e) { g.start(1, -1); e.eph_warp(g.h, 9.1e6, -2.4e6, 5.3e6, 0, 0, 0); }, hands: steer, frames: 1200 },
@@ -26,7 +27,7 @@ const FLIGHTS = {
 
 /** Flies one of them in the module that EPHEMERIS_WASM names, and prints what came of it. */
 async function fly(name) {
-  const { e, Game, numbers, seedOf } = await import('./core.mjs');
+  const { e, Game, seedOf } = await import('./core.mjs');
   const { day = '20261127', begin, hands, frames, dt = 1 / 60, made } = FLIGHTS[name];
   const room = e.blood_alloc(8 << 20, 16) >>> 0, more = e.blood_alloc(4 << 20, 16) >>> 0;
   const bytes = (p, n) => new Uint8Array(e.memory.buffer, p, n);
@@ -76,7 +77,7 @@ async function fly(name) {
   console.log(JSON.stringify(marks));
 }
 
-const [other, ...only] = process.argv.slice(2);
+const [other, ...only] = args;
 if (other === '--fly') await fly(only[0]);
 else {
   if (!other) { console.log('which other build? node checks/same.mjs OTHER.wasm'); process.exit(2); }
@@ -86,13 +87,13 @@ else {
     child.stdout.on('data', (d) => { out += d; });
     child.on('close', (code) => (code ? fail(new Error(`${name} ended with ${code}`)) : done(JSON.parse(out))));
   });
-  const names = Object.keys(FLIGHTS).filter((name) => !only.length || only.some((o) => name.startsWith(o))), todo = [...names], found = {};
+  const names = Object.keys(FLIGHTS).filter((name) => picked(name, only)), todo = [...names], found = {};
   await Promise.all(Array.from({ length: Number(process.env.JOBS ?? 2) }, async () => {
     for (let name; (name = todo.shift());) {
       const [a, b] = [await run(name), await run(name, resolve(other))];
       found[name] = Object.keys(a).flatMap((what) => { const at = a[what].findIndex((v, i) => v !== b[what]?.[i]); return at < 0 ? [] : [a[what].length > 1 ? `${what} from frame ${at * EACH}` : what]; });
     }
   }));
-  for (const name of names) console.log(found[name].length ? `FAIL ${name}: not the same ${found[name].join(', ')}` : `ok   ${name}`);
-  process.exitCode = names.some((name) => found[name].length) ? 1 : 0;
+  for (const name of names) say(!found[name].length, found[name].length ? `${name}: not the same ${found[name].join(', ')}` : name);
+  finish();
 }
