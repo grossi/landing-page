@@ -4,15 +4,17 @@ import { createBloom } from './bloom.js';
 import { MIX, UNITS, blend, cull } from './calls.js';
 import { createChoice } from './choice.js';
 import { createClock } from './clock.js';
+import { createHeavens } from './heavens.js';
 import { createLooks } from './kits.js';
 import { EXTRA, EYELET, HEAD, MESH, PLANET, PROGRAM, SIGNALS, STRIDE, TILE_FLOATS, TILE_INDEX, TILE_SLOTS } from './layout.js';
 import { createMeshes } from './meshes.js';
 import { createNoise } from './noise.js';
 import { createPrograms } from './programs.js';
 import { createRehearsal } from './rehearse.js';
+import { createShadows } from './shadows.js';
 import { createSkinMaps } from './skinmaps.js';
 import { ROWS, effectOf, isSmall, isSoft, mixOf } from './table.js';
-import { cross, dot, long } from './vectors.js';
+import { inView } from './vectors.js';
 import { worlds } from './worlds/index.js';
 
 const FAR = 200000, NEAR = 0.008;
@@ -20,7 +22,6 @@ const { HOLE, GROUND, FLOOD, AIR, SKY, STARS, DOTS, WEATHER, CLOUDS, STAR, SCENE
 const TILES = [2, 4]; // of the sheet that clouds and tails are painted on
 // Samples to a pixel. It never changes: every shader would have to be made again for it.
 const SAMPLES = 4;
-const SHADOW = 2048, SHADOW_REACH = 16;
 // What a planet's programs are told of what its draw says: the uniform, its place, and how many numbers it is.
 const TOLD = Object.entries({ seed: 1, radius: 1, unit: 1, altitude: 1, skyUp: 3, lampPosition: 3, shipAt: 3, lampDirection: 3, stretch: 1, level: 1, stuff: 1, under: 1, anchor: 3, tiled: 1,
   sunWide: 1, eyeAt: 3, shipDir: 3, minWidth: 1, addGlow: 1, stands: 3, span: 2 }).map(([name, size]) => [name, PLANET[name], size]);
@@ -44,17 +45,6 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
   const choice = createChoice(programs), { find } = choice;
 
   const meshes = createMeshes(gl, kept), skins = createSkinMaps(gl, { mips, across: phone ? 8 : 14 }), clock = createClock(gl, programs);
-
-  // the sun's view of the ground round the ship
-  const sunView = gl.createTexture(), sunBuffer = gl.createFramebuffer();
-  gl.activeTexture(gl.TEXTURE3);
-  gl.bindTexture(gl.TEXTURE_2D, sunView);
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SHADOW, SHADOW);
-  for (const [k, v] of [[gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, sunBuffer);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, sunView, 0);
-  gl.drawBuffers([gl.NONE]);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
   // ---- the picture: painted with a few samples to a pixel, then shown ----
   const picture = { into: gl.createFramebuffer(), color: gl.createRenderbuffer(), depth: gl.createRenderbuffer(), size: '' };
@@ -312,235 +302,8 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       gl.uniform1f(u.moteSize, m.size ?? 0.004);
     }
   }
-  /** Draws the ground and what stands on it as the sun sees them. */
-  function shadows(d, count, s) {
-    const V = (k) => [d[k], d[k + 1], d[k + 2]];
-    s.shade = 0;
-    if (!s.ground || s.ground.altitude > 26 * s.ground.scale || s.dark > 0.96) return;
-    // deep in a sea there is no sun to be in the way of
-    let lit = 1;
-    for (let i = 0; i < count; i++) if (d[i * STRIDE] === GROUND && d[i * STRIDE + EXTRA + 21] > 0 && worlds[d[i * STRIDE + EXTRA]].water) lit = Math.min(1, Math.max(0, (24 - d[i * STRIDE + EXTRA + 17]) / 8));
-    if (!lit) return;
-    const { sun, ship, scale, slide } = s.ground;
-    const n = Math.hypot(sun[2], sun[0]), right = [sun[2] / n, 0, -sun[0] / n], top = cross(sun, right);
-    const reach = SHADOW_REACH * scale, deep = 90 * scale, texel = (2 * reach) / SHADOW;
-    // slide by less than a texel so that edges do not crawl as the ship moves
-    const snap = [slide[0] % texel, slide[1] % texel];
-    const at = [0, 1, 2].map((i) => ship[i] - right[i] * snap[0] - top[i] * snap[1]);
-    const row = (v, k) => [v[0] * k, v[1] * k, v[2] * k, -(v[0] * at[0] + v[1] * at[1] + v[2] * at[2]) * k];
-    const [x, y, z] = [row(right, 1 / reach), row(top, 1 / reach), row(sun, -1 / deep)];
-    s.sunMatrix = new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, x[3], y[3], z[3], 1]);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, sunBuffer);
-    depthOf(false);
-    gl.viewport(0, 0, SHADOW, SHADOW);
-    gl.depthMask(true);
-    gl.disable(gl.BLEND);
-    gl.disable(gl.CULL_FACE);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.enable(gl.POLYGON_OFFSET_FILL);
-    gl.polygonOffset(1.5, 2);
-    for (let i = 0; i < count; i++) {
-      const o = i * STRIDE, id = d[o], m = meshes.all.get(d[o + 1]), kind = d[o + EXTRA];
-      // (small things from farther off, in the cheaper of their two looks, cast none)
-      if (id === SCENERY && d[o + 6] > 0 && d[o + EXTRA + 37] < 0 && d[o + EXTRA + 37] > -4) continue;
-      const casts = (id === 8 && d[o + EXTRA + 21] > 0) || id === SCENERY || d[o + 1] === MESH.HULL;
-      if (!casts || !m) continue;
-      // (nor do plants in the likeness they have far off)
-      if (id === SCENERY && d[o + 6] > 0 && d[o + EXTRA + 34] > SHADOW_REACH * 1.5) continue;
-      // (what stands well outside the sun's view throws nothing into it)
-      if (m.reach !== undefined && !(d[o + 6] > 0)) {
-        const off = V(o + 20).map((v, i) => v - at[i]), wide = m.reach * Math.max(Math.hypot(...V(o + 8)), Math.hypot(...V(o + 12)), Math.hypot(...V(o + 16))) + reach;
-        if (Math.abs(dot(off, right)) > wide || Math.abs(dot(off, top)) > wide) continue;
-      }
-      const hull = d[o + 1] === MESH.HULL;
-      const p = programs.get(hull ? 'shadow' : `${id === 8 ? 'shadowGround' : 'shadowScenery'}:${kind}`);
-      if (!p) continue;
-      drawnAs(p, 'shadow', MIX.NONE);
-      gl.useProgram(p.program);
-      frameUniforms(p, s);
-      drawUniforms(p, d, o, s);
-      meshes.draw(d, o);
-    }
-    gl.disable(gl.POLYGON_OFFSET_FILL);
-    depthOf(true);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    s.shade = lit * (1 - Math.min(1, Math.max(0, (s.ground.altitude / scale - 14) / 12)));
-  }
-
-  // ---- what the black hole bends: the sky all round, and the scene so far ----
-  const heavensTo = gl.createFramebuffer(), HEAVENS = 1024;
-  // two skies: this side's, and the one that is seen through the hole. A ship that
-  // goes through finds the other already painted. Each is known by what the sky's
-  // draw says of it, and the one longer out of use gives way
-  const skies = [0, 1].map(() => ({ at: null, told: null, painted: 0, used: -1, faces: [], peopled: false, wash: 0 }));
-  const alike = (a, b) => a.reduce((sum, v, k) => sum + (k < 20 ? Math.abs(v - b[k]) : 0), 0) < 0.2;
-  function skyOf(told, frame) {
-    let sky = skies.find((k) => k.told && alike(told, k.told));
-    if (!sky) {
-      sky = skies[0].used <= skies[1].used ? skies[0] : skies[1];
-      sky.painted = 0;
-      sky.wash = 0;
-      sky.faces = [];
-      sky.peopled = false;
-    }
-    if (!sky.at) {
-      sky.at = gl.createTexture();
-      gl.activeTexture(gl.TEXTURE7);
-      gl.bindTexture(gl.TEXTURE_CUBE_MAP, sky.at);
-      gl.texStorage2D(gl.TEXTURE_CUBE_MAP, 11, gl.RGB8, HEAVENS, HEAVENS);
-      gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-      gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    }
-    sky.told = told;
-    sky.used = frame;
-    return sky;
-  }
   const scene = gl.createTexture(), sceneTo = gl.createFramebuffer();
   let sceneSize = '';
-  // the faces of a cube as WebGL looks at them: ahead, and up
-  const FACES = [[[1, 0, 0], [0, -1, 0]], [[-1, 0, 0], [0, -1, 0]], [[0, 1, 0], [0, 0, 1]], [[0, -1, 0], [0, 0, -1]], [[0, 0, 1], [0, -1, 0]], [[0, 0, -1], [0, -1, 0]]];
-  // a side is painted on a canvas just like the picture's own, so that no program has
-  // to be made ready for another, and then copied to its place
-  const one = new Float32Array(STRIDE);
-  let board = null;
-  function easel() {
-    if (board) return board;
-    board = gl.createFramebuffer();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, board);
-    for (const [format, at] of [[gl.RGB8, gl.COLOR_ATTACHMENT0], [DEPTH, gl.DEPTH_ATTACHMENT]]) {
-      const part = gl.createRenderbuffer();
-      gl.bindRenderbuffer(gl.RENDERBUFFER, part);
-      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, SAMPLES, format, HEAVENS, HEAVENS);
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, part);
-    }
-    return board;
-  }
-  /** Paints one face of a sky, and `round` on it: places in the list, far before near.
-   *  `grown` is how large those are, 0 to 1. */
-  function paintFace(sky, k, round, grown, d, count, s) {
-    const [ahead, up] = FACES[k], right = cross(ahead, up);
-    const mine = { ...s, shade: 0, half: HEAVENS / 2, lens: [1, 1, 0, 0], view: new Float32Array([right[0], up[0], -ahead[0], right[1], up[1], -ahead[1], right[2], up[2], -ahead[2]]) };
-    gl.bindFramebuffer(gl.FRAMEBUFFER, easel());
-    gl.viewport(0, 0, HEAVENS, HEAVENS);
-    gl.depthMask(true);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.disable(gl.CULL_FACE);
-    gl.disable(gl.DEPTH_TEST);
-    for (let i = 0; i < count; i++) {
-      const o = i * STRIDE;
-      if (d[o] !== SKY && d[o] !== STARS) continue;
-      const p = find(d, o), mix = d[o] === SKY ? MIX.NONE : MIX.ADD;
-      drawnAs(p, 'picture', mix);
-      blend(gl, mix);
-      gl.useProgram(p.program);
-      frameUniforms(p, mine);
-      drawUniforms(p, d, o, mine);
-      if (d[o] === SKY && p.at.told) gl.uniform4fv(p.at.told, sky.told);
-      meshes.draw(d, o);
-    }
-    gl.enable(gl.DEPTH_TEST);
-    let near = Infinity;
-    for (const o of round) {
-      const t = d.subarray(o + 20, o + 23), away = Math.hypot(...t), wide = d[o] === GROUND || d[o] === STAR ? d[o + EXTRA + 2] || 700 : Math.max(1.1 * Math.max(d[o + 5], Math.hypot(d[o + 8], d[o + 9], d[o + 10])), d[o + 6] > 0 ? (meshes.all.get(d[o + 6])?.spread ?? 0) * Math.hypot(d[o + 8], d[o + 9], d[o + 10]) : 0);
-      // not on this side of the sky at all
-      if (dot(t, ahead) < 0.57 * away - 1.3 * wide) continue;
-      const p = find(d, o), m = meshes.all.get(d[o + 1]);
-      if (!p || !m) continue;
-      one.set(d.subarray(o, o + STRIDE));
-      if (grown < 1) for (const j of [5, 8, 9, 10, 12, 13, 14, 16, 17, 18]) one[j] *= grown;
-      const mix = one[3];
-      drawnAs(p, 'picture', mix);
-      blend(gl, mix);
-      cull(gl, one[HEAD.cull]);
-      gl.depthMask(mix === 0);
-      gl.useProgram(p.program);
-      frameUniforms(p, mine);
-      drawUniforms(p, one, 0, mine);
-      meshes.draw(one, 0);
-      near = Math.min(near, Math.max(0.3 * away, away - wide));
-    }
-    gl.depthMask(true);
-    // whose place it was painted from, and how near the nearest thing on it is
-    sky.faces[k] = { from: sky.told.slice(20, 23), near };
-    sky.painted++;
-    if (near < Infinity) sky.peopled = true;
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, easel());
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, heavensTo);
-    gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + k, sky.at, 0);
-    gl.blitFramebuffer(0, 0, HEAVENS, HEAVENS, 0, 0, HEAVENS, HEAVENS, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-    gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  }
-  function mipped(sky) {
-    gl.activeTexture(gl.TEXTURE7);
-    gl.bindTexture(gl.TEXTURE_CUBE_MAP, sky.at);
-    gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
-  }
-  /** Whether any of a ball is on the screen. */
-  function inView(c, r, s) {
-    const v = [0, 1, 2].map((k) => s.view[k] * c[0] + s.view[k + 3] * c[1] + s.view[k + 6] * c[2]), [fx, fy, sx, sy] = s.lens;
-    // how far it is past each side of the view; that leans by where the lens looks
-    const past = (a, f, lean, way) => (way * a * f + v[2] * (1 - way * lean)) / Math.hypot(f, 1 - way * lean);
-    return past(v[0], fx, -sx, 1) < r && past(v[0], fx, -sx, -1) < r && past(v[1], fy, -sy, 1) < r && past(v[1], fy, -sy, -1) < r;
-  }
-  const crossed = { over: false, here: null };
-  /** The skies the nearest hole needs: this one at once, the other a face a frame. */
-  function heavens(d, count, s) {
-    let hole = -1, own = null;
-    for (let i = 0; i < count; i++) {
-      const at = i * STRIDE;
-      if (d[at] === SKY) own = d.slice(at + EXTRA, at + EXTRA + 24);
-      // (the ship's own hole is the one that says what is behind it)
-      if (d[at] === HOLE && (hole < 0 || d[at + EXTRA + 32] || d[at + EXTRA + 35])) hole = at;
-    }
-    if (hole < 0 || !own) return;
-    const c = d.subarray(hole + 20, hole + 23), off = Math.hypot(...c), radii = off / d[hole + EXTRA];
-    // nothing of it on the screen, nothing to paint for it
-    if (radii > 11.4 && !inView(c, 11.4 * d[hole + EXTRA], s)) return;
-    const over = d[hole + EXTRA + 45] > 0.5, told = d.slice(hole + EXTRA + 8, hole + EXTRA + 32), side = d.subarray(hole + EXTRA + 32, hole + EXTRA + 36);
-    // over the edge, what was this side a frame ago is the other now, whatever is said
-    // of it from there: it is kept, and the worlds on it with it
-    if (over && !crossed.over && crossed.here?.told && s.frame - crossed.here.used < 30 && !alike(own, crossed.here.told)) Object.assign(crossed.here, { told, used: s.frame });
-    const here = skyOf(own, s.frame);
-    Object.assign(crossed, { over, here });
-    // what stands before the hole is not bent by it; what is behind the eye, or beside it,
-    // is. (Under a world's sky there is too much in the way for any of it, and from afar
-    // the hole is too small to see them round it)
-    const grown = side.some((v) => v) ? d[hole + EXTRA + 46] : 1, near = radii < 14, round = [];
-    if (near && !(s.ground?.altitude < 200 * s.ground?.scale) && grown > 0.01) for (let i = 0; i < count; i++) {
-      const o = i * STRIDE, t = d.subarray(o + 20, o + 23);
-      if (ROWS[d[o]]?.bent && (Math.hypot(...t) > off || dot(t, c) < 0.5 * off * Math.hypot(...t))) round.push(o);
-    }
-    // solid things first, for they hide the rest
-    round.sort((a, b) => (d[a + 3] > 0) - (d[b + 3] > 0) || Math.hypot(...d.subarray(b + 20, b + 23)) - Math.hypot(...d.subarray(a + 20, a + 23)));
-    // each side is painted again by how far things on it have moved, or in its turn
-    const stale = (k) => {
-      const f = here.faces[k], moved = Math.hypot(...f.from.map((v, j) => v - own[20 + j]));
-      return Math.max((moved * 120000) / f.near / 0.012, moved / 0.002);
-    };
-    let faces = here.painted < 6 ? [0, 1, 2, 3, 4, 5].slice(here.painted) : near ? [0, 1, 2, 3, 4, 5].filter((k) => stale(k) > 1).sort((a, b) => stale(b) - stale(a)).slice(0, 1) : [];
-    if (!faces.length && (s.frame % 6 === 0 || (s.frame % 2 === 0 && grown > 0.01 && grown < 1))) faces = [here.painted % 6];
-    for (const k of faces) paintFace(here, k, round, grown, d, count, s);
-    if (faces.length) mipped(here);
-    let other = here;
-    if (told.some((v) => v)) {
-      other = skyOf(told, s.frame);
-      // a place not gone to yet is seen without what stands there, as it will be at first:
-      // that is painted over a side at a time, and seen meanwhile
-      if (other.peopled && !over) { other.wash = 6; other.peopled = false; }
-      if (other.painted < 6 || other.wash) {
-        const k = other.painted < 6 ? other.painted : --other.wash;
-        paintFace(other, k, [], 1, d, count, s);
-        if (other.painted >= 6) mipped(other);
-      }
-      // no window on what was never painted
-      if (other.painted < 6 && d[hole + EXTRA + 6] < 0) side.fill(0);
-    }
-    gl.activeTexture(gl.TEXTURE7);
-    gl.bindTexture(gl.TEXTURE_CUBE_MAP, here.at);
-    gl.activeTexture(gl.TEXTURE10);
-    gl.bindTexture(gl.TEXTURE_CUBE_MAP, other.at);
-  }
   function copyScene() {
     const size = `${canvas.width}x${canvas.height}`;
     gl.activeTexture(gl.TEXTURE8);
@@ -604,6 +367,12 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     return tile;
   }
 
+  /** Goes on with a program for the draws of this frame. */
+  const begin = (p, s) => { gl.useProgram(p.program); frameUniforms(p, s); };
+  const draw = (p, d, at, s) => { drawUniforms(p, d, at, s); meshes.draw(d, at); };
+  // what the others draw with
+  const pen = { depth: DEPTH, samples: SAMPLES, programs, choice, meshes, drawnAs, depthOf, begin, tell: drawUniforms, draw };
+  const sun = createShadows(gl, pen), heavens = createHeavens(gl, pen);
   const looks = createLooks(meshes.all);
   const bend = createBend(gl), bloom = createBloom(gl, programs, drawnAs);
   gl.enable(gl.DEPTH_TEST);
@@ -616,12 +385,11 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     meshes.ground.indexes = s.terrain;
     const { list: d, count, hidden } = looks.unfold(given, many, s, canvas.height);
     noise.use();
-    shadows(d, count, s);
-    heavens(d, count, s);
+    sun.paint(d, count, s);
+    heavens.paint(d, count, s);
     gl.disable(gl.BLEND);
     const tile = soften(d, count, s);
-    gl.activeTexture(gl.TEXTURE3);
-    gl.bindTexture(gl.TEXTURE_2D, sunView);
+    sun.use();
     paintFlood(d, count, s);
     paintHaze(d, count, s);
     begun();
@@ -724,6 +492,6 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     /** ms the GPU took for a frame lately, or null where it does not say. */
     get took() { return clock.took; },
     /** What the hole bends: for the checks. */
-    get skies() { return skies; },
+    get skies() { return heavens.skies; },
   };
 }
