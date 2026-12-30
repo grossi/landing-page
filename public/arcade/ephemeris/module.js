@@ -40,9 +40,9 @@ export function openModule(e) {
   return {
     e, take, u8, u32, f32, f64, send,
     seedOf: (day) => send([day], (p, n) => e.eph_seed(p, n) >>> 0),
-    /** A game, with the day's log and the atlas as they were stored; and what another page has stored since. */
-    open: (seed, log, atlas) => send([log, atlas], (...both) => e.eph_new(seed, ...both)),
-    learn: (game, log, atlas, logAfresh = false, atlasAfresh = false) => send([log, atlas], (...both) => e.eph_learn(game, ...both, (logAfresh ? 1 : 0) + (atlasAfresh ? 2 : 0))),
+    /** A game, with the places found as they were stored; and what another page has found since. */
+    open: (seed, places) => send([places], (p, n) => e.eph_new(seed, p, n)),
+    learn: (game, places) => send([places], (p, n) => e.eph_learn(game, p, n)),
     /** What it says as text: see `eph_text`. */
     text: (game, what) => decoder.decode(u8(room.text, e.eph_text(game, what, room.text, TEXT))),
     /** One frame. `hands` are the eight numbers of input.js; how many draws there are, and the numbers for state.js. */
@@ -50,6 +50,16 @@ export function openModule(e) {
       f64(room.hands, 8).set(hands);
       const count = e.eph_frame(game, dt, w, h, room.hands, 8, room.state, NUMBERS);
       return { count, numbers: Array.from(f64(room.state, NUMBERS)) };
+    },
+    /** Where the ship is and how it does, for the checks and tools: the numbers of `eph_debug`, by name. The mouth is that
+     *  of the Eyelet nearest the ship, and `side` is 1 at home, 0 beyond it and 2 on the way through. */
+    debug(game) {
+      e.eph_debug(game, room.state, NUMBERS);
+      const d = Array.from(f64(room.state, NUMBERS));
+      return {
+        p: d.slice(0, 3), fov: d[3], speed: d[4], altitude: d[5], planet: d[6], mouth: d.slice(7, 10), radius: d[10], side: d[11], transit: d[12], lasts: d[13],
+        nose: d.slice(14, 17), crown: d.slice(17, 20), deep: d[20], sunk: !!d[21], hover: !!d[22], mercy: d[23], tide: d[24], age: d[25],
+      };
     },
     /** The draws of the last frame. Good until the memory moves: take the meshes first. */
     list(game, count) {

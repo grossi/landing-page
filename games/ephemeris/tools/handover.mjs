@@ -21,9 +21,9 @@ export const descend = (page, kind, keep = false) => page.evaluate(([kind, name,
   // at one sharpness, however busy the machine
   b.pin(1);
   // where the sun stands on its left and the day side fills the picture
-  e.eph_start(game, 1, -1);
+  e.eph_start(game, -1);
   b.step(0);
-  const at = JSON.parse(b.text(4)).find((p) => p.name === name), n = Math.hypot(at.x, at.y, at.z);
+  const at = JSON.parse(b.text(2)).find((p) => p.name === name), n = Math.hypot(at.x, at.y, at.z);
   const sun = [-at.x / n, -at.y / n, -at.z / n], from = [sun[0] - 0.45 * sun[2], sun[1] + 0.35, sun[2] + 0.45 * sun[0]], m = Math.hypot(...from);
   const way = from.map((v) => v / m), pos = (k) => [at.x, at.y, at.z].map((c, i) => c + way[i] * at.radius * k);
   const w = view.width, h = view.height, px = [new Uint8Array(w * h * 4), new Uint8Array(w * h * 4)], out = [];

@@ -3,13 +3,13 @@
 import { AT_END, DEPTH, DEPTH_SEEN, HEAD, NOISE, fragment, vertex } from './common.js';
 import { DEEP, FINISH, HASH, TOLD, WATER } from './deep.js';
 
-const plain = (body, decl = '') => fragment(`${DEPTH} uniform vec4 color; uniform float density; ${decl}
-float clearAir() { float d = density * (reach - 1.); return exp(-d * d); }
+const plain = (body, decl = '') => fragment(`${DEPTH} uniform vec4 color; ${decl}
+float clearAir() { float d = 5.5e-5 * (reach - 1.); return exp(-d * d); }
 void main() { writeDepth(); ${body} }`);
 const SOFT = `float soft(vec2 p) { float r = length(p) * 2.; return r < .35 ? mix(1., .8, r / .35) : mix(.8, 0., min(1., (r - .35) / .65)); }`;
 /** For balls: the normal, turned but not moved, and the way to the eye. */
 const ball = vertex('local = position; radial = mat3(model) * position; eye = -world;', 'out vec3 local, radial, eye;');
-const BALL = `${DEPTH} in vec3 local, radial, eye; uniform float dark, time, alpha; uniform vec3 sun;`;
+const BALL = `${DEPTH} in vec3 local, radial, eye; uniform float time, alpha; uniform vec3 sun;`;
 
 /** The colors behind everything, in a direction. It is told what the region
  *  it is in looks like (`sky_told` in src/deep.blood):
@@ -217,7 +217,7 @@ void main() {
 // A sea in a bottle, and a door. told: 0 which: the water, the glass over it, or
 // a door; how high the water stands. 1 the island. Lengths are the ball's radius
 const jar = [vertex('place = world; local = position;', 'out vec3 place, local;'), fragment(`${DEPTH} ${TOLD} ${NOISE} ${HASH} ${FINISH} ${WATER}
-in vec3 place, local; uniform mat4 model; uniform float time, dark; uniform samplerCube heavensAt;
+in vec3 place, local; uniform mat4 model; uniform float time; uniform samplerCube heavensAt;
 // small things with lamps that live in it: one to a cell, each on a round of its own
 float lampsOn(vec3 from, vec3 dir, float t0, float t1) {
   const float CELL = .24;
@@ -257,7 +257,7 @@ void main() {
   bool inside = t0 <= 0.;
   vec3 in_ = from + dir * t0, n = inside ? -normalize(from + dir * t1) : normalize(in_);
   float graze = pow(1. - max(0., -dot(n, dir)), 4.);
-  vec3 back = reflect(dir, n), light = vec3(1., .94, .84) * (1. - .9 * dark);
+  vec3 back = reflect(dir, n), light = vec3(1., .94, .84);
   if (told[0].x > .5) {
     // the glass: only what glances off it, and a bubble or two. (The far wall is
     // behind the water, where there is water)
@@ -364,24 +364,20 @@ export const SOURCES = {
   dots: [vertex('gl_PointSize = size; shine = extra.x;', 'uniform float size; out float shine;'),
     plain('pixel = vec4(vec3(shine), color.a);', 'in float shine;')],
   sky: [vertex(`ray = position; ${AT_END}`, 'out vec3 ray;'), fragment(`
-in vec3 ray; uniform float dark; ${NOISE} ${SKY}
+in vec3 ray; ${NOISE} ${SKY}
 void main() {
   vec3 color = heavens(normalize(ray));
   color += (fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711, .00584)))) - .5) * .016;
-  pixel = vec4(color * (1. - .75 * dark), 1.);
+  pixel = vec4(color, 1.);
 }`)],
   stars: [vertex(`tint = extra.xy; ${AT_END} gl_PointSize = (2. + 3. * pow(extra.x, 5.) + 20. * pow(extra.x, 55.)) * max(1., ratio * .7);`, 'out vec2 tint; uniform float ratio;'), fragment(`
-in vec2 tint; uniform float dark;
+in vec2 tint;
 void main() {
-  // as the dark comes in they go out, each at its own hour, with a last flare
-  float left = .22 + .74 * fract(tint.y * 7.31 + tint.x * 3.17) - dark;
-  if (left < 0.) discard;
-  float last = 1. + .8 * exp(-left * 90.);
   vec2 p = abs(gl_PointCoord * 2. - 1.);
   float r = length(p);
   float flare = exp(-min(p.x, p.y) * 40.) * max(0., 1. - r);
   float a = exp(-r * 4.) + exp(-r * 15.) + flare * smoothstep(.94, 1., tint.x);
-  pixel = vec4(mix(vec3(.48, .78, 1.), vec3(1., .72, .46), tint.y), a * (.38 + 1.5 * tint.x) * smoothstep(0., .015, left) * last);
+  pixel = vec4(mix(vec3(.48, .78, 1.), vec3(1., .72, .46), tint.y), a * (.38 + 1.5 * tint.x));
 }`)],
   // own: 0 the number of the planet it is round, 0 at home. Beyond, a ring has its
   // own width, gaps and colors
@@ -410,9 +406,9 @@ void main() {
     vec3 one = .62 + .38 * cos(6.2832 * (hue + vec3(0., .12, .24))), two = .50 + .40 * cos(6.2832 * (hue + .18 + .3 * number(11.) + vec3(0., .16, .32)));
     color = mix(two, one, smoothstep(.3, .7, grain(vec3(r * 9., 5.5, number(12.) * 90.)))) * (.75 + .5 * fine_);
   }
-  pixel = vec4(color * (.2 + .8 * shadow) * (1. - .85 * dark), a * alpha);
+  pixel = vec4(color * (.2 + .8 * shadow), a * alpha);
 }`)],
-  // the sun cools and reddens as the dark comes in. `color` is a star's own
+  // `color` is a star's own
   star: [ball, fragment(`${BALL} ${NOISE} ${WELLING} uniform vec4 color;
 void main() {
   writeDepth();
@@ -443,11 +439,10 @@ void main() {
     heat = mix(heat, -.02 + .30 * cell + .60 * grains * grains + thread * .10 - spot * .4, near_);
   }
   heat *= .52 + .58 * pow(face, .6);
-  heat -= dark * .34;
   vec3 low = color.rgb * color.rgb * vec3(.8, .55, .5), high = mix(color.rgb, vec3(1., .96, .82), mix(.72, .52, near_));
   vec3 plasma = mix(mix(low, color.rgb, smoothstep(.06, .36, heat)), high, smoothstep(.3, .74, heat));
   plasma += color.rgb * pow(1. - face, 5.) * .5;
-  pixel = vec4(plasma * (1. - .72 * dark), alpha);
+  pixel = vec4(plasma, alpha);
 }`)],
   moon: [ball, fragment(`${BALL} ${NOISE}
 void main() {
@@ -456,7 +451,7 @@ void main() {
   float a = mist(local * 6.), b = mist(local * 32. + a);
   vec3 rock = mix(vec3(.35, .24, .23), vec3(1., .85, .68), smoothstep(.39, .76, a * .7 + b * .5));
   float day = smoothstep(-.08, .13, dot(n, sun) + .26 * (b - .5));
-  pixel = vec4(rock * (.075 + (1. - .9 * dark) * day * (.22 + .76 * max(0., dot(n, sun)))) + vec3(.01, .012, .04), 1.);
+  pixel = vec4(rock * (.075 + day * (.22 + .76 * max(0., dot(n, sun)))) + vec3(.01, .012, .04), 1.);
 }`)],
   // lays in a flood that was painted small, over the sky that is behind it. Its color
   // is multiplied by its cover, so an edge is as soft as a texel is wide. Depth that

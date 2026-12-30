@@ -2,7 +2,7 @@
 // a hand on the keys. Says of each way of flying how long its frames take, how many are
 // late and what was going on in those, and what the governor makes of it.
 //   node tools/live.mjs [--root DIR] [--size 1470x830] [--density 2] [--seconds 7] [--slow 1] [--log FILE] [--window] [way ...]
-// Ways: title, loop, orbit, and for each world 0 to 6 `down 3`, `low 3`, `turn 3`.
+// Ways: title, start, orbit, and for each world 0 to 6 `down 3`, `low 3`, `turn 3`.
 // `--root` flies another copy of the game, `--window` shows it on the screen. `--slow 2`
 // draws each picture twice, for a chip half as fast as this one: an M2 takes about two and
 // a half times as long as an M4. `--log` keeps every frame's times, to try a governor on.
@@ -13,7 +13,7 @@ import { turn } from './turn.mjs';
 
 const root = option('--root'), size = option('--size', '1470x830').split('x').map(Number), shown = flag('--window');
 const density = Number(option('--density', 2)), seconds = Number(option('--seconds', 7)), slow = Number(option('--slow', 1)), log = option('--log'), kept = {};
-const ways = args.length ? args : ['title', 'loop', 'orbit', 'down 5', 'low 5', 'turn 5'];
+const ways = args.length ? args : ['title', 'start', 'orbit', 'down 5', 'low 5', 'turn 5'];
 /** Runs before the page does, and keeps a log of its frames. */
 const keepLog = () => {
   // what each frame did: ms of work by its name, and since when
@@ -56,19 +56,19 @@ await page.evaluate((slow) => {
   }
 }, slow);
 const clear = () => page.evaluate(() => { for (const list of Object.values(window.__log)) list.length = 0; });
-/** Starts a drift, and puts the ship so many radii from a world, looking at it. */
+/** Starts a flight, and puts the ship so many radii from a world, looking at it. */
 const warp = (world, away) => page.evaluate(([name, away]) => {
   const b = window.__EPHEMERIS_BLOOD, { exports: e, game } = b;
-  e.eph_start(game, 1, -1);
+  e.eph_start(game, -1);
   b.step(0);
-  const p = JSON.parse(b.text(4)).find((q) => q.name === name), n = Math.hypot(p.x, p.y, p.z), k = 1 - (p.radius * away) / n;
+  const p = JSON.parse(b.text(2)).find((q) => q.name === name), n = Math.hypot(p.x, p.y, p.z), k = 1 - (p.radius * away) / n;
   e.eph_warp(game, p.x * k, p.y * k + p.radius * 0.5, p.z * k, p.x, p.y, p.z);
 }, [WORLDS[world], away]);
-const land = (world) => page.evaluate((k) => { const b = window.__EPHEMERIS_BLOOD; b.exports.eph_start(b.game, 1, k); b.step(0); }, world);
+const land = (world) => page.evaluate((k) => { const b = window.__EPHEMERIS_BLOOD; b.exports.eph_start(b.game, k); b.step(0); }, world);
 const wait = (s) => page.waitForTimeout(s * 1000);
 const FLY = {
   async title() { await wait(seconds); },
-  async loop() { await page.click('#begin'); await page.waitForFunction(() => document.getElementById('loading').dataset.open === 'false', null, { timeout: 60000 }); await clear(); await page.keyboard.down('Space'); await wait(seconds); await page.keyboard.up('Space'); },
+  async start() { await page.click('#play'); await page.waitForFunction(() => document.getElementById('loading').dataset.open === 'false', null, { timeout: 60000 }); await clear(); await page.keyboard.down('Space'); await wait(seconds); await page.keyboard.up('Space'); },
   async orbit() { await warp(6, 2.4); await clear(); await page.keyboard.down('KeyD'); await wait(seconds); await page.keyboard.up('KeyD'); },
   async down(world) { await warp(world, 2.1); await clear(); await page.keyboard.down('Space'); await wait(seconds * 1.6); await page.keyboard.up('Space'); },
   async low(world) { await land(world); await clear(); await page.keyboard.down('Space'); await wait(seconds); await page.keyboard.up('Space'); },
@@ -79,7 +79,7 @@ console.log(`first picture after ${((performance.now() - opened) / 1000).toFixed
 for (const way of ways) {
   const [how, world] = way.split(' ');
   await clear();
-  if (how !== 'title' && how !== 'loop') await page.waitForFunction(() => window.__EPHEMERIS_BLOOD.renderer.has(), null, { timeout: 60000 });
+  if (how !== 'title' && how !== 'start') await page.waitForFunction(() => window.__EPHEMERIS_BLOOD.renderer.has(), null, { timeout: 60000 });
   await FLY[how](Number(world));
   const { beats, sharp, doing, took, long } = await page.evaluate(() => window.__log);
   kept[way] = { beats, took, sharp };

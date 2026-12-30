@@ -31,7 +31,6 @@ const SHARED = [
   { id: P.BEAM, name: 'beam', laid: true, sheet: [NONE], picture: [ADD] },
   { name: 'beamLaid', picture: [OVER, ADD] },
   { id: P.FLARE, name: 'flare', picture: [OVER, ADD] },
-  { id: P.RIPPLE, name: 'ripple', picture: [OVER, ADD] },
   { id: P.HAZE, name: 'haze', picture: [OVER, ADD] },
   { id: P.WHIRL, name: 'whirl', picture: [OVER, ADD] },
   { id: P.SHIP, name: 'ship', picture: [NONE] },

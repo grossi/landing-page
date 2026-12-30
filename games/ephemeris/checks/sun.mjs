@@ -12,11 +12,11 @@ import { toward } from './gates.mjs';
 const SLIDE = 7.5, APART = 0.5, AIR = 120;
 const long = (a) => Math.hypot(...a), unit = (a) => a.map((v) => v / long(a)), sub = (a, b) => a.map((v, i) => v - b[i]), DEGREES = 180 / Math.PI;
 const g = new Game('20261127');
-const places = () => { const all = g.text(4); return WORLDS.map((name) => { const p = all.find((q) => q.name === name); return { at: [p.x, p.y, p.z], radius: p.radius }; }); };
+const places = () => { const all = g.text(2); return WORLDS.map((name) => { const p = all.find((q) => q.name === name); return { at: [p.x, p.y, p.z], radius: p.radius }; }); };
 let worlds = [];
 /** Flies from close over world `k`, on the side `way` of it, to where `aim` says, until `done`. `worlds` is where they are meanwhile. */
 function fly(k, way, aim, done) {
-  g.start(1, -1);
+  g.start();
   g.frame(1 / 60, 0, 0, false);
   worlds = places();
   const { at, radius } = worlds[k], sun = unit(at.map((v) => -v)), over = unit([0, 1, 0].map((v, i) => v - sun[1] * sun[i]));

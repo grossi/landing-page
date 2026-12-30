@@ -9,7 +9,6 @@ namespace eph
 
 pub const STORM_ROUTE: Route = Route {
     name: "Storm Anchorage"
-    biome: "No ground · moored tornadoes · a storm that comes round"
     rule: "TURN WITH A FUNNEL TO RISE · AGAINST IT TO SINK"
     places: [
         Place { name: "Mooring Masts", note: "The mooring lines rise into the clouds. No two knots are alike.", lat: -10.4, lon: -33.4, turn: 0.0, level: 1.0, goal: math.DVec3 { x: 0.0, y: 2.4, z: 0.0 }, reach: 3.2 }
@@ -208,10 +207,10 @@ pub fn storm_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.D
 
 pub fn storm_flood(t: f64) -> Flood { Flood { stuff: .Vapor, level: 0.0 } }
 
-/// The wall of storm that goes round the world once a loop: 0..1.
+/// The wall of storm that goes round the world once a tide, and back again: 0..1.
 priv fn storm_wall(d: math.DVec3, t: f64) -> f64 {
     // it passes the anchorage half way through
-    let front = 2.5587 + t * std.f64.TAU / LOOP_SECONDS
+    let front = 2.5587 + t * std.f64.TAU / TIDE_SECONDS
     let x = front - std.f64.atan2(d.x, d.z)
     x -= std.f64.TAU * (x / std.f64.TAU + 0.5).floor()
     smoothstep(x, -0.026, 0.004) * (1.0 - smoothstep(x, 0.02, 0.17)) * (1.0 - smoothstep(d.y.abs(), 0.75, 0.95))
@@ -232,7 +231,7 @@ priv fn storm_well(d: math.DVec3, stretch: f64) -> f64 {
 /// roof of its own.
 priv fn storm_rent(q: math.DVec3, d: math.DVec3, t: f64) -> f64 {
     let ahead = std.f64.rem_euclid(std.f64.atan2(d.x, d.z) - 2.5587, std.f64.TAU)
-    let since = t * std.f64.TAU / LOOP_SECONDS - ahead
+    let since = t * std.f64.TAU / TIDE_SECONDS - ahead
     if since < 0.12 { return 0.0 }
     let x = q.x + 30.0 * (0.017 * q.y + 2.0).sin() + 12.0 * (0.043 * q.z + 5.0).sin()
     let y = q.y + 30.0 * (0.017 * q.z + 2.0).sin() + 12.0 * (0.043 * q.x + 5.0).sin()
@@ -1724,7 +1723,7 @@ priv fn storm_wind(mut l: StormLife, e: Env, i: u64, frame: Xf, p: math.DVec3, v
                 out.throw = .Some(frame.dir(away.scale(17.0).add(round.scale(13.0)).add(UP.scale(if p.y > lift.top * 0.6 { 30.0 } else { 6.0 }))))
                 out.free = 1.5
                 out.shake = 1.0
-                if l.rest <= 0.0 { out.cost = if i == 3 { 12.0 } else { 8.0 } }
+                out.hurts = l.rest <= 0.0
                 out.say = "THE WALL HURLS YOU OFF · GO ROUND, NOT AT IT"
                 l.rest = 5.0
                 return math.DVec3.ZERO
@@ -2034,7 +2033,7 @@ priv fn storm_collect(g: Ground, mut l: StormLife, e: Env, nearby: f64, mut show
         // it takes the highest thing about
         if since < 0.2 && l.struck > 6.0 && p.y > STORM_ROD_TOP - 1.0 && p.y < 60.0 && std.f64.hypot(p.x, p.z) < 26.0 {
             l.struck = 0.0
-            out.cost = 6.0
+            out.hurts = true
             out.shake = 1.0
             out.throw = .Some(madd(e.vel.scale(0.4), e.up, -9.0))
             out.free = 0.6
@@ -2150,7 +2149,7 @@ priv fn storm_flown(aim: f64) -> f64 {
     for _ in 0..900 {
         let show = Show { parts: [], movers: [] }
         let push = storm_step(g, mut l, Env { t: age, age, dt: 1.0 / 60.0, q, vel, up: unit(q), alt: q.length() - g.stretch }, mut show)
-        if push.cost > 0.0 { return 2.0 }
+        if push.hurts { return 2.0 }
         let high = q.length() - g.stretch
         if high > 40.0 { return 1.0 }
         if high < -8.0 { return -1.0 }
@@ -2256,7 +2255,7 @@ test "all nine jars fill, one to a stroke, and then they go at once" {
     assert s.full == STORM_RODS && s.flash > 0.9 && s.bright == 0.0
 }
 
-test "the wall of storm passes the masts half way through the loop" {
+test "the wall of storm passes the masts half way through the tide" {
     let d = storm_dock(0)
     assert storm_wall(d, 0.0) == 0.0 && storm_wall(d, 239.0) == 0.0
     assert storm_wall(d, 121.5) > 0.9

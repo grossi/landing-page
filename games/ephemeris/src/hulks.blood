@@ -1,5 +1,5 @@
 /// What people built out here, in planet km about its own middle: the parts
-/// it is all made of, and the derelict station. The finds are in finds.blood.
+/// it is all made of, and the derelict station.
 ///
 /// Out here nothing sways, so a vertex's sway is what it is made of instead.
 namespace eph
@@ -8,8 +8,6 @@ const METAL: f64 = 0.0
 /// Hull with rows of windows, a few still lit.
 const DECKS: f64 = 1.0
 const CELLS: f64 = 2.0
-/// Thin, torn, and the light comes through.
-const CLOTH: f64 = 3.0
 /// Bands of writing, faintly lit.
 const SCRIPT: f64 = 4.0
 const GLASS: f64 = 5.0
@@ -243,4 +241,18 @@ pub fn station(mut c: Content, mut d: Depot) {
     let _ = c.add(Node { parent: 0, pos: v3(0.0, 0.0, -266.0), paint: Paint { program: P_FLARE, mesh: M_QUAD, additive: true, size: 90.0, told: lamp } })
     let pier = c.add(Node { parent: 0, pos: v3(0.0, 0.0, -266.0), rot: v3(-std.f64.HALF_PI, 0.0, 0.0) })
     beam(mut c, pier, math.DVec3.ZERO, Beam { long: 1700.0, wide: 130.0, root: 7.0, shove: -140.0, color: 0xffb45a, bright: 0.22, single: true })
+}
+
+/// How lit a craft's lamps are, and a flare as bright.
+priv fn craft(mesh: u32, lit: f64) -> Paint {
+    let told: [f32; 28] = [0.0; 28]
+    told[0] = 7.0
+    told[1] = lit.to_f32()
+    Paint { program: P_CRAFT, mesh, told }
+}
+priv fn flare(size: f64, color: u32, disc: f64, rays: f64) -> Paint {
+    let told: [f32; 28] = [0.0; 28]
+    tell(mut told, 0, color, disc)
+    told[4] = rays.to_f32()
+    Paint { program: P_FLARE, mesh: M_QUAD, additive: true, size, told }
 }

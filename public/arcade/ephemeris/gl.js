@@ -91,10 +91,8 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     const u = p.at;
     if (u.lens) gl.uniform4f(u.lens, s.lens[0], s.lens[1], s.lens[2], s.lens[3]);
     if (u.view) gl.uniformMatrix3fv(u.view, false, s.view);
-    if (u.density) gl.uniform1f(u.density, s.density);
     if (u.time) gl.uniform1f(u.time, s.time);
     if (u.tide) gl.uniform1f(u.tide, s.tide);
-    if (u.dark) gl.uniform1f(u.dark, s.dark);
     if (u.ratio) gl.uniform1f(u.ratio, s.ratio);
     if (u.samples) gl.uniform1f(u.samples, SAMPLES);
     if (u.screen) gl.uniform1f(u.screen, s.half ?? canvas.height * 0.5);

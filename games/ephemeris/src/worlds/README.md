@@ -6,18 +6,18 @@ A world is two files: `src/worlds/N_name.blood` (its shape, what stands on it, i
 
 - **Local km.** All world code works in local km in the planet's own turning frame: a point is `q`, its direction `d`, straight up is `d`. `g.stretch` is the radius in local km (620 for worlds 0 and 1 and 2, then 660, 830, 1280, 1950). Height is over the datum, the sphere of that radius.
 - **Size of things.** The ship is 0.25 km from wing tip to wing tip. It cruises near the ground at about 2.5 km/s and burns at about 10, faster with height. It keeps 0.38 km off the ground and 0.2 km off anything built. A gap to fly through wants 2 km or more; a landmark that reads from a distance, 5 to 30 km.
-- **Two clocks.** `t` is the tide's clock, 0 to 240: the four minutes of a loop (in free drift it runs up and back down, so nothing may depend on it only going up). `age` always grows. `time` and `tide` in GLSL are the same two.
-- **Noon** is at longitude 0 when a loop begins, and the world turns 45 degrees east-to-west under the sun in a loop: longitude -45 goes from mid-morning to noon, 0 from noon to mid-afternoon, 45 from mid-afternoon to sunset, and beyond 90 either way it is night. In a world's own frame the sun is over `spot(0.0, -age * HOME_SPIN * 180.0 / PI)`. Put first impressions between longitude -50 and 10.
+- **Two clocks.** `t` is the tide's clock: it runs up to 240 seconds and back down, over and over, so nothing may depend on it only going up. `age` always grows. `time` and `tide` in GLSL are the same two.
+- **Noon** is at longitude 0 when a flight begins, and the world turns 45 degrees east-to-west under the sun in the first four minutes: longitude -45 goes from mid-morning to noon, 0 from noon to mid-afternoon, 45 from mid-afternoon to sunset, and beyond 90 either way it is night. In a world's own frame the sun is over `spot(0.0, -age * HOME_SPIN * 180.0 / PI)`. Put first impressions between longitude -50 and 10.
 - **Places.** Seven: five near each other (`Route.places`), two on other sides of the world (`Route.far`, at least 53 degrees from every other).
-- **Gates.** A place that takes the world's rule to get into says so in `Place.gate`, a clue of a few words, with the seconds of a loop between which the rule works (`from`, `until`). The day's last find goes to such a place, so a gate must hold against a ship that flies straight at it and yield to one that knows. Teach `checks/gates.mjs` the way in; `--without` flies straight at it, and `check.sh` fails if that gets in. The day's bell goes to one of the first three places without a gate.
-- **Hurt.** `Push.cost` is seconds of light. Set it in the same frame as the `Push.say` that gives the reason.
+- **Gates.** A place that takes the world's rule to get into says so in `Place.gate`, a clue of a few words, with the seconds of the tide between which the rule works (`from`, `until`). A gate must hold against a ship that flies straight at it and yield to one that knows. Teach `checks/gates.mjs` the way in; `--without` flies straight at it, and `check.sh` fails if that gets in.
+- **Hurt.** `Push.hurts` takes the hands off the ship for a moment. Set it in the same frame as the `Push.say` that gives the reason.
 - **Home worlds are the same every day.** Kinds 1, 2, 3 and 6 are met beyond home as well (`strange_kind` in `7_strange.blood`). There only `n` (not `q`) is moved, and there are no places: anything keyed to `q` or a place must cope with `g.home` false and `g.sites` empty.
 
 ## The Blood side
 
 | Function | |
 |---|---|
-| `X_ROUTE` | The name, biome, rule and places. The glide path starts 54 km out from place 0 on its +Z side, 23 km up, and flies toward -Z. Keep every place's `goal` clear of ground, blocks and (unless meant) the flood; the shared test checks. Place the near ones 40 to 150 km apart. |
+| `X_ROUTE` | The name, rule and places. The glide path starts 54 km out from place 0 on its +Z side, 23 km up, and flies toward -Z. Keep every place's `goal` clear of ground, blocks and (unless meant) the flood; the shared test checks. Place the near ones 40 to 150 km apart. |
 | `X_land` | The ground, sampled about 300,000 times a second and also baked from orbit: keep it under about 0.5 microseconds. Big shapes (tens of km to hundreds) make the silhouette from space; small ones the ground. Flatten or carve round each place with `g.near(i, q)`. `matter` and `wear` (0..1) go to the shader. |
 | `X_flood`, `X_wave`, `X_open` | What fills it (say `close` for a sea deeper than about 30 km, or a ship in it flies as if it were high over the ground), how it moves with `t`, where it can be passed through. `X_wave` must be the same sum as `wave` in the shader. |
 | `X_signals` | 32 numbers for every shader of the world, from the two clocks alone. |

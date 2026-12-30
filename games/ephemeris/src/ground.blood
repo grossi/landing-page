@@ -20,7 +20,11 @@ pub struct Land {
     pub wear: f64 = 0.0
 }
 
-/// Somewhere to find, logged in the atlas by flying through it.
+/// How long the tide takes to come in, and as long again to go out: what fills the
+/// worlds moves with it.
+pub const TIDE_SECONDS: f64 = 240.0
+
+/// Somewhere to find, found by flying through it.
 pub struct Place {
     pub name: str
     pub note: str
@@ -37,25 +41,19 @@ pub struct Place {
     /// If it takes the world's rule to get in: the rule as a clue, in a few
     /// words a player can act on ("UNDER THE SAND · GO IN BY THE SHADE").
     pub gate: str = ""
-    /// Seconds into a loop between which the rule lets anyone in.
+    /// Between which seconds of the tide the rule lets anyone in.
     pub from: f64 = 0.0
-    pub until: f64 = 240.0
-    /// It opens to a ship that waits right before it.
-    pub wait_here: bool = false
+    pub until: f64 = TIDE_SECONDS
 }
 
 /// A world's places: five near each other, the first the one its glide path
 /// leads to, and two far from them, on other sides of the world.
 pub struct Route {
     pub name: str
-    pub biome: str
-    /// Said on arrival and in the atlas: what the world does, in a few words.
+    /// Said on arrival: what the world does, in a few words.
     pub rule: str = ""
     pub places: [Place; 5]
     pub far: [Place; 2] = [NOWHERE, NOWHERE]
-    /// Nobody can wait lower than this, local km over the datum, and what is said to who tries.
-    pub wait_over: f64 = -1.0e6
-    pub wait_says: str = ""
 }
 
 /// Stands where a world has no far place yet.
@@ -69,9 +67,9 @@ pub fn places_of(kind: u64) -> Vec<Place> {
     out
 }
 
-/// Where a place is kept in the atlas: the far ones after all the near ones.
-pub const ATLAS_ROOM: u64 = 49
-pub fn atlas_index(kind: u64, i: u64) -> u64 { if i < 5 { kind * 5 + i } else { 35 + kind * 2 + (i - 5) } }
+/// Where a place has its mark among those found: the far ones after all the near ones.
+pub const PLACE_ROOM: u64 = 49
+pub fn place_index(kind: u64, i: u64) -> u64 { if i < 5 { kind * 5 + i } else { 35 + kind * 2 + (i - 5) } }
 
 /// The frame of a place, local km: X to its right, Y up, -Z ahead.
 @derive(Copy)

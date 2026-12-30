@@ -1,6 +1,6 @@
 /// The Listening Sea: a world of water, with a hill of it that follows the
 /// moon. The ship can dive. Waterspouts walk the swell and throw what they
-/// catch to the edge of the sky. The tide goes out all loop long, and what
+/// catch to the edge of the sky. The tide goes out for four minutes, and what
 /// it leaves bare was a town. On the day side a reef is cut in the shape of an
 /// ear. On the night side something has come up to listen. Under it all the bed goes
 /// down in steps, from a shelf in the sun to trenches where nothing is lit but what
@@ -9,7 +9,6 @@ namespace eph
 
 pub const SEA_ROUTE: Route = Route {
     name: "The Listening Sea"
-    biome: "One ocean · waterspouts · a tide that walks"
     rule: "THE TIDE FALLS ALL DAY · NOSE DOWN TO DIVE"
     places: [
         Place { name: "Twin Lights", note: "The two lamps flash in turn, then wait a beat, as if for a third. The tide flows out between them.", lat: 8.0, lon: -8.0, turn: 0.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 2.6, z: 0.0 }, reach: 3.2 }
@@ -251,8 +250,8 @@ pub fn sea_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.DVe
     Land { height: h, matter: clamp01(matter), wear: clamp01(wear) }
 }
 
-/// High water as the loop begins, and four km lower as it ends.
-pub fn sea_flood(t: f64) -> Flood { Flood { stuff: .Liquid, level: 1.0 - 4.0 * smooth(clamp01(t / LOOP_SECONDS)), close: 6.0 } }
+/// High water as the tide begins, and four km lower as it turns.
+pub fn sea_flood(t: f64) -> Flood { Flood { stuff: .Liquid, level: 1.0 - 4.0 * smooth(clamp01(t / TIDE_SECONDS)), close: 6.0 } }
 
 /// The hill of water under the moon.
 const SEA_HILL: f64 = 34.0
@@ -1392,7 +1391,7 @@ pub fn sea_step(g: Ground, lat: [f32], mut l: SeaLife, e: Env, mut show: Show) -
 }
 
 test "the tide goes out, and the hill of water follows the moon" {
-    assert sea_flood(0.0).level > 0.9 && sea_flood(LOOP_SECONDS).level < -2.9
+    assert sea_flood(0.0).level > 0.9 && sea_flood(TIDE_SECONDS).level < -2.9
     let under = sea_moon(60.0).scale(1950.0)
     assert sea_wave(under, 60.0, 60.0) > SEA_HILL - 1.0
     assert sea_wave(under.neg(), 60.0, 60.0) < 1.0

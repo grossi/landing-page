@@ -229,7 +229,7 @@ float flashes(vec3 q) {
 }
 // a cloud in the light: \`top\` is 1 on its heads and 0 in its creases
 vec3 cloudy(vec3 tint, float top, float side, vec3 n, vec3 up, vec3 key_) {
-  float day = dayAt(up) * sunlight(), height_ = max(0., dot(up, sun));
+  float day = dayAt(up), height_ = max(0., dot(up, sun));
   float light = clamp((.22 + .78 * clamp(dot(n, key_) * 1.2 - .15, 0., 1.)) * (.25 + .8 * smoothstep(.2, .8, top)) + side, 0., 1.2);
   vec3 dim = vec3(.37, .335, .62) * (.5 + .5 * tint), bright = tint * vec3(1.14, 1.06, 1.) * mix(vec3(1.05, .62, .42), vec3(1.), smoothstep(0., .4, height_));
   vec3 night = (tint * .6 + .4) * NIGHT * (1.15 + 3.4 * top + 2.2 * max(0., side));
@@ -241,8 +241,8 @@ vec3 way() { return normalize(${way}); }
 float washed() { return smoothstep(.12, .9, sinceAt(normalize(anchor + eyeAt))); }
 // the air over the deck: apricot toward the sun, lilac away from it
 vec3 glowing(vec3 ray) {
-  float day = dayAt(skyUp) * sunlight(), toward = dot(ray, sun);
-  float dusk = (1. - smoothstep(.04, .5, abs(dot(skyUp, sun)))) * sunlight();
+  float day = dayAt(skyUp), toward = dot(ray, sun);
+  float dusk = (1. - smoothstep(.04, .5, abs(dot(skyUp, sun))));
   vec3 c = mix(vec3(.60, .52, .74), vec3(1., .79, .62), smoothstep(-.35, .85, toward));
   // washed clean behind the storm: straw and sea-green
   c = mix(c, mix(vec3(.42, .66, .72), vec3(1., .87, .60), smoothstep(-.3, .8, toward)), .8 * washed());
@@ -252,7 +252,7 @@ vec3 glowing(vec3 ray) {
 #define horizon glowing
 // the air of the gulf: a dim band of light between two dark decks
 vec3 murkAt() {
-  float h = dot(way(), skyUp), day = dayAt(skyUp) * sunlight();
+  float h = dot(way(), skyUp), day = dayAt(skyUp);
   vec3 band = mix(NIGHT * 1.1 + vec3(.0, .01, .05), vec3(.37, .33, .58), day), low = mix(vec3(.05, .03, .085), vec3(.145, .095, .215), day);
   vec3 c = mix(low, band, exp(-abs(h - .03) * (h < .03 ? 5. : 3.2)));
   // far lightning comes through it as a glow with no edge
@@ -271,7 +271,7 @@ float blind() {
 // light in the wall of storm, which never quite goes out
 float flicker(float at) { return pow(max(0., sin(time * 2.1 + at) * sin(time * 5.3 + at * .4)), 10.); }
 vec3 white() {
-  float day = dayAt(skyUp) * sunlight(), wall = wallAt(normalize(anchor + eyeAt));
+  float day = dayAt(skyUp), wall = wallAt(normalize(anchor + eyeAt));
   vec3 c = mix(NIGHT * 2.1, mix(vec3(.86, .74, .74), vec3(.42, .36, .50), smoothstep(.2, 3., under)), day);
   return c * (1. - .45 * wall) + BOLT * (flashes(anchor + eyeAt) * .8 + wall * flicker(0.) * .5);
 }
@@ -309,7 +309,7 @@ void surface(in Site s, inout Skin k) {
     if (wholeAt(roof)) return;
     if (openAt(roof, stretch) < .002 && openAt(normalize(s.q + way_ * min(0., stands + 5.5)), stretch) < .002) return;
   }
-  float day = dayAt(up) * sunlight(), low_ = 1. - smoothstep(-4., 1.5, stands) * (1. - smoothstep(0., 2., sunk()));
+  float day = dayAt(up), low_ = 1. - smoothstep(-4., 1.5, stands) * (1. - smoothstep(0., 2., sunk()));
   vec3 w = wound(s.q), c = vec3(0.);
   float h = low_ < 1. ? billow(w, s.q, s.grainy) : swells(w, s.grainy) + .20 + .60 * mix(.5, smoothstep(.1, .8, abs(2. * grain(TURN2 * (w * BROAD) * .8 + 7.) - 1.)), seen(6., s.grainy)) + .30 * (mix(.5, grain(TURN * w * .55), seen(2., s.grainy)) - .5) + (s.range < 45. ? .34 * (.6 * grain(TURN2 * s.q * .8) + .4 * grain(TURN * s.q * 1.9) - .5) * (1. - smoothstep(20., 45., s.range)) : 0.);
   if (tiled > .5 && s.range < 400. && s.matter > .2 && s.matter < .95) {
@@ -383,7 +383,7 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   float since = sinceAt(s.up), open = openOf(s.up, stretch, since, calmAt(s.up, stretch)), wall = wallOf(since, s.up.y);
   vec3 q = s.up * stretch, w0 = tiled > .5 ? wound(s.q) : wound(q), from_ = q;
   // the billows lose their depth first, and then the wind's combing is all there is
-  float far_ = tiled < .5 ? 1. : smoothstep(70., 180., s.range), day = dayAt(up) * sunlight(), streak, ahead;
+  float far_ = tiled < .5 ? 1. : smoothstep(70., 180., s.range), day = dayAt(up), streak, ahead;
   float grainy = s.grainy * (1. + 4. * smoothstep(60., 140., s.range));
   // from afar the light takes it for level: its slope is asked for near by, and where it wears thin
   if (tiled > .5 && (far_ < 1. || open > 0.)) {
@@ -500,7 +500,7 @@ ${look('from')}
 vec3 litAs(vec3 color, vec3 n, vec3 up, float shine, vec3 from, float sunny) {
   // the sun does not reach under the deck; over it, the cloud lights things from below
   vec3 skyAt = normalize(anchor + eyeAt);
-  float at = high() + dot(from, up) / unit, below = smoothstep(-.6, -3., at), day = dayAt(up) * sunlight();
+  float at = high() + dot(from, up) / unit, below = smoothstep(-.6, -3., at), day = dayAt(up);
   vec3 c = lit(color, n, up, shine, from, sunny * (1. - .92 * below)) * (1. - .45 * below * day);
   c += color * vec3(.62, .46, .50) * day * (1. - below) * (.18 + .5 * max(0., -dot(n, up)));
   // at night the lamps light what is near the deck, and the cloud glows a little
@@ -551,7 +551,7 @@ void scenery(vec3 from, inout vec3 color, inout float glow) {
     // sailcloth: seams, stains, and the sun coming through it
     float seam = mix(.1, smoothstep(.9, 1., .5 + .5 * cos(q.y * 9.)), seen(.6, grainy));
     color *= (.74 + .5 * mist(q * 1.3 + 4.)) * (1. - .3 * seam);
-    glow = .22 * dayAt(skyUp) * sunlight() * smoothstep(-3., 0., high() + dot(from, skyUp) / unit);
+    glow = .22 * dayAt(skyUp) * smoothstep(-3., 0., high() + dot(from, skyUp) / unit);
   } else if (kind < 4.5) {
     // iron lattice: red and green are how far along and across, in bays
     vec2 bay = color.rg, f = fract(bay), w = max(fwidth(bay), 1e-4);
@@ -600,7 +600,7 @@ void main() {
     vec3 to = anchor + eyeAt + transpose(mat3(model)) * ray / unit * min(under / dot(ray, skyUp), 400.);
     if (openAt(normalize(to), stretch) < .002) { pixel = vec4(murkAt(), 1.); return; }
   }
-  float h = dot(ray, skyUp), day = dayAt(skyUp) * sunlight(), up = overEdge(ray);
+  float h = dot(ray, skyUp), day = dayAt(skyUp), up = overEdge(ray);
   vec3 zenith = mix(NIGHT * .5, mix(vec3(.17, .165, .43), vec3(.07, .20, .42), washed()), day), low = horizon(ray);
   vec3 c = mix(low, mix(zenith, mix(vec3(.66, .42, .60), vec3(.40, .55, .64), washed()) * day + NIGHT * .7, exp(-up * 5.)), smoothstep(0., .22, up));
   // thin ice, high up, combed one way: none of it is as low as this, and at night it is dark
@@ -653,7 +653,7 @@ void main() {
   bool inside = from.y > -15. && from.y < top + 4. && length(from.xz) < wide;
   if (inside == gl_FrontFacing) discard;
   vec3 ray = normalize(hull - from);
-  float day = dayAt(skyUp) * sunlight();
+  float day = dayAt(skyUp);
   // how far inside it the eye is: there the wall shuts out the world, and all
   // the light there is falls from the open top
   // where the ray comes nearest the axis, and in and out of a pipe a little wider than the wall there
@@ -909,7 +909,7 @@ void main() {
   if (dust > 0.) {
     // torn past along the way the wind goes, params[6..8]
     vec3 blow = vec3(params[6], params[7], params[8]), off = dir - blow * dot(dir, blow);
-    float out_ = max(length(off), .02), along = dot(dir, blow) / out_, day = dayAt(skyUp) * sunlight();
+    float out_ = max(length(off), .02), along = dot(dir, blow) / out_, day = dayAt(skyUp);
     off /= out_;
     float shred = grain(vec3(off * 4.3 + blow * (along * .5 - time * 3.))) * .55 + grain(vec3(off * 10. + blow * (along * .9 - time * 5.))) * .45;
     dust *= smoothstep(.04, .4, out_);
@@ -968,7 +968,7 @@ void main() {
   }
   float puff = .45 + 1.1 * mix(.5, grain(vec3(q * .33, 1.5)), seen(3., px));
   float pool = exp(-r * r / 260.) * (.05 + .022 * params[2]) + .5 * params[3] * exp(-r * r / 700.) + params[1] * (.55 * exp(-r * r / 700.) + .10 * exp(-r * .05));
-  float night_ = 1. - .75 * dayAt(skyUp) * sunlight();
+  float night_ = 1. - .75 * dayAt(skyUp);
   pixel = vec4((vec3(.45, .62, 1.) * pool * puff + vec3(.42, .72, 1.) * lines * .8) * night_ * smoothstep(1., .8, at_.y), under > 0. ? 0. : 1.);
 }`,
     },

@@ -46,7 +46,7 @@ pub fn marvel_of(seed: u32, trip: u32) -> u64 {
 
 /// Where it stands, seen from the mouth the ship comes out of: to one side of
 /// the star and a little high or low, whichever is clearest of what the sectors
-/// there hold. In free drift the way out points at it.
+/// there hold. The way out points at it.
 pub fn marvel_place(seed: u32, mouth: math.DVec3, star: math.DVec3) -> math.DVec3 {
     let ahead = unit(star.sub(mouth))
     let right = unit(ahead.cross(UP))
@@ -648,6 +648,13 @@ priv fn marvel_stair(mut w: Wonder, mut d: Depot) {
 
 // ---- how they move, and what they do ----
 
+/// The turn that takes +Z onto `v`, as a node keeps it.
+/// Of the two such turns, the one that leaves up nearly up.
+priv fn facing(v: math.DVec3) -> math.DVec3 {
+    let a = std.f64.clamp(v.x, -1.0, 1.0).asin()
+    if v.z >= 0.0 { v3(std.f64.atan2(-v.y, v.z), a, 0.0) } else { v3(std.f64.atan2(v.y, -v.z), std.f64.PI - a, 0.0) }
+}
+
 /// One frame. `ship` is where the ship is from the same origin as `middle`.
 /// Answers how far the ship is moved, if it went through a door.
 pub fn Wonder.step(mut w: Wonder, dt: f64, t: f64, middle: math.DVec3, ship: math.DVec3) -> math.DVec3 {
@@ -713,7 +720,6 @@ test "each fall of a day leads to another marvel, until all have been seen" {
         // of the star's planets
         assert dist(at, mouth) > MOUTH_FAR * HOLE_REACH + 1200.0 && dist(at, star) > 7000.0
         assert unit(at.sub(madd(mouth, unit(star.sub(mouth)), MOUTH_FAR * 6.5))).dot(unit(star.sub(mouth))) > 0.75
-        assert dist(at, plan_finds(seed * 7919).wreck) > 1900.0
     }
 }
 

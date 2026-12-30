@@ -65,7 +65,7 @@ const watch = async ([name, pictures]) => {
   b.release?.();
   gl.invalidateFramebuffer = () => {};
   const { take, f64 } = b.module, room = (b.room ??= take(768));
-  const look = () => { e.eph_debug(game, room, 96); const d = f64(room, 96); return { p: [...d.slice(0, 3)], nose: [...d.slice(57, 60)], crown: [...d.slice(60, 63)], altitude: d[20], speed: d[11] }; };
+  const look = () => b.module.debug(game);
   const place = (i) => { e.eph_place(game, kind, i, room, 24); const v = f64(room, 24), row = (k) => [...v.slice(k * 3, k * 3 + 3)]; return { goal: row(0), foot: row(1), up: row(2), right: row(3), aft: row(4), scale: v[15], radius: v[19] }; };
   const add = (a, c, k = 1) => a.map((v, i) => v + c[i] * k), sub = (a, c) => add(a, c, -1), dot = (a, c) => a[0] * c[0] + a[1] * c[1] + a[2] * c[2], unit = (a) => { const n = Math.hypot(...a) || 1; return a.map((v) => v / n); };
   const cross = (a, c) => [a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]];
@@ -74,12 +74,12 @@ const watch = async ([name, pictures]) => {
   let hands = [0, 0, 0];
   b.input.read = () => [hands[0], hands[1], 0, 0, 0, 0, 0, hands[2]];
   const toward = (d, aim) => { const v = unit(sub(aim, d.p)), x = dot(v, cross(d.nose, d.crown)), y = dot(v, d.crown), side = Math.hypot(x, y) || 1, off = Math.acos(Math.max(-1, Math.min(1, dot(v, d.nose)))); return [(x / side) * Math.min(1, off * 3.2), (y / side) * Math.min(1, off * 3.2)]; };
-  if (low) e.eph_start(game, 1, kind);
+  if (low) e.eph_start(game, kind);
   else {
-    e.eph_start(game, 1, -1);
+    e.eph_start(game, -1);
     b.step(0);
     // from the side where no other world is in the way
-    const c = place(9), p = place(0), others = JSON.parse(b.text(4)).filter((q) => q.solid).map((q) => [q.x, q.y, q.z, q.radius]).filter((q) => Math.hypot(...sub(q.slice(0, 3), c.goal)) > 1);
+    const c = place(9), p = place(0), others = JSON.parse(b.text(2)).filter((q) => q.solid).map((q) => [q.x, q.y, q.z, q.radius]).filter((q) => Math.hypot(...sub(q.slice(0, 3), c.goal)) > 1);
     let at = null, best = -Infinity;
     for (let i = 0; i < 8; i++) {
       const a = (i * Math.PI) / 4, from = add(c.goal, unit(add(add(p.up, p.right, 0.45 * Math.cos(a)), p.aft, 0.45 * Math.sin(a))), p.radius * 3.3), room = Math.min(...others.map((q) => Math.hypot(...sub(q.slice(0, 3), from)) / q[3]));

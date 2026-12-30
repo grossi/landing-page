@@ -1,19 +1,12 @@
 /// The Eyelet and the ship: the pull, the way through, and what stands at the far end.
 namespace eph
 
-/// Where the next fall from home leads. In a loop it is always to the wreck.
+/// Where the next fall from home leads.
 priv fn next_fall(g: Game) -> Beyond {
-    let trip: u32 = if g.phase == .Survey { 1 } else { g.hole.trips + 1 }
+    let trip = g.hole.trips + 1
     let (mouth, star) = far_mouth(g.seed, trip)
-    Beyond { mouth, star, marvel: marvel_place(g.seed, mouth, star), trip }
+    Beyond { mouth, marvel: marvel_place(g.seed, mouth, star), trip }
 }
-
-/// What a ship that comes out there looks at: the marvel; or, if it comes for the
-/// wreck, the star, for the wreck lies before that.
-priv fn next_view(g: Game, b: Beyond) -> math.DVec3 { if seeks_wreck(g) { b.star } else { b.marvel } }
-
-/// Whether what brings the ship out there is the wreck, and not to see the place.
-priv fn seeks_wreck(g: Game) -> bool { g.phase == .Survey && g.loop_now.told(.Wreck) && !g.loop_now.found.has(.Wreck) }
 
 /// How much of the speed law is left to it, 0 to 1: the hole does the rest.
 pub fn Game.hole_grip(g: Game) -> f64 {
@@ -187,14 +180,14 @@ priv fn go_through(mut g: Game, m: Mouth, along: math.DVec3, past: f64) {
         let b = g.hole.next ?? next_fall(g)
         g.hole.trips = b.trip
         g.hole.far = .Some(b.mouth)
-        g.hole.view = next_view(g, b)
+        g.hole.view = b.marvel
         g.hole.next = .None
         if g.wonder is .Some(w) { w.leave(mut g.depot) }
         g.wonder = .Some(Wonder.new(marvel_of(g.seed, b.trip), g.seed, b.marvel, mut g.depot))
     }
     let mouth = if m.home { g.hole.far ?? HOLE_HOME } else { HOLE_HOME }
     let ahead = way_out(!m.home, mouth, g.hole.view)
-    g.hole.enter(m, speed, if !m.home { OUT_HOME } else if seeks_wreck(g) { OUT_SPEED } else { OUT_GENTLY })
+    g.hole.enter(m, speed, if m.home { OUT_GENTLY } else { OUT_HOME })
     g.hole.transit = past / g.hole.enters
     let across = frames(g.rig.q, along, ahead)
     g.hole.across = across
@@ -240,9 +233,8 @@ priv fn step_through(mut g: Game, m: Mouth, dt: f64) {
     g.loose = 2.4
     g.thrown = 0.3
     let away = g.absolute().length()
-    let slipped = if g.phase == .Survey && g.slipped > 1.5 { " · THE CLOCK RAN ${g.slipped.to_u64()} SECONDS AHEAD" } else { "" }
     g.slipped = 0.0
-    if away > 1.0e6 { g.tell(2, 6.0, "${std.text.fmt_f64_fixed(away / 1.0e6, 1)} MILLION KM FROM HOME$slipped") } else { g.tell(2, 5.0, "HOME$slipped") }
+    if away > 1.0e6 { g.tell(2, 6.0, "${std.text.fmt_f64_fixed(away / 1.0e6, 1)} MILLION KM FROM HOME") } else { g.tell(2, 5.0, "HOME") }
 }
 
 /// The sky here: of the region, or of the marvel at the far end of a fall.
@@ -312,13 +304,13 @@ priv fn hole_hud(mut g: Game) {
     let r = to.length() / m.radius
     // (further out only for whoever is told of it, or holds an orbit there)
     let minds = m.home && r < m.holds_from() && !g.boost && (g.hover || g.hole.told)
-    if r > 10.5 && !minds || g.hole.leaving || g.phase == .Title || g.phase == .Closed || g.hole_open() < 0.5 { return }
+    if r > 10.5 && !minds || g.hole.leaving || g.phase == .Title || g.hole_open() < 0.5 { return }
     g.hud.body = "THE EYELET"
     let nose = g.rig.forward()
     let f = if g.hole.caught { Fate.Lost } else { m.fate(to, g.vel, nose, disc_normal(m.home, m.at, g.hole.view), g.hover && r < m.holds_from()) }
-    // who goes in on purpose is not warned of it: home from the far side, after
-    // what the radar leads to, or with the nose on it and at a burn
-    let meant = !m.home || (g.phase == .Survey && g.signal.told && g.signal.through) || g.hole.aims > 0.6
+    // who goes in on purpose is not warned of it: home from the far side, or with the
+    // nose on it and at a burn
+    let meant = !m.home || g.hole.aims > 0.6
     let going = f == .Falls || f == .LastTurn || f == .LastHold || f == .Lost
     if f != g.hole.fate && !meant {
         if f == .LastTurn { g.tell(3, 1.6, "LAST CHANCE · TURN AWAY AND BURN, OR PRESS H") }
@@ -333,8 +325,8 @@ priv fn hole_hud(mut g: Game) {
     // the side to pass it on is the one that turns the ship's way
     let round = g.vel.dot(spin_way(to, disc_normal(m.home, m.at, g.hole.view))) / std.f64.max(1.0, g.vel.length())
     if r < 8.5 && f == .Past && round.abs() > 0.3 { says = if round > 0.0 { "PASSING WITH THE SPIN" } else { "PASSING AGAINST THE SPIN" } }
-    let clock = if haste(r) >= 1.5 && !g.hole.caught { " · CLOCK ×${std.text.fmt_f64_fixed(haste(r), 1)}" } else { "" }
-    g.hud.dist = "${std.text.fmt_f64_fixed(r, 1)} RADII · $says$clock"
+    let pace = if haste(r) >= 1.5 && !g.hole.caught { " · TIME ×${std.text.fmt_f64_fixed(haste(r), 1)}" } else { "" }
+    g.hud.dist = "${std.text.fmt_f64_fixed(r, 1)} RADII · $says$pace"
 }
 
 /// 0..1: how near the hole is, for what is heard of it.
@@ -342,7 +334,3 @@ pub fn Game.hole_near(g: Game) -> f64 {
     let m = g.mouth()
     1.0 - smoothstep(dist(m.at, g.absolute()) / m.radius, 1.2, HOLE_REACH * 1.4)
 }
-
-/// How much of the loop goes by on the way through: next to nothing, for the way is
-/// long and there is nothing to do on it.
-const INSIDE: f64 = 0.12

@@ -10,7 +10,6 @@ pub const M_STONE_MID: u32 = 55
 pub const M_STONE_FINE: u32 = 60
 /// One stretch of the home belt, a list for each shape of rock.
 pub const M_BELT: u32 = 65
-// 70 to 85 are the finds': see src/finds.blood
 pub const M_NUCLEUS: u32 = 86
 pub const M_SLAB: u32 = 87
 const SHAPES: u64 = 5
@@ -123,7 +122,6 @@ pub fn stock_deep(mut d: Depot, levels: Vec<Ico>) {
     d.put(M_SLAB, 3, slab().fill(), [])
     let stretch = belt_lists()
     for i in 0..SHAPES { d.put(M_BELT + i.to_u32(), LIST_STRIDE, stretch[i].clone(), []) }
-    stock_finds(mut d)
 }
 
 // ---- lists ----
@@ -625,7 +623,7 @@ pub fn node_told(g: Game, c: Content, n: Node, sun: math.DVec3, mood: Mood) -> [
 pub fn is_solid(program: u32) -> bool { program == P_ROCK || program == P_SLAB || program == P_CRAFT }
 
 /// Whether a program is drawn from the inside out: the far sides of its box.
-pub fn is_volume(program: u32) -> bool { program == P_NEBULA || program == P_TAIL || program == P_BEAM || program == P_RIPPLE }
+pub fn is_volume(program: u32) -> bool { program == P_NEBULA || program == P_TAIL || program == P_BEAM }
 
 // ---- what a place does to a ship ----
 

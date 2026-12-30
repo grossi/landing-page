@@ -185,7 +185,7 @@ const vec3 COBALT = vec3(.2, .34, .66), AMBER = vec3(1., .76, .46);
 // 1 on the home world, whose sun stands over its equator: other worlds of this kind have no spire
 float ours() { return step(abs(sun.y), .001); }
 vec3 desert(vec3 c, vec3 n, vec3 up, float shine, vec3 from, float sunny) {
-  float day = dayAt(up) * sunlight(), high = max(0., dot(up, sun));
+  float day = dayAt(up), high = max(0., dot(up, sun));
   float direct = max(0., dot(n, sun) * .95 + .05) * smoothstep(-.1, .08, dot(up, sun)) * sunny;
   vec3 sky = mix(NIGHT * 1.9, COBALT * .62 + .12, day) * (.6 + .4 * dot(n, up));
   // sand throws the sun's light back up at what faces it
@@ -194,13 +194,13 @@ vec3 desert(vec3 c, vec3 n, vec3 up, float shine, vec3 from, float sunny) {
   vec3 o = c * (sky + back + mix(1.02, 1.32, pressure()) * direct * sunColor(high * 2.));
   if (shine > 0.) o += sunColor(1.) * pow(max(0., dot(reflect(-sun, n), -normalize(from))), mix(14., 60., shine)) * shine * direct;
   o += lamp(from, n) * (.05 + .75 * c);
-  o += c * vec3(.42, .55, .85) * .4 * max(0., .25 + .75 * dot(n, vec3(-.79, .6, .13))) * (1. - pressure()) * (1. - .7 * dark);
+  o += c * vec3(.42, .55, .85) * .4 * max(0., .25 + .75 * dot(n, vec3(-.79, .6, .13))) * (1. - pressure());
   return o / (1. + max(vec3(0.), o - .6) * .5);
 }
 // \`q\` and \`n\` in the planet's frame, \`n_\` turned into space
 vec3 halls(vec3 c, vec3 q, vec3 n, vec3 n_, float shine, vec3 from) {
   vec3 up = normalize(q);
-  float day = dayAt(skyUp) * sunlight(), high = dot(n, up), roof = R_ + level + 1.5;
+  float day = dayAt(skyUp), high = dot(n, up), roof = R_ + level + 1.5;
   float open_ = 1. - shaded(up * roof, 0.);
   vec3 light = AMBER * open_ * day * (.34 + .72 * max(0., high) + .5 * max(0., dot(n, SUN)));
   light += mix(vec3(.1, .13, .2), vec3(.1, .2, .44), 1. - open_) * (.75 + .25 * high) + vec3(.3, .17, .06) * max(0., -high);
@@ -274,7 +274,7 @@ void surface(in Site s, inout Skin k) {
     stone *= 1. - .45 * joint * smoothstep(.55, .85, s.flat_);
     float inlay = max(line_(r / 11., .16, 11., px), line_(a / 6.2832 * 24., .1, 6.2832 * r / 24., px) * step(24., r));
     if (r > 78. && r < 111. && s.height > -10.) {
-      // the mark's own minute, a bar for each since the loop began
+      // the mark's own minute, a bar for each since the flight began
       float first = atan(g.x, g.z), hour = first + round((atan(x * g.y, z) - first) / .198) * .198, n_ = round((hour - first) / .198);
       float off = abs(x * cos(hour) * g.y - z * sin(hour)) / length(vec2(sin(hour), cos(hour) * g.y));
       inlay = (1. - smoothstep(.2, .2 + max(px, .03), off)) * step(82., r) * step(r, 106.);
@@ -401,7 +401,7 @@ vec4 flood(in Site s, vec3 n0, vec3 ray, float deep) {
       return vec4(desert(c, n, up, .2, from, 1.), 1.);
     }
   }
-  float day = dayAt(up) * sunlight(), px = s.grainy, erg;
+  float day = dayAt(up), px = s.grainy, erg;
   // how far off the jewel is, and its beat
   float jewel = ours() > 0. && dot(s.up, SPIRE) < -.8 ? length(q + SPIRE * R_) : 1e4, beat = pow(sin(time * 1.5708), 4.);
   // the well goes through it, and a dark round from space
@@ -523,7 +523,7 @@ void scenery(vec3 q_, inout vec3 color, inout float glow) {
   vec3 n = inward(n_);
   // a place on the thing itself, local km
   vec3 p = q_ / (length(model[0].xyz) * unit);
-  float px = length(fwidth(p)), day = dayAt(skyUp) * sunlight();
+  float px = length(fwidth(p)), day = dayAt(skyUp);
   float a = mix(.5, grain(p * 1.3 + 3.), seen(.7, px)) * .6 + .4 * mix(.5, grain(p * .24 + 8.), seen(4., px)), b = mix(.5, grain(p * 7.), seen(.14, px)), f = mix(.5, grain(p * 31.), seen(.03, px));
   // no two of a crop are quite as bright, but all are of one stone
   if (own_.x > .1) color *= dot(own_, vec3(.333)) / own_;
@@ -576,11 +576,11 @@ uniform vec3 eyeAt;
 ${DIAL}
 vec3 heaven(vec3 ray, vec3 up, float day) {
   float h = max(0., dot(up, ray));
-  vec3 low = mix(horizon(ray), vec3(.92, .87, .76), .4 * day * sunlight() * exp(-h * 9.)), mid = mix(NIGHT * .8, vec3(.42, .72, .78), day * sunlight()), top = mix(NIGHT * .45 + vec3(.004, .008, .03), vec3(.15, .4, .6), day * sunlight());
+  vec3 low = mix(horizon(ray), vec3(.92, .87, .76), .4 * day * exp(-h * 9.)), mid = mix(NIGHT * .8, vec3(.42, .72, .78), day), top = mix(NIGHT * .45 + vec3(.004, .008, .03), vec3(.15, .4, .6), day);
   vec3 c = mix(mix(low, mid, smoothstep(0., .22, h)), top, smoothstep(.12, .95, h));
   // ice so high that the sun wears a ring, as the dial does
   float to = dot(ray, sun), ring = acos(clamp(to, -1., 1.));
-  c += vec3(1., .93, .8) * day * sunlight() * (.16 * exp(-pow((ring - .385) * 38., 2.)) + .05 * exp(-pow((ring - .8) * 22., 2.)) + .5 * pow(max(0., to), 60.));
+  c += vec3(1., .93, .8) * day * (.16 * exp(-pow((ring - .385) * 38., 2.)) + .05 * exp(-pow((ring - .8) * 22., 2.)) + .5 * pow(max(0., to), 60.));
   mat3 turn = mat3(model) / length(model[0].xyz);
   // mares' tails, combed out by the wind up there
   vec3 to_ = normalize(transpose(turn) * ray), over = normalize(anchor + eyeAt);
@@ -588,7 +588,7 @@ vec3 heaven(vec3 ray, vec3 up, float day) {
   p -= WIND * dot(p, WIND) * .86;
   float comb = grain(p * 2.6 + vec3(time * .004)) * .5 + grain(p * 7.3 + 3.) * .3 + grain(p * 19. + 7.) * .2;
   float tails = smoothstep(.5, .78, comb) * smoothstep(.42, .7, grain(p * .9 + 11.)) * smoothstep(.04, .3, h) * smoothstep(1., .6, h);
-  c = mix(c, mix(vec3(.1, .12, .2), vec3(.95, .95, .9), day * sunlight()), tails * .42);
+  c = mix(c, mix(vec3(.1, .12, .2), vec3(.95, .95, .9), day), tails * .42);
   return c;
 }`,
 
@@ -627,7 +627,7 @@ void main() {
   float px = length(fwidth(eye)) / unit;
   float veil_ = mix(.5, grain(vec3(uv.x * .5, h * .35 + way * time * .3, 1.)), seen(2., px));
   float streak = mix(.4, grain(vec3(uv.x * 5., h * .9 + way * time * 1.1, 4.)) * grain(vec3(uv.x * 13., h * 1.7 + way * time * 1.7, 8.)) * 1.8, seen(.12, px));
-  float day = dayAt(skyUp) * sunlight();
+  float day = dayAt(skyUp);
   vec3 color = mix(vec3(1., .74, .38), vec3(.35, .55, 1.), smoothstep(.1, .9, uv.y + veil_ * .4 - .2));
   float range = length(eye) / unit;
   pixel = vec4(color, uv.z * (.35 + .65 * day) * streak * (.4 + veil_) * pow(1. - uv.y, 1.6) * smoothstep(.2, 2., range) * exp(-range * .008) * (params[1] > 0. ? .8 : .6));
@@ -647,7 +647,7 @@ in vec2 uv;
 void main() {
   writeDepth();
   vec3 n = normalize(cross(dFdx(eye), dFdy(eye)));
-  float face = abs(dot(n, normalize(eye))), a = uv.x * 6.28318, y = uv.y * params[2], day = dayAt(skyUp) * sunlight(), range = length(eye) / unit;
+  float face = abs(dot(n, normalize(eye))), a = uv.x * 6.28318, y = uv.y * params[2], day = dayAt(skyUp), range = length(eye) / unit;
   if (params[3] == 1.) {
     float dust = .6 + .8 * grain(vec3(cos(a) * 1.4, y * .4 + time * .1, sin(a) * 1.4));
     pixel = vec4(vec3(1., .95, .8) * day, .3 * face * face * dust * smoothstep(1., .75, uv.y) * smoothstep(.3, 3., range));
@@ -673,7 +673,7 @@ vec3 shaped(vec3 p) {
 in vec2 uv;
 void main() {
   writeDepth();
-  float i = params[0], along = uv.y * 43., day = dayAt(skyUp) * sunlight(), range = length(eye) / unit;
+  float i = params[0], along = uv.y * 43., day = dayAt(skyUp), range = length(eye) / unit;
   float thread = grain(vec3(uv.x * 26., along * .3 - time * 2.2, i * 9.)) * grain(vec3(uv.x * 9. + 4., along * .12 - time * 1.3, i * 5.));
   pixel = vec4(vec3(1., .88, .62) * (.3 + .75 * day), smoothstep(.3, .62, thread) * smoothstep(0., .1, uv.y) * smoothstep(1., .7, uv.y) * smoothstep(0., .15, uv.x) * smoothstep(1., .85, uv.x) * .55 * exp(-range * .012));
 }`,
@@ -692,7 +692,7 @@ vec3 shaped(vec3 p) {
 in vec3 uv;
 void main() {
   writeDepth();
-  float day = dayAt(skyUp) * sunlight(), range = length(eye) / unit;
+  float day = dayAt(skyUp), range = length(eye) / unit;
   // the threads climb as they turn; two sizes of them
   float a = uv.x - time * (3.2 + uv.z) + uv.y * 9.;
   float thread = grain(vec3(cos(a) * 1.6, uv.y * 30. - uv.x * 1.2 - time * 2., sin(a) * 1.6)), dust = mist(vec3(cos(a) * 1.5, uv.y * 7. - time, sin(a) * 1.5));
@@ -719,7 +719,7 @@ void main() {
   float from = max(0., -b - sqrt(d)), end = min(room(), -b + sqrt(d));
   if (end <= from) discard;
   const int STEPS = 10;
-  float gap = (end - from) / float(STEPS), day = dayAt(skyUp) * sunlight(), clear_ = 1.;
+  float gap = (end - from) / float(STEPS), day = dayAt(skyUp), clear_ = 1.;
   float t = from + gap * fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00584))));
   vec3 sum = vec3(0.), air = horizon(-normalize(eye));
   for (int i = 0; i < STEPS && clear_ > .02; i++, t += gap) {

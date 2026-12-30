@@ -1,6 +1,15 @@
 /// Space as it streams in round the ship, and the origin that goes with it.
 namespace eph
 
+/// Where a flight starts, and which way it looks: over the top of the sun, so that a
+/// ship that only burns flies out into the open.
+pub const SPAWN: math.DVec3 = math.DVec3 { x: 0.0, y: 680.0, z: HOME_EXTENT + 2400.0 }
+pub fn spawn_heading() -> math.DVec3 { math.DVec3.new(0.0, std.f64.sin(0.085), -std.f64.cos(0.085)) }
+
+/// Where the world's clock starts, from the seed, so the comet starts each day
+/// elsewhere on its orbit.
+pub fn clock_offset(seed: u32) -> f64 { (seed % 1400).to_f64() / 10.0 }
+
 // ---- space, streamed ----
 
 priv fn cell_at(p: math.DVec3) -> (i64, i64, i64) {

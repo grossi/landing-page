@@ -55,7 +55,7 @@ const between = (rows, a, b) => { const i = rows.findIndex(a), j = rows.findInde
 
 function leg(from, to) {
   const g = new Game('20261127');
-  g.start(1, from);
+  g.start(from);
   for (let i = 0; i < 30; i++) g.frame(DT, 0, 0.3, false);
   // from the side of it that faces the other, a little round, so that the way up is a climb and a turn
   const whole = (k) => g.place(k, 99), way = (a, b) => unit(sub(whole(b).foot, whole(a).foot));
@@ -96,7 +96,7 @@ function leg(from, to) {
 function wander() {
   for (const day of ['20261127', 'khevel']) {
     const g = new Game(day), fastest = [], pushes = [];
-    g.start(1, -1);
+    g.start();
     let was = null, v = 0, target = 1;
     for (let i = 0; i < 120 * 60; i++) {
       const d = g.debug(), all = g.solids(), size = all.map(([x, y, z, r]) => Math.asin(Math.min(1, r / len(sub(d.p, [x, y, z])))) * DEG);
@@ -119,7 +119,7 @@ function wander() {
 
 /** Where nothing is near: beside the sun's axis, far up. */
 function open(g) {
-  g.start(1, -1);
+  g.start();
   e.eph_warp(g.h, 0, 60000, 0, 0, 90000, 0);
   for (let i = 0; i < 180; i++) g.frame(DT, 0, 0, false);
 }

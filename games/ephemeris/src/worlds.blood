@@ -4,8 +4,8 @@
 /// two more kinds that are only found beyond home (`7_strange`).
 namespace eph
 
-/// What fills a world up to a level that moves with the four minutes of a
-/// loop: a sea, sand, lava, cloud.
+/// What fills a world up to a level that moves with the
+/// tide: a sea, sand, lava, cloud.
 @derive(Copy, Eq)
 pub enum Stuff {
     None
@@ -74,8 +74,8 @@ pub struct Plant {
 /// How the ship stands to the world it is over. Local km, the planet's frame.
 @derive(Copy)
 pub struct Env {
-    /// The tide's clock, 0..240: seconds into the loop. In free drift it runs
-    /// up and back down again, so nothing that follows it ever jumps.
+    /// The tide's clock: up to `TIDE_SECONDS` and back down again, so nothing
+    /// that follows it ever jumps.
     pub t: f64 = 0.0
     /// Seconds, always growing: for what repeats. The shaders' `time`.
     pub age: f64 = 0.0
@@ -110,9 +110,9 @@ pub struct Push {
     pub shake: f64 = 0.0
     /// Shown as a message once, when not empty. Say only what is so now.
     pub say: str = ""
-    /// Seconds of light it costs the ship to be hurt like this, once: rolled
-    /// under by a flood, burned by lava. Said with it, so give a reason.
-    pub cost: f64 = 0.0
+    /// The ship is hurt, once: rolled under by a flood, burned by lava. What is
+    /// said with it is the reason, so give one.
+    pub hurts: bool = false
     /// For the ear: something the ship can be in tune with, its number and,
     /// as the part after the point, how near it is; and how far off its note.
     pub song: f64 = 0.0
@@ -345,7 +345,7 @@ test "every world's places have something to say, and none floats or drowns" {
         assert all.len() == g.sites.len()
         for i in 0..all.len() {
             assert all[i].name.len() > 0 && all[i].note.len() > 0
-            assert all[i].reach > 0.5 && all[i].from < all[i].until && all[i].until <= LOOP_SECONDS
+            assert all[i].reach > 0.5 && all[i].from < all[i].until && all[i].until <= TIDE_SECONDS
             // the far ones are on other sides of the world
             if i > 4 { for j in 0..i { assert g.sites[i].up.dot(g.sites[j].up) < 0.6 } }
             let m = Model.new(1)
@@ -363,7 +363,7 @@ test "every world's places have something to say, and none floats or drowns" {
     }
 }
 
-test "a world's numbers are finite everywhere, all loop" {
+test "a world's numbers are finite everywhere, at any tide" {
     let lat = make_lattice()
     let r = Rng.new(8)
     for k in 0u32..9 {

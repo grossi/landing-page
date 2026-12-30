@@ -7,7 +7,6 @@ namespace eph
 
 pub const LIBRARY_ROUTE: Route = Route {
     name: "The Seed Library"
-    biome: "Black water · trees to the edge of space · a wake that grows"
     rule: "TAKE SEED FROM A POD · IT GROWS WHERE YOU FLY LOW"
     places: [
         Place { name: "Garden Canopy", note: "The trees here all lean toward the dark. Their roots wind into the cliff.", lat: 12.066, lon: -41.453, turn: -35.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 2.3, z: 0.0 }, reach: 3.0 }
@@ -252,7 +251,7 @@ pub fn library_wave(q: math.DVec3, t: f64, age: f64) -> f64 {
 /// 0 is how far the forest's year has gone, 3 how much seed is in the air.
 pub fn library_signals(t: f64, age: f64) -> [f32; 32] {
     let out: [f32; 32] = [0.0; 32]
-    let year = clamp01(t / LOOP_SECONDS)
+    let year = clamp01(t / TIDE_SECONDS)
     out[0] = year.to_f32()
     out[3] = smoothstep(year, 0.62, 0.95).to_f32()
     out

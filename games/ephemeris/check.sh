@@ -13,12 +13,12 @@ run 2-universe node checks/universe.mjs
 run 2-fall node checks/fall.mjs --numbers
 run 2-sky node checks/sky.mjs
 run 2-sun node checks/sun.mjs
-run 3-pilot-a node checks/pilot.mjs 20261127 20261230 20270101
-run 4-pilot-b node checks/pilot.mjs 20270214 khevel
-run 4-gates node checks/gates.mjs
+run 3-radar node checks/radar.mjs
+run 4-gates-a node checks/gates.mjs 0. 1. 2.
+run 4-gates-b node checks/gates.mjs 3. 4. 6.
+run 4-gates-c node checks/gates.mjs 5.
 run 4-gates-shut node checks/gates.mjs --without
 run 4-keep node checks/keep.mjs
-run 4-screen node checks/screen.mjs --loops 3 20270103 20270110 20270214
 run 5-memory-space node checks/soak.mjs space
 run 6-memory-ground node checks/soak.mjs ground
 run 7-memory-holes node checks/soak.mjs holes
