@@ -646,11 +646,13 @@ pub fn Game.draw(mut g: Game, aspect: f64, mut out: Vec<f32>) -> u64 {
         let puffs = g.surface.wake.points(anchor, ground_scale(g, at), g.cam)
         if puffs.len() > 0 {
             let kind = g.places[at.0].bodies[at.1].kind_code().to_u32()
+            let dust = dust_color(kind, g.surface.over_sea)
+            if g.places[at.0].bodies[at.1].ground is .Some(gr) { if gr.kind == 7 { dust = strange_dust(gr) } }
             // as bright as the day is where they fly
             let sun = g.surface.up.dot(g.sun_over(at.0, anchor.t))
             let day = 0.22 + 0.78 * smoothstep(sun, -0.2, 0.3)
             g.depot.put(M_WAKE, 5, move puffs, [])
-            list.push(Draw { program: P_PUFFS, mesh: M_WAKE, mode: POINTS, blend: ALPHA, color: dust_color(kind, g.surface.over_sea), alpha: day, layer: L_NEAR })
+            list.push(Draw { program: P_PUFFS, mesh: M_WAKE, mode: POINTS, blend: ALPHA, color: dust, alpha: day, layer: L_NEAR })
         }
     }
     g.depot.put(M_DOTS, 4, move dots, [])

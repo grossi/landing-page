@@ -1,90 +1,251 @@
-/// The planets beyond home that are like none of the seven: bare ones of four
+/// The planets beyond home that are like none of the seven: bare ones of many
 /// sorts, and giants that are cloud to a great depth. They have no places, no
-/// gates and nothing that hurts: they are there to be found and flown over,
-/// and no two are alike. How they look is in web/worlds/7_strange.js and
-/// web/worlds/8_giant.js; what a giant has of its own is in 8_giant.blood.
+/// gates and nothing that hurts: they are there to be found and flown over.
+/// A sort is the shape of its land, here, and what stands on it, in
+/// 7_things.blood. Within a sort `Ground.own` says how high, wide and thick it is.
+/// All that is chosen for a planet is chosen here, in whole numbers, and told to
+/// the shaders in its `signals`; how that looks is in web/worlds/7_strange.js,
+/// and the giants are in 8_giant.blood.
 namespace eph
 
 const STRANGE_BARE: u32 = 7
 const STRANGE_GIANT: u32 = 8
 
+/// The sorts of bare planet.
+pub const STRUCK: u32 = 0
+pub const FROZEN: u32 = 1
+pub const BURNING: u32 = 2
+pub const LAYERED: u32 = 3
+pub const SALT: u32 = 4
+pub const NEEDLES: u32 = 5
+pub const ARCHES: u32 = 6
+pub const CANYONS: u32 = 7
+pub const DUNES: u32 = 8
+pub const SPRINGS: u32 = 9
+pub const SPLASHED: u32 = 10
+pub const SLABS: u32 = 11
+pub const SINKS: u32 = 12
+pub const COLUMNS: u32 = 13
+pub const BALLS: u32 = 14
+pub const GLACIERS: u32 = 15
+pub const STRANGE_SORTS: u32 = 16
+
 /// The number a planet's shaders know it by. Home worlds have 0.
 pub fn strange_number(seed: u32) -> u32 { 1 + seed % 997 }
 
-/// What a planet beyond home is made as. Four of the seven worlds have a like
-/// out there, with another face and in other colors; what the rest are known
-/// by (the mouth and its rift, the canyons, the storm's eye) is only at home.
-pub fn strange_kind(seed: u32, radius: f64) -> u32 {
-    let large: [u32; 12] = [8, 7, 6, 7, 8, 1, 7, 3, 8, 7, 2, 7]
-    let small: [u32; 12] = [7, 7, 6, 7, 7, 1, 7, 3, 7, 7, 2, 7]
-    let i = (seed / 1009 % 12).to_u64()
-    if radius > 600.0 { large[i] } else { small[i] }
+/// How many cards are dealt: each sort, and the four home worlds that have a like out there.
+const DECK: u64 = 20
+
+/// What a planet beyond home is made as, its kind and sort in one number (`Ground.make`).
+/// They are dealt out by where they are, not thrown for, so that those near each other
+/// differ: of all steps through the deck these repeat least among those nearest home, and
+/// for whoever flies from each to the nearest. The deck is shuffled anew each day. `i` counts the planets of one star.
+/// Four of the seven worlds have a like out there, with another face and in other
+/// colors; what the rest are known by (the mouth and its rift, the canyons, the
+/// storm's eye) is only at home.
+pub fn strange_make(day: u32, cell: (i64, i64, i64), i: u64, radius: f64) -> u32 {
+    let (x, y, z) = cell
+    // the giants are all large, one large planet in three
+    if radius > 600.0 && (x + y + z + (day % 3).to_i64() + 3000).to_u64() % 3 == 0 { return STRANGE_GIANT }
+    let deck = [k for k in 0..DECK]
+    let r = Rng.new(day ^ 0xdea1)
+    for k in 1..DECK {
+        let j = r.below(k + 1)
+        let card = deck[k]
+        deck[k] = deck[j]
+        deck[j] = card
+    }
+    let card = deck[((x * 5 + y * 11 + z * 10 + i.to_i64() * 3) % 20 + 20).to_u64() % DECK].to_u32()
+    if card < STRANGE_SORTS { STRANGE_BARE + 16 * card } else { [1u32, 2, 3, 6][(card - STRANGE_SORTS).to_u64()] }
 }
 
 /// How a planet's axis leans, how far round it is to begin with, and how far
 /// its face is rolled off that axis: not a giant's, whose bands go round it.
-pub fn strange_lean(seed: u32, radius: f64) -> math.DVec3 {
+pub fn strange_lean(seed: u32, make: u32) -> math.DVec3 {
     let r = Rng.new(seed ^ 0x1ea9)
     let over = r.mid() * 1.9
     let round = r.next() * std.f64.TAU
-    v3(over, round, if strange_kind(seed, radius) == STRANGE_GIANT { 0.0 } else { r.mid() * 2.6 })
+    v3(over, round, if make == STRANGE_GIANT { 0.0 } else { r.mid() * 2.6 })
 }
 
-/// How much air it has, 1 as much as a home world. The shaders have the same.
-pub fn strange_air(g: Ground) -> f64 {
-    if g.kind != STRANGE_BARE { return 1.0 }
-    match g.number % 4 { 0 => 0.0, 1 => 0.35, 2 => 0.6, _ => 1.0 }
+/// How much air it has, 1 as much as a home world.
+const STRANGE_AIR: [f64; 16] = [0.0, 0.35, 0.6, 1.0, 0.55, 0.9, 0.8, 0.75, 0.9, 1.0, 0.15, 0.7, 0.9, 0.6, 0.45, 0.7]
+pub fn strange_air(g: Ground) -> f64 { if g.kind != STRANGE_BARE { 1.0 } else { STRANGE_AIR[g.sort.to_u64()] } }
+
+// ---- its colors ----
+
+/// Sets of six: most of its ground, what else there is of it (`wear`), its marks
+/// (`matter`), its stone, what glows or lies in pools, and its air.
+const STRANGE_COLORS: [[[u32; 6]; 4]; 16] = [
+    [[0x8b8680, 0x34323a, 0xd6d0c4, 0x77706a, 0xffffff, 0x000000], [0x94694c, 0x3a2620, 0xdcb490, 0x6e4a38, 0xffffff, 0x000000], [0x6a7a8c, 0x232a3a, 0xc4d6e6, 0x4c5868, 0xffffff, 0x000000], [0x80667e, 0x2e2338, 0xdcc0da, 0x5e4a60, 0xffffff, 0x000000]]
+    [[0xdfe9ef, 0x8a4a30, 0x9cb2c6, 0xc4dcec, 0x59e6ff, 0x6e8aa8], [0xc6e4de, 0x0e5a62, 0x74a8a6, 0xa8dcd6, 0x59ffd0, 0x5f9098], [0xece0d2, 0x6e1c38, 0xc09a98, 0xe6d4d2, 0xff9ad0, 0x9a8290], [0xb6cdf4, 0x1c2674, 0x6c82be, 0xa4c0f4, 0x7a9cff, 0x6478b8]]
+    [[0xc69e3a, 0xe2d29c, 0x8e3a14, 0x3a2620, 0xff5a10, 0xa9893f], [0x3c4448, 0x6c7468, 0x1c181e, 0x2a262c, 0x40ffa0, 0x4c5a58], [0x8a4c38, 0xbc8a68, 0x34141a, 0x30181a, 0x5a90ff, 0x7e5446], [0x6c4858, 0x9c7478, 0x281822, 0x382430, 0xffa030, 0x84606c]]
+    [[0xdcbc8e, 0x9e4826, 0xcc8840, 0x4c2c22, 0xffffff, 0xbd8a53], [0x1a5c48, 0x4c9e76, 0xb8dcb2, 0x0a2e2c, 0xffffff, 0xadc8a9], [0x223476, 0x5a76b8, 0xdacca0, 0x12183a, 0xffffff, 0xc6bc9b], [0xcc8484, 0x8c3e58, 0xecd2c2, 0x4c2438, 0xffffff, 0xd4c1b5]]
+    [[0xf0ece4, 0xc9b2a4, 0xe0788c, 0xf6dcd8, 0xff9cb0, 0xc4b4c0], [0xf4f4ee, 0xa8b8b4, 0x3aa8a4, 0xd8f0ec, 0x50e0d0, 0xa4c4d0], [0xe8dcc0, 0xa8824e, 0xb8582c, 0xf0c890, 0xffa040, 0xd4b890], [0xdcd8ec, 0x9088b0, 0x6a4cb0, 0xc8c0f0, 0xa080ff, 0xa8a4c8]]
+    [[0x5c6c46, 0x39452e, 0x8c9084, 0xa4a89c, 0xffffff, 0x9cb4a4], [0x8c5038, 0x54281e, 0xb88058, 0xc47c54, 0xffffff, 0xcc9878], [0x42405c, 0x24223a, 0x7c74a0, 0x9088b4, 0xffffff, 0x8078a8], [0x9c8a4c, 0x5c4c28, 0x2e2c2c, 0x34302e, 0xffffff, 0xc4b47c]]
+    [[0xe0a064, 0xb45a30, 0xf0cc98, 0xc06038, 0xffffff, 0x90c0c8], [0xc4d0d8, 0x7c8c9c, 0xe8ecec, 0xe0dcd0, 0xffffff, 0x88a8c8], [0x8c5878, 0x54304c, 0xd09cac, 0xa8607c, 0xffffff, 0xd8a890], [0xa8a860, 0x646c38, 0xdcd8a0, 0x7c7844, 0xffffff, 0xc0ccb0]]
+    [[0x50583c, 0x33381f, 0xe8c078, 0xd08c40, 0xffffff, 0xd8bc88], [0xa84434, 0x742820, 0xe8b498, 0xc45c40, 0xffffff, 0xd49484], [0x3c4c64, 0x243044, 0xa8c4c8, 0x6484a0, 0xffffff, 0x88a8bc], [0xd8ccb4, 0xa89878, 0x4c3c54, 0x9c8494, 0xffffff, 0xb4a8c0]]
+    [[0xe8b45c, 0xb06c28, 0xf4d898, 0xf0e8c8, 0xffffff, 0xd8b880], [0xf0eee8, 0xb4bccc, 0xd8d4d0, 0x50707c, 0xffffff, 0x9cbce0], [0x3c3638, 0x1c181c, 0x8c3828, 0xd0704c, 0xffffff, 0x90645c], [0xe89888, 0xac4c5c, 0xf8c8b0, 0xf8e8dc, 0xffffff, 0xe0a8a8]]
+    [[0xf0e6d4, 0x18a8bc, 0xe08430, 0xe8d8bc, 0x40e8f0, 0xb8d4d4], [0xe8dce0, 0x2c78d0, 0xc85c78, 0xe4ccd0, 0x60b0ff, 0xc8bcd8], [0xe8d4b0, 0x4c8c5c, 0xa84c28, 0xdcbc88, 0x90f0a0, 0xc8ccb0], [0x5c5458, 0xe87c28, 0xd8c050, 0x6c6064, 0xffa840, 0x98847c]]
+    [[0x10141c, 0x24344c, 0x5c8cb8, 0x182434, 0x50c8ff, 0x405878], [0x0c1814, 0x1c4438, 0x58b08c, 0x10302a, 0x50ffb0, 0x386858], [0x1c1018, 0x4c1c38, 0xc06080, 0x30142a, 0xff60a8, 0x6c3c58], [0x1c140c, 0x54381a, 0xd09040, 0x34200e, 0xffb040, 0x6c5434]]
+    [[0x5c6878, 0x343c4c, 0xc8803c, 0x748498, 0xffffff, 0xa0b0c0], [0x88907c, 0x4c5444, 0xd8d0a0, 0xa0a890, 0xffffff, 0xb8c8b8], [0x744c4c, 0x442a30, 0xd8b0a0, 0x986460, 0xffffff, 0xc8a098], [0x3c3c40, 0x202024, 0x6c9c58, 0x505058, 0xffffff, 0x8c9c94]]
+    [[0x74883c, 0x18604c, 0xe8dcb8, 0xe0d0a4, 0x30f0a0, 0xa8c8a0], [0xc88458, 0x1c6884, 0xf4d8b8, 0xe8bc94, 0x40d0ff, 0xdcb494], [0x9ca4ac, 0x702c50, 0x4c5058, 0x646870, 0xff5090, 0xa4a8b8], [0xd8c868, 0x783818, 0xb09048, 0xc8a858, 0xff9028, 0xdccc94]]
+    [[0x44484c, 0x24282c, 0x688048, 0x54585c, 0xffffff, 0x94a4ac], [0x68483c, 0x38241e, 0xc89058, 0x7c584a, 0xffffff, 0xb49880], [0x505878, 0x2a3050, 0xa0b0d0, 0x646e94, 0xffffff, 0x8494bc], [0x7c8080, 0x44484a, 0xdc6c40, 0x949898, 0xffffff, 0xbcb4a8]]
+    [[0xd8c4a0, 0xa08860, 0xf0e4cc, 0x84705c, 0xb060ff, 0xc8b8a0], [0x9cb0b0, 0x5c7478, 0xd4e0dc, 0xd8d0c0, 0x40e0d0, 0x98acb4], [0xb87058, 0x74382c, 0xe4b094, 0x50404c, 0xff8030, 0xb88474], [0x585470, 0x302c48, 0x9c94b8, 0xb8a8c8, 0xff70c0, 0x7c78a0]]
+    [[0x4c4a50, 0xd4e6ee, 0x7c7068, 0x5c585c, 0x60c0ff, 0x98b4cc], [0x7c4034, 0xf0dcd4, 0xb07860, 0x8c4c3c, 0xff9c80, 0xd0a8a0], [0x3c4c44, 0xc0ecdc, 0x647868, 0x4c6054, 0x50ffc8, 0x8cb8b0], [0x5c5470, 0xdcd4f4, 0x8c7ca0, 0x70648c, 0xb090ff, 0xaca0cc]]
+]
+/// For each sort: how thick its beds are, km, and how much they show; plates, so many a
+/// km, and how much their edges show; ripples; small craters; shine; how rough it is;
+/// then of what stands on it how thick its beds are, and its shine.
+const STRANGE_SKIN: [[f64; 10]; 16] = [
+    [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.3]
+    [0.0, 0.0, 0.05, 1.0, 0.0, 0.0, 0.5, 1.0, 0.0, 0.7]
+    [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.1]
+    [1.7, 1.0, 0.0, 0.0, 0.0, 0.0, 0.1, 1.0, 0.55, 0.0]
+    [0.0, 0.0, 0.31, 0.35, 0.0, 0.0, 0.35, 0.3, 0.0, 0.8]
+    [0.9, 0.35, 0.0, 0.0, 0.0, 0.0, 0.0, 1.4, 0.7, 0.0]
+    [1.1, 0.5, 0.0, 0.0, 0.5, 0.0, 0.0, 0.8, 1.3, 0.0]
+    [0.75, 0.9, 0.0, 0.0, 0.15, 0.0, 0.0, 1.0, 0.75, 0.0]
+    [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.5, 0.0, 0.25]
+    [0.35, 0.45, 0.0, 0.0, 0.0, 0.0, 0.2, 0.7, 0.35, 0.1]
+    [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.12, 0.0, 1.0]
+    [0.42, 0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.5, 0.0]
+    [1.3, 0.7, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.3, 0.0]
+    [0.0, 0.0, 0.42, 0.7, 0.0, 0.0, 0.1, 1.0, 0.0, 0.1]
+    [0.0, 0.0, 0.0, 0.0, 0.4, 0.0, 0.05, 0.7, 0.8, 0.2]
+    [1.2, 0.3, 0.11, 0.8, 0.0, 0.0, 0.3, 1.0, 0.0, 0.2]
+]
+
+/// The color of its dust.
+pub fn strange_dust(g: Ground) -> u32 { STRANGE_COLORS[g.sort.to_u64()][(g.own[5] * 4.0).to_u64() % 4][0] }
+
+/// What its shaders are told: its sort and air, six colors, and `STRANGE_SKIN`.
+pub fn strange_signals(g: Ground) -> [f32; 32] {
+    let out: [f32; 32] = [0.0; 32]
+    let s = g.sort.to_u64()
+    out[0] = s.to_f32()
+    out[1] = strange_air(g).to_f32()
+    let set = (g.own[5] * 4.0).to_u64() % 4
+    for c in 0..6u64 { for k in 0..3u64 {
+        out[2 + c * 3 + k] = ((STRANGE_COLORS[s][set][c] >> (16 - 8 * k.to_u32())) & 255).to_f32() / 255.0
+    } }
+    for k in 0..10u64 { out[20 + k] = STRANGE_SKIN[s][k].to_f32() }
+    out
 }
 
-pub fn strange_land(g: Ground, lat: [f32], n: math.DVec3) -> Land {
-    match g.number % 4 {
-        0 => strange_cratered(lat, n)
-        1 => strange_frozen(lat, n)
-        2 => strange_burning(lat, n)
-        _ => strange_layered(lat, n)
+// ---- its land ----
+
+pub fn strange_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land {
+    match g.sort {
+        0 => strange_struck(g, lat, q, n)
+        1 => strange_frozen(g, lat, n)
+        2 => strange_burning(g, lat, q, n)
+        3 => strange_layered(g, lat, n)
+        4 => strange_salt(g, lat, n)
+        5 => strange_needles(g, lat, n)
+        6 => strange_arches(g, lat, n)
+        7 => strange_maze(g, lat, n)
+        8 => strange_dunes(g, lat, n)
+        9 => strange_springs(g, lat, q, n)
+        10 => strange_splashed(g, lat, q, n)
+        11 => strange_slabs(g, lat, n)
+        12 => strange_sinks(g, lat, q, n)
+        13 => strange_columns(g, lat, n)
+        14 => strange_round(g, lat, q, n)
+        _ => strange_glaciers(g, lat, n)
     }
 }
 
-/// Struck by everything that ever came past, and never rained on. `matter` is
-/// how fresh a scar is, `wear` how much of it is an old flat sea of lava.
-priv fn strange_cratered(lat: [f32], n: math.DVec3) -> Land {
+/// Which way the wind blows, or the beds dip, on all of a planet.
+pub fn strange_axis(g: Ground) -> math.DVec3 { unit(v3(g.own[3] - 0.5, 0.35 + g.own[4], g.own[4] - 0.43)) }
+
+/// A place that the land is made round, one to a cell `size` km wide where the ground
+/// passes near the cell's point: a crater, a spring, a shaft. What is `seated` there
+/// (`Crop.seated`) stands in the middle of it.
+@derive(Copy)
+struct Seat {
+    /// Km along the ground from its middle, and the way there.
+    off: f64
+    way: math.DVec3
+    id: f64
+    /// 0 where there is none, and at the edge of its cell.
+    there: f64
+}
+/// How far from the ground, in cells, a cell's point may be and still have a seat.
+pub const SEAT_HIGH: f64 = 0.36
+priv fn seat_at(g: Ground, lat: [f32], q: math.DVec3, size: f64) -> Seat {
+    let c = cell_of(lat, q, 1.0 / size, g.salt)
+    let r = c.at.length()
+    let high = (r - g.stretch).abs() / size
+    if high > SEAT_HIGH { return Seat { off: 1.0e6, way: UP, id: c.id, there: 0.0 } }
+    let way = q.sub(c.at.scale(g.stretch / r))
+    Seat { off: way.length(), way, id: c.id, there: smoothstep(c.next - c.near, 0.0, 0.14) }
+}
+
+/// Whether the ground at `q` is made round the seat with that number, and in full.
+pub fn seat_holds(g: Ground, lat: [f32], q: math.DVec3, size: f64, id: f64) -> bool {
+    let c = cell_of(lat, q, 1.0 / size, g.salt)
+    c.id == id && c.next - c.near > 0.1
+}
+
+/// Struck by everything that ever came past, and never rained on: rims like mountain
+/// ranges. `matter` is how fresh a scar is, `wear` how much of it is an old flat sea of lava.
+const STRUCK_CELL: f64 = 62.0
+pub fn struck_wide(id: f64) -> f64 { STRUCK_CELL * (0.13 + 0.25 * (id * 7.31 % 1.0)) }
+priv fn strange_struck(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land {
     let broad = fbm(lat, n, 0.0042, 3)
     let plain = 1.0 - smoothstep(broad, -0.24, 0.06)
-    let h = 8.0 * broad * (1.0 - 0.7 * plain) + 1.5 * ridges(lat, n, 0.03, 2) * (1.0 - plain)
+    let tall = mix(0.9, 1.9, g.own[0])
+    let h = 8.0 * broad * (1.0 - 0.7 * plain) + (if plain < 1.0 { 1.5 * ridges(lat, n, 0.03, 2) * (1.0 - plain) } else { 0.0 })
     let fresh = 0.0
-    let sizes: [f64; 3] = [220.0, 78.0, 26.0]
+    let sizes: [f64; 3] = [190.0, STRUCK_CELL, 21.0]
     for k in 0..3u64 {
-        let c = cell(lat, n.add(math.DVec3.splat(k.to_f64() * 311.7)), 1.0 / sizes[k])
+        let id = 0.0
+        let off = 0.0
+        let there = 0.0
+        let edge = 0.0
+        if k == 1 {
+            let s = seat_at(g, lat, q, STRUCK_CELL)
+            id = s.id
+            off = s.off
+            edge = s.there
+        } else {
+            let c = cell(lat, n.add(math.DVec3.splat(k.to_f64() * 311.7)), 1.0 / sizes[k])
+            id = c.id
+            off = c.near * sizes[k]
+            edge = smoothstep(c.next - c.near, 0.0, 0.16)
+        }
         // the plains are younger, and have fewer
-        let there = smoothstep(c.id - 0.45 * plain, 0.16, 0.26)
-        if there <= 0.0 { continue }
-        let r = sizes[k] * (0.13 + 0.27 * (c.id * 7.31 % 1.0))
-        let x = c.near * sizes[k] / r
+        there = smoothstep(id - 0.45 * plain, 0.16, 0.26)
+        if there * edge <= 0.0 { continue }
+        let r = if k == 1 { struck_wide(id) } else { sizes[k] * (0.13 + 0.27 * (id * 7.31 % 1.0)) }
+        let x = off / r
         if x > 2.2 { continue }
-        let edge = there * smoothstep(c.next - c.near, 0.0, 0.16)
-        let deep = std.f64.min(r * 0.17, 5.5) * edge
-        let rim = (x - 1.0) / (if x < 1.0 { 0.16 } else { 0.34 })
+        let deep = std.f64.min(r * 0.25, 7.5) * tall * edge * there
+        // the walls slumped in steps
+        let ragged = 1.0 + 0.09 * noise(lat, n, 3.0 / r)
+        let rim = (x * ragged - 1.0) / (if x < 1.0 { 0.13 } else { 0.30 })
         if x < 1.0 { h += deep * std.f64.max(x * x - 1.0, -0.72) }
-        h += 0.42 * deep * (-rim * rim).exp()
+        h += 0.72 * deep * (-rim * rim).exp()
         // the largest rose again in the middle
-        if k < 2 { h += 0.5 * deep * (-x * x * 42.0).exp() }
-        if c.id > 0.92 { fresh = std.f64.max(fresh, edge * (1.0 - smoothstep(x, 0.8, 2.2))) }
+        if k == 0 { h += 0.95 * deep * (-x * x * 60.0).exp() }
+        if id > 0.88 { fresh = std.f64.max(fresh, edge * (1.0 - smoothstep(x, 0.8, 2.2))) }
     }
     Land { height: h, matter: clamp01(fresh), wear: plain }
 }
 
-/// A sea with a lid of ice on it, that has cracked and healed ever since. `wear`
-/// is how near a crack is, `matter` where the lid broke up into rafts.
-priv fn strange_frozen(lat: [f32], n: math.DVec3) -> Land {
+/// A sea with a lid of ice on it, that has cracked and healed ever since, and where two
+/// plates meet one has been driven up over the other. `wear` is how near a crack is,
+/// `matter` where the lid broke up into rafts.
+priv fn strange_frozen(g: Ground, lat: [f32], n: math.DVec3) -> Land {
     let h = 1.3 * fbm(lat, n, 0.009, 2)
     let line = 0.0
-    // plates, small ones in large ones, a little bent; and one long crack that has
-    // nothing to do with either
     let bent = warp(lat, n, 0.012, 14.0)
-    let great = cell(lat, bent, 1.0 / 330.0)
-    let small = cell(lat, bent.add(math.DVec3.splat(977.0)), 1.0 / 118.0)
+    let wide = mix(0.75, 1.35, g.own[1])
+    let great = cell(lat, bent, 1.0 / (300.0 * wide))
+    let small = cell(lat, bent.add(math.DVec3.splat(977.0)), 1.0 / (104.0 * wide))
     let long = noise(lat, n.add(math.DVec3.splat(2113.0)), 0.0031).abs() / 0.0046
-    let ways: [(f64, f64); 3] = [((great.next - great.near) * 165.0, 1.0), ((small.next - small.near) * 59.0, 0.62), (long, 0.85)]
+    let ways: [(f64, f64); 3] = [((great.next - great.near) * 150.0 * wide, 1.0), ((small.next - small.near) * 52.0 * wide, 0.62), (long, 0.85)]
     for (w, much) in ways {
         if w > 9.0 { continue }
         // two ridges, and the crack between them
@@ -92,90 +253,288 @@ priv fn strange_frozen(lat: [f32], n: math.DVec3) -> Land {
         h += much * (1.5 * (-a * a).exp() - 1.7 * (-w * w / 1.4).exp())
         line = std.f64.max(line, much * (1.0 - smoothstep(w, 1.0, 8.0)))
     }
-    let broken = smoothstep(fbm(lat, n, 0.0085, 2), 0.10, 0.20)
+    // a plate stands higher the nearer it is to where it was driven up
+    let tall = mix(3.0, 8.0, g.own[0])
+    let up = smoothstep(small.id, 0.45, 0.75)
+    let w = (small.next - small.near) * 52.0 * wide
+    h += tall * up * (0.30 + 0.70 * (-w / 13.0).exp()) * smoothstep(w, 0.4, 3.4) * (0.75 + 0.5 * noise(lat, n, 0.09))
+    let broken = smoothstep(fbm(lat, n, 0.0085, 2), 0.10, 0.20) * (1.0 - up)
     if broken > 0.0 {
         let raft = cell(lat, n, 1.0 / 17.0)
-        h += broken * ((raft.id - 0.4) * 2.0 - 1.6 * (1.0 - smoothstep(raft.next - raft.near, 0.03, 0.13)))
+        h += broken * ((raft.id - 0.4) * 2.6 - 1.6 * (1.0 - smoothstep(raft.next - raft.near, 0.03, 0.13)))
     }
     Land { height: h, matter: broken, wear: clamp01(line) }
 }
 
-/// Never still: lakes of fire in flat pits, each with what it has thrown out
-/// lying round it. `wear` is how hot it is, `matter` how thick that lies.
-priv fn strange_burning(lat: [f32], n: math.DVec3) -> Land {
+/// Never still: great cones with fire in them that runs down their sides, and lakes of
+/// it in flat pits. `wear` is how hot it is, `matter` how thick lies what was thrown out.
+const CONE_CELL: f64 = 92.0
+priv fn strange_burning(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land {
     let h = 3.2 * fbm(lat, n, 0.007, 3)
-    // a few old mountains stand up out of it
-    let high = ridges(lat, n, 0.0062, 2)
-    h += 11.0 * smoothstep(high, 0.62, 0.95) * (0.6 + 0.6 * noise(lat, n, 0.05))
     let heat = 0.0
     let ash = 0.0
-    let sizes: [f64; 2] = [168.0, 47.0]
-    for k in 0..2u64 {
-        let c = cell(lat, n.add(math.DVec3.splat(k.to_f64() * 521.3)), 1.0 / sizes[k])
-        if c.id < 0.3 { continue }
-        let r = sizes[k] * (0.05 + 0.10 * (c.id * 5.17 % 1.0))
+    let s = seat_at(g, lat, q, CONE_CELL)
+    let r = mix(20.0, 37.0, s.id * 3.7 % 1.0)
+    if s.off < r * 1.6 && s.there > 0.0 {
+        let tall = mix(12.0, 20.0, g.own[0]) * mix(0.6, 1.2, s.id)
+        let x = s.off / r
+        // gullies down its sides, and the fire keeps to some of them
+        let way = s.way.scale(1.0 / std.f64.max(s.off, 0.5))
+        let gully = noise(lat, way.add(math.DVec3.splat(s.id * 90.0)), 3.1)
+        let bend = 0.22 * noise(lat, n, 0.11)
+        let y = std.f64.max(0.0, 1.0 - x / 1.6)
+        let side = tall * y * y * (1.0 + 0.16 * gully * smoothstep(x, 0.1, 0.5))
+        let mouth = 0.17
+        // the lip, and the pit in it
+        h += s.there * (side - tall * 0.42 * (1.0 - smoothstep(x, mouth * 0.62, mouth)))
+        heat = s.there * (1.0 - smoothstep(x, mouth * 0.50, mouth * 0.86))
+        let run = (gully + bend).abs()
+        let stream = (1.0 - smoothstep(run, 0.035, 0.12)) * smoothstep(x, mouth, mouth * 1.2) * (1.0 - smoothstep(x, 0.45 + 0.5 * s.id, 1.1 + 0.4 * s.id))
+        heat = std.f64.max(heat, s.there * stream * 0.95)
+        h -= 0.5 * s.there * stream
+        ash = s.there * (1.0 - smoothstep(x, 0.5, 1.5))
+    }
+    // and small ones, flat
+    let c = cell(lat, n.add(math.DVec3.splat(521.3)), 1.0 / 47.0)
+    if c.id > 0.3 {
+        let r = 47.0 * (0.05 + 0.10 * (c.id * 5.17 % 1.0))
         let ragged = noise(lat, n, 1.1 / r)
-        let x = c.near * sizes[k] / r * (1.0 + 0.24 * ragged)
-        if x > 6.0 { continue }
-        let edge = smoothstep(c.next - c.near, 0.0, 0.2)
-        h += edge * (3.6 - 2.0 * k.to_f64()) * (1.0 - smoothstep(x, 1.0, 5.0))
-        h -= edge * (5.0 - 2.4 * k.to_f64()) * (1.0 - smoothstep(x, 0.78, 1.0))
-        heat = std.f64.max(heat, edge * (1.0 - smoothstep(x, 0.55, 0.82)))
-        ash = std.f64.max(ash, edge * (1.0 - smoothstep(x + 1.1 * ragged, 1.4, 5.0)))
+        let x = c.near * 47.0 / r * (1.0 + 0.24 * ragged)
+        if x < 6.0 {
+            let edge = smoothstep(c.next - c.near, 0.0, 0.2) * (1.0 - smoothstep(ash, 0.0, 0.3))
+            h += edge * 1.6 * (1.0 - smoothstep(x, 1.0, 5.0))
+            h -= edge * 2.8 * (1.0 - smoothstep(x, 0.78, 1.0))
+            heat = std.f64.max(heat, edge * (1.0 - smoothstep(x, 0.55, 0.82)))
+            ash = std.f64.max(ash, edge * (1.0 - smoothstep(x + 1.1 * ragged, 1.4, 5.0)))
+        }
     }
     Land { height: h, matter: clamp01(ash), wear: clamp01(heat) }
 }
 
-/// Laid down one bed on another and worn back in steps, like a cut stone. The
-/// shader colors each step by its height. `matter` is where sand lies on them.
-priv fn strange_layered(lat: [f32], n: math.DVec3) -> Land {
-    let raw = 25.0 * fbm(lat, warp(lat, n, 0.0052, 46.0), 0.0046, 4)
-    Land { height: terrace(raw, STRANGE_BED, 0.22), matter: smoothstep(noise(lat, n, 0.021), 0.1, 0.5), wear: 0.0 }
+/// Laid down one bed on another and worn back to tables with steps up to them. The
+/// shader colors each bed by its height. `matter` is where sand lies on them.
+priv fn strange_layered(g: Ground, lat: [f32], n: math.DVec3) -> Land {
+    let raw = mix(22.0, 36.0, g.own[0]) * fbm(lat, warp(lat, n, 0.0095, 24.0), mix(0.0125, 0.0075, g.own[1]), 4)
+    // five beds to a cliff
+    let cliff = terrace(raw, STRANGE_BED * 5.0, 0.20)
+    Land { height: terrace(mix(raw, cliff, 0.8), STRANGE_BED, 0.22), matter: smoothstep(noise(lat, n, 0.021), 0.1, 0.5), wear: 0.0 }
 }
 /// How thick a bed is, local km.
 const STRANGE_BED: f64 = 1.7
 
-/// Rocks lie about on all of them: large ones to fly round, and rubble.
-pub fn strange_crops() -> Vec<Crop> {
-    let models: Vec<Model> = []
-    for i in 0..3u32 {
-        let m = Model.new(710 + i)
-        m.paint(0xffffff)
-        m.put(v3(0.0, 0.32, 0.0), v3(0.3 * i.to_f64(), 0.9, 0.2), v3(1.0, 0.62 + 0.2 * i.to_f64(), 0.86))
-        m.rock(0.2)
-        for k in 0..2 + i {
-            let a = k.to_f64() * 2.3 + i.to_f64()
-            m.put(v3(1.1 * a.sin(), 0.10, 1.0 * a.cos()), v3(a, a * 1.7, 0.4), math.DVec3.splat(0.30 + 0.12 * k.to_f64()))
-            m.rock(0.24)
-        }
-        models.push(move m)
-    }
-    let rubble: Vec<Model> = []
-    for i in 0..2u32 {
-        let m = Model.new(720 + i)
-        m.paint(0xffffff)
-        for k in 0..4u32 {
-            let a = k.to_f64() * 1.9 + i.to_f64() * 0.7
-            let far = 0.9 * (k.to_f64() * 0.61 + 0.2)
-            m.put(v3(far * a.sin(), 0.08, far * a.cos()), v3(a, a * 2.1, 0.0), math.DVec3.splat(0.34 - 0.05 * k.to_f64()))
-            m.rock(0.24)
-        }
-        rubble.push(move m)
-    }
-    [Crop { models: move models, spacing: 7.0, reach: 4, cluster: 2, solid: true }, Crop { models: move rubble, spacing: 1.7, reach: 5, cluster: 3, solid: false }]
+/// The floor of a sea that has gone: flat to the edge of the world, and drawn all over
+/// with low walls of salt. `wear` is a wall, `matter` where there is brine yet.
+priv fn strange_salt(g: Ground, lat: [f32], n: math.DVec3) -> Land {
+    let size = mix(9.0, 26.0, g.own[1])
+    let c = cell(lat, warp(lat, n, 0.05, 2.0), 1.0 / size)
+    let w = (c.next - c.near) * size * 0.5
+    let wall = (-(w * w) / 0.16).exp()
+    let wet = smoothstep(noise(lat, n, 0.013) + 0.5 * noise(lat, n, 0.031) + 0.3 * (c.id - 0.5), 0.18, 0.24)
+    // each pan is a dish, a little higher or lower than the next
+    Land { height: 0.5 * fbm(lat, n, 0.006, 2) + (0.25 + 0.4 * g.own[0]) * wall * (0.7 + 0.6 * c.id) - 0.12 * wet, matter: wet * (1.0 - wall), wear: wall }
 }
 
-pub fn strange_plant(c: u64, land: Land, mut r: Rng) -> Option<Plant> {
-    let size = r.next()
-    let which = r.next()
-    // nothing lies in the fire
-    if land.wear > 0.3 && land.height < -2.5 { return .None }
-    if c == 0 {
-        if r.next() < 0.45 { return .None }
-        return .Some(Plant { model: (which * 3.0).to_u64(), wide: 0.35 + 1.5 * size * size, tall: 0.35 + 1.5 * size * size, lean: r.mid() * 0.3, sink: 0.12 })
+/// Lime cut by rain into blades: the forests of them stand on beds of their own.
+/// `matter` is where they stand.
+pub fn needles_stand(g: Ground, lat: [f32], n: math.DVec3) -> f64 { smoothstep(noise(lat, n, 0.0105) + 0.4 * noise(lat, n, 0.027) + 0.5 * (g.own[2] - 0.5), -0.34, -0.16) }
+priv fn strange_needles(g: Ground, lat: [f32], n: math.DVec3) -> Land {
+    let stand = needles_stand(g, lat, n)
+    let h = 3.0 * fbm(lat, n, 0.012, 3)
+    if stand > 0.0 { h += stand * (1.4 + 3.4 * ridges(lat, n, 0.105, 2)) }
+    Land { height: h, matter: stand, wear: smoothstep(-h, 0.3, 1.6) }
+}
+
+/// Soft stone that the wind has gone through. Long low walls of it lie the way the wind
+/// blows, in sand (`matter`); `wear` is bare stone.
+priv fn strange_arches(g: Ground, lat: [f32], n: math.DVec3) -> Land {
+    let wind = strange_axis(g)
+    let along = madd(n, wind, -0.86 * n.dot(wind))
+    let bare = smoothstep(noise(lat, n, 0.009) + 0.3 * noise(lat, n, 0.03), -0.05, 0.28)
+    let h = mix(3.0, 8.0, g.own[0]) * fbm(lat, n, 0.0085, 2)
+    if bare > 0.0 {
+        let fin = 1.0 - clamp01(2.6 * noise(lat, along, 0.075).abs())
+        h += bare * (0.8 + mix(1.6, 4.2, g.own[1]) * smoothstep(fin * (0.75 + 0.5 * noise(lat, n, 0.05)), 0.35, 0.72))
     }
-    if r.next() < 0.35 { return .None }
-    .Some(Plant { model: (which * 2.0).to_u64(), wide: 0.10 + 0.28 * size * size, tall: 0.10 + 0.28 * size * size, sink: 0.02 })
+    Land { height: h, matter: 1.0 - bare, wear: bare }
+}
+
+/// A high plain cut through and through: canyons that meet and part, with flat floors.
+/// `matter` is their sand, `wear` their walls.
+pub fn maze_size(g: Ground) -> f64 { mix(27.0, 46.0, g.own[1]) }
+pub fn maze_deep(g: Ground) -> f64 { mix(5.0, 9.5, g.own[0]) }
+pub fn maze_half(g: Ground) -> f64 { mix(2.2, 3.6, g.own[2]) }
+priv fn strange_maze(g: Ground, lat: [f32], n: math.DVec3) -> Land {
+    let size = maze_size(g)
+    let c = cell(lat, warp(lat, n, 0.021, 9.0), 1.0 / size)
+    let w = (c.next - c.near) * size * 0.5 + 0.5 * noise(lat, n, 0.23)
+    let half = maze_half(g)
+    // narrower ones run into them
+    let side = noise(lat, n, 0.026).abs() * 26.0
+    let deep = maze_deep(g)
+    let main = 1.0 - smoothstep(w, half, half + 1.7)
+    let other = 0.62 * (1.0 - smoothstep(side, 0.9, 2.3))
+    let cut = std.f64.max(main, other)
+    let top = 1.6 * fbm(lat, n, 0.010, 2) + (c.id - 0.5) * 2.4 * smoothstep(w, half, half + 4.0)
+    // a ledge half way down
+    let step = cut + 0.05 * (cut * std.f64.TAU * 2.0).sin()
+    Land { height: top - deep * step, matter: smoothstep(cut, 0.86, 0.99), wear: smoothstep(cut, 0.04, 0.2) * (1.0 - smoothstep(cut, 0.8, 0.98)) }
+}
+
+/// Dunes the size of hills, all blown one way: long backs and steep fronts. `wear` is a
+/// front, `matter` the hard ground between them.
+priv fn strange_dunes(g: Ground, lat: [f32], n: math.DVec3) -> Land {
+    let wind = strange_axis(g)
+    let long = mix(26.0, 62.0, g.own[1])
+    let x = (n.dot(wind) + 17.0 * noise(lat, n, 0.013) + 5.0 * noise(lat, n, 0.041)) / long
+    let s = x - x.floor()
+    let back = s / 0.74
+    let face = (1.0 - s) / 0.26
+    let much = smoothstep(noise(lat, n, 0.017) + 0.5 * noise(lat, n, 0.0061), -0.45, 0.35)
+    let tall = long * mix(0.11, 0.17, g.own[0]) * (0.25 + 0.75 * much)
+    let up = if s < 0.74 { back * back * (1.6 - 0.6 * back) } else { face }
+    // and lesser ones over their backs
+    let other = v3(wind.z, wind.x, -wind.y)
+    let y = (n.dot(other) + 6.0 * noise(lat, n, 0.037)) / (long * 0.23)
+    let t = y - y.floor()
+    let small = if t < 0.7 { t / 0.7 } else { (1.0 - t) / 0.3 }
+    Land {
+        height: 1.4 * noise(lat, n, 0.007) + tall * up + 0.055 * tall * small * (1.0 - smoothstep(s, 0.66, 0.76))
+        matter: (1.0 - smoothstep(up, 0.02, 0.10)) * (1.0 - 0.6 * much)
+        wear: if s < 0.74 { 0.0 } else { smoothstep(face, 0.02, 0.2) * smoothstep(1.0 - face, 0.0, 0.1) }
+    }
+}
+
+/// Water from below that leaves its lime behind: hills of pools, one under another, each
+/// with a rim. `wear` is how deep a pool is, `matter` its colored edge.
+const SPRING_CELL: f64 = 64.0
+pub fn spring_tall(g: Ground, id: f64) -> f64 { mix(7.0, 13.0, g.own[0]) * mix(0.55, 1.15, id * 5.3 % 1.0) }
+priv fn strange_springs(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land {
+    let s = seat_at(g, lat, q, SPRING_CELL)
+    let raw = 9.5 * fbm(lat, n, 0.0155, 3) + 0.8 * noise(lat, n, 0.085)
+    if s.there > 0.0 { raw += s.there * spring_tall(g, s.id) * (-std.f64.max(0.0, s.off - 4.5) / 8.5).exp() * (1.0 + 0.2 * noise(lat, n, 0.06)) }
+    let step = mix(0.7, 1.4, g.own[1])
+    let x = raw / step
+    let k = x.floor()
+    let f = x - k
+    let riser = smoothstep(f, 0.70, 1.0)
+    let rim = f / 0.05
+    let lip = if f < 0.16 { rim * (1.0 - rim).exp() * 0.17 } else { 0.0 }
+    let pool = smoothstep(f, 0.09, 0.22) * (1.0 - smoothstep(f, 0.46, 0.62))
+    Land { height: (k + riser + lip - 0.06 * pool) * step, matter: clamp01(4.0 * pool * (1.0 - pool)) * (1.0 - riser), wear: pool }
+}
+
+/// It was glass, and molten, when something fell into it like rain, and it set before
+/// the rings had died away. `matter` is where it was thrown up, `wear` the crest of a ring.
+const SPLASH_CELL: f64 = 57.0
+pub fn splash_wide(g: Ground, id: f64) -> f64 { mix(4.0, 11.5, id * 3.9 % 1.0) * mix(0.8, 1.25, g.own[1]) }
+priv fn strange_splashed(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land {
+    let h = 1.6 * fbm(lat, n, 0.0075, 2)
+    let s = seat_at(g, lat, q, SPLASH_CELL)
+    let r = splash_wide(g, s.id)
+    let crest = 0.0
+    let hot = 0.0
+    if s.there > 0.0 && s.off < r * 6.0 {
+        let x = s.off / r
+        let left = s.there * (-(std.f64.max(0.0, x - 1.0)) / 1.5).exp()
+        let wave = ((x - 1.0) * std.f64.TAU / 0.72).cos()
+        let tall = r * mix(0.07, 0.14, g.own[0])
+        h += if x > 1.0 { tall * left * wave } else { s.there * (tall * smoothstep(x, 0.55, 1.0) - 1.6 * tall * (1.0 - smoothstep(x, 0.35, 1.0))) }
+        crest = left * smoothstep(wave, 0.2, 1.0) * smoothstep(x, 0.7, 1.0)
+        hot = s.there * (1.0 - smoothstep(x, 0.9, 1.9))
+    }
+    Land { height: h, matter: clamp01(hot), wear: clamp01(crest) }
+}
+
+/// Beds that were tipped up on end, all the same way, and worn: long slopes that
+/// break off in a cliff. `matter` is growth on the slopes, `wear` a cliff.
+priv fn strange_slabs(g: Ground, lat: [f32], n: math.DVec3) -> Land {
+    let dip = strange_axis(g)
+    let long = mix(17.0, 38.0, g.own[1])
+    let x = (n.dot(dip) + 9.0 * noise(lat, n, 0.014) + 2.2 * noise(lat, n, 0.06)) / long
+    let k = x.floor()
+    let s = x - k
+    // each runs for a way, and then the next is higher
+    let much = 0.25 + 0.75 * smoothstep(noise(lat, n.add(math.DVec3.splat(k * 71.3)), 0.016), -0.35, 0.4)
+    let tall = long * mix(0.16, 0.27, g.own[0]) * much
+    let fall = smoothstep(s, 0.86, 0.97)
+    Land { height: 2.0 * noise(lat, n, 0.008) + tall * (s * (1.0 - fall)) + 0.25 * noise(lat, n, 0.35), matter: smoothstep(noise(lat, n, 0.03) - 0.8 * s, -0.5, 0.0) * (1.0 - fall), wear: smoothstep(s, 0.84, 0.9) }
+}
+
+/// A high plain whose floor has fallen in: round shafts with walls that go straight down
+/// to water that shines. `wear` is the water, `matter` the walls.
+pub const SINK_CELL: f64 = 38.0
+pub fn sink_wide(g: Ground, id: f64) -> f64 { mix(5.0, 10.5, id * 4.7 % 1.0) * mix(0.8, 1.2, g.own[1]) }
+pub fn sink_deep(g: Ground, id: f64) -> f64 { mix(8.0, 15.0, g.own[0]) * mix(0.7, 1.1, id * 9.1 % 1.0) }
+priv fn strange_sinks(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land {
+    let h = 2.6 * fbm(lat, n, 0.0085, 2)
+    let s = seat_at(g, lat, q, SINK_CELL)
+    let ragged = noise(lat, n, 0.19)
+    let wall = 0.0
+    let lake = 0.0
+    if s.there > 0.0 {
+        let r = sink_wide(g, s.id)
+        let x = s.off + 0.9 * ragged
+        let deep = sink_deep(g, s.id) * smoothstep(s.there, 0.0, 0.6)
+        let hole = 1.0 - smoothstep(x, r - 1.5, r)
+        // it sags toward the edge, and there is a ledge on the way down
+        h -= 0.9 * (1.0 - smoothstep(x, r, r + 5.0)) + deep * (hole * 0.45 + 0.55 * (1.0 - smoothstep(x, r - 3.2, r - 1.9)))
+        wall = smoothstep(hole, 0.05, 0.3) * (1.0 - smoothstep(r - x, 3.0, 3.6))
+        lake = 1.0 - smoothstep(x, r - 4.8, r - 3.4)
+    }
+    // small ones between
+    if wall + lake > 0.0 { return Land { height: h, matter: clamp01(wall), wear: clamp01(lake) } }
+    let c = cell(lat, n, 1.0 / 21.0)
+    if c.id > 0.55 {
+        let r = 1.4 + 2.6 * (c.id * 13.0 % 1.0)
+        let x = c.near * 21.0 + 0.6 * ragged
+        let hole = (1.0 - smoothstep(x, r - 1.1, r)) * smoothstep(c.next - c.near, 0.0, 0.1) * (1.0 - smoothstep(s.there, 0.9, 1.0) * (1.0 - smoothstep(s.off, 12.0, 17.0)))
+        h -= hole * (2.0 + 2.2 * r)
+        wall = smoothstep(hole, 0.05, 0.3)
+    }
+    Land { height: h, matter: clamp01(wall), wear: clamp01(lake) }
+}
+
+/// Lava that shrank as it cooled, into columns: the ground is their heads, in steps.
+/// `matter` is growth on them, `wear` the joints.
+priv fn strange_columns(g: Ground, lat: [f32], n: math.DVec3) -> Land {
+    let size = mix(2.6, 4.4, g.own[1])
+    let c = cell(lat, n, 1.0 / size)
+    let hill = fbm(lat, c.at, 0.0088, 3)
+    let step = 0.8
+    let raw = mix(9.0, 19.0, g.own[0]) * hill
+    let h = (raw / step + 0.9 * c.id).floor() * step
+    let joint = 1.0 - smoothstep((c.next - c.near) * size, 0.10, 0.55)
+    Land { height: h - 0.35 * joint, matter: smoothstep(c.id + 0.6 * noise(lat, n, 0.02), 0.62, 0.7), wear: joint }
+}
+
+/// Balls of stone, lying where the ground they grew in has worn away from round them.
+/// `matter` is the dish that each lies in, `wear` ground that is still thick.
+pub const BALL_CELL: f64 = 40.0
+pub fn ball_wide(g: Ground, id: f64) -> f64 { let x = id * 6.1 % 1.0; mix(1.2, 10.0, x * x) * mix(0.8, 1.25, g.own[0]) }
+priv fn strange_round(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land {
+    let thick = smoothstep(noise(lat, n, 0.011) + 0.35 * noise(lat, n, 0.04), 0.05, 0.22)
+    let h = 3.4 * fbm(lat, n, 0.008, 2) + 1.8 * thick
+    let s = seat_at(g, lat, q, BALL_CELL)
+    let r = ball_wide(g, s.id)
+    let dish = if s.there > 0.0 { s.there * (1.0 - smoothstep(s.off, r * 0.7, r * 1.9)) } else { 0.0 }
+    let rim = if s.there > 0.0 { let k = (s.off / r - 1.9) / 0.45; s.there * (-k * k).exp() } else { 0.0 }
+    Land { height: h - 0.28 * r * dish + 0.09 * r * rim, matter: clamp01(dish), wear: thick }
+}
+
+/// Mountains, and ice that comes down between them. `wear` is the ice, `matter` the
+/// rubble along its edges.
+priv fn strange_glaciers(g: Ground, lat: [f32], n: math.DVec3) -> Land {
+    let bent = warp(lat, n, 0.011, 14.0)
+    let r = ridges(lat, bent, mix(0.021, 0.0135, g.own[1]), 4)
+    let rock = mix(15.0, 25.0, g.own[0]) * (r - 0.36) + 1.2 * noise(lat, n, 0.09)
+    let ice = 1.8 + 3.0 * noise(lat, n, 0.0047) + 0.25 * noise(lat, n, 0.13)
+    // it lies up against the rock
+    let d = rock - ice
+    let on = smoothstep(-d, -0.35, 0.5)
+    let h = if d > 1.6 { rock } else if d < -1.6 { ice } else { let k = d / 1.6; ice + 0.4 * (k + 1.0) * (k + 1.0) * 1.0 }
+    let edge = (d + 1.2) / 0.8
+    // and what snows on the tops stays where it is not steep: the shader knows that
+    Land { height: h, matter: (-edge * edge).exp(), wear: on }
 }
 
 /// Under the clouds of a giant, far down, is something that glows.
@@ -187,33 +546,33 @@ pub fn strange_swell(q: math.DVec3, age: f64) -> f64 {
     1.5 * (q.x * 0.031 + q.y * 0.017 + q.z * 0.024 + 0.06 * age).sin() + 1.1 * (q.y * 0.047 - q.x * 0.019 + q.z * 0.033 - 0.05 * age).sin() + 0.7 * (q.x * 0.071 - q.y * 0.029 + q.z * 0.052 + 0.08 * age).sin()
 }
 
-test "planets beyond home are of many kinds, none of them what only home has" {
-    let seen: [u64; 9] = [0, 0, 0, 0, 0, 0, 0, 0, 0]
-    let sorts: [u64; 4] = [0, 0, 0, 0]
-    let r = Rng.new(77)
-    for i in 0..2000u64 {
-        let seed = r.seed()
-        let kind = strange_kind(seed, if i % 2 == 0 { 200.0 } else { 1200.0 })
-        seen[kind.to_u64()] += 1
-        if kind == STRANGE_BARE { sorts[(strange_number(seed) % 4).to_u64()] += 1 }
-    }
+test "planets beyond home are of every sort, and those next to each other differ" {
+    let seen = Vec.filled<u64>(400, 0)
+    for x in -9..10i64 { for y in -9..10i64 { for z in -9..10i64 {
+        let one = strange_make(77, (x, y, z), 0, 900.0)
+        seen[one.to_u64()] += 1
+        for (a, b, c) in [(1i64, 0i64, 0i64), (0, 1, 0), (0, 0, 1), (1, 0, 1), (0, 1, 1), (1, -1, 0), (1, 0, -1), (0, 1, -1)] {
+            assert one == STRANGE_GIANT || one != strange_make(77, (x + a, y + b, z + c), 0, 900.0)
+        }
+        for i in 1..5u64 { assert strange_make(77, (x, y, z), 0, 200.0) != strange_make(77, (x, y, z), i, 200.0) }
+    } } }
     assert seen[0] == 0 && seen[4] == 0 && seen[5] == 0
-    for k in [1u64, 2, 3, 6, 7, 8] { assert seen[k] > 80 }
-    for n in sorts { assert n > 100 }
+    for k in [1u64, 2, 3, 6, 8] { assert seen[k] > 100 }
+    for s in 0..STRANGE_SORTS.to_u64() { assert seen[7 + 16 * s] > 100 }
 }
 
-test "each sort has ground of its own, and rocks only where a rock can lie" {
+test "each sort has ground of its own, and stands clear of the clouds" {
     let lat = make_lattice()
-    for seed in 0u32..4 {
-        let g = Ground.new(seed, 700.0, STRANGE_BARE, false)
+    for sort in 0..STRANGE_SORTS { for seed in 0u32..3 {
+        let g = Ground.new(seed, 700.0, STRANGE_BARE + 16 * sort, false)
         let (lo, hi) = (1.0e9f64, -1.0e9f64)
         let r = Rng.new(5)
         for _ in 0..1500 {
             let p = g.probe(lat, unit(v3(r.mid(), r.mid(), r.mid())))
             lo = std.f64.min(lo, p.land.height)
             hi = std.f64.max(hi, p.land.height)
+            assert p.land.matter >= 0.0 && p.land.matter <= 1.0 && p.land.wear >= 0.0 && p.land.wear <= 1.0
         }
-        assert hi - lo > 2.5 && hi - lo < 60.0
-    }
-    assert strange_plant(0, Land { height: -4.0, matter: 0.5, wear: 0.9 }, mut Rng.new(3)).is_none()
+        assert hi - lo > 0.4 && hi - lo < 60.0
+    } }
 }

@@ -11,7 +11,7 @@ A world is two files: `src/worlds/N_name.blood` (its shape, what stands on it, i
 - **Places.** Seven: five near each other (`Route.places`), two on other sides of the world (`Route.far`, at least 53 degrees from every other).
 - **Gates.** A place can take the world's rule to get into; `from` and `until` are the seconds of the tide between which the rule works. Nothing on the screen tells of it, so the world must show it. A gate must hold against a ship that flies straight at it and yield to one that knows. Teach `checks/gates.mjs` the way in (if it has to know how far the ship is with it, let the world's `XLife.trial` say so); `--without` flies straight at it, and `check.sh` fails if that gets in.
 - **Hurt.** `Push.hurts` takes the hands off the ship for a moment.
-- **Home worlds are the same every day.** Kinds 1, 2, 3 and 6 are met beyond home as well (`strange_kind` in `7_strange.blood`). There only `n` (not `q`) is moved, and there are no places: anything keyed to `q` or a place must cope with `g.home` false and `g.sites` empty.
+- **Home worlds are the same every day.** Kinds 1, 2, 3 and 6 are met beyond home as well (`strange_make` in `7_strange.blood`). There only `n` (not `q`) is moved, and there are no places: anything keyed to `q` or a place must cope with `g.home` false and `g.sites` empty.
 
 ## The Blood side
 
@@ -27,6 +27,16 @@ A world is two files: `src/worlds/N_name.blood` (its shape, what stands on it, i
 
 `src/noise.blood` has the noise, `src/model.blood` the modeling tools, `src/worlds.blood` the types.
 
+## Another sort of bare planet
+
+A sort is a row in five places of `7_strange.blood` (its name, air, colors, `STRANGE_SKIN`, `strange_land`), its things in `7_things.blood` (`strange_crops`, `strange_plant`), and a line of `common_` in `7_strange.js` if it needs more than its row of `STRANGE_SKIN` says. `STRANGE_SORTS`, `DECK` and `KINDS` in `web/kits.js` count them.
+
+- The ship sees some 50 km from low down, for even the large planets curve away: what is to stand on the skyline must come every 20 to 60 km.
+- The ground's mesh has a corner every seventeenth of the distance. Broad land reads at any distance; a sharp outline has to be a thing. A hill that carries one wants a flat top as wide as its foot, or it floats from afar.
+- `Crop.hulls` is what of a thing cannot be flown through, `seated` stands it in the middle of the crater, spring or shaft the land has there, `Plant.faces` and `downhill` turn it.
+- All that is chosen for a planet is chosen in Blood and told to the shaders in `signals`.
+- `node tools/strange.mjs OUT 5` shows it, `node tools/relief.mjs 5` has its skyline and its cost.
+
 ## The shader side
 
 `web/shaders/world.js` says what a module exports and what its GLSL can call. Things that bite:
@@ -40,7 +50,7 @@ A world is two files: `src/worlds/N_name.blood` (its shape, what stands on it, i
 - Volumes to march through are effects with `soft: true`: painted at half size, all in one go. End the march at `room()`, the distance to the first solid thing.
 - `drift_(q, f)` fades with the pixel, `stirred(q, f, far)` curls the place it is read at. Cloud needs both, or it looks like a grid of lumps.
 - `node tools/gpu.mjs --parts 'world 3'` says what each layer costs. Aim for 8 ms in all at 1280 x 720 on an M2.
-- A planet beyond home has a `seed` that is not 0. Its `grain` and `mist` are read elsewhere, but for those in `wave`, and at the very end all its colors are turned to a hue of its own (`web/shaders/world.js`). A module that is many worlds and not one, as `7_strange.js` and `8_giant.js` are, sets its own air and colors in `begins`. What such a planet chooses for itself is drawn once, in whole numbers, in Blood (`giant_signals`), and handed over in `signals`: never from a `sin` of `seed`, which comes out differently from card to card, and on one card from frame to frame.
+- A planet beyond home has a `seed` that is not 0. Its `grain` and `mist` are read elsewhere, but for those in `wave`, and at the very end all its colors are turned to a hue of its own (`web/shaders/world.js`). A module that is many worlds and not one, as `7_strange.js` and `8_giant.js` are, sets its own air and colors in `begins`. What such a planet chooses for itself is drawn once, in whole numbers, in Blood (`strange_signals`, `giant_signals`), and handed over in `signals`: never from a `sin` of `seed`, which comes out differently from card to card, and on one card from frame to frame.
 - `water` is for a sea so deep that one color of murk will not do, and `grown` for growth that is smooth and moves as it will: a corner then holds its slope and what it is made of. `6_reef.blood` and `6_reef.js` are the example.
 - `flat`, `half`, `long`, `packed`, `input`, `output`, `sample`, `filter`, `common` are reserved words.
 - The night side must be readable and worth seeing: give the world lights of its own.

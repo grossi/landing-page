@@ -35,20 +35,41 @@ In flight the speed is all there is to read, and that is on purpose: no messages
 | ORACAL-7, Listening Sea | Diving, from a shelf in the sun down two walls to a plain 78 km under and trenches below that; waterspouts, a tide that uncovers things as it falls, and something on the night side that listens. |
 | The Eyelet | A black hole 97,000 km out. Near it the ship falls: slow right down to hold an orbit, pass it with the spin to be thrown, or go in. Inside its disc there is only in. Each fall leads somewhere else, where one large strange thing stands, and there is a way back. |
 
-Beyond home there are planets without number, and no two look alike: bare ones that were struck, froze over, burn or lie in colored beds, giants of banded cloud to dive into, and likes of four of the home worlds with another face and other colors. They have no places and no rules.
+Beyond home there are planets without number. Most are bare, of sixteen sorts, each with land of its own and large things on it to fly round, through or under:
+
+| | |
+|---|---|
+| Struck | Craters with rims like mountains, and splinters of what fell in them |
+| Frozen | A lid of ice, cracked, and slabs of it driven up on end |
+| Burning | Cones with fire running down them, and chimneys |
+| Layered | Tables of colored beds, and pillars with a hard cap |
+| Salt | A flat floor of pans, and crystals as square as salt is |
+| Needles | Forests of stone blades |
+| Arches | Bows of stone in sand |
+| Canyons | A maze of them, and bridges |
+| Dunes | As large as hills, with branching glass that lightning made |
+| Springs | Hills of pools, one under another |
+| Splashed | Black glass with rings in it, and crowns as they stood when it set |
+| Slabs | Beds on edge, all one way |
+| Shafts | Round holes with water that shines, and towers in them |
+| Columns | A pavement of their heads, and organ pipes |
+| Balls | Of stone, some broken open |
+| Glaciers | Ice between peaks, and stones on feet of ice |
+
+There are also giants of banded cloud to dive into, and likes of four of the home worlds with another face and other colors. None has places or rules. They are dealt out by where they are, so that those near each other differ.
 
 ## What is where
 
 | | |
 |---|---|
 | `src/` | The game, all of it. `game.blood` has the state, the phases and the frame; `space.blood` streams the sectors round the ship, `plunge.blood` has the way through the Eyelet, `readout.blood` the speed. Below that: `flight`, `hole` and `ship`, the ground (`ground`, `surface`, `tiles`, `scatter`), what is built (`model`, `kit`), `rings.blood`, what a ring is made of near by, and `draw.blood`, the list of what to draw. `root.blood` is what the page can call. |
-| `src/worlds/` | One file for each home world (the sea has a second, for what lives in it), one for the planets beyond, and [how to make another](src/worlds/README.md). |
+| `src/worlds/` | One file for each home world (the sea has a second, for what lives in it), one for the land of the bare planets beyond (`7_strange`), one for what stands on it (`7_things`), one for the giants, and [how to make another](src/worlds/README.md). |
 | `web/` | The page. `host.js` has the day, the frame and the life of the renderer; `hud.js` the speed, `menu.js` the title, the pause and the controls, `flights.js` and `shelf.js` the flights that were left, `store.js` what the browser keeps. It holds no rules, and uses no library. |
 | `web/module.js`, `web/state.js`, `web/layout.js` | What the module and the page tell each other: how its exports are called, the numbers of a frame by name, and what is where in a draw. The checks use them too, and a test compares `layout.js` with the Blood sources. |
 | `web/gl.js` | The renderer: the context, the picture, and the order of a frame. `table.js` says what each program is (a new one needs a row there), `choice.js` picks one for a draw, `programs.js` and `rehearse.js` make and try them. `meshes.js` and `skinmaps.js` hold what is on the GPU. `small.js`, `shadows.js`, `heavens.js`, `bend.js` (how light goes round the hole and through it) and `bloom.js` each paint a part; `cover.js` finds the planet that stands before the sun. `calls.js` has the helpers. |
 | `web/shaders/`, `web/worlds/` | The shaders everything shares, and those of each world. |
 | `checks/` | None of these run in CI. `same.mjs OTHER.wasm` flies two builds with the same hands and compares every bit they give, for a change that is not meant to change the game: under a minute. The others: a long flight that watches memory, a record of the universe, and the page in a real browser. `still.mjs` watches that nothing on a world grows, rises or comes late as one flies to it; `sun.mjs` watches that the sun never slides or jumps on the way from one world to the next; `fall.mjs` measures that the way through the Eyelet has no cut in it, `gates.mjs` plays each gate by its world's rule, at both halves of the tide, and comes out again, and with `--without` flies straight at it, which must not work; `faces.mjs` draws giants and the sun as another graphics card might, and they must look the same; `rings.mjs` goes through a ring, and watches that no piece of it changes its size or comes in at once, and that the picture does not turn over in its plane; `seen.mjs` makes sure that what a world moves can be seen, `keep.mjs` puts a flight down at twenty odd moments and flies on beside what was taken up again. |
-| `tools/` | `browser.mjs` opens the game for the others, and `common.mjs` has what they share. `shoot.mjs` puts a camera anywhere and takes pictures; `cost.mjs` and `gpu.mjs` time a frame, `versus.mjs` times two builds in turns or compares their pictures, `live.mjs` flies as a player does and counts late frames, `load.mjs` the way there; `legs.mjs` measures the way from one world to the next; `handover.mjs` watches the way down to each world for anything that pops, and `arrive.mjs` flies there as a player does and says what came into the picture by itself, and which draw it was; `listen.mjs` measures the sound. |
+| `tools/` | `strange.mjs` takes pictures of the planets beyond home by their sort, `relief.mjs` measures their land and `wander.mjs` flies low over each (`planets.mjs` finds them). `browser.mjs` opens the game for the others, and `common.mjs` has what they share. `shoot.mjs` puts a camera anywhere and takes pictures; `cost.mjs` and `gpu.mjs` time a frame, `versus.mjs` times two builds in turns or compares their pictures, `live.mjs` flies as a player does and counts late frames, `load.mjs` the way there; `legs.mjs` measures the way from one world to the next; `handover.mjs` watches the way down to each world for anything that pops, and `arrive.mjs` flies there as a player does and says what came into the picture by itself, and which draw it was; `listen.mjs` measures the sound. |
 
 Each frame the host calls `eph_frame` with what the hands are doing, uploads the meshes that changed, and makes the draws it gets back. Draws are relative to the camera, so float32 is enough at any distance.
 

@@ -278,8 +278,8 @@ priv fn gazetteer(g: Game) -> Vec<Spotted> {
 struct Baker { ground: Ground, lat: Vec<f32> }
 
 @export("eph_baker")
-pub fn eph_baker(seed: u32, kind: u32, home: u32, radius: f64) -> u64 {
-    std.hot.box_new(Baker { ground: Ground.new(seed, radius, kind, home != 0), lat: make_lattice() })
+pub fn eph_baker(seed: u32, make: u32, home: u32, radius: f64) -> u64 {
+    std.hot.box_new(Baker { ground: Ground.new(seed, radius, make, home != 0), lat: make_lattice() })
 }
 @export("eph_baker_free")
 pub fn eph_baker_free(h: u64) { std.hot.box_drop<Baker>(h) }
@@ -297,9 +297,9 @@ pub fn eph_bake(h: u64, face: u32, s: f64, t: f64, half: f64, size: u32, row: u3
 
 struct Crate { meshes: Vec<KitMesh>, next: u64 }
 
-/// Makes one part of what a world of `kind` is built of: see `kit_part`.
+/// Makes one part of a kit: see `kit_part`.
 @export("eph_kit")
-pub fn eph_kit(kind: u32, part: u32) -> u64 { std.hot.box_new(Crate { meshes: kit_part(kind, part.to_u64()), next: 0 }) }
+pub fn eph_kit(kit: u32, part: u32) -> u64 { std.hot.box_new(Crate { meshes: kit_part(kit, part.to_u64()), next: 0 }) }
 @export("eph_kit_free")
 pub fn eph_kit_free(h: u64) { std.hot.box_drop<Crate>(h) }
 
@@ -387,9 +387,10 @@ pub fn eph_place(h: u64, kind: u32, i: u32, mut out: [f64]) {
     }
 }
 
-/// The planets in range that a skin can be baked for, ten numbers each: tag,
+/// The planets in range that a skin can be baked for, twelve numbers each: tag,
 /// seed, kind, whether it is a home world, radius, size on screen, the way to
-/// the camera in the planet's own frame, and how high that is, local km.
+/// the camera in the planet's own frame, how high that is, local km, then what it is
+/// made as and which kit of models it has (`Ground.make`, `kit_of`).
 @export("eph_planets")
 pub fn eph_planets(h: u64, mut out: [f64]) -> u32 {
     std.hot.with_box<App, u32>(h) { a =>
@@ -397,12 +398,12 @@ pub fn eph_planets(h: u64, mut out: [f64]) -> u32 {
         for c in a.game.places { for i in 0..c.bodies.len() {
             let b = c.bodies[i]
             if b.ground is .Some(gr) {
-                if n * 10 + 10 > out.len() { continue }
+                if n * 12 + 12 > out.len() { continue }
                 let at = c.nodes[b.node].world
                 let from = turn(spin_of(at).conjugate(), a.game.cam.sub(at.t))
                 let way = unit(from)
-                let v = [Spot { uid: c.uid, body: i }.tag().to_f64(), b.seed.to_f64(), gr.kind.to_f64(), flag(gr.home), b.radius, b.pixels, way.x, way.y, way.z, (from.length() - b.radius) / gr.scale]
-                for k in 0..10u64 { out[n * 10 + k] = v[k] }
+                let v = [Spot { uid: c.uid, body: i }.tag().to_f64(), b.seed.to_f64(), gr.kind.to_f64(), flag(gr.home), b.radius, b.pixels, way.x, way.y, way.z, (from.length() - b.radius) / gr.scale, gr.make().to_f64(), kit_of(gr.make()).to_f64()]
+                for k in 0..12u64 { out[n * 12 + k] = v[k] }
                 n += 1
             }
         } }
@@ -451,6 +452,23 @@ pub fn eph_probe(h: u64, kind: u32, x: [f64], mut out: [f64]) {
         }
     }
 }
+
+/// The same for the planet of a baker, and only height, matter and wear.
+@export("eph_land")
+pub fn eph_land(h: u64, x: [f64], mut out: [f64]) {
+    std.hot.with_box<Baker, ()>(h) { k =>
+        for i in 0..x.len() / 3 {
+            let l = k.ground.probe(k.lat, math.DVec3.new(x[i * 3], x[i * 3 + 1], x[i * 3 + 2])).land
+            out[i * 3] = l.height
+            out[i * 3 + 1] = l.matter
+            out[i * 3 + 2] = l.wear
+        }
+    }
+}
+
+/// What a planet beyond home is made as: planet `i` of a cell, on the day of `seed`.
+@export("eph_make")
+pub fn eph_make(seed: u32, x: i32, y: i32, z: i32, i: u32, radius: f64) -> u32 { strange_make(seed, (x.to_i64(), y.to_i64(), z.to_i64()), i.to_u64(), radius) }
 
 /// What one cell holds, as JSON, half a second old at world time 100.
 @export("eph_cell")

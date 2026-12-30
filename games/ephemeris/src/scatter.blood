@@ -86,14 +86,17 @@ struct Stretch { from: f64, until: f64, far: f64, wide: i64 }
 /// `sizes` is how large each of its models usually is, local km, `girths` how far one goes
 /// to the side for its width, and `sight` how many times its size off a plant comes in.
 /// `wet`, `swap`, `tall` and `lies` are as in `Crop`.
-pub struct Sown { spacing: f64, reach: i64, cluster: u64, solid: bool, tops: Vec<f64>, girths: Vec<f64>, sizes: Vec<f64>, sight: f64, bands: Vec<Stretch>, wet: bool, swap: f64, tall: f64, lies: f64 }
+pub struct Sown { spacing: f64, reach: i64, cluster: u64, solid: bool, tops: Vec<f64>, girths: Vec<f64>, sizes: Vec<f64>, sight: f64, bands: Vec<Stretch>, wet: bool, swap: f64, tall: f64, lies: f64, hulls: Vec<Vec<Block>>, seated: bool, downhill: bool }
 
-pub fn sown_of(kind: u32) -> Vec<Sown> {
+/// (`make`: see `crops_of`)
+pub fn sown_of(make: u32) -> Vec<Sown> {
     let out: Vec<Sown> = []
-    for c in crops_of(kind) {
+    // one of middling size
+    let g = Ground { own: [0.5; 6], ..Ground.new(1, 900.0, make, make < 7) }
+    for c in crops_of(make) {
         let tops = [m.top for m in c.models]
         let girths = [girth_of(m.verts) for m in c.models]
-        let (sizes, size, share) = sizes_of(kind, out.len(), tops, girths)
+        let (sizes, size, share) = sizes_of(g, out.len(), tops, girths)
         let sight = SIGHT
         let reach = c.spacing * c.reach.to_f64()
         // (under water no eye reaches farther than the nearest of them)
@@ -110,7 +113,7 @@ pub fn sown_of(kind: u32) -> Vec<Sown> {
                 bands.push(Stretch { from: if k == 0 { 0.0 } else { FEW }, until: if k == 0 { FEW } else { 1.01 }, far, wide: std.num.clamp((far / c.spacing / 10.0).to_i64(), NARROW, WIDEST) })
             }
         }
-        out.push(Sown { spacing: c.spacing, reach: c.reach, cluster: c.cluster, solid: c.solid, tops: move tops, girths: move girths, sizes: move sizes, sight, bands: move bands, wet: c.wet, swap: c.swap, tall: c.tall, lies: c.lies })
+        out.push(Sown { spacing: c.spacing, reach: c.reach, cluster: c.cluster, solid: c.solid, tops: move tops, girths: move girths, sizes: move sizes, sight, bands: move bands, wet: c.wet, swap: c.swap, tall: c.tall, lies: c.lies, hulls: c.hulls.clone(), seated: c.seated, downhill: c.downhill })
     }
     out
 }
@@ -131,15 +134,15 @@ priv fn seen_size(p: Plant, top: f64, girth: f64) -> f64 { std.f64.max(p.tall * 
 
 /// How large the plants of a crop are, local km, by their model and all together: some
 /// of all that it says it would put on every sort of ground; and on what share of that it does.
-priv fn sizes_of(kind: u32, layer: u64, tops: Vec<f64>, girths: Vec<f64>) -> (Vec<f64>, f64, f64) {
+priv fn sizes_of(g: Ground, layer: u64, tops: Vec<f64>, girths: Vec<f64>) -> (Vec<f64>, f64, f64) {
     let sums = Vec.filled<f64>(tops.len(), 0.0)
     let many = Vec.filled<f64>(tops.len(), 0.0)
     let r = Rng.new(5)
     for t in [1.0f64, 90.0, 170.0] {
-        let flood = flood_of(kind, t)
+        let flood = flood_of(g.kind, t)
         for m in 0..12u64 { for h in 0..24u64 { for w in 0..4u64 {
             let land = Land { height: h.to_f64() * 2.0 - 34.0, matter: m.to_f64() / 11.0, wear: w.to_f64() * 0.3 }
-            if plant_of(kind, layer, land, flood, mut r) is .Some(p) {
+            if plant_of(g, layer, if g.kind == 7 { r.next() } else { 0.0 }, land, flood, mut r) is .Some(p) {
                 if p.model >= tops.len() { continue }
                 sums[p.model] += seen_size(p, tops[p.model], girths[p.model])
                 many[p.model] += 1.0
@@ -169,9 +172,10 @@ struct Patch {
     /// From how far off the first of it is seen.
     sight: f64
     mounds: Vec<Mound>
+    hulls: Vec<Hull>
 }
 
-priv fn Patch.new(name: (i64, i64, i64), its: Stretch, level: f64) -> Patch { Patch { name, mid: patch_mid(name, its.wide.to_f64()), level, rows: [], sight: 0.0, mounds: [] } }
+priv fn Patch.new(name: (i64, i64, i64), its: Stretch, level: f64) -> Patch { Patch { name, mid: patch_mid(name, its.wide.to_f64()), level, rows: [], sight: 0.0, mounds: [], hulls: [] } }
 priv fn Patch.many(p: Patch) -> u64 {
     let n: u64 = 0
     for r in p.rows { n += r.len() / INSTANCE }
@@ -211,6 +215,11 @@ struct Late { band: u64, at: u64, by: f64 }
 /// A solid thing's outline: where, how wide, from what height, how tall.
 @derive(Copy)
 struct Mound { at: math.DVec3, wide: f64, foot: f64, tall: f64 }
+
+/// A thing that a ship can go round and under: where it stands, local km, how it is turned
+/// and sized, and which model it is. `far` is how far any of it is from its root.
+@derive(Copy)
+struct Hull { at: math.DVec3, q: math.DQuat, wide: f64, tall: f64, model: u64, far: f64 }
 
 /// All of one model that a world has standing about, seen from afar (`Stand`): what of it is
 /// over the horizon, in a list for each of three likenesses, by how far off it is.
@@ -268,13 +277,13 @@ pub struct Scatter { pub beds: Vec<Bed>, pub stands: Vec<Stood>, fresh: bool }
 pub fn Scatter.none() -> Scatter { Scatter { beds: [], stands: [], fresh: true } }
 
 /// `fresh`: the ship is there already, and all of it is wanted as soon as may be.
-pub fn Scatter.new(kind: u32, crops: Vec<Sown>, fresh: bool, mut depot: Depot) -> Scatter {
+pub fn Scatter.new(make: u32, crops: Vec<Sown>, fresh: bool, mut depot: Depot) -> Scatter {
     let beds: Vec<Bed> = []
     for c in crops {
         let meshes: Vec<u32> = []
         let lists: Vec<u32> = []
         for i in 0..c.tops.len() { for f in FINE {
-            meshes.push(crop_mesh(kind, beds.len(), i) + f)
+            meshes.push(crop_mesh(make, beds.len(), i) + f)
             lists.push(depot.add(PLANTED, Vec.filled<f32>(INSTANCE, 0.0), 0))
         } }
         let counts = Vec.filled<u64>(meshes.len(), 0)
@@ -355,16 +364,29 @@ priv fn slope_at(g: Ground, lat: [f32], root: math.DVec3, height: f64) -> math.D
     if n.dot(root) < 0.0 { n.neg() } else { n }
 }
 
+/// Whether what goes across from `at`, `wide` long and turned by `q`, has both ends in the
+/// ground and nothing but air under its middle. Local km.
+priv fn spans(g: Ground, lat: [f32], at: math.DVec3, q: math.DQuat, wide: f64) -> bool {
+    let over: [f64; 3] = [0.0, 0.0, 0.0]
+    let along: [f64; 3] = [-0.14, 0.5, 1.12]
+    for i in 0..3u64 {
+        let p = at.add(turn(q, v3(0.0, 0.0, along[i] * wide)))
+        over[i] = p.length() - g.probe(lat, unit(p)).height / g.scale
+    }
+    over[0] < -0.04 * wide && over[2] < -0.04 * wide && over[1] > 0.22 * wide
+}
+
 /// Makes one patch. Answers how many plants were tried.
 priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32], flood: Flood) -> u64 {
     let rr = g.stretch / c.spacing
     let its = c.bands[band]
-    let seed = (7919 * (g.kind + 1)) ^ (layer.to_u32() * 0x5a66)
+    let seed = (7919 * (g.kind + 1)) ^ (layer.to_u32() * 0x5a66) ^ (if g.home { 0 } else { g.salt.to_u32() << 8 })
     let size = its.wide
     let tried: u64 = 0
     p.rows = [[] for _ in 0..c.tops.len()]
     p.sight = 0.0
     p.mounds.clear()
+    p.hulls.clear()
     let (px, py, pz) = p.name
     for i in px * size..(px + 1) * size { for j in py * size..(py + 1) * size { for k in pz * size..(pz + 1) * size {
         let r2 = (i * i + j * j + k * k).to_f64()
@@ -373,7 +395,15 @@ priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32]
         let x = i.to_f64() + r.next()
         let y = j.to_f64() + r.next()
         let z = k.to_f64() + r.next()
-        if (x * x + y * y + z * z - rr * rr).abs() > rr { continue }
+        let id = 0.0
+        if c.seated {
+            let (seat, number) = cell_point(lat, i, j, k, g.salt)
+            if (seat.length() - rr).abs() > SEAT_HIGH { continue }
+            x = seat.x
+            y = seat.y
+            z = seat.z
+            id = number
+        } else if (x * x + y * y + z * z - rr * rr).abs() > rr { continue }
         let n = if c.cluster < 2 { 1u64 } else {
             let u = r.next()
             1 + (u * u * c.cluster.to_f64()).to_u64()
@@ -387,11 +417,25 @@ priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32]
             let own = Rng.new(hash_coords(i, j, k, seed + 101 + t.to_u32()))
             let wide = if n < 2 { 0.0 } else { 0.85 }
             let root = unit(math.DVec3.new(x + own.mid() * wide, y + own.mid() * wide, z + own.mid() * wide))
+            // (the ground under a seat may be another's, and is then made round that one)
+            if c.seated && !seat_holds(g, lat, root.scale(g.stretch), c.spacing, id) { continue }
             let probe = g.probe(lat, root)
-            if plant_of(g.kind, layer, probe.land, flood, mut own) is .Some(plant) {
+            if plant_of(g, layer, id, probe.land, flood, mut own) is .Some(plant) {
                 if plant.model >= c.tops.len() { continue }
                 let stands = if c.lies > 0.0 { unit(root.lerp(slope_at(g, lat, root, probe.height), c.lies)) } else { root }
-                let q = arc(UP, stands).mul(math.DQuat.from_rotation_y(own.next() * std.f64.TAU)).mul(math.DQuat.from_rotation_z(plant.lean))
+                let upright_ = arc(UP, stands)
+                let round = own.next() * std.f64.TAU
+                let facing: Option<math.DVec3> = if c.downhill { .Some(slope_at(g, lat, root, probe.height)) } else { plant.faces }
+                if facing is .Some(to) {
+                    let flat = turn(upright_.conjugate(), to)
+                    round = std.f64.atan2(flat.x, flat.z)
+                }
+                let q = upright_.mul(math.DQuat.from_rotation_y(round)).mul(math.DQuat.from_rotation_z(plant.lean))
+                if c.downhill && !spans(g, lat, root.scale(probe.height / g.scale - plant.sink), q, plant.wide) { continue }
+                if c.hulls.len() > 0 {
+                    let far = std.f64.max(plant.wide * 1.6, plant.tall * std.f64.max(1.6, c.tops[plant.model]))
+                    p.hulls.push(Hull { at: root.scale(probe.height / g.scale - plant.sink), q, wide: plant.wide, tall: plant.tall, model: plant.model, far })
+                }
                 push3(mut p.rows[plant.model], root.scale(probe.height - plant.sink * g.scale))
                 p.rows[plant.model].push(std.f32.from_bits(half_bits(plant.wide * g.scale) | (half_bits(plant.tall * g.scale) << 16)))
                 let sight = std.f64.min(std.f64.min(its.far, THINS * g.stretch), c.sight * seen_size(plant, c.tops[plant.model], c.girths[plant.model]))
@@ -657,6 +701,20 @@ pub fn Scatter.over(s: Scatter, q: math.DVec3, height: f64, floor: f64) -> f64 {
         out = std.f64.max(out, m.foot + m.tall * (1.0 - smoothstep(d2.sqrt(), m.wide * 0.7, reach)))
     } } } } } }
     out
+}
+
+/// Moves `q`, a ball of radius `r`, local km, out of what stands there and has a hull.
+/// Answers whether it had to.
+pub fn Scatter.clear(s: Scatter, mut q: math.DVec3, r: f64) -> bool {
+    let hit = false
+    for bed in s.beds { if bed.crop.hulls.len() > 0 { for k in 0..bed.bands.len() { for p in bed.bands[k].patches { if dist(p.mid.scale(bed.crop.spacing), q) < MEETS + bed.crop.bands[k].wide.to_f64() * bed.crop.spacing { for h in p.hulls {
+        if h.at.sub(q).length_sq() > (h.far + r) * (h.far + r) { continue }
+        let at = turn(h.q.conjugate(), q.sub(h.at))
+        let was = at
+        for b in bed.crop.hulls[h.model] { if b.sized(h.wide, h.tall).clear(mut at, r) { hit = true } }
+        if at != was { q = h.at.add(turn(h.q, at)) }
+    } } } } } }
+    hit
 }
 
 test "a plant is in one band, whichever patch it is looked for in, and the bands have them all" {
