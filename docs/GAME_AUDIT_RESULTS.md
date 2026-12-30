@@ -1,6 +1,6 @@
 Game audit implementation and verification — 2026-09-05
 
-All findings in the [baseline audit](GAME_AUDIT.md) have been addressed. The original audit describes the code at commit `d2a94a6`; this document records the resulting behavior and validation. The shared engine, DEEP FIELD, the TypeScript EPHEMERIS and `tests/engine` have since been removed; the git tag `ephemeris-typescript` has them.
+All findings in the [baseline audit](GAME_AUDIT.md) have been addressed. The original audit describes the code at commit `d2a94a6`; this document records the resulting behavior and validation. Since then the shared engine, DEEP FIELD, the TypeScript EPHEMERIS and `tests/engine` have been removed (git tag `ephemeris-typescript`), and so have all standalone games but HYPERTUNNEL and MURMUR (git tag `unlinked-arcade-games`).
 
 | Finding | Resolution |
 | --- | --- |
@@ -44,4 +44,4 @@ Validation commands:
 - `npx vite-node tests/engine/profile.ts`: reproducible cold topology/displacement scheduling measurement. Budgets are soft at the size of an individual bounded step; GC and hardware can increase individual updates.
 - `git diff --check`: clean.
 
-Browser verification uses the `agent-browser` CLI against `npm run dev -- --host 127.0.0.1`. [Arcade fixture](../tests/arcade/browser.html) URLs accept `?game=city&freeze` (and the other game names); `await measure()` returns render-submission/GPU medians. To compare a historical version, put its raw HTML into ignored `tests/arcade/.baseline/<game>.txt` and add `&baseline`. Random direction sampling is seeded independently of Three.js resource/UUID allocation. [GPU fixture](https://github.com/grossi/landing-page/blob/ephemeris-typescript/tests/engine/browser.html) accepts `?iterations=4000`; `setWorkload(1)` tests recovery and `samples` records CPU/GPU/quality/DPR. These fixtures and debug handles are under `tests`, outside the production build.
+Browser verification uses the `agent-browser` CLI against `npm run dev -- --host 127.0.0.1`. [Arcade fixture](https://github.com/grossi/landing-page/blob/unlinked-arcade-games/tests/arcade/browser.html) URLs accept `?game=city&freeze` (and the other game names); `await measure()` returns render-submission/GPU medians. To compare a historical version, put its raw HTML into ignored `tests/arcade/.baseline/<game>.txt` and add `&baseline`. Random direction sampling is seeded independently of Three.js resource/UUID allocation. [GPU fixture](https://github.com/grossi/landing-page/blob/ephemeris-typescript/tests/engine/browser.html) accepts `?iterations=4000`; `setWorkload(1)` tests recovery and `samples` records CPU/GPU/quality/DPR. These fixtures and debug handles are under `tests`, outside the production build.

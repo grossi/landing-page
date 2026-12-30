@@ -2,7 +2,7 @@
 
 This is Gabriel Rossi's personal portfolio/blog website, deployed at
 `grossi.tech` on Vercel. It also includes EPHEMERIS, a space flight game written in
-Blood, and a collection of standalone Three.js arcade games.
+Blood, and two standalone Three.js arcade games, HYPERTUNNEL and MURMUR.
 
 Vercel's GitHub integration deploys pushes to `main` to production and creates
 preview deployments for pull requests.
@@ -20,7 +20,8 @@ the module is committed: after a change to a `.blood` file run `./build.sh`
 there, and commit what it writes; `npm test` fails if you forget. CI runs only
 that and a few short tests, on purpose: the game's own checks (`./check.sh`, and
 `checks/same.mjs` for a change that must not change the game) are run by hand.
-The TypeScript version it replaced is under the git tag `ephemeris-typescript`.
+The TypeScript version it replaced is under the git tag `ephemeris-typescript`,
+and six older arcade games are under `unlinked-arcade-games`.
 
 Imports are rooted at `src/` (for example, `components/post/Post`). Keep the
 alias regex in `vite.config.ts` aligned with any new source-root imports.

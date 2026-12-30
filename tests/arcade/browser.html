@@ -5,8 +5,8 @@
 <script type="module">
   // Dev-server-only fixture: instrument the actual standalone scripts without shipping debug globals.
   const params = new URLSearchParams(location.search);
-  const game = params.get('game') || 'city';
-  if (!['asteroids', 'city', 'drift', 'horizon', 'meridian', 'murmur', 'stack', 'tunnel'].includes(game)) throw Error('Unknown game');
+  const game = params.get('game') || 'murmur';
+  if (!['murmur', 'tunnel'].includes(game)) throw Error('Unknown game');
   const path = `/arcade/${game}/`;
   const html = await (await fetch(params.has('baseline') ? `/tests/arcade/.baseline/${game}.txt` : path + 'index.html')).text();
   const instrumentation = `
@@ -14,25 +14,16 @@
     window.__random = () => { seed = Math.imul(1664525, seed) + 1013904223 | 0; return (seed >>> 0) / 4294967296; };
   `;
   const frame = document.querySelector('iframe');
-  // The tunnel owns its state inside mount(), unlike the inline games.
+  // The tunnel owns its state inside mount(), unlike MURMUR.
   const tunnel = game === 'tunnel' && !params.has('baseline');
   const mounted = tunnel ? 'const { renderer, input, loop, tick, view: { scene, camera } } = window.__tunnel;' : '';
   // Expose lexical game state only inside this test document, for repeatable lifecycle/resource checks.
   const expose = `\n${mounted}\nwindow.__game = { scene, renderer, camera, input, loop, tick,
     run: expression => eval(expression) };\n`;
-  const seededDirection = `
-    THREE.Vector3.prototype.randomDirection = function () {
-      const z = __random() * 2 - 1, angle = __random() * Math.PI * 2;
-      const r = Math.sqrt(1 - z * z);
-      return this.set(r * Math.cos(angle), r * Math.sin(angle), z);
-    };
-  `;
   frame.srcdoc = `<base href="${path}"><script>${instrumentation}<\/script>` +
     html.replaceAll('Math.random()', '__random()')
       .replace('mount({ THREE, createShipBody });', 'window.__tunnel = mount({ THREE, createShipBody, random: __random });')
-      .replace(/^startLoop\(tick\);/m, 'const loop = startLoop(tick);')
-      .replace(/^createInput\(/m, 'const input = createInput(')
-      .replace("import * as THREE from 'three';", "import * as THREE from 'three';" + seededDirection).replace(/(<script type="module">[\s\S]*?)(<\/script>)/, '$1' + expose + (params.has('freeze') ? '\nloop.dispose(); tick(0, 0);\n' : '') + '$2');
+      .replace(/(<script type="module">[\s\S]*?)(<\/script>)/, '$1' + expose + (params.has('freeze') ? '\nloop.dispose(); tick(0, 0);\n' : '') + '$2');
   window.gameFrame = frame;
   window.measure = async () => {
     const { renderer, scene, camera, loop } = frame.contentWindow.__game;

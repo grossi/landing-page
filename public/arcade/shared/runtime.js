@@ -1,41 +1,21 @@
-/** Input shared by the standalone games. State is stable for the whole mount. */
-export function createInput({ onPress, pressKeys } = {}) {
-  const input = {
-    keys: {}, pointer: { x: 0, y: 0 }, pointerActive: false,
-    pointerDown: false, touchDirection: 0, dispose,
-  };
+/** The held keys, and every press of a key or pointer. State is stable for the whole mount. */
+export function createInput({ onPress } = {}) {
+  const input = { keys: {}, dispose };
   const listeners = [];
-  function listen(target, type, handler, options) {
-    target.addEventListener(type, handler, options);
-    listeners.push(() => target.removeEventListener(type, handler, options));
+  function listen(target, type, handler) {
+    target.addEventListener(type, handler);
+    listeners.push(() => target.removeEventListener(type, handler));
   }
   function reset() {
     for (const key in input.keys) input.keys[key] = false;
-    input.pointer.x = input.pointer.y = 0;
-    input.pointerActive = input.pointerDown = false;
-    input.touchDirection = 0;
-  }
-  function move(x, y) {
-    input.pointer.x = Math.max(-1, Math.min(1, x / innerWidth * 2 - 1));
-    input.pointer.y = Math.max(-1, Math.min(1, y / innerHeight * 2 - 1));
-    input.pointerActive = true;
   }
   listen(window, 'keydown', e => {
     if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
     input.keys[e.code] = true;
-    if (!e.repeat && (!pressKeys || pressKeys.includes(e.code))) onPress?.(e);
+    if (!e.repeat) onPress?.(e);
   });
   listen(window, 'keyup', e => { input.keys[e.code] = false; });
-  listen(window, 'pointermove', e => move(e.clientX, e.clientY));
-  listen(window, 'pointerdown', e => { input.pointerDown = true; onPress?.(e); });
-  listen(window, 'pointerup', () => { input.pointerDown = false; });
-  listen(window, 'touchstart', e => {
-    input.touchDirection = e.touches[0].clientX < innerWidth / 2 ? -1 : 1;
-  }, { passive: true });
-  listen(window, 'touchmove', e => {
-    if (e.touches.length) move(e.touches[0].clientX, e.touches[0].clientY);
-  }, { passive: true });
-  listen(window, 'touchend', () => { input.touchDirection = 0; input.pointerDown = false; });
+  listen(window, 'pointerdown', e => onPress?.(e));
   listen(window, 'blur', reset);
   listen(window, 'pointercancel', reset);
   listen(window, 'touchcancel', reset);
@@ -90,23 +70,6 @@ export function startLoop(tick) {
       window.removeEventListener('pageshow', show);
       window.removeEventListener('webglcontextrestored', sync, true);
     },
-  };
-}
-
-/**
- * Reports whether an easing camera still moved since the last call. The limit is far below a
- * pixel on purpose: thin lines change shade with much smaller moves than the eye would notice.
- */
-export function trackCamera(camera) {
-  const pose = [];
-  return function moved() {
-    const { position: p, quaternion: q } = camera;
-    let changed = false;
-    [p.x, p.y, p.z, q.x, q.y, q.z, q.w].forEach((value, i) => {
-      if (!(Math.abs(value - pose[i]) < 1e-10)) changed = true;
-      pose[i] = value;
-    });
-    return changed;
   };
 }
 

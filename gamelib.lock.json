@@ -120,14 +120,6 @@
    "size": 17572,
    "via": "fetch"
   },
-  "public/logo98.png": {
-   "id": "xctymkbd8",
-   "license": null,
-   "role": "primary",
-   "sha256": "4d86d388ce0703f9d70f42abeaa053cfbe71f61bf5b8fc26f63a60d797d392c2",
-   "size": 5641,
-   "via": "fetch"
-  },
   "public/share.jpg": {
    "id": "daav82cq9",
    "license": null,
