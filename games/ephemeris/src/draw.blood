@@ -205,18 +205,49 @@ priv fn Game.sun_width(g: Game, p: u64) -> f64 {
     std.f64.min(1.0, star.radius / dist(g.places[p].at(star.node), g.cam)).asin()
 }
 
+/// Radii over a world up to which the sun stands where the world's light comes
+/// from, and from which on it stands where it is.
+const SUN_HELD: f64 = 0.2
+const SUN_FREE: f64 = 3.0
+
+/// How firmly a world holds the sun, 1 to 0, for an eye `up` radii over it.
+/// On the way up what is left to let go shrinks by as much in every second: a
+/// ship climbs so many times higher in a second, not so many km. So it is even
+/// over the logarithm of the height, with soft ends.
+priv fn sun_hold(up: f64) -> f64 {
+    if up <= SUN_HELD { return 1.0 }
+    if up >= SUN_FREE { return 0.0 }
+    let way = (up / SUN_HELD).ln() / (SUN_FREE / SUN_HELD).ln()
+    let gone = if way < 0.2 { 3.125 * way * way } else if way > 0.8 { 1.0 - 3.125 * (1.0 - way) * (1.0 - way) } else { 1.25 * (way - 0.1) }
+    (1.0 + SUN_HELD) * (1.0 - gone) / (1.0 + up)
+}
+
 /// Near a world its light comes from one direction all over, as if the star
 /// were far off, though it is not: seen from the ground it would stand up to
-/// fifteen degrees from where the light says. So on the way down the star is
-/// turned round the eye to where its light comes from.
+/// fifteen degrees from where the light says. So low down the star of place `p`
+/// is turned round the eye to where it stands from the middle of that world, and
+/// on the way up it is let go, by a few degrees a second. Between two worlds both
+/// have a hold on it, the nearer one more: it must not jump where one becomes
+/// the nearest.
 priv fn sun_turn(g: Game, p: u64) -> math.DQuat {
-    let .Some(at) = g.landed() else { return math.DQuat.IDENTITY }
     let c = g.places[p]
-    if at.0 != p || c.bodies.len() == 0 || c.bodies[0].ground.is_some() { return math.DQuat.IDENTITY }
-    let world = c.bodies[at.1]
-    let light = g.sun_over(p, c.at(world.node))
-    let seen = unit(c.at(c.bodies[0].node).sub(g.cam))
-    slerp(math.DQuat.IDENTITY, arc(seen, light), 1.0 - smoothstep(g.surface.altitude / world.radius, 0.2, 0.9))
+    if c.bodies.len() == 0 || c.bodies[0].ground.is_some() { return math.DQuat.IDENTITY }
+    let all = 0.0
+    let back = math.DVec3.ZERO
+    for b in c.bodies {
+        if b.ground.is_none() { continue }
+        let off = g.cam.sub(c.at(b.node))
+        let up = std.f64.max(0.002, off.length() / b.radius - 1.0)
+        let hold = sun_hold(up)
+        if hold <= 0.0 { continue }
+        // one that holds it whole has it alone; of two such, the nearer
+        let weight = hold / (1.0 - hold + 0.001 * up * up)
+        all += weight
+        back = back.add(off.scale(weight * hold))
+    }
+    if all == 0.0 { return math.DQuat.IDENTITY }
+    let to = c.at(c.bodies[0].node).sub(g.cam)
+    arc(unit(to), unit(to.add(back.scale(1.0 / all))))
 }
 
 priv fn draw_bodies(g: Game, p: u64, mut out: Vec<Draw>, mut dots: Vec<f32>) {
