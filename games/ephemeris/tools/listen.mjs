@@ -10,13 +10,14 @@
 // or a part of it. OUT_DIR gets a WAV of each, and sheet.png: their spectrograms
 // two in a row, in the order printed (30 Hz to 12 kHz, lines at 100, 1000 and
 // 10000 Hz and every 10 s, or every second of a close look; needs ffmpeg).
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { serve } from './browser.mjs';
+import { args, finish, flag, say } from './common.mjs';
 
-const check = process.argv[2] === '--check', out = check ? null : process.argv[2], only = process.argv.slice(3).map((a) => a.split('@')[0]);
-const close = Object.fromEntries(process.argv.slice(3).filter((a) => a.includes('@')).map((a) => [a.split('@')[0], a.split('@')[1].split('-').map(Number)]));
+const check = flag('--check'), out = check ? null : args.shift(), only = args.map((a) => a.split('@')[0]);
+const close = Object.fromEntries(args.filter((a) => a.includes('@')).map((a) => [a.split('@')[0], a.split('@')[1].split('-').map(Number)]));
 if (!out && !check) throw new Error('usage: node tools/listen.mjs OUT_DIR [name ...]');
 const RATE = 48000;
 const WORLDS = ['cinder', 'dial', 'library', 'choir', 'storm', 'redwater', 'sea'];
@@ -67,8 +68,8 @@ async function render([seconds, flight, events, { music = false, mute = false, v
   ctx.suspend = ctx.resume = async () => {};
   ctx.createMediaElementSource = (player) => { const s = ctx.createBufferSource(); if (song && player.src.includes('hearth')) { s.buffer = song; s.start(); Object.defineProperty(player, 'playbackRate', { set: (v) => s.playbackRate.setValueAtTime(v, ctx.currentTime) }); } return s; };
   window.AudioContext = function AudioContext() { return ctx; };
-  window.Audio = function Audio(src) { return { src, paused: false, ended: false, play: async () => {}, pause() {} }; };
-  const { createSound } = await import('/sound.js');
+  window.Audio = function Audio(src) { return { src: String(src), paused: false, ended: false, play: async () => {}, pause() {} }; };
+  const { createSound } = await import('/arcade/ephemeris/sound.js');
   const sound = createSound(), at = new Function(`return (${flight})`)(), due = Object.entries(events).map(([t, call]) => [Number(t), call]).sort((a, b) => a[0] - b[0]);
   const s = { dt: 1 / 60, throttle: 0 };
   let opening = 0, costly = 0;
@@ -200,7 +201,7 @@ const wav = (both) => {
 /** In the page, with a context that plays: sleep, blocked audio, no audio, and what is left lying about. */
 async function live() {
   const said = [], check = (what, ok, note = '') => said.push([ok, `${what}${note === '' ? '' : ` (${note})`}`]);
-  const { createSound } = await import('/sound.js'), Real = window.AudioContext, contexts = [], made = { nodes: 0, going: new Set() };
+  const { createSound } = await import('/arcade/ephemeris/sound.js'), Real = window.AudioContext, contexts = [], made = { nodes: 0, going: new Set() };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   /** The context's state, given it a moment to get there on a busy machine. */
   const rests = async (want) => { for (let i = 0; i < 40 && contexts[0].state !== want; i++) await wait(50); return contexts[0].state === want; };
@@ -292,9 +293,8 @@ async function live() {
 }
 
 if (out) mkdirSync(out, { recursive: true });
-const server = spawn(process.execPath, [fileURLToPath(new URL('../serve.mjs', import.meta.url)), '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
-const url = await new Promise((resolve) => server.stdout.once('data', (d) => resolve(String(d).trim())));
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'] });
+// (nothing is drawn here, so any Chromium will do)
+const url = await serve(), browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'] });
 const names = Object.keys(SCENES).filter((name) =>  !only.length || only.some((o) => (o.endsWith('*') ? name.startsWith(o.slice(0, -1)) : name === o)));
 const found = {}, wrong = [];
 async function hear(name) {
@@ -323,12 +323,11 @@ const behaves = !check ? null : (async () => {
   await page.route('**/favicon.ico', (route) => route.fulfill({ status: 204 }));
   await page.goto(`${url}ephemeris.css`);
   const said = await page.evaluate(live).catch((e) => [[false, e.message]]);
-  for (const [ok, what] of said) { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) wrong.push(`FAIL ${what}`); }
+  for (const [ok, what] of said) say(ok, what);
 })();
 await Promise.all([0, 1, 2].map(async () => { for (let name = queue.shift(); name; name = queue.shift()) await hear(name).catch((e) => wrong.push(`${name}: ${e.message}`)); }));
 await behaves;
 await browser.close();
-server.kill();
 
 console.log(`${'scene'.padEnd(16)} peak   rms  LUFS small  centre     dc  bent | ${BANDS.map((b) => String(b).padStart(4)).join('')} | cpu%  open frame clicks`);
 for (const name of names.filter((n) => found[n])) {
@@ -336,7 +335,7 @@ for (const name of names.filter((n) => found[n])) {
   console.log(`${name.padEnd(16)}${m.peak.toFixed(1).padStart(5)} ${m.rms.toFixed(1).padStart(5)} ${m.lufs.toFixed(1).padStart(5)} ${m.small.toFixed(1).padStart(5)} ${m.centroid.toFixed(0).padStart(6)} ${m.dc.toFixed(5)} ${(m.bent * 100).toFixed(2)}% |${m.bands.map((b) => b.toFixed(0).padStart(4)).join('')}  | ${(m.load * 100).toFixed(1)} ${m.opening.toFixed(1)}ms ${m.costly.toFixed(1)}ms ${m.clicks.length ? (process.env.CLICKS ? m.clicks : m.clicks.slice(0, 5)).map(([t, v]) => `${t.toFixed(2)}s:${v.toFixed(3)}`).join(' ') + (m.clicks.length > 5 ? ` (${m.clicks.length})` : '') : '-'}`);
 }
 // ---- what must hold ----
-const must = (what, ok) => { if (!ok) wrong.push(`FAIL ${what}`); };
+const must = (what, ok) => { if (!ok) wrong.push(what); };
 for (const [name, m] of Object.entries(found)) {
   must(`${name} stays under -3 dBFS: ${m.peak.toFixed(1)}`, m.peak < -3);
   must(`${name} has no DC: ${m.dc.toFixed(5)}`, m.dc < 0.0005);
@@ -375,5 +374,5 @@ if (both.length) {
   must(`${gaps[0][1]} differ`, gaps[0][0] > 3);
 }
 if (out) sheet(names.filter((n) => found[n]).map((n) => found[n].picture));
-for (const w of new Set(wrong)) console.log(w);
-process.exit(wrong.length ? 1 : 0);
+for (const what of new Set(wrong)) say(false, what);
+finish();
