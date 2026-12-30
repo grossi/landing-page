@@ -9,21 +9,21 @@ A world is two files: `src/worlds/N_name.blood` (its shape, what stands on it, i
 - **Two clocks.** `t` is the tide's clock: it runs up to 240 seconds and back down, over and over, so nothing may depend on it only going up. `age` always grows. `time` and `tide` in GLSL are the same two.
 - **Noon** is at longitude 0 when a flight begins, and the world turns 45 degrees east-to-west under the sun in the first four minutes: longitude -45 goes from mid-morning to noon, 0 from noon to mid-afternoon, 45 from mid-afternoon to sunset, and beyond 90 either way it is night. In a world's own frame the sun is over `spot(0.0, -age * HOME_SPIN * 180.0 / PI)`. Put first impressions between longitude -50 and 10.
 - **Places.** Seven: five near each other (`Route.places`), two on other sides of the world (`Route.far`, at least 53 degrees from every other).
-- **Gates.** A place that takes the world's rule to get into says so in `Place.gate`, a clue of a few words, with the seconds of the tide between which the rule works (`from`, `until`). A gate must hold against a ship that flies straight at it and yield to one that knows. Teach `checks/gates.mjs` the way in; `--without` flies straight at it, and `check.sh` fails if that gets in.
-- **Hurt.** `Push.hurts` takes the hands off the ship for a moment. Set it in the same frame as the `Push.say` that gives the reason.
+- **Gates.** A place can take the world's rule to get into; `from` and `until` are the seconds of the tide between which the rule works. Nothing on the screen tells of it, so the world must show it. A gate must hold against a ship that flies straight at it and yield to one that knows. Teach `checks/gates.mjs` the way in (if it has to know how far the ship is with it, let the world's `XLife.trial` say so); `--without` flies straight at it, and `check.sh` fails if that gets in.
+- **Hurt.** `Push.hurts` takes the hands off the ship for a moment.
 - **Home worlds are the same every day.** Kinds 1, 2, 3 and 6 are met beyond home as well (`strange_kind` in `7_strange.blood`). There only `n` (not `q`) is moved, and there are no places: anything keyed to `q` or a place must cope with `g.home` false and `g.sites` empty.
 
 ## The Blood side
 
 | Function | |
 |---|---|
-| `X_ROUTE` | The name, rule and places. The glide path starts 54 km out from place 0 on its +Z side, 23 km up, and flies toward -Z. Keep every place's `goal` clear of ground, blocks and (unless meant) the flood; the shared test checks. Place the near ones 40 to 150 km apart. |
+| `X_ROUTE` | The name and places. The glide path starts 54 km out from place 0 on its +Z side, 23 km up, and flies toward -Z. Keep every place's `goal` clear of ground, blocks and (unless meant) the flood; the shared test checks. Place the near ones 40 to 150 km apart. |
 | `X_land` | The ground, sampled about 300,000 times a second and also baked from orbit: keep it under about 0.5 microseconds. Big shapes (tens of km to hundreds) make the silhouette from space; small ones the ground. Flatten or carve round each place with `g.near(i, q)`. `matter` and `wear` (0..1) go to the shader. |
 | `X_flood`, `X_wave`, `X_open` | What fills it (say `close` for a sea deeper than about 30 km, or a ship in it flies as if it were high over the ground), how it moves with `t`, where it can be passed through. `X_wave` must be the same sum as `wave` in the shader. |
 | `X_signals` | 32 numbers for every shader of the world, from the two clocks alone. |
 | `X_crops`, `X_plant` | What grows or lies everywhere, as instanced models. All of a crop stands out to about `spacing * reach` km (reach up to about 13), farther for large plants; beyond that it thins out to four times as far. Far ones are drawn with 20 to 200 triangles, made from the model. One that is `wet` grows on walls and all, and is all there out to its reach; `swap` gives it a cheaper look of your own farther off. |
 | `X_build`, `X_blocks` | What stands at each place, and what of it is solid. Up to about 40,000 triangles each; flat-shaded, colored, some of it glowing. It is seen from space on: coarser likenesses are made of it by themselves (`src/kit.blood`), so a landmark wants a shape that reads when all of it is ten pixels high. |
-| `X_step` | The rules: wind, throws, grip, messages, and what to draw that moves (`Show.model` for models from `X_movers`, `Show.effect` for shaders of its own). `Push.song` and `Push.wrong` tell the ear how near a note the ship is. `XLife` is its memory; it needs a default for every field, and derives `Keep`, so that a flight can be left and gone on with (`@Keep(skip)` on what is looked up again). |
+| `X_step` | The rules: wind, throws, grip, and what to draw that moves (`Show.model` for models from `X_movers`, `Show.effect` for shaders of its own). `Push.song` and `Push.wrong` tell the ear how near a note the ship is. `XLife` is its memory; it needs a default for every field, and derives `Keep`, so that a flight can be left and gone on with (`@Keep(skip)` on what is looked up again). |
 
 `src/noise.blood` has the noise, `src/model.blood` the modeling tools, `src/worlds.blood` the types.
 

@@ -22,7 +22,9 @@ What fills the worlds, a sea, sand, ice or cloud, moves with a tide: four minute
 
 A flight can be left at any moment and gone on with later, to the last bit: it is kept when the game is paused, when the page is hidden or closed, and every few seconds. The title then has Continue where Play was, and the ship stands still until there is a hand on it. There is room for one flight for each day, in `localStorage`.
 
-The radar's bracket is what a newcomer flies by, so it leads round whatever is in the way. A message stands until there was time to read it, and one that teaches comes back if it was cut off.
+The radar's bracket is what a newcomer flies by, so it leads round whatever is in the way, and to the nearest place not found yet. `R` turns it on.
+
+In flight the speed is all there is to read, and that is on purpose: no messages, names, labels or hints. What a world does has to show in the picture and the sound. The controls are behind the pause.
 
 | World | What is its own |
 |---|---|
@@ -41,9 +43,9 @@ Beyond home there are planets without number, and no two look alike: bare ones t
 
 | | |
 |---|---|
-| `src/` | The game, all of it. `game.blood` has the state, the phases and the frame; `space.blood` streams the sectors round the ship, `plunge.blood` has the way through the Eyelet, `readout.blood` and `messages.blood` what the screen says. Below that: `flight`, `hole` and `ship`, the ground (`ground`, `surface`, `tiles`, `scatter`), what is built (`model`, `kit`), and `draw.blood`, the list of what to draw. `root.blood` is what the page can call. |
+| `src/` | The game, all of it. `game.blood` has the state, the phases and the frame; `space.blood` streams the sectors round the ship, `plunge.blood` has the way through the Eyelet, `readout.blood` the radar and the speed. Below that: `flight`, `hole` and `ship`, the ground (`ground`, `surface`, `tiles`, `scatter`), what is built (`model`, `kit`), and `draw.blood`, the list of what to draw. `root.blood` is what the page can call. |
 | `src/worlds/` | One file for each home world (the sea has a second, for what lives in it), one for the planets beyond, and [how to make another](src/worlds/README.md). |
-| `web/` | The page. `host.js` has the day, the frame and the life of the renderer; `hud.js` the readouts, `menu.js` the title and the pause, `flights.js` and `shelf.js` the flights that were left, `store.js` what the browser keeps. It holds no rules, and uses no library. |
+| `web/` | The page. `host.js` has the day, the frame and the life of the renderer; `hud.js` the speed and the radar's marks, `menu.js` the title, the pause and the controls, `flights.js` and `shelf.js` the flights that were left, `store.js` what the browser keeps. It holds no rules, and uses no library. |
 | `web/module.js`, `web/state.js`, `web/layout.js` | What the module and the page tell each other: how its exports are called, the numbers of a frame by name, and what is where in a draw. The checks use them too, and a test compares `layout.js` with the Blood sources. |
 | `web/gl.js` | The renderer: the context, the picture, and the order of a frame. `table.js` says what each program is (a new one needs a row there), `choice.js` picks one for a draw, `programs.js` and `rehearse.js` make and try them. `meshes.js` and `skinmaps.js` hold what is on the GPU. `small.js`, `shadows.js`, `heavens.js`, `bend.js` (how light goes round the hole and through it) and `bloom.js` each paint a part; `cover.js` finds the planet that stands before the sun. `calls.js` has the helpers. |
 | `web/shaders/`, `web/worlds/` | The shaders everything shares, and those of each world. |
