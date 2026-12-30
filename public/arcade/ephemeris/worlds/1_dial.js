@@ -215,7 +215,7 @@ vec3 halls(vec3 c, vec3 q, vec3 n, vec3 n_, float shine, vec3 from) {
 
 export default {
   air: [0.6, 0.83, 0.84], night: [0.085, 0.115, 0.215], thick: 0.2,
-  murk: [0.29, 0.24, 0.19], murky: 0.022, slopes: true,
+  murk: [0.29, 0.24, 0.19], murky: 0.022, slopes: true, gapless: true,
 
   wave: `${DIAL}
 float wave(vec3 q) {

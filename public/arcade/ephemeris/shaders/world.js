@@ -25,6 +25,8 @@
 //   small    true if the flood is soft enough to be painted at half size and laid in
 //   deepens  true if `flood` writes gl_FragDepth, with depthAt(planet km): only farther off
 //   roofed   true if no sun falls on the ground under its flood
+//   gapless  true if its flood closes the gaps to the sky that would be near the edge of the world,
+//            where hills stand out of it that the mesh far off does not have
 //   scenery  GLSL: `void scenery(vec3 from, inout vec3 color, inout float glow)`, or
 //            nothing: a last word on what stands about. It is seen from space on, all round
 //            the world: `skyUp` is straight up where it stands here, `eyeUp()` where the eye is.
@@ -495,7 +497,16 @@ void main() {
   pixel_ = s.grainy;
   float over = level + wave(s.up * stretch);
   float deep = over - s.height;
-  if (deep < -.02) discard;
+  if (deep < -.02) ${w.gapless ? `{
+    // Where the ground stands out of it that is seen, and not this. But far off its hills are in
+    // the skin and not in its mesh, and it falls away behind them: near the edge of the world one
+    // looks over it, and through the gap at the sky. So this is left out only where the eye's way
+    // goes deep enough (its nearest point to the middle of the world) to meet ground for certain.
+    // (Low down the mesh is as fine as the skin: there are no gaps, and this would move the shores)
+    float high = length(model[3].xyz) / unit - stretch, sure = mix(40., min(land.x, level) - 14., smoothstep(20., 40., high));
+    if (tiled < .5 || under > 0. || high < 20. || length(cross(model[3].xyz, normalize(eye))) < (stretch + sure) * unit) discard;
+    deep = .02;
+  }` : 'discard;'}
   vec3 up = mat3(model) * s.up, ray = -normalize(eye);
   vec4 f = spread(s, up, ray, over, deep);
   f.rgb = aired(f.rgb, up, ray, s.range);
