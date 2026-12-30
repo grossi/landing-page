@@ -12,7 +12,7 @@ import { DIVED, programsOf } from './shaders/world.js';
 import { AT_END, HEAD, fragment } from './shaders/common.js';
 import { worlds } from './worlds/index.js';
 
-const FAR = 200000, NEAR = 0.008;
+const FAR = 1000000, NEAR = 0.008; // planet km; without EXT_clip_control nothing is seen past the first
 const STRIDE = 112, EXTRA = 28, SIGNALS = 80;
 // Program ids, as src/world.blood numbers them. From 8 on, each world has its own.
 const SHARED = { 1: 'flat', 3: 'glow', 4: 'points', 5: 'dots', 6: 'sky', 7: 'stars', 11: 'rings', 12: 'star', 13: 'moon',

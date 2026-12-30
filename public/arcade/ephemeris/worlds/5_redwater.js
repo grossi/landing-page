@@ -332,10 +332,10 @@ vec3 at_ = vec3(1e9);
 float behind_ = -99., since_ = -99.; // km behind the front and seconds after it, where last asked
 // the last of yesterday's sea, going down the hole on the other side: the same as rw_drain
 float drain(vec3 q, vec3 p) {
-  float r = length(p.xz), u = tide / 52.;
-  if (u > 1.) return -32.9 + .05 * sin(3. * r - 2. * time) - HIGH;
+  float r = length(p.xz), u = tide / 52., pool = -32.9 + .05 * sin(3. * r - 2. * time) - HIGH;
+  if (u > 1.) return pool;
   float turns = 3. * atan(p.x, p.z) + 7. * log(r + 3.) + 2.1 * time;
-  return -1.5 - 33. * u * sqrt(u) - 5. / (1. + .05 * r * r) * (1. - u) + .3 * sin(turns) * smoothstep(24., 14., r) - HIGH;
+  return max(pool, -1.5 - 33. * u * sqrt(u) - 5. / (1. + .05 * r * r) * (1. - u) + .3 * sin(turns) * smoothstep(24., 14., r) - HIGH);
 }
 float wave(vec3 q) {
   vec3 sunk = q * SINK;

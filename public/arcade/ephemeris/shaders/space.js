@@ -238,7 +238,7 @@ void main() {
   vec3 sun = told[7].xyz, dir = normalize(place);
   if (told[0].x > 1.5) {
     // through it is the same sky, for it leads to the same stair
-    writeDepth();
+    gl_FragDepth = depthAt(reach - 1.); // (said outright, as in the other branches)
     vec2 p = local.xy * 2., e = 1. - abs(p);
     float rim = exp(-min(e.x, e.y * 1.5) * 9.), wave = grain(vec3(p * vec2(2., 3.) + 5., time * .5)) - .5;
     vec3 sky = textureLod(heavensAt, normalize(dir + vec3(wave, -wave, wave) * .05), 1.).rgb;

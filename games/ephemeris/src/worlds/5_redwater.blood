@@ -252,10 +252,11 @@ priv fn rw_drain(q: math.DVec3, t: f64, age: f64) -> f64 {
     let p = s.local(q)
     let r = std.f64.hypot(p.x, p.z)
     // a pool is left at the bottom of the shaft
-    if t > RW_BREATHS[0][0] + 2.0 { return RW_SHAFT_FLOOR + 1.1 + 0.05 * (3.0 * r - 2.0 * age).sin() - RW_HIGH_WATER }
+    let pool = RW_SHAFT_FLOOR + 1.1 + 0.05 * (3.0 * r - 2.0 * age).sin() - RW_HIGH_WATER
+    if t > RW_BREATHS[0][0] + 2.0 { return pool }
     let u = t / (RW_BREATHS[0][0] + 2.0)
     let turns = 3.0 * std.f64.atan2(p.x, p.z) + 7.0 * (r + 3.0).ln() + 2.1 * age
-    -1.5 - 33.0 * u * u.sqrt() - 5.0 / (1.0 + 0.05 * r * r) * (1.0 - u) + 0.3 * turns.sin() * (1.0 - smoothstep(r, 14.0, 24.0)) - RW_HIGH_WATER
+    std.f64.max(pool, -1.5 - 33.0 * u * u.sqrt() - 5.0 / (1.0 + 0.05 * r * r) * (1.0 - u) + 0.3 * turns.sin() * (1.0 - smoothstep(r, 14.0, 24.0)) - RW_HIGH_WATER)
 }
 /// Straight up there, and how far off its water may be, as the cosine of the angle.
 const RW_SINK_UP: math.DVec3 = math.DVec3 { x: 0.296198133, y: -0.5, z: 0.813797681 }
@@ -2583,7 +2584,10 @@ pub fn redwater_step(g: Ground, lat: [f32], mut l: RedwaterLife, e: Env, mut sho
     }
     // the canyons say nothing of it themselves, until it is too late to matter
     // (and first there is the rule of this world to be read)
-    if e.t < 1.0 { l.told = 0 }
+    if e.t < 1.0 {
+        l.told = 0
+        l.warned = false
+    }
     l.here += e.dt
     if g.home && r.off < 30.0 && height < 24.0 && coming && l.here > 8.0 {
         let left = rw_arrival(r.along) - e.t

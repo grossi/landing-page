@@ -477,7 +477,7 @@ void main() {
   f.rgb = aired(f.rgb, up, ray, s.range);
   pixel = vec4(${drowned(w, 'f.rgb', 's.range', 'ray')}, f.a);${w.small ? '\n  pixel.rgb *= pixel.a; // so that an edge can be averaged with nothing' : ''}
 }`)],
-    scenery: [`${SCENERY_VERTEX(w).replace(/^/, '#version 300 es\nprecision highp float;\n')}
+    scenery: [`${SCENERY_VERTEX(w).replace(/^/, '#version 300 es\nprecision highp float; precision highp sampler2D;\n')}
 out float reach; out vec3 from, color, own_; out float glow, come_;
 void main() {
   vec3 world = placed();
@@ -608,7 +608,7 @@ void main() {
 }`)],
     shadowGround: [vertex('', `layout(location = 2) in vec4 slope4; layout(location = 3) in vec2 aux; ${groundVertex(w).replace('out vec3 local, eye, normal_; out vec3 land; out float smoothed;', '')} uniform mat4 sunMatrix;`, 'settled()').replace('gl_Position = project(world);', 'gl_Position = sunMatrix * vec4(world, 1.);'), fragment('in float reach; void main() { pixel = vec4(1.); }')],
     shadowScenery: [`#version 300 es
-precision highp float;
+precision highp float; precision highp sampler2D;
 ${SCENERY_VERTEX(w)}
 uniform mat4 sunMatrix;
 void main() { gl_Position = sunMatrix * vec4(placed(), 1.); }`, fragment('void main() { pixel = vec4(1.); }')],

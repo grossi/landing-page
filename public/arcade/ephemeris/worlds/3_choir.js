@@ -207,6 +207,7 @@ const marks = /* glsl */ `
 ${frameOf('STAR', -5.38, -32.44, 24)}
 ${frameOf('ORGAN', 14, 112.43, 90)}
 vec3 marks(vec3 q, vec3 up, float grainy) {
+  if (abs(stretch - 660.) > .5) return vec3(0.); // only at home
   if (dot(up, STAR_Y) > .985) {
     vec2 p = vec2(dot(q, STAR_X), dot(q, STAR_Z));
     float r = length(p), u = atan(p.x, p.y) / 6.28319 * 11., k = round(u), own = mod(k, 11.);
@@ -270,7 +271,7 @@ float wave(vec3 q) {
   if (calm) return stretch * (1. / dot(abs(d * GEM), cutA.xyz) - 1.);
   vec2 f = facetAt(d);
   float gone = 1. - smoothstep(56., 57., distance(d, PIT) * 660.);
-  gone = max(gone, 1. - smoothstep(16., 17., distance(d, STAR) * 660.));
+  if (abs(stretch - 660.) < .5) gone = max(gone, 1. - smoothstep(16., 17., distance(d, STAR) * 660.)); // only at home
 #ifndef MESH
   // (a mesh is too coarse to follow a crack down: the sheet is cut out along it, pixel by pixel)
   if (f.y < 6.) {

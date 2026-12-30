@@ -504,7 +504,8 @@ pub fn choir_wave(q: math.DVec3, t: f64, age: f64) -> f64 {
     let d = unit(q)
     let f = facet_at(d)
     let gone = if d.dot(PIT) > 0.99 { 1.0 - smoothstep(dist(d, PIT) * CHOIR_R, PIT_WIDE - 2.0, PIT_WIDE - 1.0) } else { 0.0 }
-    if d.dot(STAR_UP) > 0.999 { gone = std.f64.max(gone, 1.0 - smoothstep(dist(d, STAR_UP) * CHOIR_R, STAR_LIP - 2.0, STAR_LIP - 1.0)) }
+    // (what is there is only at home, which is known by its size)
+    if d.dot(STAR_UP) > 0.999 && (q.length() - CHOIR_R).abs() < 0.5 { gone = std.f64.max(gone, 1.0 - smoothstep(dist(d, STAR_UP) * CHOIR_R, STAR_LIP - 2.0, STAR_LIP - 1.0)) }
     if f.edge < 6.0 {
         let half = crack_at(d)
         if half > 0.5 { gone = std.f64.max(gone, 1.0 - smoothstep(f.edge, half, half + 0.9)) }

@@ -389,12 +389,13 @@ float face_(vec3 up, float px, out float tone) {
 float fine_(in Site s, float f) { return s.grainy * f < 1. ? fine(s, f) : .5; }
 vec4 flood(in Site s, vec3 n0, vec3 ray, float deep) {
   mat3 turn = mat3(model);
-  vec3 up = normalize(turn * s.up), q = s.up * stretch, from = -eye;
+  // (taken before any branch, where a slope has no meaning)
+  vec3 up = normalize(turn * s.up), q = s.up * stretch, from = -eye, facet_ = cross(dFdx(eye), dFdy(eye));
   if (tiled < .5) {
     // the spire, from space: the one thing that stands off the mesh of the sand
     float high = length(local) / unit - stretch - level;
     if (high > 3.5 && dot(s.up, SPIRE) > .9995 && ours() > 0.) {
-      vec3 n = normalize(cross(dFdx(eye), dFdy(eye)));
+      vec3 n = dot(facet_, facet_) > 0. ? normalize(facet_) : up;
       if (dot(n, eye) < 0.) n = -n;
       vec3 c = mix(vec3(.86, .8, .68), vec3(.72, .55, .28), step(.86, fract(high / 36.)));
       return vec4(desert(c, n, up, .2, from, 1.), 1.);
