@@ -288,7 +288,8 @@ priv fn step_pace(mut g: Game, slow: bool, dt: f64) {
         g.hole.wish = false
     }
     g.press = if g.slows { std.f64.min(1.0, g.press + dt / 0.3) } else { 0.0 }
-    if g.slows && g.hole_holds() && g.hole_open() > 0.0 {
+    let yields = g.hole_yields()
+    if g.slows && g.hole_holds() && g.hole_open() > 0.0 && !yields {
         // (not for a touch: there is no slow pace here, only a circle)
         if g.press == 1.0 { g.hold_here() }
     } else if g.slows {
@@ -299,7 +300,7 @@ priv fn step_pace(mut g: Game, slow: bool, dt: f64) {
         // (never far below what the ship does: one that was thrown cannot stop yet)
         let pace = std.f64.max(std.f64.min(g.pace, speed) - shed * dt, speed - 0.3 * shed)
         g.pace = if pace < CRAWL * g.usual { 0.0 } else { pace }
-        if g.stands() { g.hole.held_at = g.stops_at() }
+        if g.stands() { g.hole.held_at = if yields { 0.0 } else { g.stops_at() } }
     }
     let want = if g.pace == std.f64.INFINITY { 0.0 } else { 1.0 - clamp01(g.pace / g.usual) }
     // (as it goes on, one steers again as fast as the ship gathers speed)

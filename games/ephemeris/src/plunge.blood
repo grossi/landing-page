@@ -17,11 +17,13 @@ pub fn Game.hole_grip(g: Game) -> f64 {
     if r >= HOLE_REACH {
         // a throw wears off, it does not end; and who drifts near is let fall
         let carried = if g.loose > 0.0 && g.hole.flung > 0.0 { 0.25 } else { 1.0 - 0.94 * smoothstep(g.hole.flung, 0.0, 5.0) }
+        // (but not over the ground of a planet, which has it: there it would be let fall off that)
+        let held = 1.0 - g.hole_open()
         if g.pace < std.f64.INFINITY {
-            if r >= m.holds_from() { return carried }
+            if r >= m.holds_from() || g.hole_stands_still() { return carried }
             if g.stands() { return 0.0 }
         }
-        return if g.boost || g.hole.leaving { carried } else { std.f64.min(carried, m.brakes(r)) }
+        return if g.boost || g.hole.leaving { carried } else { std.f64.min(carried, std.f64.max(m.brakes(r), held)) }
     }
     // a ship that comes out is let go some way off
     if g.hole.leaving { return if r < LET_GO { 0.0 } else { 1.0 } }
@@ -30,11 +32,21 @@ pub fn Game.hole_grip(g: Game) -> f64 {
 }
 
 /// 1 where the hole has the ship to itself, 0 near the ground of a planet: there
-/// it lets go, so that one can land on what stands beside the far mouth.
+/// it lets go, so that one can land on what stands beside the far mouth, or not far from the one at home.
 pub fn Game.hole_open(g: Game) -> f64 {
     let s = g.solid
     if s.planet && s.dist < std.f64.INFINITY { smoothstep(s.dist / s.radius, 0.6, 1.6) } else { 1.0 }
 }
+
+/// Whether the ship is over a planet out where the hole only draws, and keeps who stops on a
+/// circle: a stop there is one, and not a circle.
+fn Game.hole_yields(g: Game) -> bool {
+    let m = g.mouth()
+    g.hole.transit < 0.0 && dist(m.at, g.absolute()) >= m.radius * HOLE_REACH && g.hole_holds() && g.hole_open() < 1.0
+}
+/// Whether it was stopped like that. It stays where it is until it burns, though the planet goes
+/// on its way: a circle there is none to hold (`held_at`).
+fn Game.hole_stands_still(g: Game) -> bool { g.stands() && g.hole.held_at <= 0.0 }
 
 /// Radii from the mouth at which the speed law has the ship again.
 const LET_GO: f64 = 6.5
@@ -55,7 +67,8 @@ priv fn step_hole(mut g: Game, dt: f64) {
         g.hole.spun = 0.0
         g.hole.flung = std.f64.max(0.0, g.hole.flung - dt)
         // far out it draws only who does nothing against it
-        if r < m.draws_from() && !g.boost { g.vel = madd(g.vel, unit(to), m.pull(r) * dt) }
+        if g.hole_stands_still() { return }
+        if r < m.draws_from() && !g.boost { g.vel = madd(g.vel, unit(to), m.pull(r) * g.hole_open() * dt) }
         if g.stands() && r < m.holds_from() { hold_orbit(mut g, m, to, dt) }
         return
     }
@@ -260,4 +273,46 @@ priv fn marvel_range(g: Game, middle: math.DVec3) -> f64 { std.f64.max(0.0, dist
 pub fn Game.hole_near(g: Game) -> f64 {
     let m = g.mouth()
     1.0 - smoothstep(dist(m.at, g.absolute()) / m.radius, 1.2, HOLE_REACH * 1.4)
+}
+
+test "over the ground of a planet not far from the Eyelet at home, that lets go of the ship" {
+    let g = Game.new(seed_of("20270205"), [])
+    g.start(.None)
+    // whichever planet there is where the Eyelet would let a ship fall, or keep it on a circle
+    let found: Option<(math.DVec3, f64)> = .None
+    for way in [v3(1.0, 0.0, 0.0), v3(-1.0, 0.0, 0.0), v3(0.0, 0.0, 1.0), v3(0.0, 0.0, -1.0), v3(0.7, 0.0, 0.7), v3(0.7, 0.0, -0.7), v3(-0.7, 0.0, 0.7), v3(-0.7, 0.0, -0.7)] {
+        if found.is_some() { break }
+        g.warp(madd(HOLE_HOME, way, 14.5 * MOUTH_HOME), .None)
+        test_hands(mut g, 30, Hands {})
+        for c in g.places { for p in c.pois { if p.body is .Some(b) {
+            if c.bodies[b].ground.is_none() { continue }
+            let at = c.at(p.node).add(g.origin)
+            let r = dist(at, HOLE_HOME) / MOUTH_HOME
+            if r > 12.5 && r < 15.5 { found = .Some((at, p.radius)) }
+        } } }
+    }
+    let (at, radius) = found ?? (math.DVec3.ZERO, 0.0)
+    assert radius > 0.0
+    let over = at.add(v3(radius * 1.15, 0.0, 0.0))
+    let along = over.add(v3(0.0, radius, 0.0))
+    // whoever does nothing flies on as over any other
+    g.warp(over, .Some(along))
+    test_hands(mut g, 60, Hands {})
+    assert g.solid.planet && g.solid.dist < 0.6 * g.solid.radius
+    assert g.vel.length() < CRUISE + 1.0 && g.hole_grip() == 1.0
+    // and whoever stops there stays there, though the planet goes on its way; higher up as well
+    for (side, high) in [(1.0f64, 1.15f64), (-1.0, 1.15), (1.0, 1.9), (-1.0, 1.9)] {
+        let over = at.add(v3(side * radius * high, 0.0, 0.0))
+        g.warp(over, .Some(over.add(v3(0.0, radius, 0.0))))
+        test_hands(mut g, 240, Hands { slow: true })
+        assert g.stands()
+        for _ in 0..1800 {
+            g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0)
+            assert g.vel.length() < 30.0
+        }
+        assert g.stands()
+    }
+    // a burn gets it away
+    test_hands(mut g, 60, Hands { burn: true })
+    assert !g.stands() && g.vel.length() > 100.0
 }
