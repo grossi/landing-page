@@ -30,7 +30,7 @@ const loading = createLoading();
 const MODULE = 0.15, BYTES = 2.9e6;
 
 // ---- the module ----
-const fetched = await WebAssembly.instantiateStreaming(fetch(new URL('./ephemeris.wasm', import.meta.url)).then((r) => (r.ok ? counted(r, BYTES, (share) => loading.tell(share * MODULE, null, 'Fetching the ship')) : r)), {}).catch(give);
+const fetched = await WebAssembly.instantiateStreaming(fetch(new URL('./ephemeris.wasm', import.meta.url)).then((r) => (r.ok ? counted(r, BYTES, (share) => loading.tell(share * MODULE, null)) : r)), {}).catch(give);
 const module = openModule(fetched.instance.exports), { e } = module;
 
 // ---- the day ----
@@ -81,25 +81,19 @@ let lost = false, again = false;
 let held = false, heldAt = 0, needed = 0, ready = false;
 /** The longest a flight waits for what it does not need yet, ms. */
 const PATIENCE = 25000;
-const NAMES = ['Cinder Sound', 'the Sunken Dial', 'the Seed Library', 'the Blue Choir', 'Storm Anchorage', 'Redwater', 'the Listening Sea'];
 /** Whether the picture can be drawn, `missing` being how many shaders it lacks; and shows what it waits for. */
 function look(missing) {
   const now = performance.now(), rest = flying() && !ready && !warmed && !stopped;
   if (warmed || (flying() && !missing && held && now - heldAt > PATIENCE)) ready = true;
   // (the title, once it is there, does without what drifts into view before it is made)
   hold((missing > 0 && (flying() || !drawn || again)) || (rest && !ready));
-  const behind = !held && !warmed && !flying();
-  if ($('wait').hidden === behind) $('wait').hidden = !behind;
-  if (behind) hud.write('waited', `${Math.floor(renderer.made * 100)}%`);
   if (!held) { needed = 0; again = false; return loading.hide(); }
-  // a moment of it is over before it is read; a flight that has to wait is not shown first
+  // a moment of it is over before it is seen; a flight that has to wait is not shown first
   if (!loading.open && now - heldAt < 250 && !(rest && renderer.made < 0.95)) return;
   loading.show();
   needed = Math.max(needed, missing);
-  const parts = NAMES.map((_, i) => renderer.madeOf(i, rest)), share = rest ? renderer.made : 1 - missing / needed;
-  // (the title's world is made first)
-  const at = [6, 0, 1, 2, 3, 4, 5].find((i) => parts[i] < 1);
-  loading.tell(drawn ? share : MODULE + (1 - MODULE) * share, parts, again ? 'Drawing it all again' : at === undefined ? 'Lighting the stars' : `Charting ${NAMES[at]}`);
+  const parts = [0, 1, 2, 3, 4, 5, 6].map((world) => renderer.madeOf(world, rest)), share = rest ? renderer.made : 1 - missing / needed;
+  loading.tell(drawn ? share : MODULE + (1 - MODULE) * share, parts);
 }
 function hold(on) {
   if (on === held) return;
@@ -142,7 +136,7 @@ const flights = createFlights({ module, game, flying, world: () => over, shelf: 
 const menu = createMenu({ flights, on: {
   play: go, afresh,
   leave() { e.eph_act(game, 0); play(0); },
-  radar: () => e.eph_act(game, 1), hover: () => e.eph_act(game, 2),
+  hover: () => e.eph_act(game, 2),
   steering: () => !touch && input.burning(), reading: () => input.release(), back() { last = performance.now(); },
 } });
 
@@ -183,11 +177,7 @@ function goOn(it) {
   play(0);
   poise(true);
 }
-function poise(on) {
-  poised = on;
-  $('poise').hidden = !on;
-  page.dataset.poised = String(on);
-}
+function poise(on) { poised = on; }
 function showPhase(next) {
   phase = next;
   page.dataset.phase = phase;
@@ -214,7 +204,8 @@ setVolume(volume);
 const showTouch = () => {
   page.dataset.touch = String(touch);
   $('burn').hidden = !touch;
-  $('poisehint').textContent = touch ? 'Steer or burn, and it goes on' : 'Steer with the keys, or burn, and it goes on';
+  $('menuback').hidden = !touch;
+  $('hands').textContent = touch ? 'Drag to steer. Hold Burn to burn.' : 'Steer with the mouse or WASD. Hold Space to burn.';
 };
 addEventListener('pointerdown', (ev) => { if (ev.pointerType === 'touch' && !touch) { touch = true; showTouch(); } });
 showTouch();
@@ -279,7 +270,7 @@ function step(dt, live = false) {
   makeReady();
   if (s.phase !== phase) showPhase(s.phase);
   draw(s, module.list(game, count), count, w, h, live);
-  if (s.hudChanged) hud.tell(JSON.parse(module.text(game, 0)), touch);
+  if (s.hudChanged) hud.tell(JSON.parse(module.text(game, 0)));
   if (s.placesChanged) keepPlaces();
   over = s.kind;
   if (!flying()) return;

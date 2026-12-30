@@ -86,8 +86,7 @@ async function take(shot) {
       }
     }
     if (!shot.every) await soon(snap(shot.name));
-    const hud = await page.evaluate(() => { const h = JSON.parse(window.__EPHEMERIS_BLOOD.text(0)); return `${h.body} | ${h.dist} | ${h.speed} | ${h.sector} | ${h.ping}`; });
-    console.log(`${shot.name}: ${hud}`);
+    console.log(`${shot.name}: ${await page.textContent('#speed')}`);
   } catch (error) {
     bad++;
     console.log(`${shot.name}: ${error.message.slice(0, 1200)}`);

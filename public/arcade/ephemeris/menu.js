@@ -14,10 +14,7 @@ export function createMenu({ flights, on }) {
   function pause() {
     open = true;
     on.reading();
-    const kept = flights.keep();
-    $('pausetext').textContent = kept ? 'This flight is kept. Leave it, or close the page: it waits here as you see it.'
-      : 'This browser keeps nothing for the page, so a flight that you leave is lost.';
-    $('leave').textContent = kept ? 'Save and leave' : 'Leave';
+    $('leave').textContent = flights.keep() ? 'Save and leave' : 'Leave';
     $('pause').showModal();
     // not the button: a Space still held for the burn would press it
     $('pause').focus();
@@ -29,14 +26,15 @@ export function createMenu({ flights, on }) {
   click('play', on.play);
   click('afresh', on.afresh);
   instrument('menuback', pause);
-  instrument('radar', on.radar);
   instrument('throttle', on.hover);
   click('goon', () => $('pause').close());
+  click('controls', () => $('how').showModal());
+  click('back', () => $('how').close());
   click('leave', () => { $('pause').close(); on.leave(); });
   $('pause').addEventListener('close', () => { open = false; on.back(); });
   return {
     show, pause,
-    close: () => $('pause').close(),
+    close() { $('how').close(); $('pause').close(); },
     /** Whether something is being read, and the flight stands still for it. */
     get open() { return open; },
   };
