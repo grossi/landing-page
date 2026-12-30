@@ -109,7 +109,9 @@ function hold(on) {
 }
 
 const collect = () => module.collect(game, { mesh: renderer.upload, tile: renderer.tile, seam: renderer.stitch });
-const planets = () => module.planets(game);
+/** The planets in range as of the last frame, the largest on screen first. */
+let inRange = [];
+const planets = () => inRange;
 
 // ---- the page's own state ----
 let phase = '', poised = false, touch = matchMedia('(pointer: coarse)').matches;
@@ -280,6 +282,7 @@ function step(dt, live = false) {
   const w = world.clientWidth || 1, h = world.clientHeight || 1, began = performance.now();
   const { count, numbers } = module.frame(game, dt, w, h, poised ? STILL : input.read()), s = read(numbers);
   cost[frames++ % 240] = performance.now() - began;
+  inRange = module.planets(game);
   collect();
   makeReady();
   if (s.phase !== phase) showPhase(s.phase);

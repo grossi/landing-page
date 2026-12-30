@@ -326,8 +326,9 @@ priv fn rw_tower(lat: [f32], p: math.DVec3) -> (f64, f64) {
 /// How high slab `k` of the open country lies at its foot.
 priv fn rw_foot(lat: [f32], k: f64) -> f64 { 0.8 + 1.7 * rw_noise(lat, math.DVec3.new(k * 7.3, k * 3.1, 0.5), 1.0) }
 
-/// The open country, away from the canyons, local km over the datum.
-priv fn rw_country(lat: [f32], n: math.DVec3, d: math.DVec3, off: f64) -> f64 {
+/// The open country, away from the canyons, local km over the datum; and the two
+/// noises of its small steps, for what is laid on it.
+priv fn rw_country(lat: [f32], n: math.DVec3, d: math.DVec3, off: f64) -> (f64, f64, f64) {
     // tilted slabs hundreds of km across. Each climbs slowly, crossing bed
     // after bed, and ends in a cliff at the foot of the next
     let curl = rw_noise(lat, n, 0.021)
@@ -364,7 +365,7 @@ priv fn rw_country(lat: [f32], n: math.DVec3, d: math.DVec3, off: f64) -> f64 {
             h += left * (3.0 + 6.0 * id) * up
         }
     }
-    h
+    (h, small, rough)
 }
 
 /// The rim of the hole the sea goes down, and of the shaft at the bottom, km
@@ -416,7 +417,7 @@ priv fn rw_behind(lat: [f32], n: math.DVec3, off: f64, wide: f64) -> f64 { off -
 pub fn redwater_land(g: Ground, lat: [f32], q: math.DVec3, _n: math.DVec3, d: math.DVec3) -> Land {
     let n = rw_moved(g, q)
     let r = rw_reach(d.scale(1280.0))
-    let h = rw_country(lat, n, d, r.off)
+    let (h, small, rough) = rw_country(lat, n, d, r.off)
     let far = 0.0
     if g.sites.len() > 6 {
         let a = g.near(5, q)
@@ -431,7 +432,7 @@ pub fn redwater_land(g: Ground, lat: [f32], q: math.DVec3, _n: math.DVec3, d: ma
         }
     }
     // bare rock weathers to small steps
-    h += terrace(0.2 * rw_noise(lat, n, 0.085) + 0.07 * rw_noise(lat, n, 0.31), 0.09, 0.3)
+    h += terrace(0.2 * small + 0.07 * rough, 0.09, 0.3)
     let matter = clamp01(0.5 + 1.4 * rw_noise(lat, n, 0.047))
     let wear = 0.0
     // nothing stands about on the ledges the sea goes down

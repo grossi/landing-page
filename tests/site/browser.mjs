@@ -313,7 +313,8 @@ test('EPHEMERIS launches a survey and returns to its card via the menu', async (
   await page.getByRole('button', { name: 'Begin loop' }).click();
   await page.locator('[data-phase="survey"] .eph-clock').waitFor();
   assert.equal(await page.locator('.game-return').isVisible(), false);
-  await page.getByRole('button', { name: /Pause/ }).click();
+  // Drawn by the processor, the game is still behind its loading screen here.
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Save and leave' }).click();
   await page.getByRole('button', { name: 'Continue' }).waitFor();
   await page.getByRole('link', { name: /Projects/ }).click();

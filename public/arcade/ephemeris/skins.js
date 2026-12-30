@@ -35,7 +35,7 @@ export function createSkins({ module, planets, renderer, small, flying, failed }
   /** Fills the queue with what is wanted most, if it is empty. */
   function plan() {
     if (queue.length) return;
-    const all = planets(), here = new Set(all.map((p) => p.tag));
+    const all = [...planets()], here = new Set(all.map((p) => p.tag));
     for (const tag of asked.keys()) if (!here.has(tag)) { asked.delete(tag); there.delete(tag); renderer().dropSkin(tag); }
     if (first) all.sort((p, q) => (q.home && first.includes(q.kind)) - (p.home && first.includes(p.kind)));
     // every home world gets a coarse one; a stranger, once it is worth it
@@ -116,7 +116,7 @@ export function createSkins({ module, planets, renderer, small, flying, failed }
     /** True once the ground at hand is as sharp as it gets from here, and has come in. */
     sharp() {
       turn();
-      const near = planets().sort((p, q) => q.pixels - p.pixels)[0];
+      const near = planets()[0];
       return !near || near.pixels <= 150 || !flying() || (at !== null && renderer().near.whole);
     },
   };

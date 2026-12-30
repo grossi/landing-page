@@ -53,7 +53,7 @@ export function createPrograms(gl, { prologue, units, rehearse }) {
     /** `sources` are pairs of texts by key. Nothing is made of them yet. */
     declare(sources) {
       for (const [key, source] of Object.entries(sources)) {
-        all.set(key, { key, source, program: null, stages: null, at: null, ready: false, looks: new Set() });
+        all.set(key, { key, source, program: null, stages: null, at: null, ready: false, looks: {} });
         line.push(key);
       }
     },

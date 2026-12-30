@@ -204,22 +204,30 @@ priv fn make(mut t: Tiles, g: Ground, lat: [f32], l: Leaf) {
 }
 
 priv fn stitch(mut t: Tiles) {
-    let split = Map.with_capacity<i64, u64>(t.leaves.len() * 16)
+    // every edge by the name of its middle, which is where a tile half or a quarter as
+    // wide has a corner, or would have its next one; with how long the edge is
+    let edges = Map.with_capacity<i64, i64>(t.leaves.len() * 4)
     for l in t.leaves {
         let s = t.slots.get(l.key) ?? 0
         for i in 0..4u64 {
             let a = t.corners[s * 4 + i]
-            let e = (t.corners[s * 4 + (i + 1) % 4] - a) / 8
-            for k in [2i64, 6] { let _ = split.insert(a + k * e, 1) }
-            for k in [1i64, 3, 5, 7] { let _ = split.insert(a + k * e, 2) }
+            let b = t.corners[s * 4 + (i + 1) % 4]
+            let _ = edges.insert((a + b) / 2, (b - a).abs())
         }
     }
     for l in t.leaves {
         let slot = t.slots.get(l.key) ?? 0
         let mask: u64 = 0
         for e in 0..4u64 {
-            let mid = (t.corners[slot * 4 + e] + t.corners[slot * 4 + (e + 1) % 4]) / 2
-            if split.get_view(mid) is .Some(k) { mask = mask | (k << (2 * e)) }
+            let a = t.corners[slot * 4 + e]
+            let b = t.corners[slot * 4 + (e + 1) % 4]
+            let long = (b - a).abs()
+            for (at, near) in [(a, true), (b, true), (a - (b - a), false), (b + (b - a), false)] {
+                if edges.get_view(at) is .Some(k) {
+                    if near && k == long * 2 { mask = mask | (1 << (2 * e)) }
+                    if k == long * 4 { mask = mask | (2 << (2 * e)) }
+                }
+            }
         }
         if t.masks[slot] == mask { continue }
         t.masks[slot] = mask

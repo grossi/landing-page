@@ -17,6 +17,8 @@ const MARGIN = 8; // texels at the edge that are left alone, for the likenesses 
 const AXES = [[[0, 0, -1], [0, -1, 0], [1, 0, 0]], [[0, 0, 1], [0, -1, 0], [-1, 0, 0]], [[1, 0, 0], [0, 0, 1], [0, 1, 0]], [[1, 0, 0], [0, 0, -1], [0, -1, 0]], [[1, 0, 0], [0, -1, 0], [0, 0, 1]], [[-1, 0, 0], [0, -1, 0], [0, 0, -1]]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const mod = (a, n) => ((a % n) + n) % n;
+/** The name of a block: no face has as many as that to a side. */
+const name = (x, y) => x * 65536 + y;
 
 /** `across` is how many blocks wide each picture is. */
 export function createNear(across) {
@@ -27,7 +29,7 @@ export function createNear(across) {
   const clear = (l) => { l.held.fill(null); l.asked.clear(); l.r = 0; };
   /** How far the ground is there round \`c\`, in steps of the plane: the widest square of whole blocks. */
   function room(l, c) {
-    const size = BLOCK * l.step, x = Math.floor(c[0] / size), y = Math.floor(c[1] / size), has = (i, j) => l.held[slot(i, j)] === `${i} ${j}`;
+    const size = BLOCK * l.step, x = Math.floor(c[0] / size), y = Math.floor(c[1] / size), has = (i, j) => l.held[slot(i, j)] === name(i, j);
     if (!has(x, y)) return 0;
     let [x0, x1, y0, y1] = [x, x, y, y];
     for (let more = true; more;) {
@@ -81,7 +83,7 @@ export function createNear(across) {
         if (p.high > 1300 * l.texel) { l.whole = true; continue; }
         const mid = st(l.face, next), x0 = Math.round(mid[0] / size - across / 2), y0 = Math.round(mid[1] / size - across / 2);
         for (let j = 0; j < across; j++) for (let i = 0; i < across; i++) {
-          const x = x0 + i, y = y0 + j, key = `${x} ${y}`;
+          const x = x0 + i, y = y0 + j, key = name(x, y);
           if (l.held[slot(x, y)] === key || l.asked.has(key)) continue;
           l.wanting.push({ x, y, key, off: Math.max(Math.abs((x + 0.5) * size - mid[0]), Math.abs((y + 0.5) * size - mid[1])) / size });
         }

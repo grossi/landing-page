@@ -88,8 +88,9 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
   /** Tells of a draw in a way that `rehearse` did not try. */
   const strangers = new Set();
   function drawnAs(p, into, mix) {
-    const look = `${into} ${mix}`;
-    if (!p.looks.has(look)) { p.looks.add(look); strangers.add(`${p.key} in ${look}`); }
+    if (p.looks[into] & (1 << mix)) return;
+    p.looks[into] |= 1 << mix;
+    strangers.add(`${p.key} in ${into} ${mix}`);
   }
   // a pixel or so of every kind of picture that is painted here
   const scraps = new Map();
@@ -143,7 +144,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     gl.viewport(0, 0, 1, 1);
     gl.disable(gl.CULL_FACE);
     for (const [into, mix] of looksOf(p.key)) {
-      p.looks.add(`${into} ${mix}`);
+      p.looks[into] |= 1 << mix;
       if (into === 'screen') gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       else scrap(into);
       blendAs(mix);
@@ -681,23 +682,23 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     // and in a sky the sun before the planets: nothing here would dim for an eclipse
     const out = isOut(d, at);
     depths(p, out, d[at] === GROUND || d[at] === SCENERY ? d[at + 5] : out && d[at] === STAR ? 1000 : 0);
-    if (u.model) gl.uniformMatrix4fv(u.model, false, d.subarray(at + 8, at + 24));
-    if (u.color) gl.uniform4fv(u.color, d.subarray(at + 24, at + 28));
+    if (u.model) gl.uniformMatrix4fv(u.model, false, d, at + 8, 16);
+    if (u.color) gl.uniform4fv(u.color, d, at + 24, 4);
     if (u.alpha) gl.uniform1f(u.alpha, d[at + 27]);
     if (u.size) gl.uniform1f(u.size, d[at] === DOTS ? d[at + 5] * s.ratio : d[at + 5]);
-    if (u.sun) gl.uniform3fv(u.sun, d.subarray(x + 28, x + 31));
+    if (u.sun) gl.uniform3fv(u.sun, d, x + 28, 3);
     if (u.listed) gl.uniform1f(u.listed, d[at + 6] > 0 ? 1 : 0);
-    if (u.own) gl.uniform1fv(u.own, d.subarray(x, x + (d[at] === HOLE ? 50 : 8)));
-    if (u.told) gl.uniform4fv(u.told, d.subarray(x, x + 52));
+    if (u.own) gl.uniform1fv(u.own, d, x, d[at] === HOLE ? 50 : 8);
+    if (u.told) gl.uniform4fv(u.told, d, x, 52);
     if (d[at] < 8 || SHARED[d[at]]) return;
     for (const [name, k, size] of PLANET) {
       if (!u[name]) continue;
-      if (size === 3) gl.uniform3fv(u[name], d.subarray(x + k, x + k + 3));
+      if (size === 3) gl.uniform3fv(u[name], d, x + k, 3);
       else if (size === 2) gl.uniform2f(u[name], d[x + k], d[x + k + 1]);
       else gl.uniform1f(u[name], d[x + k]);
     }
-    if (u.signals) gl.uniform1fv(u.signals, d.subarray(at + SIGNALS, at + SIGNALS + 32));
-    if (u.params) gl.uniform1fv(u.params, d.subarray(x + 36, x + 52));
+    if (u.signals) gl.uniform1fv(u.signals, d, at + SIGNALS, 32);
+    if (u.params) gl.uniform1fv(u.params, d, x + 36, 16);
     if (u.skinA) {
       const k = skins.get(d[x + 22]);
       if (u.nearAt) {
