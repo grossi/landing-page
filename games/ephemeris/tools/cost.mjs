@@ -1,10 +1,10 @@
-// What a world costs: node tools/cost.mjs [world 0..6, default all]
+// What a world costs: node tools/cost.mjs [world 0..6 ..., default all]
 // The budget: a probe under 0.6 microseconds, a frame of low flight under
 // 1 ms at the median and 6 ms at the 99th percentile.
 import { e, Game, numbers } from '../checks/core.mjs';
+import { WORLDS, args } from './common.mjs';
 
-const only = process.argv[2];
-for (const kind of only === undefined ? [0, 1, 2, 3, 4, 5, 6] : [Number(only)]) {
+for (const kind of args.length ? args.map(Number) : WORLDS.keys()) {
   const g = new Game('20261127'), dirs = [];
   for (let i = 0; i < 2000; i++) {
     const z = 1 - (2 * i + 1) / 2000, a = i * 2.399963, r = Math.sqrt(1 - z * z);

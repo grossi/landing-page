@@ -6,25 +6,16 @@
 // `--root` flies another copy of the game, `--window` shows it on the screen. `--slow 2`
 // draws each picture twice, for a chip half as fast as this one: an M2 takes about two and
 // a half times as long as an M4. `--log` keeps every frame's times, to try a governor on.
-import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { launch } from './browser.mjs';
+import { drawn, launch, openGame, serve } from './browser.mjs';
+import { WORLDS, args, flag, option } from './common.mjs';
 import { turn } from './turn.mjs';
 
-const args = process.argv.slice(2), option = (name, usual) => { const i = args.indexOf(name); return i < 0 ? usual : args.splice(i, 2)[1]; };
-const root = resolve(option('--root', fileURLToPath(new URL('..', import.meta.url)))), [width, height] = option('--size', '1470x830').split('x').map(Number);
-const density = Number(option('--density', 2)), seconds = Number(option('--seconds', 7)), slow = Number(option('--slow', 1)), log = option('--log', null), kept = {}, shown = args.includes('--window') && args.splice(args.indexOf('--window'), 1);
-const NAMES = ['ALKMIR-1', 'CALRHO-2', 'IMBORA-3', 'ZEPHVEL-4', 'TAUALK-5', 'MIRKHE-6', 'ORACAL-7'];
+const root = option('--root'), size = option('--size', '1470x830').split('x').map(Number), shown = flag('--window');
+const density = Number(option('--density', 2)), seconds = Number(option('--seconds', 7)), slow = Number(option('--slow', 1)), log = option('--log'), kept = {};
 const ways = args.length ? args : ['title', 'loop', 'orbit', 'down 5', 'low 5', 'turn 5'];
-await turn(2);
-const server = spawn(process.execPath, [join(root, 'serve.mjs'), '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
-const url = await new Promise((r) => server.stdout.once('data', (d) => r(String(d).trim())));
-const browser = await launch([], !!shown);
-const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: density });
-page.on('pageerror', (e) => { console.log(String(e).slice(0, 900)); process.exit(1); });
-await page.addInitScript(() => {
+/** Runs before the page does, and keeps a log of its frames. */
+const keepLog = () => {
   // what each frame did: ms of work by its name, and since when
   const log = (window.__log = { beats: [], sharp: [], doing: [], took: [], long: [] });
   let last = 0, now = {};
@@ -40,10 +31,11 @@ await page.addInitScript(() => {
   try {
     new PerformanceObserver((list) => { for (const e of list.getEntries()) log.long.push({ ms: e.duration, blocked: e.blockingDuration, style: e.styleAndLayoutStart ? e.startTime + e.duration - e.styleAndLayoutStart : 0, by: e.scripts.map((s) => `${s.invoker} ${s.duration.toFixed(0)}`).join(', ') }); }).observe({ type: 'long-animation-frame' });
   } catch { /* not told */ }
-});
-const opened = performance.now();
-await page.goto(`${url}?seed=20261127`);
-await page.waitForSelector('.eph-page[data-drawn=true]', { timeout: 60000 });
+};
+await turn(2);
+let opened = 0;
+const url = await serve(root), browser = await launch([], shown);
+const page = await openGame(browser, url, { size, density, ready: drawn, async before(page) { await page.addInitScript(keepLog); opened = performance.now(); } });
 await page.evaluate((slow) => {
   const { renderer: r } = window.__EPHEMERIS_BLOOD;
   if (slow > 1) {
@@ -71,7 +63,7 @@ const warp = (world, away) => page.evaluate(([name, away]) => {
   b.step(0);
   const p = JSON.parse(b.text(4)).find((q) => q.name === name), n = Math.hypot(p.x, p.y, p.z), k = 1 - (p.radius * away) / n;
   e.eph_warp(game, p.x * k, p.y * k + p.radius * 0.5, p.z * k, p.x, p.y, p.z);
-}, [NAMES[world], away]);
+}, [WORLDS[world], away]);
 const land = (world) => page.evaluate((k) => { const b = window.__EPHEMERIS_BLOOD; b.exports.eph_start(b.game, 1, k); b.step(0); }, world);
 const wait = (s) => page.waitForTimeout(s * 1000);
 const FLY = {
@@ -83,7 +75,7 @@ const FLY = {
   async turn(world) { await land(world); await clear(); for (const key of ['KeyA', 'KeyD']) { await page.keyboard.down(key); await wait(seconds / 2); await page.keyboard.up(key); } },
 };
 const at = (list, q) => [...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(q * list.length))] ?? 0;
-console.log(`first picture after ${((performance.now() - opened) / 1000).toFixed(1)} s; ${width}x${height} at ${density}${slow > 1 ? `, each picture drawn ${slow} times` : ''}`);
+console.log(`first picture after ${((performance.now() - opened) / 1000).toFixed(1)} s; ${size.join('x')} at ${density}${slow > 1 ? `, each picture drawn ${slow} times` : ''}`);
 for (const way of ways) {
   const [how, world] = way.split(' ');
   await clear();
@@ -103,5 +95,3 @@ for (const way of ways) {
 }
 if (log) writeFileSync(log, JSON.stringify(kept));
 await browser.close();
-server.kill();
-process.exit(0);
