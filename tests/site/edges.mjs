@@ -86,38 +86,6 @@ for (const [from, to, name, input] of [
   });
 }
 
-test('Back while EPHEMERIS is starting leaves the site in place', async (t) => {
-  const page = await visit(t, '/', 900, 600, moving);
-  await page.evaluate(() =>
-    document.querySelector('.nav-foot a[href="/projects"]').click()
-  );
-  await arrived(page, 'projects');
-  await page.locator('[data-project="ephemeris"]').click();
-  await page.waitForURL('**/projects#ephemeris');
-  await page.waitForTimeout(1500);
-  await page.evaluate(() => {
-    new MutationObserver((_, observer) => {
-      if (!document.querySelector('.eph-page')) return;
-      observer.disconnect();
-      history.back();
-    }).observe(document.body, { childList: true, subtree: true });
-  });
-  await page.getByRole('link', { name: 'Play game — EPHEMERIS' }).click();
-  await page.waitForURL('**/ephemeris');
-  await page.waitForURL('**/projects#ephemeris');
-  await page.waitForTimeout(2500);
-  assert.equal(await page.locator('.world').isVisible(), true);
-  await page.getByRole('heading', { name: 'EPHEMERIS' }).waitFor();
-
-  // The next way in still shows the picture until the game draws.
-  await page.getByRole('link', { name: 'Play game — EPHEMERIS' }).click();
-  await page.locator('.eph-page').waitFor({ state: 'attached' });
-  assert.equal(await page.locator('.world').isVisible(), true);
-  await page
-    .locator('.eph-page[data-drawn="true"]')
-    .waitFor({ timeout: 30000 });
-});
-
 test('Back takes back a click on Play', async (t) => {
   const page = await visit(t, '/', 900, 600, moving);
   await page.evaluate(() =>

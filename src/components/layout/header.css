@@ -13,7 +13,6 @@
 }
 /* It makes way while the camera goes into a game. */
 .site-header { opacity: calc(1 - 1.8 * var(--push, 0)); }
-.site-header[data-away='true'] { visibility: hidden; }
 .site-header :is(a, button, dialog) { pointer-events: auto; }
 .site-header a { text-decoration: none; }
 .home-mark {

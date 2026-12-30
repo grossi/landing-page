@@ -1,0 +1,150 @@
+/// Which icosphere each planet and star is drawn with, by its size on
+/// screen. A body goes straight to the rung it needs, however far that is;
+/// the points are made a few thousand a frame, the largest body first. Its
+/// surface does not wait for this: that is the skin's (`skin.blood`).
+namespace eph
+
+/// Pixels of radius at which each rung takes over: no edge over 8 pixels.
+const PROMOTE: [f64; 6] = [3.0, 14.0, 29.0, 58.0, 116.0, 231.0]
+/// Points made in a frame, all bodies together: about two milliseconds.
+const POINTS_PER_FRAME: u64 = 8192
+
+/// The icosphere levels, coarsest first, as deep as a planet is ever drawn.
+pub fn make_levels() -> Vec<Ico> {
+    let out: Vec<Ico> = [icosahedron()]
+    for l in 0..6u64 { out.push(out[l].split()) }
+    out
+}
+
+/// Its kind of world for the host, -1 for a star.
+pub fn Body.kind_code(b: Body) -> f64 { match b.ground { .Some(g) => g.kind.to_f64(), .None => -1.0 } }
+
+priv fn cap(b: Body) -> u64 { if b.ground.is_some() { 6 } else { 4 } }
+
+/// The rung a body of this many pixels calls for.
+priv fn rung(px: f64, cap: u64) -> u64 {
+    let l: u64 = 0
+    while l < cap && px >= PROMOTE[l] { l += 1 }
+    l
+}
+
+/// Up at once, however many rungs; down only once well past the line.
+priv fn select(b: Body, px: f64) -> u64 {
+    let up = rung(px, cap(b))
+    if up >= b.level { return up }
+    if b.dwell < 0.5 { return b.level }
+    std.num.min(b.level, rung(px / 0.7, cap(b)))
+}
+
+priv fn build(b: Body, lat: [f32], ico: Ico, mut j: Job, count: u64) {
+    let from = j.verts.len() / GROUND_STRIDE.to_u64()
+    for v in from..std.num.min(from + count, ico.vertices()) {
+        let d = ico.dir(v)
+        match b.ground {
+            .Some(g) => {
+                let p = g.probe(lat, d)
+                // no normal: the shader takes the skin's, or the facet's
+                push_ground(mut j.verts, d.scale(p.height), p.land, math.DVec3.ZERO, Elder {}, 0.0)
+            }
+            .None => push_ground(mut j.verts, d.scale(b.radius), Land {}, math.DVec3.ZERO, Elder {}, 0.0)
+        }
+    }
+}
+
+priv fn commit(mut b: Body, mut depot: Depot, move j: Job) {
+    if b.mesh != 0 { depot.free(b.mesh) }
+    b.level = j.level
+    let Job { verts, level } = move j
+    b.mesh = depot.add(GROUND_STRIDE, move verts, M_LEVEL + level.to_u32())
+    b.dwell = 0.0
+}
+
+priv fn step_body(mut b: Body, lat: [f32], levels: Vec<Ico>, mut depot: Depot, px: f64, dt: f64) {
+    b.pixels = px
+    b.dwell += dt
+    let want = select(b, px)
+    let pending: u64 = match b.job { .Some(j) => j.level, .None => 0 }
+    if want == b.level {
+        b.job = .None
+        return
+    }
+    if want == 0 {
+        b.job = .None
+        if b.mesh != 0 { depot.free(b.mesh) }
+        b.mesh = 0
+        b.level = 0
+        b.dwell = 0.0
+        return
+    }
+    if want != pending {
+        b.job = .Some(Job { level: want, verts: Vec.with_capacity<f32>(levels[want].vertices() * GROUND_STRIDE.to_u64()) })
+    }
+    // from a dot to anything: a few hundred points to look at right away
+    if b.level == 0 {
+        let first = std.num.min(want, 2)
+        let j = Job { level: first, verts: [] }
+        build(b, lat, levels[first], mut j, levels[first].vertices())
+        commit(mut b, mut depot, move j)
+        if want == first { b.job = .None }
+    }
+}
+
+/// Works on the largest bodies still waiting, up to `points` in all.
+pub fn work(mut places: Vec<Content>, lat: [f32], levels: Vec<Ico>, mut depot: Depot, points: u64) {
+    let left = points
+    while left > 0 {
+        let best = -1.0
+        let at: (u64, u64) = (0, 0)
+        for p in 0..places.len() {
+            for i in 0..places[p].bodies.len() {
+                if places[p].bodies[i].job.is_some() && places[p].bodies[i].pixels > best {
+                    best = places[p].bodies[i].pixels
+                    at = (p, i)
+                }
+            }
+        }
+        if best < 0.0 { return }
+        let (p, i) = at
+        let held = std.mem.take(mut places[p].bodies[i].job)
+        if move held is .Some(j) {
+            let ico = levels[j.level]
+            let before = j.verts.len() / GROUND_STRIDE.to_u64()
+            build(places[p].bodies[i], lat, ico, mut j, left)
+            let made = j.verts.len() / GROUND_STRIDE.to_u64()
+            left -= std.num.min(left, std.num.max(1, made - before))
+            if made == ico.vertices() {
+                commit(mut places[p].bodies[i], mut depot, move j)
+            } else {
+                places[p].bodies[i].job = .Some(move j)
+            }
+        }
+    }
+}
+
+pub fn step_lod(mut places: Vec<Content>, lat: [f32], levels: Vec<Ico>, mut depot: Depot, cam: math.DVec3, fov: f64, height: f64, dt: f64) {
+    let lens = height / (2.0 * (fov * std.f64.PI / 360.0).tan())
+    for p in 0..places.len() {
+        for i in 0..places[p].bodies.len() {
+            let d = dist(cam, places[p].at(places[p].bodies[i].node))
+            let px = places[p].bodies[i].radius / std.f64.max(d, 1.0e-6) * lens
+            step_body(mut places[p].bodies[i], lat, levels, mut depot, px, dt)
+        }
+    }
+    work(mut places, lat, levels, mut depot, POINTS_PER_FRAME)
+}
+
+test "a planet goes straight to the rung it needs, and is there within a tenth of a second" {
+    let levels = make_levels()
+    let lat = make_lattice()
+    let depot = Depot.new()
+    let c = Content.new(0, (0, 0, 0), "TEST")
+    let node = c.add(Node { parent: 0, pos: math.DVec3.new(0.0, 0.0, -20000.0) })
+    c.bodies.push(Body { node, seed: 9, radius: 600.0, ground: .Some(Ground.new(9, 600.0, 3, false)), ring: .None })
+    c.settle()
+    let places: Vec<Content> = [move c]
+    step_lod(mut places, lat, levels, mut depot, math.DVec3.ZERO, 64.0, 720.0, 0.0166)
+    assert places[0].bodies[0].level == 2
+    // next to it all at once, as after a jump
+    for _ in 0..6 { step_lod(mut places, lat, levels, mut depot, math.DVec3.new(0.0, 0.0, -19400.0 + 100.0), 64.0, 1440.0, 0.0166) }
+    assert places[0].bodies[0].level == 6 && places[0].bodies[0].job.is_none()
+}

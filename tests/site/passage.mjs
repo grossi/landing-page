@@ -70,45 +70,35 @@ test('a game page shows its opening picture until the game draws, and so does th
   );
 });
 
-test('EPHEMERIS opens out of its picture while its code loads', async (t) => {
+test('EPHEMERIS shows its picture, then how far it is, until it can draw', async (t) => {
   const page = await visit(t, '/projects#ephemeris', 900, 600, moving);
   await arrived(page, 'projects');
-  const code = Promise.withResolvers();
-  await page.route('**/assets/Ephemeris-*.js', async (route) => {
-    await code.promise;
+  const game = Promise.withResolvers();
+  await page.route('**/arcade/ephemeris/ephemeris.wasm', async (route) => {
+    await game.promise;
     await route.continue();
   });
   try {
     await page.getByRole('link', { name: 'Play game — EPHEMERIS' }).click();
-    await page.waitForURL('**/ephemeris');
-    // However slowly a busy machine draws the fade, it has to end and stay.
-    const veil = () =>
-      page.locator('.veil').evaluate((el) => {
-        const img = el.querySelector('img');
-        return [
-          getComputedStyle(el).opacity,
-          getComputedStyle(el).visibility,
-          img.naturalWidth > 0,
-          /ephemeris-wide/.test(img.currentSrc),
-        ];
-      });
-    await page.waitForFunction(
-      () => {
-        const el = document.querySelector('.veil');
-        return el && getComputedStyle(el).opacity === '1';
-      },
-      undefined,
-      { timeout: 20000 }
+    await page.waitForURL('**/arcade/ephemeris/index.html', {
+      waitUntil: 'commit',
+    });
+    const picture = page.locator('.opening img');
+    await picture.evaluate((img) => img.decode());
+    assert.ok(
+      await picture.evaluate((img) => /ephemeris-wide/.test(img.currentSrc))
     );
-    assert.deepEqual(await veil(), ['1', 'visible', true, true]);
-    await page.waitForTimeout(500);
-    assert.deepEqual(await veil(), ['1', 'visible', true, true]);
+    await page.getByRole('progressbar', { name: 'Loading' }).waitFor();
+    // Nobody has to wait for the game to get back out.
+    assert.ok(await page.getByRole('link', { name: /Projects/ }).isVisible());
   } finally {
-    code.resolve();
+    game.resolve();
   }
-  await page
-    .locator('.eph-page[data-drawn="true"]')
-    .waitFor({ timeout: 30000 });
+});
+
+test('the old address of EPHEMERIS leads to the game, and keeps the day', async (t) => {
+  const page = await visit(t, '/ephemeris/?seed=20261127', 900, 600, moving);
+  await page.waitForURL('**/arcade/ephemeris/index.html?seed=20261127');
 });
 
 /** What the pond's canvas shows, small enough to compare. */

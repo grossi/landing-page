@@ -321,7 +321,7 @@ export const projects: Project[] = [
     aliases: ['arcade'],
     name: 'EPHEMERIS',
     line: 'Follow five signals across a solar system before dark.',
-    link: { label: 'Play game', href: '/ephemeris' },
+    link: { label: 'Play game', href: '/arcade/ephemeris/index.html' },
     scene: {
       alt: 'A ringed planet turns in front of a blue and copper nebula.',
       thumb: ephThumb,

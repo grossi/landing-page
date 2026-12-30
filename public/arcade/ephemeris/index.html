@@ -1,8 +1,109 @@
 <!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="refresh" content="0;url=/ephemeris">
-<link rel="canonical" href="/ephemeris">
-<title>EPHEMERIS</title>
-<p>EPHEMERIS has moved. <a href="/ephemeris">Continue to the game</a>.</p>
-<script>location.replace('/ephemeris' + location.search + location.hash);</script>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#040c17">
+  <title>EPHEMERIS</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/arcade/shared/projects.css">
+  <link rel="stylesheet" href="/arcade/ephemeris/ephemeris.css">
+  <!-- the largest file, and else asked for last: when all the scripts have come -->
+  <link rel="preload" as="fetch" href="/arcade/ephemeris/ephemeris.wasm" crossorigin>
+  <script type="module" src="/arcade/shared/passage.js"></script>
+</head>
+<body>
+<picture class="opening" data-game="ephemeris" aria-hidden="true"><source media="(max-aspect-ratio: 1/1)" srcset="/arcade/shared/openings/ephemeris-tall.webp"><img src="/arcade/shared/openings/ephemeris-wide.webp" alt="" decoding="sync" fetchpriority="high"></picture>
+<main class="eph-page" id="page" data-drawn="false" data-phase="title">
+  <div class="eph-world" id="world"><canvas id="view"></canvas></div>
+  <div class="eph-dark" id="dark"></div>
+  <div class="eph-heat" id="heat"></div>
+  <div class="eph-shade"></div>
+
+  <div class="eph-flight" id="flight" hidden>
+    <div class="eph-location"><div><span id="sector"></span><strong id="body"></strong><span id="dist"></span></div></div>
+    <div class="eph-clock" id="clockbox"><span id="loop"></span><strong id="clock"></strong><div class="eph-hours" id="hours"></div><b id="lost"></b></div>
+    <div class="eph-ping" id="ping" role="status"></div>
+    <div class="eph-note" id="note" role="status"><strong id="found"></strong><p id="words"></p></div>
+    <div class="eph-scope" id="scope">
+      <div class="eph-receiver"><span id="label"></span></div>
+      <svg viewBox="0 0 132 132" aria-hidden="true"><g fill="none" stroke="currentColor">
+        <circle cx="66" cy="66" r="58" stroke-dasharray="1 7.1" stroke-width="4" opacity=".55"/>
+        <circle cx="66" cy="66" r="63" stroke-dasharray="80 19" stroke-dashoffset="-9" opacity=".65"/>
+        <path d="M60 66h12 M66 60v12"/>
+        <circle id="arc" cx="66" cy="66" r="62" stroke-width="4" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" stroke="#92f5d4" transform="rotate(-90 66 66)"/>
+      </g></svg>
+      <div class="eph-tick" id="tick"><i></i></div>
+    </div>
+    <div class="eph-marker" id="marker"><span>◇</span></div>
+    <button class="eph-speed" id="throttle" aria-label="Hold still"><span id="speed"></span> <kbd>H</kbd></button>
+    <div class="eph-burn" id="burn" hidden>Burn</div>
+    <div class="eph-stick" id="stick" hidden></div>
+    <div class="eph-instruments"><button id="menuback">Pause <kbd>Esc</kbd></button><span class="eph-sound"><button data-sound></button></span></div>
+    <div class="eph-tools">
+      <button class="eph-radar" id="radar" aria-pressed="false">Radar <kbd>R</kbd></button>
+      <button class="eph-log" id="logbook" aria-label="Ship’s log"><span id="contacts"></span><b>Log</b> <kbd>L</kbd></button>
+    </div>
+  </div>
+
+  <div class="eph-poise" id="poise" role="status" hidden><strong>As you left it</strong><span id="poisehint"></span></div>
+  <div class="eph-wait" id="wait" role="status" hidden>Charting the worlds · <span id="waited">0%</span></div>
+  <div class="eph-loading" id="loading" data-open="true" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+    <svg viewBox="-200 -92 400 184" aria-hidden="true">
+      <circle class="sun" r="11"/>
+      <g data-of="0" style="--own: #e4592f"><path class="way" d="M46 0A46 19.3 0 1 1 -46 0A46 19.3 0 1 1 46 0"/><path class="made" pathLength="1" d="M46 0A46 19.3 0 1 1 -46 0A46 19.3 0 1 1 46 0"/><g><circle class="ball" r="3.2"/><animateMotion dur="7s" begin="-0.0s" repeatCount="indefinite" path="M46 0A46 19.3 0 1 1 -46 0A46 19.3 0 1 1 46 0"/></g></g>
+      <g data-of="1" style="--own: #ecca7c"><path class="way" d="M66 0A66 27.7 0 1 1 -66 0A66 27.7 0 1 1 66 0"/><path class="made" pathLength="1" d="M66 0A66 27.7 0 1 1 -66 0A66 27.7 0 1 1 66 0"/><g><circle class="ball" r="3.6"/><animateMotion dur="11s" begin="-4.18s" repeatCount="indefinite" path="M66 0A66 27.7 0 1 1 -66 0A66 27.7 0 1 1 66 0"/></g></g>
+      <g data-of="2" style="--own: #63b75d"><path class="way" d="M87 0A87 36.5 0 1 1 -87 0A87 36.5 0 1 1 87 0"/><path class="made" pathLength="1" d="M87 0A87 36.5 0 1 1 -87 0A87 36.5 0 1 1 87 0"/><g><circle class="ball" r="3.8"/><animateMotion dur="15s" begin="-11.4s" repeatCount="indefinite" path="M87 0A87 36.5 0 1 1 -87 0A87 36.5 0 1 1 87 0"/></g></g>
+      <g data-of="3" style="--own: #93d3ff"><path class="way" d="M109 0A109 45.8 0 1 1 -109 0A109 45.8 0 1 1 109 0"/><path class="made" pathLength="1" d="M109 0A109 45.8 0 1 1 -109 0A109 45.8 0 1 1 109 0"/><g><circle class="ball" r="4.2"/><animateMotion dur="20s" begin="-2.8s" repeatCount="indefinite" path="M109 0A109 45.8 0 1 1 -109 0A109 45.8 0 1 1 109 0"/></g></g>
+      <g data-of="4" style="--own: #c99fe4"><path class="way" d="M133 0A133 55.9 0 1 1 -133 0A133 55.9 0 1 1 133 0"/><path class="made" pathLength="1" d="M133 0A133 55.9 0 1 1 -133 0A133 55.9 0 1 1 133 0"/><g><circle class="ball" r="5.6"/> <ellipse class="ring" rx="10" ry="3" transform="rotate(-18)"/><animateMotion dur="26s" begin="-13.52s" repeatCount="indefinite" path="M133 0A133 55.9 0 1 1 -133 0A133 55.9 0 1 1 133 0"/></g></g>
+      <g data-of="5" style="--own: #de6f4c"><path class="way" d="M159 0A159 66.8 0 1 1 -159 0A159 66.8 0 1 1 159 0"/><path class="made" pathLength="1" d="M159 0A159 66.8 0 1 1 -159 0A159 66.8 0 1 1 159 0"/><g><circle class="ball" r="4.8"/><animateMotion dur="33s" begin="-29.7s" repeatCount="indefinite" path="M159 0A159 66.8 0 1 1 -159 0A159 66.8 0 1 1 159 0"/></g></g>
+      <g data-of="6" style="--own: #3fbac9"><path class="way" d="M188 0A188 79.0 0 1 1 -188 0A188 79.0 0 1 1 188 0"/><path class="made" pathLength="1" d="M188 0A188 79.0 0 1 1 -188 0A188 79.0 0 1 1 188 0"/><g><circle class="ball" r="6.2"/> <ellipse class="ring" rx="10" ry="3" transform="rotate(-18)"/><animateMotion dur="41s" begin="-11.48s" repeatCount="indefinite" path="M188 0A188 79.0 0 1 1 -188 0A188 79.0 0 1 1 188 0"/></g></g>
+    </svg>
+    <strong>Ephemeris</strong>
+    <div class="eph-loadbar"><i></i></div>
+    <p><span id="loadtext">Fetching the ship</span> <span id="loadshare">0%</span></p>
+  </div>
+
+  <section class="eph-menu" id="menu">
+    <div class="eph-top"><span class="eph-sound"><button data-sound></button></span></div>
+    <div class="eph-launch">
+      <div class="eph-day" data-system></div>
+      <h1 id="title">Ephemeris</h1>
+      <div class="eph-rule"><i></i></div>
+      <p id="blurb"></p>
+      <div class="eph-actions"><button class="eph-primary" id="again" hidden>Continue</button><button class="eph-primary" id="begin">Begin loop</button><button class="eph-free" id="free">Free drift</button></div>
+      <div class="eph-sub"><button class="eph-explore" id="explore">Explore planets</button><button id="guide">Flight guide</button><button id="forget" hidden>Forget today</button><button id="home" hidden>Today’s system</button></div>
+    </div>
+    <div class="eph-legend" id="legend"><span id="steer"></span><i></i><span id="burnhint"></span></div>
+    <div class="eph-coordinate" id="coordinate"><b id="outer" style="font-weight:inherit"></b> <span>/ VII</span></div>
+  </section>
+
+  <dialog class="eph-book eph-pause" id="pause" aria-labelledby="pausetitle" tabindex="-1">
+    <div class="eph-day" id="pausewhere"></div>
+    <h2 id="pausetitle">Paused</h2>
+    <p id="pausetext"></p>
+    <div class="eph-actions"><button class="eph-primary" id="goon">Resume</button><button class="eph-free" id="leave">Save and leave</button></div>
+    <button class="eph-giveup" id="giveup">Give this loop up</button>
+  </dialog>
+
+  <dialog class="eph-book" id="book" aria-labelledby="booktitle">
+    <button class="eph-close" id="close" aria-label="Close log">×</button>
+    <div class="eph-day" id="bookwhere"></div>
+    <nav class="eph-pages" aria-label="Ship’s log"><button id="pagelog">Flight log</button><button id="pageatlas">Planets</button></nav>
+    <h2 id="booktitle"></h2>
+    <div id="guidetext">
+      <p>Steer with the mouse, WASD, the arrows or a thumb. Hold Space, the mouse button or Burn to accelerate.</p>
+      <p>The radar, R, points to what you know of. Come off the burn within 600 km to record it. Match its speed if it moves. Each one tells of the next.</p>
+      <p>Press H to hold still; on a phone, tap the speed. In a loop the time then goes by faster, until something happens. Esc stops the clock.</p>
+      <p>Light is time. The sun, a flood, fire or a hard knock costs seconds of it. At four minutes the sky goes dark; your recordings stay for the day.</p>
+    </div>
+    <div id="bookbody"></div>
+    <button class="eph-primary" id="resume">Back</button>
+  </dialog>
+</main>
+<a class="game-return" href="/projects#ephemeris">← Projects</a>
+<!-- not in the page, which shows nothing until the first picture is there -->
+<div id="trouble" role="alert" hidden></div>
+<script type="module" src="/arcade/ephemeris/host.js"></script>
+</body>
+</html>

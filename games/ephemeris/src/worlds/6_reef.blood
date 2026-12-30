@@ -1,0 +1,1237 @@
+/// What lives in the Listening Sea: what grows on its bed, each kind to its depth,
+/// and what swims over it. None of it is flat-faced: a corner carries the slope the
+/// thing has there, what it is made of, and how freely the water moves it, and
+/// web/worlds/6_reef.js does the rest.
+///
+/// Sizes are true: a model is in local km, and the ship is 0.25 of one from wing tip to
+/// wing tip. A blade of kelp is as long as two ships, a plant of it as tall as fifty.
+namespace eph
+
+/// What a part is made of. The shader has the same numbers.
+const FLESH: u64 = 0
+const LEAF: u64 = 1
+const MAZE: u64 = 2
+const KNOBBLY: u64 = 3
+const PEBBLE: u64 = 4
+const LACE: u64 = 5
+const SILVER: u64 = 6
+const JELLY: u64 = 7
+
+/// What it is made of, how much light of its own it has (0 none .. 7 a lamp), and its
+/// color at one end and at the other.
+@derive(Copy)
+struct Weave { made: u64, lit: u64, from: [f32; 3], to: [f32; 3] }
+
+priv fn tint_of(c: u32) -> [f32; 3] { [((c >> 16) & 255).to_f32() / 255.0, ((c >> 8) & 255).to_f32() / 255.0, (c & 255).to_f32() / 255.0] }
+priv fn weave(made: u64, lit: u64, from: u32, to: u32) -> Weave { Weave { made, lit, from: tint_of(from), to: tint_of(to) } }
+
+/// A length of it: from `a` of the way between its colors to `b`.
+priv fn Weave.part(w: Weave, a: f64, b: f64) -> Weave {
+    let out = w
+    for i in 0..3u64 {
+        out.from[i] = w.from[i] + (w.to[i] - w.from[i]) * a.to_f32()
+        out.to[i] = w.from[i] + (w.to[i] - w.from[i]) * b.to_f32()
+    }
+    out
+}
+
+/// A slope, folded onto a square of 64 by 64.
+priv fn fold_slope(v: math.DVec3) -> u64 {
+    let s = std.f64.max(v.x.abs() + v.y.abs() + v.z.abs(), 1.0e-9)
+    let x = v.x / s
+    let y = v.y / s
+    if v.z < 0.0 {
+        let a = (1.0 - y.abs()) * (if x < 0.0 { -1.0 } else { 1.0 })
+        y = (1.0 - x.abs()) * (if y < 0.0 { -1.0 } else { 1.0 })
+        x = a
+    }
+    (clamp01(x * 0.5 + 0.5) * 63.0 + 0.5).to_u64() + 64 * (clamp01(y * 0.5 + 0.5) * 63.0 + 0.5).to_u64()
+}
+
+/// One corner. `t` is how far from one color to the other, `loose` how many km the
+/// water moves it, `flutter` 0..3 how much it trembles besides.
+priv fn Model.corner(mut m: Model, p: math.DVec3, n: math.DVec3, w: Weave, t: f64, loose: f64, flutter: u64) {
+    let q = m.at.at(p)
+    push3(mut m.verts, q)
+    let k = t.to_f32()
+    for i in 0..3u64 { m.verts.push(w.from[i] + (w.to[i] - w.from[i]) * k) }
+    let a = m.at
+    let v = a.x.scale(n.x / a.x.length_sq()).add(a.y.scale(n.y / a.y.length_sq())).add(a.z.scale(n.z / a.z.length_sq()))
+    let code = fold_slope(v) + 4096 * flutter + 16384 * w.made + 131072 * w.lit
+    m.verts.push((-1.0 - code.to_f64()).to_f32())
+    m.verts.push(loose.to_f32())
+    if q.y > m.top { m.top = q.y }
+}
+
+/// A round stem through `path`, `r` thick and `loose` at each point, of `n` sides.
+priv fn Model.stem(mut m: Model, path: Vec<math.DVec3>, r: Vec<f64>, loose: Vec<f64>, n: u64, w: Weave) {
+    let side = math.DVec3.X
+    let last: Vec<math.DVec3> = []
+    let many = path.len()
+    for i in 0..many {
+        let other = across_path(path, i, mut side)
+        let round: Vec<math.DVec3> = []
+        for k in 0..n {
+            let a = ring_at(k, n)
+            round.push(side.scale(a.cos()).add(other.scale(a.sin())))
+        }
+        if i > 0 {
+            let t = (i - 1).to_f64() / (many - 1).to_f64()
+            let u = i.to_f64() / (many - 1).to_f64()
+            for k in 0..n {
+                let j = (k + 1) % n
+                m.corner(madd(path[i - 1], last[k], r[i - 1]), last[k], w, t, loose[i - 1], 0)
+                m.corner(madd(path[i - 1], last[j], r[i - 1]), last[j], w, t, loose[i - 1], 0)
+                m.corner(madd(path[i], round[j], r[i]), round[j], w, u, loose[i], 0)
+                // (one that ends in a point has no second half to its last faces)
+                if r[i] <= 0.0 { continue }
+                m.corner(madd(path[i - 1], last[k], r[i - 1]), last[k], w, t, loose[i - 1], 0)
+                m.corner(madd(path[i], round[j], r[i]), round[j], w, u, loose[i], 0)
+                m.corner(madd(path[i], round[k], r[i]), round[k], w, u, loose[i], 0)
+            }
+        }
+        last = move round
+    }
+}
+
+/// A thin blade, seen from both sides: from `base` along `along`, `long` km, hanging
+/// lower by `droop` of that, `wide` at its widest, a third of the way out. It is
+/// cupped, so that light goes over it. The water has `loose.0` of it at its base.
+priv fn Model.blade(mut m: Model, base: math.DVec3, along: math.DVec3, face: math.DVec3, long: f64, wide: f64, parts: u64, droop: f64, w: Weave, loose: (f64, f64), flutter: u64) {
+    let side = unit(along.cross(face))
+    let over = side.cross(along)
+    let nl = unit(madd(over, side, -0.5))
+    let nr = unit(madd(over, side, 0.5))
+    let a = base
+    let was = 0.06 * wide
+    for i in 1..parts + 1 {
+        let u = i.to_f64() / parts.to_f64()
+        let t = (i - 1).to_f64() / parts.to_f64()
+        let b = madd(madd(base, along, long * u), UP, -droop * long * u * u)
+        let v = std.f64.max(0.0, (u - 0.3) / 0.7)
+        let half = 0.5 * wide * (if u < 0.3 { 0.12 + 0.88 * smooth(u / 0.3) } else { 1.0 - v * v.sqrt() })
+        let la = mix(loose.0, loose.1, t * t)
+        let lb = mix(loose.0, loose.1, u * u)
+        let fa = (t * flutter.to_f64() + 0.5).to_u64()
+        let fb = (u * flutter.to_f64() + 0.5).to_u64()
+        m.corner(madd(a, side, -was), nl, w, t, la, fa)
+        m.corner(madd(a, side, was), nr, w, t, la, fa)
+        if i == parts { m.corner(b, over, w, u, lb, fb) } else {
+            m.corner(madd(b, side, half), nr, w, u, lb, fb)
+            m.corner(madd(a, side, -was), nl, w, t, la, fa)
+            m.corner(madd(b, side, half), nr, w, u, lb, fb)
+            m.corner(madd(b, side, -half), nl, w, u, lb, fb)
+        }
+        a = b
+        was = half
+    }
+}
+
+/// A round lump: 20 faces, or 80 with `fine`. `rough` knocks it out of true.
+priv fn Model.lump(mut m: Model, at: math.DVec3, size: math.DVec3, w: Weave, fine: bool, rough: f64, loose: f64) {
+    let ico = if fine { icosahedron().split() } else { icosahedron() }
+    let far: Vec<f64> = []
+    for _ in 0..ico.vertices() { far.push(1.0 - rough * m.rand()) }
+    for i in ico.tris {
+        let v = i.to_u64()
+        let d = ico.dir(v)
+        let p = d.scale(far[v])
+        m.corner(at.add(math.DVec3.new(p.x * size.x, p.y * size.y, p.z * size.z)), unit(math.DVec3.new(d.x / size.x, d.y / size.y, d.z / size.z)), w, d.y * 0.5 + 0.5, loose, 0)
+    }
+}
+
+/// Eight faces, for what is no more than a bead.
+priv fn Model.bead(mut m: Model, at: math.DVec3, r: f64, tall: f64, w: Weave, loose: f64) {
+    for y in [1.0f64, -1.0] {
+        for i in 0..4u64 {
+            let a = i.to_f64() * std.f64.HALF_PI
+            let b = a + y * std.f64.HALF_PI
+            for d in [math.DVec3.new(0.0, y, 0.0), math.DVec3.new(a.sin(), 0.0, a.cos()), math.DVec3.new(b.sin(), 0.0, b.cos())] {
+                m.corner(at.add(math.DVec3.new(d.x * r, d.y * tall, d.z * r)), d, w, d.y * 0.5 + 0.5, loose, 0)
+            }
+        }
+    }
+}
+
+/// A plate of table coral: a ragged top, and an underside that runs in to its stalk.
+priv fn Model.plate(mut m: Model, at: math.DVec3, r: f64, deep: f64, n: u64, top: Weave, under: Weave) {
+    let edge: Vec<math.DVec3> = []
+    let lift = m.span(-0.06, 0.06)
+    for k in 0..n {
+        let a = ring_at(k, n)
+        let far = r * (0.86 + 0.09 * (a * 3.0 + r * 9.0).sin()) * m.span(0.94, 1.06)
+        edge.push(at.add(math.DVec3.new(a.cos() * far, 0.05 * r + lift * r * a.cos(), a.sin() * far)))
+    }
+    for k in 0..n {
+        let p = edge[k]
+        let q = edge[(k + 1) % n]
+        m.corner(at, UP, top, 0.0, 0.0, 0)
+        m.corner(q, unit(madd(UP, q.sub(at), 0.5 / r)), top, 1.0, 0.0, 0)
+        m.corner(p, unit(madd(UP, p.sub(at), 0.5 / r)), top, 1.0, 0.0, 0)
+        let foot = madd(at, UP, -deep)
+        m.corner(foot, UP.neg(), under, 0.0, 0.0, 0)
+        m.corner(p, unit(madd(UP.neg(), p.sub(at), 0.7 / r)), under, 1.0, 0.0, 0)
+        m.corner(q, unit(madd(UP.neg(), q.sub(at), 0.7 / r)), under, 1.0, 0.0, 0)
+    }
+}
+
+/// A point of a fan, `r` km up it at an angle `a` from upright.
+priv fn net_at(side: math.DVec3, tall: f64, cup: f64, a: f64, r: f64) -> math.DVec3 { madd(madd(side.scale(a.sin() * r), UP, a.cos() * r), side.cross(UP), cup * r * r / tall) }
+
+/// A sea fan: one sheet, cupped, that the shader cuts into a net of branches. It
+/// spreads from the origin in the plane of `side`.
+priv fn Model.net(mut m: Model, side: math.DVec3, tall: f64, spread: f64, cup: f64, w: Weave) {
+    let face = side.cross(UP)
+    let many: u64 = 9
+    for i in 0..many {
+        let a = mix(-spread, spread, i.to_f64() / many.to_f64())
+        let b = mix(-spread, spread, (i + 1).to_f64() / many.to_f64())
+        // its rim is ragged, and lower toward the sides
+        let ra = tall * (0.62 + 0.38 * a.cos()) * (0.9 + 0.1 * (a * 11.0).sin())
+        let rb = tall * (0.62 + 0.38 * b.cos()) * (0.9 + 0.1 * (b * 11.0).sin())
+        for j in 0..3u64 {
+            let t = j.to_f64() / 3.0
+            let u = (j + 1).to_f64() / 3.0
+            let na = unit(madd(face, side, -0.6 * a.sin() - 2.0 * cup * a.sin() * t))
+            let nb = unit(madd(face, side, -0.6 * b.sin() - 2.0 * cup * b.sin() * t))
+            m.corner(net_at(side, tall, cup, a, ra * t), na, w, t, 0.07 * tall * t * t, 0)
+            m.corner(net_at(side, tall, cup, b, rb * u), nb, w, u, 0.07 * tall * u * u, 0)
+            m.corner(net_at(side, tall, cup, a, ra * u), na, w, u, 0.07 * tall * u * u, 0)
+            if j == 0 { continue }
+            m.corner(net_at(side, tall, cup, a, ra * t), na, w, t, 0.07 * tall * t * t, 0)
+            m.corner(net_at(side, tall, cup, b, rb * t), nb, w, t, 0.07 * tall * t * t, 0)
+            m.corner(net_at(side, tall, cup, b, rb * u), nb, w, u, 0.07 * tall * u * u, 0)
+        }
+    }
+}
+
+/// Branching coral: a twig that forks, and forks again, to pale tips.
+priv fn Model.twig(mut m: Model, from: math.DVec3, to: math.DVec3, long: f64, r: f64, left: u64, w: Weave) {
+    let mid = madd(from, to, long * 0.55)
+    let end = madd(madd(from, to, long), UP, long * 0.12)
+    let k = left.to_f64() / 3.0
+    let own = w.part(1.0 - k, 1.0 - std.f64.max(0.0, k - 0.34))
+    m.stem([from, mid, end], [r, r * 0.86, if left == 0 { 0.0 } else { r * 0.72 }], [0.0, 0.0, 0.0], 4, own)
+    if left == 0 { return }
+    let turned = m.span(0.0, std.f64.TAU)
+    for i in 0..3u64 {
+        let a = turned + i.to_f64() * 2.0944 + m.span(-0.4, 0.4)
+        let out = unit(madd(math.DVec3.new(a.cos(), 0.55, a.sin()), to, 0.9))
+        m.twig(end, out, long * m.span(0.62, 0.86), r * 0.7, left - 1, w)
+    }
+}
+
+// ---- what grows ----
+
+/// One stem of a kelp: which way it stands from the middle of the plant and how far, how
+/// its bends are turned, and how tall it is.
+@derive(Copy)
+struct Stem { way: f64, off: f64, turned: f64, tall: f64 }
+priv fn Stem.at(s: Stem, u: f64) -> math.DVec3 {
+    let out = s.off * (0.3 + 1.3 * u) + 0.05 * s.tall * u * (u * 6.0 + s.turned).sin()
+    math.DVec3.new(s.way.cos() * out + 0.04 * s.tall * u * (u * 9.0 + s.turned).cos(), s.tall * u, s.way.sin() * out)
+}
+/// The water has more and more of it toward the top.
+priv fn Stem.loose(s: Stem, u: f64) -> f64 { 0.17 * s.tall * u * u.sqrt() }
+
+/// Giant kelp, `tall` km of it: stems that rise together from one holdfast, a float
+/// at the foot of every blade, and the blades hanging and streaming. As it looks from
+/// near by, or from farther off than KELP_SWAP: fewer blades then, and larger.
+const KELP_SWAP: f64 = 4.4
+/// The same for the small things that lie about on the bed.
+const CARPET_SWAP: f64 = 2.6
+priv fn sea_kelp(seed: u32, tall: f64, stems: u64, near: bool) -> Model {
+    let m = Model.new(seed)
+    let bark = weave(FLESH, 0, 0x3a3218, 0x77702c)
+    // (the same numbers are drawn for both looks, so that the stems stand in the same places)
+    let ways: Vec<Stem> = []
+    for k in 0..stems { ways.push(Stem { way: k.to_f64() * 2.4 + m.span(-0.4, 0.4), off: m.span(0.25, 0.6), turned: m.span(0.0, 6.0), tall: tall * m.span(0.82, 1.0) }) }
+    for stem in ways {
+        let own = stem.tall
+        let turned = stem.turned
+        let many: u64 = if near { 17 } else { 7 }
+        let us = [i.to_f64() / many.to_f64() for i in 0..many + 1]
+        m.stem([stem.at(u) for u in us], [(if near { 0.017 } else { 0.03 }) * (1.0 - 0.5 * u) for u in us], [stem.loose(u) for u in us], if near { 4 } else { 3 }, bark)
+        let every = if near { 0.29 } else { 1.05 }
+        let y = m.span(0.4, 0.8)
+        let i: u64 = 0
+        while y < own * 0.995 {
+            let u = y / own
+            let b = turned + i.to_f64() * 2.399
+            let out = unit(math.DVec3.new(b.cos(), m.span(-0.9, 0.0), b.sin()))
+            let foot = stem.at(u)
+            // the old ones low down are worn short, and the crown is crowded with young ones
+            let young = smoothstep(u, 0.86, 1.0)
+            let long = m.span(0.34, 0.6) * (0.55 + 0.45 * smoothstep(u, 0.03, 0.3)) * (1.0 - 0.4 * young) * (if near { 1.0 } else { 1.7 })
+            let wide = m.span(0.042, 0.068) * (if near { 1.0 } else { 2.6 })
+            let hue = m.rand()
+            let leaf = weave(LEAF, 0, [0x4c4a16u32, 0x5b4a14, 0x3f4a1a][i % 3], if hue < 0.33 { 0xa89a3a } else if hue < 0.7 { 0x8c8a36 } else { 0xb98434 })
+            // a float holds it off the stem
+            if near && i % 4 == 0 { m.bead(madd(foot, out, 0.05), 0.013, 0.026, weave(FLESH, 0, 0x7a6a24, 0xb8a848), stem.loose(u)) }
+            let start = madd(foot, out, if near { 0.06 } else { 0.02 })
+            m.blade(start, out, unit(madd(UP, math.DVec3.new(-b.sin(), 0.0, b.cos()), m.span(-0.9, 0.9))), long, wide, if near { 4 } else { 2 }, m.span(0.3, 0.7), leaf, (stem.loose(u), stem.loose(u) + 1.05 * long), 3)
+            y += every * m.span(0.6, 1.3) * (1.0 - 0.55 * young) * (1.3 - 0.5 * smoothstep(u, 0.1, 0.5))
+            i += 1
+        }
+    }
+    // the holdfast: a knot of roots that grips the rock
+    if near {
+        for k in 0..9u64 {
+            let a = k.to_f64() * 0.698 + m.span(-0.2, 0.2)
+            let far = m.span(0.3, 0.55)
+            m.stem([math.DVec3.new(0.05 * a.cos(), 0.3, 0.05 * a.sin()), math.DVec3.new(0.55 * far * a.cos(), 0.16, 0.55 * far * a.sin()), math.DVec3.new(far * a.cos(), -0.06, far * a.sin())], [0.03, 0.028, 0.012], [0.0, 0.0, 0.0], 4, weave(FLESH, 0, 0x4a3a1c, 0x2c2413))
+        }
+    }
+    m
+}
+
+/// A patch of sea grass, a km across: narrow blades, no two of a height, the tallest nearly
+/// as high as the ship is wide.
+priv fn sea_grass(near: bool) -> Model {
+    let m = Model.new(201)
+    let many: u64 = if near { 200 } else { 64 }
+    for k in 0..many {
+        let a = k.to_f64() * 2.399
+        let r = 0.66 * (k.to_f64() / many.to_f64()).sqrt() * m.span(0.85, 1.15)
+        let tall = m.span(0.07, 0.21) * (1.15 - 0.6 * r)
+        let b = m.span(0.0, std.f64.TAU)
+        let w = weave(LEAF, 0, if k % 3 == 0 { 0x24481f } else { 0x2f5a26 }, [0x86b04cu32, 0x9cbb58, 0x6fa04a, 0xb3b45c][k % 4])
+        m.blade(math.DVec3.new(r * a.cos(), -0.02, r * a.sin()), unit(math.DVec3.new(0.2 * b.cos(), 1.0, 0.2 * b.sin())), math.DVec3.new(b.cos(), 0.0, b.sin()), tall, m.span(0.012, 0.019) * (if near { 1.0 } else { 2.2 }), if near { 2 } else { 1 }, 0.0, w, (0.0, tall * 0.62), 1)
+    }
+    m
+}
+
+/// What lies about on sand: stones, a shell or two, an urchin, a star.
+priv fn sea_pebbles(seed: u32, deep: bool, near: bool) -> Model {
+    let m = Model.new(seed)
+    for k in 0..15u64 {
+        let a = m.span(0.0, std.f64.TAU)
+        let r = 0.72 * m.rand().sqrt()
+        let size = 0.016 + 0.085 * m.rand() * m.rand()
+        let w = if deep { weave(PEBBLE, 0, 0x14161a, [0x2a2c31u32, 0x3b3630, 0x23282e][k % 3]) } else { weave(PEBBLE, 0, 0x3a3f3c, [0x8f8a78u32, 0x6f7672, 0xa8937a][k % 3]) }
+        let at = math.DVec3.new(r * a.cos(), size * 0.25, r * a.sin())
+        let wide = math.DVec3.new(size * m.span(0.8, 1.4), size * m.span(0.5, 0.8), size)
+        if near || size > 0.04 { m.lump(at, wide, w, false, 0.18, 0.0) } else { m.bead(at, wide.x, wide.y, w, 0.0) }
+    }
+    // the star
+    let arms: u64 = if deep { 6 } else { 5 }
+    let long = if deep { 0.17 } else { 0.075 }
+    let star = if deep { weave(FLESH, 1, 0xb8542e, 0xf0b070) } else { weave(FLESH, 0, 0xd0512c, 0xf0a050) }
+    for k in 0..arms {
+        let a = ring_at(k, arms) + 0.3
+        let bend = m.span(-0.5, 0.5)
+        m.stem([math.DVec3.new(0.3, 0.025, 0.2), math.DVec3.new(0.3 + 0.6 * long * a.cos(), 0.022, 0.2 + 0.6 * long * a.sin()), math.DVec3.new(0.3 + long * (a + bend).cos(), 0.006, 0.2 + long * (a + bend).sin())], [0.02, 0.013, 0.0], [0.0, 0.0, 0.0], 4, star)
+    }
+    if !deep && near {
+        for j in 0..2u64 {
+            let at = math.DVec3.new(-0.35 + 0.5 * j.to_f64(), 0.03, 0.3 - 0.65 * j.to_f64())
+            m.lump(at, math.DVec3.new(0.038, 0.03, 0.038), weave(FLESH, 0, 0x1a1020, 0x3a2146), false, 0.0, 0.0)
+            for k in 0..16u64 {
+                let y = 0.08 + 0.9 * k.to_f64() / 16.0
+                let a = k.to_f64() * 2.399
+                let d = math.DVec3.new((1.0 - y * y).sqrt() * a.cos(), y, (1.0 - y * y).sqrt() * a.sin())
+                m.blade(madd(at, d, 0.025), d, math.DVec3.new(a.sin(), 0.2, -a.cos()), 0.075, 0.009, 1, 0.0, weave(FLESH, 0, 0x2a1836, 0x7a5a92), (0.0, 0.004), 0)
+            }
+        }
+    }
+    m
+}
+
+/// A corner of a reef: small corals of many kinds, close together, none as large as the ship.
+priv fn sea_garden(near: bool) -> Model {
+    let m = Model.new(205)
+    for k in 0..13u64 {
+        let a = k.to_f64() * 2.399
+        let r = 0.68 * ((k.to_f64() + 0.4) / 13.0).sqrt()
+        let at = math.DVec3.new(r * a.cos(), 0.0, r * a.sin())
+        let own = k / 4 % 3
+        match k % 4 {
+            0 => {
+                let size = m.span(0.05, 0.11)
+                m.lump(madd(at, UP, size * 0.2), math.DVec3.new(size, size * 0.8, size), weave(MAZE, 0, 0x4a3a20, [0xb09a4eu32, 0x7f9a52, 0xa8806a][own]), near && size > 0.07, 0.06, 0.0)
+            }
+            1 => {
+                // fingers, round at the end
+                let w = [weave(KNOBBLY, 0, 0x7a3a52, 0xf0a0a8), weave(KNOBBLY, 0, 0x6a5a28, 0xe8d888), weave(KNOBBLY, 0, 0x4a3a70, 0xb8a0e8)][own]
+                let many: u64 = if near { 7 } else { 3 }
+                for j in 0..many {
+                    let b = j.to_f64() * 2.399
+                    let off = 0.055 * (j.to_f64() / 7.0).sqrt()
+                    let foot = at.add(math.DVec3.new(off * b.cos(), -0.02, off * b.sin()))
+                    let tall = m.span(0.05, 0.115)
+                    let lean = unit(math.DVec3.new(5.0 * off * b.cos(), 1.0, 5.0 * off * b.sin()))
+                    if near { m.stem([foot, madd(foot, lean, tall * 0.82), madd(foot, lean, tall)], [0.011, 0.0125, 0.0], [0.0, 0.0, 0.0], 5, w) }
+                    else { m.bead(madd(foot, lean, tall * 0.4), 0.02, tall * 0.6, w, 0.0) }
+                }
+            }
+            2 => {
+                // cups
+                let w = weave(KNOBBLY, 0, 0x6a4a28, [0xe8b05au32, 0xf08a50, 0xd8c060][own])
+                let many: u64 = if near { 4 } else { 2 }
+                for j in 0..many {
+                    let b = j.to_f64() * 1.7 + 0.5
+                    let foot = at.add(math.DVec3.new(0.055 * b.cos(), -0.02, 0.055 * b.sin()))
+                    let tall = m.span(0.03, 0.07)
+                    if near { m.stem([foot, madd(foot, UP, tall * 0.5), madd(foot, UP, tall), madd(foot, UP, tall * 0.8)], [0.009, 0.014, 0.028, 0.0], [0.0, 0.0, 0.0, 0.0], 6, w) }
+                    else { m.bead(madd(foot, UP, tall * 0.6), 0.026, tall * 0.5, w, 0.0) }
+                }
+            }
+            _ => {
+                let w = weave(KNOBBLY, 0, 0x5a4a78, 0xc8b8f0)
+                for j in 0..2u64 {
+                    let b = j.to_f64() * 2.6 + 0.4
+                    if near { m.twig(at, unit(math.DVec3.new(0.6 * b.cos(), 1.0, 0.6 * b.sin())), 0.06, 0.0095, 1, w) }
+                    else { m.bead(at.add(math.DVec3.new(0.05 * b.cos(), 0.06, 0.05 * b.sin())), 0.03, 0.06, w, 0.0) }
+                }
+            }
+        }
+    }
+    m
+}
+
+/// Oarweed: a short stalk, and a hand of long straps that lie over with the water.
+priv fn sea_oarweed(near: bool) -> Model {
+    let m = Model.new(207)
+    for k in 0..5u64 {
+        let a = k.to_f64() * 2.399
+        let r = 0.5 * (k.to_f64() / 5.0).sqrt()
+        let tall = m.span(0.16, 0.42)
+        let foot = math.DVec3.new(r * a.cos(), -0.02, r * a.sin())
+        let head = foot.add(math.DVec3.new(0.08 * a.sin(), tall, 0.08 * a.cos()))
+        m.stem([foot, foot.lerp(head, 0.5), head], [0.022, 0.017, 0.013], [0.0, tall * 0.12, tall * 0.35], 4, weave(FLESH, 0, 0x32280f, 0x6a5420))
+        for j in 0..7u64 {
+            if !near && j % 2 == 1 { continue }
+            let b = a + (j.to_f64() - 3.0) * 0.34
+            let long = m.span(0.5, 0.95)
+            m.blade(head, unit(math.DVec3.new(b.cos(), m.span(0.25, 0.8), b.sin())), math.DVec3.new(-0.3 * b.cos(), 1.0, -0.3 * b.sin()), long, m.span(0.05, 0.085) * (if near { 1.0 } else { 1.7 }), if near { 4 } else { 2 }, 0.55, weave(LEAF, 0, 0x4a3512, if j % 2 == 0 { 0x9a6f2a } else { 0x7c6a28 }), (tall * 0.35, tall * 0.35 + 0.7 * long), 3)
+        }
+    }
+    m
+}
+
+/// What clings to a wall: cup corals, small fans, a tuft of feather stars.
+priv fn sea_cling(near: bool) -> Model {
+    let m = Model.new(209)
+    for k in 0..11u64 {
+        let a = k.to_f64() * 2.399
+        let r = 0.6 * (k.to_f64() / 11.0).sqrt()
+        let at = math.DVec3.new(r * a.cos(), -0.05, r * a.sin())
+        if k % 3 == 0 {
+            for j in 0..9u64 {
+                let b = j.to_f64() * 0.698
+                m.blade(at, unit(math.DVec3.new(b.cos(), 1.1, b.sin())), math.DVec3.new(-b.cos(), 0.8, -b.sin()), m.span(0.16, 0.26), if near { 0.026 } else { 0.04 }, if near { 3 } else { 1 }, -0.35, weave(LEAF, 0, 0x5a1420, if k % 2 == 0 { 0xf0603a } else { 0xf0c04a }), (0.0, 0.08), 2)
+            }
+        } else {
+            let tall = m.span(0.05, 0.15)
+            m.stem([at, madd(at, UP, tall * 0.6), madd(at, UP, tall)], [0.014, 0.017, 0.042], [0.0, 0.0, 0.0], if near { 6 } else { 3 }, weave(KNOBBLY, 0, 0x7a2a1a, if k % 2 == 0 { 0xf08a30 } else { 0xe05a6a }))
+        }
+    }
+    m
+}
+
+/// Small lights of the deep: beads on threads, that bow with the water.
+priv fn sea_beads(near: bool) -> Model {
+    let m = Model.new(211)
+    for k in 0..22u64 {
+        let a = k.to_f64() * 2.399
+        let r = 0.75 * (k.to_f64() / 22.0).sqrt() * m.span(0.8, 1.2)
+        let tall = m.span(0.05, 0.26) * (1.1 - 0.6 * r)
+        let foot = math.DVec3.new(r * a.cos(), -0.02, r * a.sin())
+        let head = foot.add(math.DVec3.new(m.span(-0.12, 0.12) * tall, tall, m.span(-0.12, 0.12) * tall))
+        let hue = [0x4fe8d8u32, 0x58a8ff, 0x6ff0b8, 0x9a7cff][(k / 3) % 4]
+        if near { m.stem([foot, foot.lerp(head, 0.5), head], [0.006, 0.005, 0.004], [0.0, tall * 0.12, tall * 0.4], 3, weave(FLESH, 1, 0x20303a, hue)) }
+        let size = 0.007 + 0.008 * m.rand()
+        if near { m.lump(head, math.DVec3.new(size, size * 1.2, size), weave(JELLY, 6, hue, hue), false, 0.0, tall * 0.4) }
+        else { m.bead(head, size * 1.2, size * 1.4, weave(JELLY, 6, hue, hue), tall * 0.4) }
+    }
+    m
+}
+
+/// Staghorn: a thicket of it, two km across at its largest.
+priv fn sea_staghorn(seed: u32, foot: u32, tip: u32) -> Model {
+    let m = Model.new(seed)
+    let w = weave(KNOBBLY, 0, foot, tip)
+    for k in 0..4u64 {
+        let a = k.to_f64() * 1.5708 + m.span(-0.4, 0.4)
+        m.twig(math.DVec3.new(0.12 * a.cos(), -0.05, 0.12 * a.sin()), unit(math.DVec3.new(0.75 * a.cos(), 1.0, 0.75 * a.sin())), m.span(0.26, 0.36), 0.045, 2, w)
+    }
+    m
+}
+
+/// Brain corals, a large one and two that are younger.
+priv fn sea_brains() -> Model {
+    let m = Model.new(215)
+    for (x, z, size, c) in [(0.0f64, 0.0f64, 0.55f64, 0xb39a52u32), (0.72, 0.3, 0.26, 0x8fa65a), (-0.35, 0.68, 0.18, 0xb08a78)] {
+        m.lump(math.DVec3.new(x, size * 0.12, z), math.DVec3.new(size, size * 0.78, size * 0.94), weave(MAZE, 0, 0x3f3018, c), true, 0.05, 0.0)
+    }
+    m
+}
+
+/// Table coral: plates on stalks, one over another.
+priv fn sea_tables() -> Model {
+    let m = Model.new(217)
+    let under = weave(FLESH, 0, 0x5a4030, 0x3c2c26)
+    for (x, z, y, r) in [(0.0f64, 0.0f64, 0.62f64, 0.85f64), (0.62, 0.4, 0.34, 0.5), (-0.5, 0.5, 0.95, 0.46)] {
+        m.stem([math.DVec3.new(x * 0.7, -0.1, z * 0.7), math.DVec3.new(x, y * 0.7, z)], [0.13 * r + 0.03, 0.1 * r], [0.0, 0.0], 6, under)
+        m.plate(math.DVec3.new(x, y, z), r, 0.24 * r, 24, weave(KNOBBLY, 0, 0x8a7048, 0xe8d8a8), under)
+    }
+    m
+}
+
+priv fn sea_fans(seed: u32, foot: u32, rim: u32) -> Model {
+    let m = Model.new(seed)
+    for k in 0..2u64 {
+        let a = 0.5 + k.to_f64() * 1.9
+        m.net(math.DVec3.new(a.cos(), 0.0, a.sin()), if k == 0 { 1.0 } else { 0.62 }, m.span(1.0, 1.25), 0.22, weave(LACE, 0, foot, rim))
+    }
+    m
+}
+
+/// Tube sponges: a cluster of chimneys, open at the top.
+priv fn sea_tubes(seed: u32, foot: u32, lip: u32, wide: f64) -> Model {
+    let m = Model.new(seed)
+    let w = weave(KNOBBLY, 0, foot, lip)
+    for k in 0..6u64 {
+        let a = k.to_f64() * 2.399
+        let r = wide * 1.4 * (k.to_f64() / 6.0).sqrt()
+        let tall = m.span(0.5, 1.0) * (1.0 - 0.3 * r)
+        let at = math.DVec3.new(r * a.cos(), -0.05, r * a.sin())
+        let head = at.add(math.DVec3.new(0.3 * r * a.cos(), tall, 0.3 * r * a.sin()))
+        let thick = wide * m.span(0.42, 0.6)
+        m.stem([at, at.lerp(head, 0.35), at.lerp(head, 0.8), head, madd(head, UP, -0.02), madd(head, UP, -0.5 * tall)], [thick * 0.55, thick * 0.9, thick, thick * 1.12, thick * 0.86, thick * 0.6], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 9, w)
+    }
+    m
+}
+
+/// Sea lilies: a jointed stalk, and a crown of feathers held open to what falls.
+priv fn sea_lilies() -> Model {
+    let m = Model.new(223)
+    for k in 0..3u64 {
+        let a = k.to_f64() * 2.2
+        let tall = [1.0f64, 0.66, 0.42][k]
+        let foot = math.DVec3.new(0.35 * k.to_f64() * a.cos(), -0.05, 0.35 * k.to_f64() * a.sin())
+        let head = foot.add(math.DVec3.new(0.1 * a.sin(), tall, 0.1 * a.cos()))
+        m.stem([foot, foot.lerp(head, 0.4).add(math.DVec3.new(0.03, 0.0, 0.0)), foot.lerp(head, 0.75), head], [0.02, 0.014, 0.012, 0.026], [0.0, 0.03, 0.09, 0.16 * tall], 4, weave(FLESH, 0, 0x6a5a48, 0xd8c090))
+        for j in 0..14u64 {
+            let b = ring_at(j, 14)
+            let out = if j % 2 == 0 { 0.75 } else { 1.2 }
+            m.blade(head, unit(math.DVec3.new(out * b.cos(), 1.0, out * b.sin())), math.DVec3.new(-b.cos(), out, -b.sin()), tall * m.span(0.36, 0.44), 0.05 * tall, 4, if j % 2 == 0 { -0.1 } else { 0.5 }, weave(LEAF, 0, 0x8a3a4a, [0xf0d080u32, 0xf09a80, 0xe8e0c0][k]), (0.16 * tall, 0.3 * tall), 1)
+        }
+    }
+    m
+}
+
+priv fn quill_at(foot: math.DVec3, tall: f64, bow: math.DVec3, u: f64) -> math.DVec3 { madd(madd(foot, UP, tall * u), bow, u * u) }
+
+/// Sea pens: a quill each, that lights up along its barbs.
+priv fn sea_pens() -> Model {
+    let m = Model.new(225)
+    for k in 0..4u64 {
+        let a = k.to_f64() * 2.399
+        let tall = [1.0f64, 0.7, 0.5, 0.82][k]
+        let foot = math.DVec3.new(0.5 * (k.to_f64() / 4.0).sqrt() * a.cos(), -0.05, 0.5 * (k.to_f64() / 4.0).sqrt() * a.sin())
+        let hue = [0x52e0ffu32, 0x7affc0, 0xb088ff, 0x52e0ff][k]
+        let bow = math.DVec3.new(0.16 * tall * a.sin(), 0.0, 0.16 * tall * a.cos())
+        m.stem([quill_at(foot, tall, bow, i.to_f64() / 5.0) for i in 0..6u64], [0.028 * tall * (1.0 - 0.15 * i.to_f64()) for i in 0..6u64], [0.2 * tall * (i.to_f64() / 5.0) * (i.to_f64() / 5.0) for i in 0..6u64], 4, weave(FLESH, 1, 0x4a2230, hue))
+        for j in 0..13u64 {
+            let u = 0.3 + 0.68 * j.to_f64() / 13.0
+            let long = tall * 0.3 * (1.0 - 1.7 * (u - 0.55) * (u - 0.55) * 2.6)
+            for s in [-1.0f64, 1.0] {
+                let out = unit(math.DVec3.new(s * a.cos(), 0.75, -s * a.sin()))
+                m.blade(quill_at(foot, tall, bow, u), out, math.DVec3.new(a.sin(), 0.0, a.cos()), long, 0.05 * tall, 2, 0.0, weave(LEAF, 3, 0x50303c, hue), (0.2 * tall * u * u, 0.2 * tall * u * u + 0.06), 1)
+            }
+        }
+    }
+    m
+}
+
+/// Tube worms, where the water is hot: white tubes, and red plumes that breathe.
+priv fn sea_worms() -> Model {
+    let m = Model.new(227)
+    for k in 0..17u64 {
+        let a = k.to_f64() * 2.399
+        let r = 0.62 * (k.to_f64() / 17.0).sqrt()
+        let tall = m.span(0.45, 1.15) * (1.15 - 0.7 * r)
+        let foot = math.DVec3.new(r * a.cos(), -0.06, r * a.sin())
+        let head = foot.add(math.DVec3.new(0.35 * r * a.cos() + m.span(-0.1, 0.1), tall, 0.35 * r * a.sin() + m.span(-0.1, 0.1)))
+        m.stem([foot, foot.lerp(head, 0.45).add(math.DVec3.new(m.span(-0.05, 0.05), 0.0, m.span(-0.05, 0.05))), head], [0.034, 0.031, 0.04], [0.0, 0.0, 0.02], 6, weave(KNOBBLY, 0, 0x8a8478, 0xf0e8dc))
+        for j in 0..9u64 {
+            let b = j.to_f64() * 0.698
+            m.blade(head, unit(math.DVec3.new(0.42 * b.cos(), 1.0, 0.42 * b.sin())), math.DVec3.new(b.cos(), -0.3, b.sin()), m.span(0.18, 0.3), 0.03, 3, 0.18, weave(LEAF, 2, 0x8a0a14, 0xff5a48), (0.02, 0.16), 2)
+        }
+    }
+    m
+}
+
+/// A great anemone of the plain, white as milk.
+priv fn sea_anemone() -> Model {
+    let m = Model.new(229)
+    m.stem([math.DVec3.new(0.0, -0.05, 0.0), math.DVec3.new(0.0, 0.3, 0.0), math.DVec3.new(0.0, 0.55, 0.0), math.DVec3.new(0.0, 0.5, 0.0)], [0.26, 0.17, 0.27, 0.0], [0.0, 0.0, 0.02, 0.02], 12, weave(FLESH, 1, 0x6a3a5a, 0xd8a8c8))
+    for k in 0..34u64 {
+        let a = k.to_f64() * 2.399
+        let r = 0.13 + 0.14 * (k.to_f64() / 34.0)
+        let out = 0.4 + 1.5 * (k.to_f64() / 34.0)
+        m.blade(math.DVec3.new(r * a.cos(), 0.54, r * a.sin()), unit(math.DVec3.new(out * a.cos(), 1.0, out * a.sin())), math.DVec3.new(-a.cos(), out, -a.sin()), m.span(0.4, 0.68), 0.045, 4, 0.35, weave(LEAF, 2, 0xb07a9a, 0xe8fff8), (0.02, 0.34), 2)
+    }
+    m
+}
+
+/// Up a stalk that starts `foot` km out and leans that way, `a`; over the last third it
+/// bows down again.
+priv fn lamp_at(foot: f64, tall: f64, a: f64, u: f64) -> math.DVec3 {
+    let bow = std.f64.max(0.0, u - 0.7)
+    let out = foot + tall * (0.12 * u * u + 3.0 * bow * bow)
+    math.DVec3.new(out * a.cos(), tall * (u - 2.3 * bow * bow), out * a.sin())
+}
+
+/// The trees of the trenches: a stalk as tall as kelp, bowed by the lamp it carries.
+priv fn sea_lamps_grown(near: bool) -> Model {
+    let m = Model.new(231)
+    for k in 0..3u64 {
+        let a = k.to_f64() * 2.3 + 0.4
+        let tall = [5.4f64, 3.9, 2.7][k]
+        let hue = [0x58f0dcu32, 0x6ab8ff, 0xffb45a][k]
+        let foot = 0.4 * k.to_f64()
+        let many: u64 = if near { 11 } else { 6 }
+        let us = [i.to_f64() / many.to_f64() for i in 0..many + 1]
+        m.stem([lamp_at(foot, tall, a, u) for u in us], [0.075 * (1.0 - 0.8 * u) for u in us], [0.11 * tall * u * u for u in us], if near { 5 } else { 3 }, weave(FLESH, 1, 0x1c1826, hue))
+        let end = lamp_at(foot, tall, a, 1.0)
+        let loose = 0.11 * tall
+        m.lump(madd(end, UP, -0.2), math.DVec3.new(0.17, 0.24, 0.17), weave(JELLY, 6, hue, hue), near, 0.0, loose)
+        if !near { continue }
+        // threads under the lamp, and barbs up the stalk
+        for j in 0..7u64 {
+            let b = j.to_f64() * 0.898
+            m.blade(madd(end, math.DVec3.new(b.cos(), 0.0, b.sin()), 0.1).sub(UP.scale(0.36)), unit(math.DVec3.new(0.12 * b.cos(), -1.0, 0.12 * b.sin())), math.DVec3.new(b.cos(), 0.0, b.sin()), m.span(0.5, 1.1), 0.03, 4, 0.0, weave(LEAF, 4, hue, 0x203048), (loose, loose + 0.5), 3)
+        }
+        for j in 0..16u64 {
+            let u = 0.12 + 0.62 * j.to_f64() / 16.0
+            let b = j.to_f64() * 2.399
+            m.blade(lamp_at(foot, tall, a, u), unit(math.DVec3.new(b.cos(), 0.6, b.sin())), math.DVec3.new(-0.5 * b.cos(), 1.0, -0.5 * b.sin()), m.span(0.3, 0.55), 0.1, 3, 0.25, weave(LEAF, 2, 0x2a2038, hue), (loose * u * u, loose * u * u + 0.2), 2)
+        }
+    }
+    m
+}
+
+/// The models of the sea bed, as crops: a carpet of small things, what stands up out
+/// of it, and the kelp.
+pub fn reef_crops() -> Vec<Crop> {
+    [
+        Crop {
+            models: [
+                sea_grass(true), sea_pebbles(203, false, true), sea_garden(true), sea_oarweed(true), sea_cling(true), sea_pebbles(204, true, true), sea_beads(true)
+                sea_grass(false), sea_pebbles(203, false, false), sea_garden(false), sea_oarweed(false), sea_cling(false), sea_pebbles(204, true, false), sea_beads(false)
+            ]
+            spacing: 1.2, reach: 5, cluster: 8, solid: false, wet: true, swap: CARPET_SWAP, lies: 1.0
+        }
+        Crop {
+            models: [
+                sea_staghorn(213, 0x6a4a34, 0xf4e4c0), sea_staghorn(214, 0x4a4a80, 0xc8d8ff), sea_brains(), sea_tables(), sea_fans(219, 0x5a1a3a, 0xe0708a), sea_fans(220, 0x7a4a10, 0xf0b040)
+                sea_tubes(221, 0x8a6a20, 0xf0d060, 0.2), sea_tubes(222, 0x5a3040, 0xc88a90, 0.5), sea_lilies(), sea_pens(), sea_worms(), sea_anemone()
+            ]
+            spacing: 2.2, reach: 6, cluster: 5, solid: false, wet: true, lies: 0.6
+        }
+        Crop {
+            models: [
+                sea_kelp(241, 15.5, 3, true), sea_kelp(242, 10.0, 3, true), sea_kelp(243, 5.0, 2, true), sea_lamps_grown(true)
+                sea_kelp(241, 15.5, 3, false), sea_kelp(242, 10.0, 3, false), sea_kelp(243, 5.0, 2, false), sea_lamps_grown(false)
+            ]
+            spacing: 2.5, reach: 7, cluster: 4, solid: false, wet: true, swap: KELP_SWAP, tall: 15.0
+        }
+    ]
+}
+
+/// What of crop `c` takes hold here. `matter` is what the bed is made of: under 0.15 a
+/// wall, then ooze, sand, where kelp stands (from 0.42), and reef (from 0.56).
+pub fn reef_plant(c: u64, land: Land, mut r: Rng) -> Option<Plant> {
+    let deep = -land.height
+    let wall = land.matter < 0.15
+    let reef = land.matter > 0.56 && deep < 11.0
+    let grove = land.matter > 0.41 && land.matter < 0.52 && deep > 7.0 && deep < 24.0
+    let pick = r.next()
+    let size = r.next()
+    if deep < 3.3 { return .None }
+    if c == 1 {
+        let wide = 0.7 + 0.6 * size
+        let it: u64 = if reef { if pick < 0.72 { 2 } else { 1 } }
+            else if wall { if deep > 60.0 || pick > 0.75 { return .None } else { 4 } }
+            else if grove { if pick < 0.34 { 3 } else if pick < 0.62 { 1 } else if pick < 0.72 { 4 } else { return .None } }
+            else if deep < 24.0 { if pick < 0.72 && deep < 13.0 { 0 } else if pick > 0.8 { 1 } else { return .None } }
+            else if deep < 52.0 { if pick < 0.16 { 4 } else if pick < 0.4 { 1 } else if pick < 0.44 { 6 } else { return .None } }
+            else if pick < 0.24 { 5 } else if pick < 0.31 + 0.5 * land.wear { 6 } else { return .None }
+        return .Some(Plant { model: it, wide, tall: wide * (0.8 + 0.5 * r.next()), sink: 0.0 })
+    }
+    if c == 2 {
+        // many are small, and a few are old
+        let grown = 0.3 + 0.5 * size + 0.8 * size * size * size
+        let it: u64 = if reef { if pick < 0.2 { 0 } else if pick < 0.36 { 1 } else if pick < 0.56 { 2 } else if pick < 0.74 { 3 } else if pick < 0.82 { 4 } else if pick < 0.92 { 6 } else { return .None } }
+            else if wall && deep < 60.0 { if pick < 0.26 { 4 } else if pick < 0.46 { 5 } else if pick < 0.58 { 6 } else if pick < 0.68 { 7 } else { return .None } }
+            else if grove { if pick < 0.05 { 2 } else if pick < 0.1 { 7 } else if pick < 0.17 { 5 } else { return .None } }
+            else if deep < 24.0 { if pick < 0.03 { 2 } else if pick < 0.05 { 1 } else { return .None } }
+            else if deep < 56.0 { if pick < 0.2 { 8 } else if pick < 0.27 { 9 } else if pick < 0.33 { 7 } else if pick < 0.38 { 4 } else { return .None } }
+            else if land.wear > 0.55 { if pick < 0.8 { 10 } else { return .None } }
+            else if pick < 0.07 { 9 } else if pick < 0.1 { 11 } else if pick < 0.12 { 8 } else { return .None }
+        // on a wall, where nothing else reaches, fans and sponges grow to the size of a house
+        let much = if wall && it < 8 { 1.5 } else if it == 10 { 0.55 } else if it == 2 { 0.5 } else if it == 3 { 0.55 } else if it < 2 { 0.6 } else { 0.8 }
+        return .Some(Plant { model: it, wide: grown * much, tall: grown * much * (0.85 + 0.3 * r.next()), lean: r.mid() * 0.24, sink: 0.02 })
+    }
+    if deep > 88.0 {
+        if pick > 0.45 || wall { return .None }
+        return .Some(Plant { model: 3, wide: 0.6 + 0.8 * size, tall: 0.6 + 0.8 * size, sink: 0.05 })
+    }
+    if !grove || pick > 0.35 + 8.0 * (land.matter - 0.41) { return .None }
+    // the old ones reach the surface at high water, and lie along it as the tide goes out;
+    // between them stand others that have it all before them
+    let room = deep + 1.0
+    if size > 0.42 {
+        let tall = room * (0.92 + 0.3 * r.next())
+        if tall > 10.8 { return .Some(Plant { model: 0, wide: tall / 15.5, tall: tall / 15.5, sink: 0.08 }) }
+        return .Some(Plant { model: 1, wide: tall / 10.0, tall: tall / 10.0, sink: 0.08 })
+    }
+    let it: u64 = if size > 0.2 { 1 } else { 2 }
+    let much = 0.7 + 0.45 * r.next()
+    if much * (if it == 1 { 10.0 } else { 5.0 }) > room { return .None }
+    .Some(Plant { model: it, wide: much, tall: much, sink: 0.08 })
+}
+
+test "what grows in the sea is small enough to draw, and every corner of it is sound" {
+    let all: u64 = 0
+    for c in reef_crops() {
+        assert c.swap == 0.0 || c.models.len() % 2 == 0
+        for m in c.models {
+            assert m.verts.len() % 24 == 0 && m.verts.len() > 0
+            let many = m.verts.len() / 24
+            assert many < 4000
+            all += many
+            for i in 0..m.verts.len() / 8 {
+                for k in 0..8u64 { assert std.f64.is_finite(m.verts[i * 8 + k].to_f64()) }
+                let code = -1.0 - m.verts[i * 8 + 6].to_f64()
+                assert code >= 0.0 && code < 1048576.0 && code == code.floor()
+            }
+        }
+    }
+    assert all < 24000
+}
+
+/// Which models of crop `c` grow at a height, somewhere.
+priv fn grown_at(c: u64, height: f64, matter: f64, wear: f64) -> [bool; 12] {
+    let r = Rng.new(5)
+    let out: [bool; 12] = [false; 12]
+    for _ in 0..600 { if reef_plant(c, Land { height, matter, wear }, mut r) is .Some(p) { out[p.model] = true } }
+    out
+}
+
+test "each depth has a growth of its own" {
+    // kelp on the shelf alone, reef in the sun, worms where it is hot, lamps in the trenches
+    assert grown_at(3, -15.0, 0.48, 0.0)[0] && !grown_at(3, -45.0, 0.3, 0.0)[0] && !grown_at(3, -78.0, 0.3, 0.0)[0]
+    assert grown_at(2, -5.0, 0.64, 0.0)[3] && !grown_at(2, -5.0, 0.64, 0.0)[10]
+    assert grown_at(2, -78.0, 0.3, 0.9)[10] && grown_at(3, -110.0, 0.3, 0.3)[3]
+    assert grown_at(1, -6.0, 0.36, 0.0)[0] && !grown_at(1, -30.0, 0.05, 0.0)[0]
+}
+
+// ---- what swims ----
+
+/// How a swimming thing moves, for `grown` in web/worlds/6_reef.js: many in one mesh
+/// that keep together, many strewn through the water round the eye, or one long body.
+const SWIM_SHOAL: f32 = 1.0
+const SWIM_STREWN: f32 = 2.0
+const SWIM_LONG: f32 = 3.0
+/// Which of `sea_movers` is which.
+const MOVER_SILVER: u64 = 5
+const MOVER_GOLD: u64 = 6
+const MOVER_RAYS: u64 = 7
+const MOVER_WHALE: u64 = 8
+const MOVER_SERPENT: u64 = 9
+const MOVER_JELLIES: u64 = 10
+const MOVER_SPARKS: u64 = 11
+const MOVER_CHIMNEYS: u64 = 12
+
+/// A fish, `long` km from nose to tail, nose to -Z. `loose` holds which of the shoal it is.
+priv fn Model.fish(mut m: Model, long: f64, own: f64, back: Weave, tail: u32) {
+    let nose = math.DVec3.new(0.0, 0.0, -0.5 * long)
+    let end = math.DVec3.new(0.0, 0.0, 0.34 * long)
+    let ring = [math.DVec3.new(0.0, 0.17 * long, -0.1 * long), math.DVec3.new(0.075 * long, 0.0, -0.1 * long), math.DVec3.new(0.0, -0.17 * long, -0.1 * long), math.DVec3.new(-0.075 * long, 0.0, -0.1 * long)]
+    let slope = [math.DVec3.new(0.0, 1.0, 0.0), math.DVec3.new(1.0, 0.1, 0.0), math.DVec3.new(0.0, -1.0, 0.0), math.DVec3.new(-1.0, 0.1, 0.0)]
+    let t: [f64; 4] = [0.0, 0.62, 1.0, 0.62]
+    for k in 0..4u64 {
+        let j = (k + 1) % 4
+        m.corner(nose, unit(slope[k].add(slope[j])), back, 0.5 * (t[k] + t[j]), own, 0)
+        m.corner(ring[j], slope[j], back, t[j], own, 0)
+        m.corner(ring[k], slope[k], back, t[k], own, 0)
+        m.corner(end, unit(slope[k].add(slope[j])), back, 0.5 * (t[k] + t[j]), own, 0)
+        m.corner(ring[k], slope[k], back, t[k], own, 0)
+        m.corner(ring[j], slope[j], back, t[j], own, 0)
+    }
+    let fin = weave(FLESH, 0, tail, tail)
+    for s in [1.0f64, -1.0] {
+        m.corner(madd(end, math.DVec3.Z, -0.05 * long), math.DVec3.X, fin, 0.0, own, 0)
+        m.corner(math.DVec3.new(0.0, s * 0.2 * long, 0.56 * long), math.DVec3.X, fin, 1.0, own, 0)
+        m.corner(math.DVec3.new(0.0, s * 0.03 * long, 0.42 * long), math.DVec3.X, fin, 1.0, own, 0)
+    }
+}
+
+priv fn sea_shoal(many: u64, long: f64, back: u32, belly: u32, tail: u32) -> Model {
+    let m = Model.new(301)
+    for k in 0..many { m.fish(long * m.span(0.8, 1.2), k.to_f64(), weave(SILVER, 0, back, belly), tail) }
+    m
+}
+
+/// Three rays: wide thin wings, a whip of a tail. The largest is as wide as six ships.
+priv fn sea_rays() -> Model {
+    let m = Model.new(303)
+    let skin = weave(FLESH, 0, 0x2a3440, 0x55677a)
+    let pale = weave(FLESH, 0, 0xc8d4d8, 0xe8eeee)
+    for k in 0..3u64 {
+        let own = k.to_f64()
+        let wide = [0.8f64, 0.62, 0.5][k]
+        for s in [-1.0f64, 1.0] {
+            // half a wing: from the middle out, the front edge, the thick of it, the back edge
+            let cut: [(f64, f64, f64, f64); 7] = [(0.0, -0.56, 0.12, 0.46), (0.1, -0.52, 0.117, 0.45), (0.2, -0.4, 0.1, 0.42), (0.32, -0.29, 0.08, 0.37), (0.5, -0.15, 0.052, 0.29), (0.78, 0.09, 0.022, 0.24), (1.0, 0.3, 0.0, 0.31)]
+            for i in 1..7u64 {
+                let (x0, f0, y0, b0) = cut[i - 1]
+                let (x1, f1, y1, b1) = cut[i]
+                for up in [1.0f64, -1.0] {
+                    let w = if up > 0.0 { skin } else { pale }
+                    let n = math.DVec3.new(s * 0.25, up, 0.0)
+                    let a = math.DVec3.new(s * x0 * wide, 0.0, f0 * wide)
+                    let b = math.DVec3.new(s * x1 * wide, 0.0, f1 * wide)
+                    let am = math.DVec3.new(s * x0 * wide, up * y0 * wide, mix(f0, b0, 0.4) * wide)
+                    let bm = math.DVec3.new(s * x1 * wide, up * y1 * wide, mix(f1, b1, 0.4) * wide)
+                    let c = math.DVec3.new(s * x0 * wide, 0.0, b0 * wide)
+                    let e = math.DVec3.new(s * x1 * wide, 0.0, b1 * wide)
+                    let front = unit(math.DVec3.new(s * 0.3, up, -0.7))
+                    let back = unit(math.DVec3.new(s * 0.3, up, 0.5))
+                    for (p, slope, t) in [(a, front, x0), (b, front, x1), (bm, unit(n), x1), (a, front, x0), (bm, unit(n), x1), (am, unit(n), x0), (am, unit(n), x0), (bm, unit(n), x1), (e, back, x1), (am, unit(n), x0), (e, back, x1), (c, back, x0)] { m.corner(p, slope, w, t, own, 0) }
+                }
+            }
+            // the horns beside its mouth
+            m.blade(math.DVec3.new(s * 0.14 * wide, 0.0, -0.46 * wide), math.DVec3.new(-0.1 * s, -0.15, -1.0), math.DVec3.X, 0.24 * wide, 0.07 * wide, 2, 0.0, skin, (own, own), 0)
+        }
+        m.blade(math.DVec3.new(0.0, 0.0, 0.42 * wide), math.DVec3.Z, UP, 1.1 * wide, 0.035 * wide, 3, 0.0, skin, (own, own), 0)
+    }
+    m
+}
+
+/// A round body along Z, nose to -Z, from its outline: how far along (0..1), how wide,
+/// how high its middle lies, all in parts of `long`. Dark over the back, pale beneath.
+priv fn Model.hide(mut m: Model, long: f64, cut: [(f64, f64, f64)], n: u64, back: Weave, under: Weave) {
+    for i in 1..cut.len() {
+        let (z0, r0, y0) = cut[i - 1]
+        let (z1, r1, y1) = cut[i]
+        for k in 0..n {
+            let a = ring_at(k, n)
+            let b = ring_at(k + 1, n)
+            let w = if ((a + b) * 0.5).sin() > -0.25 { back } else { under }
+            let slope = (r0 - r1) / std.f64.max(z1 - z0, 1.0e-6)
+            for (at, z, r, y) in [(a, z0, r0, y0), (b, z0, r0, y0), (b, z1, r1, y1), (a, z0, r0, y0), (b, z1, r1, y1), (a, z1, r1, y1)] {
+                m.corner(math.DVec3.new(at.cos() * r, y + at.sin() * r, z).scale(long), unit(math.DVec3.new(at.cos(), at.sin(), slope)), w, 0.5 + 0.5 * at.sin(), 0.0, 0)
+            }
+        }
+    }
+}
+
+/// A whale, nine km long.
+priv fn sea_whale() -> Model {
+    let m = Model.new(305)
+    let long = 9.0
+    let back = weave(FLESH, 0, 0x4a5a66, 0x1c2830)
+    let pale = weave(FLESH, 0, 0x9fb0b4, 0x6a7a80)
+    m.hide(long, [(-0.5, 0.0, -0.005), (-0.47, 0.035, -0.005), (-0.4, 0.066, 0.0), (-0.28, 0.088, 0.0), (-0.12, 0.095, 0.0), (0.04, 0.082, 0.0), (0.2, 0.055, 0.004), (0.34, 0.028, 0.008), (0.44, 0.013, 0.01), (0.47, 0.0, 0.01)], 20, back, pale)
+    for s in [-1.0f64, 1.0] {
+        m.blade(math.DVec3.new(0.0, 0.01, 0.43).scale(long), unit(math.DVec3.new(s, 0.0, 0.42)), UP, 0.15 * long, 0.07 * long, 4, 0.0, back, (0.0, 0.0), 0)
+        m.blade(math.DVec3.new(s * 0.075, -0.04, -0.26).scale(long), unit(math.DVec3.new(s, -0.5, 0.55)), unit(math.DVec3.new(0.3 * s, 1.0, 0.0)), 0.24 * long, 0.055 * long, 4, 0.1, back, (0.0, 0.0), 0)
+        // its eye
+        m.bead(math.DVec3.new(s * 0.071, -0.01, -0.385).scale(long), 0.05, 0.05, weave(FLESH, 0, 0x0a0c0e, 0x0a0c0e), 0.0)
+    }
+    m.blade(math.DVec3.new(0.0, 0.05, 0.17).scale(long), unit(math.DVec3.new(0.0, 0.7, 0.8)), math.DVec3.X, 0.05 * long, 0.05 * long, 3, 0.0, back, (0.0, 0.0), 0)
+    m
+}
+
+/// How long the thing in the deep is, km, and how wide a ring it swims round a ship.
+const SERPENT_LONG: f64 = 58.0
+const SERPENT_RING: f64 = 13.0
+
+/// What goes round in the dark: a body as long as a country, black, with rows of lights
+/// down its sides, and an eye.
+priv fn sea_serpent() -> Model {
+    let m = Model.new(307)
+    let long = SERPENT_LONG
+    let back = weave(FLESH, 0, 0x1c2a30, 0x141a22)
+    let pale = weave(FLESH, 0, 0x4a5a5e, 0x2a3a40)
+    let cut: Vec<(f64, f64, f64)> = [(-0.5, 0.0, -0.002), (-0.492, 0.012, -0.002), (-0.47, 0.022, 0.0), (-0.44, 0.0245, 0.0), (-0.41, 0.0215, 0.0)]
+    for i in 0..26u64 {
+        let u = i.to_f64() / 25.0
+        cut.push((-0.38 + 0.88 * u, 0.0265 * (1.0 - u * u).sqrt() * (1.0 - 0.45 * u), 0.0))
+    }
+    m.hide(long, cut, 12, back, pale)
+    for s in [-1.0f64, 1.0] {
+        // the eye, and what it sees by
+        m.lump(math.DVec3.new(s * 0.0195, 0.007, -0.462).scale(long), math.DVec3.new(0.3, 0.55, 0.55), weave(JELLY, 6, 0xffa040, 0xffd890), true, 0.0, 0.0)
+        m.lump(math.DVec3.new(s * 0.0236, 0.007, -0.4625).scale(long), math.DVec3.new(0.12, 0.42, 0.13), weave(FLESH, 0, 0x020204, 0x020204), false, 0.0, 0.0)
+        for i in 0..64u64 {
+            let u = i.to_f64() / 64.0
+            let z = -0.42 + 0.9 * u
+            let v = clamp01((z + 0.38) / 0.88)
+            let r = 0.0265 * (1.0 - v * v).sqrt() * (1.0 - 0.45 * v)
+            for (a, size) in [(0.1f64, 0.17f64), (-0.42, 0.1)] {
+                if a < 0.0 && i % 2 == 1 { continue }
+                m.lump(math.DVec3.new(s * a.cos() * r * 1.005, a.sin() * r * 1.005, z).scale(long), math.DVec3.new(0.6, 0.7, 1.3).scale(size * (1.0 - 0.5 * u) * [1.5f64, 0.6, 0.9, 0.5][i % 4]), weave(JELLY, 6, if a < 0.0 { 0x5a90ff } else { 0x50f0dc }, if a < 0.0 { 0x5a90ff } else { 0x50f0dc }), false, 0.0, 0.0)
+            }
+        }
+        // a fin behind its head
+        m.blade(math.DVec3.new(s * 0.02, -0.004, -0.4).scale(long), unit(math.DVec3.new(s, -0.35, 0.8)), UP, 3.4, 1.0, 4, 0.0, back, (0.0, 0.0), 0)
+    }
+    // a sail the length of its back, higher at every spine of it
+    let spine = weave(LEAF, 0, 0x1a262c, 0x3f7a80)
+    for i in 0..60u64 {
+        let foot: [math.DVec3; 2] = [math.DVec3.ZERO; 2]
+        let tip: [math.DVec3; 2] = [math.DVec3.ZERO; 2]
+        for j in 0..2u64 {
+            let u = (i + j).to_f64() / 60.0
+            let r = 0.0265 * (1.0 - u * u * 0.94).sqrt() * (1.0 - 0.45 * u)
+            foot[j] = math.DVec3.new(0.0, r * 0.94, -0.4 + 0.87 * u).scale(long)
+            let high = 1.5 * smoothstep(u, 0.0, 0.08) * (1.0 - 0.6 * u) * (if (i + j) % 2 == 0 { 1.0 } else { 0.62 })
+            tip[j] = foot[j].add(math.DVec3.new(0.0, high, 0.55 * high))
+        }
+        for (p, t) in [(foot[0], 0.0f64), (foot[1], 0.0), (tip[1], 1.0), (foot[0], 0.0), (tip[1], 1.0), (tip[0], 1.0)] { m.corner(p, math.DVec3.X, spine, t, 0.0, 0) }
+    }
+    m
+}
+
+/// Jellies, strewn: each a bell, its fringe and its threads, about the origin and one km
+/// across. `loose` holds which it is.
+const JELLIES: u64 = 54
+priv fn sea_jellies() -> Model {
+    let m = Model.new(309)
+    for k in 0..JELLIES {
+        let own = k.to_f64()
+        let hue = [0x6ab0ffu32, 0xff9ac8, 0x7affe0, 0xc8a0ff][k % 4]
+        let bell = weave(JELLY, 2, hue, 0xe8f4ff)
+        let rim: [(f64, f64); 5] = [(0.0, 0.42), (0.26, 0.36), (0.44, 0.17), (0.5, -0.02), (0.43, -0.1)]
+        for i in 1..5u64 {
+            let (r0, y0) = rim[i - 1]
+            let (r1, y1) = rim[i]
+            for j in 0..15u64 {
+                let a = ring_at(j, 15)
+                let b = ring_at(j + 1, 15)
+                for (at, r, y) in [(a, r0, y0), (b, r1, y1), (a, r1, y1), (a, r0, y0), (b, r0, y0), (b, r1, y1)] {
+                    if i == 1 && r == r0 && at == b { m.corner(math.DVec3.new(0.0, y0, 0.0), UP, bell, 1.0, own, 0) } else {
+                        m.corner(math.DVec3.new(at.cos() * r, y, at.sin() * r), unit(math.DVec3.new(at.cos() * r * 1.4, 0.12 + y, at.sin() * r * 1.4)), bell, clamp01(y * 2.0), own, 0)
+                    }
+                }
+            }
+        }
+        for j in 0..7u64 {
+            let a = j.to_f64() * 0.898
+            let r = if j < 4 { 0.4 } else { 0.12 }
+            m.blade(math.DVec3.new(r * a.cos(), -0.06, r * a.sin()), unit(math.DVec3.new(0.1 * a.cos(), -1.0, 0.1 * a.sin())), math.DVec3.new(a.cos(), 0.0, a.sin()), if j < 4 { m.span(1.1, 2.0) } else { m.span(0.6, 1.0) }, if j < 4 { 0.035 } else { 0.13 }, 4, 0.0, weave(JELLY, 3, hue, 0x304060), (own, own), 0)
+        }
+    }
+    m
+}
+
+/// Small lights that go about in the dark by themselves.
+const SPARKS: u64 = 150
+priv fn sea_sparks() -> Model {
+    let m = Model.new(311)
+    for k in 0..SPARKS {
+        let hue = [0x5ad8ffu32, 0x6affc0, 0x8a90ff, 0xffc070][(k * 7 / 3) % 4]
+        m.lump(math.DVec3.ZERO, math.DVec3.splat(0.01 + 0.016 * m.rand()), weave(JELLY, 6, hue, hue), false, 0.0, k.to_f64())
+    }
+    m
+}
+
+/// The chimneys of a vent: where each stands, km from the middle, and how tall it is.
+const CHIMNEYS: [(f64, f64, f64); 7] = [(0.0, 0.0, 5.2), (1.5, 0.7, 3.4), (-1.1, 1.4, 2.7), (-1.6, -0.9, 3.9), (0.8, -1.7, 2.1), (2.6, -0.8, 1.5), (-0.3, 2.9, 1.7)]
+priv fn sea_chimneys() -> Model {
+    let m = Model.new(313)
+    for k in 0..CHIMNEYS.len() {
+        let (x, z, tall) = CHIMNEYS[k]
+        let path: Vec<math.DVec3> = []
+        let wide: Vec<f64> = []
+        let still: Vec<f64> = []
+        for i in 0..12u64 {
+            let u = i.to_f64() / 11.0
+            let lean = 0.07 * tall * (u * 5.0 + k.to_f64() * 2.0).sin() * u * (1.0 - 0.6 * u)
+            path.push(math.DVec3.new(x + lean, tall * u - 0.3 * (1.0 - u), z + lean * 0.7))
+            wide.push(tall * (0.13 * (1.0 - u) * (1.0 - u) + 0.045 + 0.022 * (u * 17.0 + k.to_f64()).sin()) * m.span(0.85, 1.15))
+            still.push(0.0)
+        }
+        // hollow at the top, and hot in there
+        path[11] = madd(path[10], UP, 0.02 * tall)
+        let r = wide[10]
+        wide[11] = r * 0.72
+        m.stem(path, wide, still, 11, weave(PEBBLE, 0, 0x3a3430, 0x8a5a34))
+        m.stem([madd(path[11], UP, -0.004 * tall), madd(path[11], UP, -0.05 * tall)], [r * 0.72, r * 0.2], [0.0, 0.0], 9, weave(FLESH, 6, 0xff8a3a, 0xffd8a0))
+    }
+    m
+}
+
+pub fn reef_movers() -> Vec<Model> {
+    [
+        sea_shoal(260, 0.05, 0x1e4a66, 0xe8f0f0, 0x6a8a98), sea_shoal(150, 0.075, 0xd8a020, 0xf8e8a0, 0xe06020), sea_rays(), sea_whale(), sea_serpent()
+        sea_jellies(), sea_sparks(), sea_chimneys()
+    ]
+}
+
+/// Something that keeps a ship company: where it is and which way it swims, local km, the
+/// planet's frame, and how fast, km/s. It has a station beside the ship, `far` km off and
+/// `round` radians from dead ahead, which it would like to be at `side` of; and it stays
+/// for `stay` seconds.
+@derive(Copy, Keep)
+struct Rover { it: u64 = 0, at: math.DVec3 = math.DVec3.ZERO, way: math.DVec3 = math.DVec3.Z, fast: f64 = 0.0, far: f64 = 0.0, side: f64 = 0.0, round: f64 = 0.0, stay: f64 = 0.0, bent: f64 = 0.0 }
+
+/// How each goes about: how fast at its ease and at most, how quickly it turns, how much
+/// water it wants over and under it, and how much higher than the ship it swims.
+@derive(Copy)
+struct Habit { ease: f64, most: f64, turns: f64, room: f64, over: f64 }
+priv fn habit(it: u64) -> Habit {
+    if it == MOVER_WHALE { Habit { ease: 0.9, most: 3.4, turns: 0.22, room: 2.0, over: 1.2 } }
+    else if it == MOVER_RAYS { Habit { ease: 0.7, most: 3.2, turns: 0.6, room: 0.7, over: 0.6 } }
+    else if it == MOVER_SILVER { Habit { ease: 0.8, most: 4.2, turns: 1.5, room: 0.6, over: 0.25 } }
+    else { Habit { ease: 0.6, most: 3.6, turns: 1.3, room: 0.55, over: -0.05 } }
+}
+
+/// Everything that swims, from frame to frame.
+@derive(Keep)
+pub struct Swimmers {
+    rovers: [Rover; 5] = [Rover {}; 5]
+    /// How many have come so far: each has its own draw of the lot.
+    drawn: u32 = 0
+    /// The serpent: seconds until it comes, seconds it has been here, where the middle of
+    /// its ring is, and how far round that its head is.
+    wait: f64 = 7.0
+    here: f64 = -1.0
+    mid: math.DVec3 = math.DVec3.ZERO
+    round: f64 = 0.0
+    told: bool = false
+}
+
+/// How far off, km, whatever comes is put into the water, and gone from when it is left
+/// behind: well out in the haze.
+const ROVER_COMES: f64 = 20.0
+
+/// How near the middle of a whale a ship may come before it moves over, km. It is 1.7
+/// thick, and its fins reach 2.4 out.
+const WHALE_ROOM: f64 = 4.4
+
+/// The frame of a thing that swims along `way`: -Z ahead, Y as near up as may be.
+priv fn heading_frame(at: math.DVec3, way: math.DVec3, up: math.DVec3, size: f64) -> Xf {
+    let x = unit(way.cross(up))
+    let y = x.cross(way)
+    Xf { x: x.scale(size), y: y.scale(size), z: way.scale(-size), t: at }
+}
+
+/// Shoals, rays and a whale. They come in out of the haze, keep pace with a ship that does
+/// not hurry, on their own side of it, and by and by turn off and are gone.
+priv fn Swimmers.rove(mut s: Swimmers, g: Ground, lat: [f32], e: Env, mut show: Show) {
+    let level = e.nose.sub(e.up.scale(e.nose.dot(e.up)))
+    let ahead = if level.length_sq() < 0.01 { north_of(e.up) } else { unit(level) }
+    let right = ahead.cross(e.up)
+    let high = e.q.length() - g.stretch
+    let top = high + e.deep
+    let speed = e.vel.length()
+    for i in 0..5u64 {
+        let r = s.rovers[i]
+        if r.fast == 0.0 || dist(r.at, e.q) > ROVER_COMES * 1.08 {
+            // another one
+            s.drawn += 1
+            let own = Rng.new(hash_coords(s.drawn.to_i64(), i.to_i64(), 77, 0x5ea))
+            let a = own.mid() * (if r.fast == 0.0 { 3.0 } else { 1.8 })
+            let to = ahead.scale(a.cos()).add(right.scale(a.sin()))
+            let q = madd(e.q, to, ROVER_COMES * (if r.fast == 0.0 { 0.35 + 0.6 * own.next() } else { 0.98 }))
+            let d = unit(q)
+            let bed = g.probe(lat, d).land.height
+            // by depth: shoals and rays where there is day, a whale where there is room for it
+            let it = if i == 3 { MOVER_WHALE } else if i == 2 { MOVER_RAYS } else if i == 1 { MOVER_GOLD } else { MOVER_SILVER }
+            let h = habit(it)
+            s.rovers[i].fast = 0.0
+            if e.deep > (if it == MOVER_WHALE { 62.0 } else { 46.0 }) || top - bed < (if it == MOVER_WHALE { 13.0 } else { h.room * 4.0 }) { continue }
+            let side = if (i + s.drawn.to_u64()) % 2 == 0 { 1.0 } else { -1.0 }
+            s.rovers[i] = Rover {
+                it, at: d.scale(g.stretch + std.f64.clamp(high + h.over, bed + h.room, top - h.room)), way: if it == MOVER_WHALE { unit(to.neg().add(d.cross(to).scale(1.1 * side))) } else { to.neg() }, fast: h.ease, side
+                far: if it == MOVER_WHALE { 9.0 + 3.0 * own.next() } else if i == 4 { 5.0 } else { 1.7 + 1.3 * own.next() }
+                round: side * 0.5, stay: 18.0 + 26.0 * own.next()
+            }
+            continue
+        }
+        let h = habit(r.it)
+        r.stay -= e.dt
+        // round and round a ship that holds still, and beside one that goes somewhere
+        let keeps = smoothstep(speed, 0.5, 1.6)
+        r.round += e.dt * ((1.0 - keeps) * r.side * h.ease * 1.2 / r.far + keeps * (r.side * (0.42 + 0.16 * (e.age * 0.21 + i.to_f64()).sin()) - r.round) * 0.6)
+        if r.round.abs() > std.f64.PI { r.round -= std.f64.TAU * r.round.signum() }
+        let out = r.far + (if r.stay < 0.0 { -2.2 * r.stay } else { 0.0 })
+        let station = madd(e.q, ahead.scale(r.round.cos()).add(right.scale(r.round.sin())), out)
+        let up = unit(r.at)
+        // but over the bed that is before it, and under the surface
+        let bed = std.f64.max(g.probe(lat, up).land.height, g.probe(lat, unit(madd(r.at, r.way, 1.6))).land.height)
+        let y = std.f64.max(std.f64.min(high + h.over + 0.3 * h.room * (e.age * 0.4 + i.to_f64() * 1.7).sin(), top - h.room), bed + h.room)
+        station = unit(station).scale(g.stretch + y)
+        let want = madd(e.vel, station.sub(r.at), 0.7)
+        let fast = std.f64.clamp(want.length(), h.ease, h.most)
+        let was = r.way
+        let goal = unit(want)
+        // (nothing swims straight up or down)
+        goal = unit(madd(goal, up, std.f64.clamp(goal.dot(up), -0.45, 0.45) - goal.dot(up)))
+        r.way = unit(r.way.lerp(goal, std.f64.min(1.0, h.turns * e.dt / std.f64.max(0.3, dist(r.way, goal)))))
+        r.fast += (fast - r.fast) * std.f64.min(1.0, e.dt * 1.6)
+        // how hard it turns: a shoal leans into it, a whale bends
+        let hard = was.cross(r.way).dot(up) / std.f64.max(e.dt, 1.0e-4)
+        r.bent += (hard - r.bent) * std.f64.min(1.0, e.dt * 1.5)
+        r.at = madd(r.at, r.way, r.fast * e.dt)
+        if r.it == MOVER_WHALE {
+            // it gives way to a ship, all nine km of it, and to the side sooner than up or down
+            let from = r.at.sub(e.q)
+            let along = std.f64.clamp(-from.dot(r.way), -4.5, 4.5)
+            let off = madd(from, r.way, along)
+            off = madd(off, up, -0.7 * off.dot(up))
+            let clear = dist(madd(r.at, r.way, along), e.q)
+            if clear < WHALE_ROOM {
+                let aside = if off.length_sq() > 1.0e-4 { unit(off) } else { up.cross(r.way) }
+                r.at = madd(r.at, aside, (WHALE_ROOM - clear) * std.f64.min(1.0, 2.0 * e.dt))
+            }
+        }
+        // whatever it wants, it is in the water
+        let now = r.at.length() - g.stretch
+        r.at = unit(r.at).scale(g.stretch + std.f64.max(bed + 0.4 * h.room, std.f64.min(now, top - 0.5 * h.room)))
+        s.rovers[i] = r
+        let p: [f32; 16] = [0.0; 16]
+        p[1] = if r.it == MOVER_WHALE { SWIM_LONG } else { SWIM_SHOAL }
+        p[2] = (e.age + i.to_f64() * 37.0).to_f32()
+        p[3] = if r.it == MOVER_SILVER { 1.0f32 } else if r.it == MOVER_GOLD { 0.7 } else if r.it == MOVER_RAYS { -1.0 } else { 9.0 }
+        p[4] = (if r.it == MOVER_WHALE { std.f64.clamp(r.bent / std.f64.max(r.fast, 1.0), -0.05, 0.05) } else { std.f64.clamp(r.bent, -1.2, 1.2) }).to_f32()
+        show.mover(r.it, heading_frame(r.at, r.way, up, 1.0 - smoothstep(dist(r.at, e.q), ROVER_COMES * 0.82, ROVER_COMES)), p)
+    }
+}
+
+/// It comes up out of the dark to look at a ship that stays down there, and swims round
+/// it: a ring of lights, and now and then an eye. How near it is, 0..1.
+priv fn Swimmers.serpent(mut s: Swimmers, g: Ground, lat: [f32], e: Env, mut show: Show) -> f64 {
+    if s.here < 0.0 {
+        s.wait -= if e.deep > 52.0 { e.dt } else { -0.1 * e.dt }
+        s.wait = std.f64.min(s.wait, 70.0)
+        if s.wait > 0.0 { return 0.0 }
+        s.here = 0.0
+        s.mid = e.q
+        // so that its head comes by in front
+        let north = north_of(e.up)
+        s.round = std.f64.atan2(e.nose.dot(north), e.nose.dot(north.cross(e.up))) - 4.4
+    }
+    s.here += e.dt
+    // in from far off, round and round, and away
+    let ring = SERPENT_RING + 46.0 * (1.0 - smoothstep(s.here, 0.0, 15.0)) + 60.0 * smoothstep(s.here, 52.0, 74.0)
+    if s.here > 74.0 || (e.deep < 30.0 && ring > 50.0) {
+        s.here = -1.0
+        s.wait = 60.0
+        return 0.0
+    }
+    // up in the light it does not follow
+    if e.deep < 40.0 && s.here > 15.0 { s.here = std.f64.max(s.here, 52.0) }
+    let to = e.q.sub(s.mid)
+    s.mid = madd(s.mid, to, std.f64.min(1.0, e.dt * 0.55))
+    s.round += e.dt * 5.4 / ring
+    let up = unit(s.mid)
+    let north = north_of(up)
+    let east = north.cross(up)
+    let a = s.round
+    let out = east.scale(a.cos()).add(north.scale(a.sin()))
+    let way = north.scale(a.cos()).sub(east.scale(a.sin()))
+    let head = madd(s.mid, out, ring)
+    // over the bed all the way round, as well as may be
+    let bed = std.f64.max(g.probe(lat, unit(head)).land.height, g.probe(lat, unit(madd(s.mid, out, -ring))).land.height)
+    let high = std.f64.max(s.mid.length() - g.stretch + 2.2, std.f64.min(bed + 3.5, s.mid.length() - g.stretch + 9.0))
+    let at = madd(head, up, high - (head.length() - g.stretch))
+    let p: [f32; 16] = [0.0; 16]
+    p[1] = SWIM_LONG
+    p[2] = e.age.to_f32()
+    p[3] = SERPENT_LONG.to_f32()
+    // its middle is at the origin of its model: the head is half of it ahead
+    p[4] = (1.0 / ring).to_f32()
+    p[5] = 1.0
+    show.mover(MOVER_SERPENT, heading_frame(at, way, up, 1.0), p)
+    1.0 - smoothstep(ring, SERPENT_RING, 45.0)
+}
+
+/// What the sea shows of itself round a ship that is in it; and how near the great one is.
+pub fn Swimmers.step(mut s: Swimmers, g: Ground, lat: [f32], e: Env, mut show: Show) -> f64 {
+    if e.deep <= 0.0 { return 0.0 }
+    // strewn through the water: bells in the twilight, sparks under it
+    if e.deep < 85.0 {
+        let p: [f32; 16] = [0.0; 16]
+        p[1] = SWIM_STREWN
+        p[2] = JELLIES.to_f32()
+        show.mover(MOVER_JELLIES, XF_ID, p)
+    }
+    if e.deep > 22.0 {
+        let p: [f32; 16] = [0.0; 16]
+        p[1] = SWIM_STREWN
+        p[2] = -SPARKS.to_f32()
+        show.mover(MOVER_SPARKS, XF_ID, p)
+    }
+    s.rove(g, lat, e, mut show)
+    s.serpent(g, lat, e, mut show)
+}
+
+/// The chimneys of the vent at hand, if there is one, their smoke and the light in it.
+pub fn reef_vents(g: Ground, lat: [f32], e: Env, mut show: Show) {
+    if e.deep < 24.0 { return }
+    let .Some(mid) = sea_vent(lat, g.home, e.up.scale(g.stretch)) else { return }
+    let up = unit(mid)
+    let bed = g.probe(lat, up).land.height
+    if bed > -58.0 { return }
+    let base = up.scale(g.stretch + bed)
+    let away = dist(base, e.q)
+    // out of sight before the next patch begins
+    let seen = 1.0 - smoothstep(away, 24.0, 28.5)
+    if seen <= 0.0 { return }
+    let north = north_of(up)
+    let frame = Xf { x: north.cross(up).scale(seen), y: up.scale(seen), z: north.scale(-seen), t: base }
+    show.mover(MOVER_CHIMNEYS, frame, [0.0; 16])
+    for k in 0..3u64 {
+        let (x, z, tall) = CHIMNEYS[k]
+        let u = 10.0 / 11.0
+        let lean = 0.07 * tall * (u * 5.0 + k.to_f64() * 2.0).sin() * u * (1.0 - 0.6 * u)
+        let top = math.DVec3.new(x + lean, tall * 0.92, z + lean * 0.7)
+        let p: [f32; 16] = [0.0; 16]
+        p[0] = (0.05 * tall).to_f32()
+        p[1] = (3.6 * tall).to_f32()
+        p[2] = k.to_f32()
+        p[3] = seen.to_f32()
+        show.effect(5, M_SHEET, frame.mul(Xf { t: top, ..XF_ID }), p)
+        if k > 1 { continue }
+        let w: [f32; 16] = [0.0; 16]
+        w[0] = 1.0
+        w[1] = 0.42
+        w[2] = 0.14
+        w[3] = (0.5 * seen).to_f32()
+        let size = 0.55 * tall
+        w[4] = size.to_f32()
+        show.effect(4, M_SPHERE, Xf { x: math.DVec3.X.scale(size), y: UP.scale(size), z: math.DVec3.Z.scale(size), t: frame.at(top) }, w)
+    }
+}
+
+test "what swims stays in the water, and the great one keeps its distance" {
+    let g = Ground.new(1, 1950.0, 6, true)
+    let lat = make_lattice()
+    let s = Swimmers {}
+    let show = Show { parts: [], movers: [k.to_u32() + 1 for k in 0..13u64] }
+    // over the shelf, and then down where it is dark
+    for (at, deep) in [(spot(8.9, -5.2), 9.0f64), (spot(6.0, -7.3), 66.0)] {
+        let q = at.scale(g.stretch + 1.0 - deep)
+        let seen = 0.0
+        for i in 0..2400u64 {
+            show.parts.clear()
+            let near = s.step(g, lat, Env { t: 1.0, age: i.to_f64() / 60.0, dt: 1.0 / 60.0, q, up: at, nose: north_of(at), alt: 6.0, deep }, mut show)
+            seen = std.f64.max(seen, near)
+            for r in s.rovers {
+                if r.fast == 0.0 { continue }
+                assert std.f64.is_finite(r.at.x) && r.at.length() < g.stretch + 1.0
+                // nobody is ever inside the whale
+                if r.it == MOVER_WHALE { assert dist(madd(r.at, r.way, std.f64.clamp(q.sub(r.at).dot(r.way), -4.5, 4.5)), q) > 1.6 }
+            }
+            for p in show.parts { if p.mesh == MOVER_SERPENT.to_u32() + 1 { assert dist(p.at.t, q) > 9.0 } }
+        }
+        assert (seen > 0.9) == (deep > 60.0)
+    }
+}

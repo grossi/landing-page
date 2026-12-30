@@ -1,0 +1,756 @@
+/// What stands at the far end of a fall: one large strange thing for each way
+/// through, of a kind there is nowhere at home. Which one it is goes round with
+/// the trips and starts elsewhere each day, and each has a sky of its own.
+///
+/// They are built like the station, some two hundred units from middle to
+/// edge, and marvel_stand several times as large.
+namespace eph
+
+pub struct Marvel { pub name: str, pub note: str }
+
+pub const MARVELS: u64 = 5
+const MARVEL_NOTES: [Marvel; 5] = [
+    Marvel { name: "The Unpicked World", note: "It came apart along lines that somebody had drawn. Every piece is still in order, and the middle is still warm." }
+    Marvel { name: "The Sleeper", note: "It swam here from somewhere else, and lay down round the only warm thing it could find." }
+    Marvel { name: "The Audience", note: "Nine of them, before an empty chair. They turn their heads to whoever comes." }
+    Marvel { name: "The Corked Sea", note: "Somebody's sea, with the cork in. There is an island in it, and the lamp there is lit." }
+    Marvel { name: "The Stair", note: "Ninety steps up to an open door. Go through, and you are at the foot of the stair." }
+]
+/// Planet km to one of their units.
+const MARVEL_SIZE: f64 = 5.5
+/// How near is there, planet km from its middle.
+const MARVEL_REACH: f64 = 1750.0
+/// Ground, and what is under it.
+const MARVEL_LAND: f64 = 6.0
+const MARVEL_BONE: u32 = 0xb3a68b
+const MARVEL_STONEWARE: u32 = 0x67626f
+
+pub struct Wonder {
+    pub kind: u64
+    pub c: Content
+    /// Its middle, absolute.
+    pub at: math.DVec3
+    /// Whether whoever flies here has been told what it is.
+    pub told: bool
+    /// The nodes that move, and which way each looks or lies.
+    parts: Vec<u64>
+    ways: Vec<math.DVec3>
+    was: Option<math.DVec3>
+}
+
+/// Which one fall `trip` of this day leads to.
+pub fn marvel_of(seed: u32, trip: u32) -> u64 {
+    let r = Rng.new(seed ^ 0x3a7e)
+    (r.below(MARVELS) + trip.to_u64()) % MARVELS
+}
+
+/// Where it stands, seen from the mouth the ship comes out of: to one side of
+/// the star and a little high or low, whichever is clearest of what the sectors
+/// there hold. In free drift the way out points at it.
+pub fn marvel_place(seed: u32, mouth: math.DVec3, star: math.DVec3) -> math.DVec3 {
+    let ahead = unit(star.sub(mouth))
+    let right = unit(ahead.cross(UP))
+    let over = right.cross(ahead)
+    let far = MOUTH_FAR * 6.5 + 7600.0
+    let best = mouth
+    let room = -1.0
+    for (x, y) in [(-0.46f64, 0.14f64), (0.46, 0.14), (-0.46, -0.12)] {
+        let at = madd(mouth, unit(madd(madd(ahead, right, x), over, y)), far)
+        let here = cell_at(at)
+        let clear = std.f64.INFINITY
+        for dx in -1i64..2 { for dy in -1i64..2 { for dz in -1i64..2 {
+            let cell = (here.0 + dx, here.1 + dy, here.2 + dz)
+            let r = cell_stream(cell, seed)
+            clear = std.f64.min(clear, dist(draw_header(mut r, cell).at, at))
+        } } }
+        if clear > room {
+            room = clear
+            best = at
+        }
+    }
+    best
+}
+
+pub fn Wonder.new(kind: u64, seed: u32, at: math.DVec3, mut d: Depot) -> Wonder {
+    let c = Content.new(0, (0, 0, 0), "")
+    c.kind = 0
+    c.salt = seed ^ 0x77a1
+    c.nodes[0].size = math.DVec3.splat(MARVEL_SIZE)
+    c.age = 100.0
+    let w = Wonder { kind, c: move c, at, told: false, parts: [], ways: [], was: .None }
+    match kind {
+        0 => marvel_unpicked(mut w, mut d)
+        1 => marvel_sleeper(mut w, mut d)
+        2 => marvel_audience(mut w, mut d)
+        3 => marvel_corked(mut w, mut d)
+        _ => marvel_stair(mut w, mut d)
+    }
+    w
+}
+
+pub fn Wonder.marvel(w: Wonder) -> Marvel { MARVEL_NOTES[w.kind].clone() }
+
+/// Gives back the meshes that were made for it.
+pub fn Wonder.leave(w: Wonder, mut d: Depot) { for m in w.c.owned { d.free(m) } }
+
+priv fn marvel_stand(mut w: Wonder, mut d: Depot, m: Model, n: Node, lit: f64, seams: f64) -> u64 {
+    let mesh = d.add(MODEL_STRIDE, m.verts.clone(), 0)
+    w.c.owned.push(mesh)
+    let paint = craft(mesh, lit)
+    paint.told[0] = seams.to_f32()
+    w.c.add(Node { paint, ..n })
+}
+
+/// A lamp in the middle of it lights a node's inner sides, `reach` units out.
+priv fn marvel_lit_from(mut w: Wonder, n: u64, y: f64, reach: f64) {
+    w.c.nodes[n].paint.told[5] = y.to_f32()
+    w.c.nodes[n].paint.told[6] = reach.to_f32()
+}
+
+/// Keeps the ship off a ball of it.
+priv fn marvel_bar(mut w: Wonder, at: math.DVec3, r: f64) { w.c.stones.push(Stone { at: at.scale(MARVEL_SIZE), r: r * MARVEL_SIZE }) }
+
+// ---- a world taken to pieces ----
+
+/// A point of a piece's outer side, `i` and `j` twenty-fourths of the way to
+/// two of its corners.
+priv fn marvel_on(p: [math.DVec3; 3], i: u64, j: u64) -> math.DVec3 {
+    let a = i.to_f64() / 24.0
+    let b = j.to_f64() / 24.0
+    unit(p[0].scale(1.0 - a - b).add(p[1].scale(a)).add(p[2].scale(b)))
+}
+priv fn marvel_edge(p: [math.DVec3; 3], side: u64, t: u64) -> math.DVec3 {
+    if side == 0 { marvel_on(p, t, 0) } else if side == 1 { marvel_on(p, 24 - t, t) } else { marvel_on(p, 0, 24 - t) }
+}
+/// How far out its ground is, so that two pieces meet where they were cut.
+priv fn marvel_high(lat: [f32], q: math.DVec3) -> f64 { 148.0 * (1.0 + 0.10 * fbm(lat, q.add(v3(7.0, 3.0, 5.0)), 2.1, 4)) }
+
+priv fn marvel_unpicked(mut w: Wonder, mut d: Depot) {
+    let lat = make_lattice()
+    let ico = icosahedron()
+    for f in 0..20u64 {
+        let p: [math.DVec3; 3] = [ico.dir(ico.tris[f * 3].to_u64()), ico.dir(ico.tris[f * 3 + 1].to_u64()), ico.dir(ico.tris[f * 3 + 2].to_u64())]
+        let mid = unit(p[0].add(p[1]).add(p[2]))
+        let m = Model.new(400 + f.to_u32())
+        let n: u64 = 24
+        // the shader makes ground of it: this only says what is outside
+        m.sways(MARVEL_LAND)
+        m.paint(0xffffff)
+        for i in 0..n { for j in 0..n - i {
+            let (a, b, c) = (marvel_on(p, i, j), marvel_on(p, i + 1, j), marvel_on(p, i, j + 1))
+            m.tri(a.scale(marvel_high(lat, a)), b.scale(marvel_high(lat, b)), c.scale(marvel_high(lat, c)))
+            if i + j + 1 < n {
+                let e = marvel_on(p, i + 1, j + 1)
+                m.tri(b.scale(marvel_high(lat, b)), e.scale(marvel_high(lat, e)), c.scale(marvel_high(lat, c)))
+            }
+        } }
+        // three cut sides
+        m.paint(0x000000)
+        for s in 0..3u64 {
+            for k in 0..n {
+                let (a, b) = (marvel_edge(p, s, k), marvel_edge(p, s, k + 1))
+                let (tall, next) = (marvel_high(lat, a), marvel_high(lat, b))
+                for l in 0..5u64 {
+                    // a cut is never quite flat
+                    let in_ = mid.scale(1.6 * (l.to_f64() * 2.3 + k.to_f64() * 0.9).sin())
+                    let to = mid.scale(1.6 * (l.to_f64() * 2.3 + (k + 1).to_f64() * 0.9).sin())
+                    let on = mid.scale(1.6 * ((l + 1).to_f64() * 2.3 + k.to_f64() * 0.9).sin())
+                    let off = mid.scale(1.6 * ((l + 1).to_f64() * 2.3 + (k + 1).to_f64() * 0.9).sin())
+                    let (u, v) = (1.0 - 0.136 * l.to_f64(), 1.0 - 0.136 * (l + 1).to_f64())
+                    let (p0, p1) = if l == 0 { (math.DVec3.ZERO, math.DVec3.ZERO) } else { (in_, to) }
+                    m.quad(a.scale(tall * u).add(p0), a.scale(tall * v).add(on), b.scale(next * v).add(off), b.scale(next * u).add(p1))
+                }
+            }
+        }
+        let node = marvel_stand(mut w, mut d, m, Node { parent: 0 }, 1.0, 400.0)
+        marvel_lit_from(mut w, node, 0.0, 210.0)
+        w.parts.push(node)
+        w.ways.push(mid)
+        // a tag on a wire from each, as on something meant to go back together
+        if f % 3 == 0 {
+            let tag = Model.new(430)
+            tag.sways(METAL)
+            tag.paint(BRASS)
+            tag.tube([mid.scale(150.0), mid.scale(188.0)], [0.7, 0.5], 4)
+            tag.sways(METAL)
+            tag.light(LAMP, 1.8)
+            tag.put(mid.scale(190.0), math.DVec3.ZERO, math.DVec3.splat(3.2))
+            tag.gem()
+            let _ = marvel_stand(mut w, mut d, tag, Node { parent: node.to_i64() }, 1.0, 400.0)
+        }
+        // (a ship can get in between two of them, to what is in the middle)
+        marvel_bar(mut w, mid.scale(150.0), 38.0)
+    }
+    let core = Model.new(431)
+    core.sways(MARVEL_LAND)
+    core.paint(0x00ff00)
+    core.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.splat(33.0))
+    core.solid(from_ico(icosahedron().split().split().split()))
+    let _ = marvel_stand(mut w, mut d, core, Node { parent: 0 }, 1.0, 400.0)
+    let glow = flare(900.0 * MARVEL_SIZE * 0.2, 0xff8a3c, 0.0, 0.5)
+    let _ = w.c.add(Node { parent: 0, paint: glow })
+    marvel_bar(mut w, math.DVec3.ZERO, 40.0)
+}
+
+// ---- bones round a lamp ----
+
+/// Along its back, from the skull at 0 to the end of the tail.
+priv fn marvel_back_at(u: f64) -> math.DVec3 {
+    let a = 0.35 + 5.35 * u
+    let r = 158.0 - 34.0 * u * u
+    polar(a, r, 26.0 * (u * 4.6 + 0.4).sin() - 8.0)
+}
+
+priv fn marvel_sleeper(mut w: Wonder, mut d: Depot) {
+    let m = Model.new(440)
+    m.sways(METAL)
+    let count: u64 = 64
+    for i in 0..count {
+        let u = i.to_f64() / count.to_f64()
+        let p = marvel_back_at(u)
+        let next = marvel_back_at(u + 1.0 / count.to_f64())
+        let along = unit(next.sub(p))
+        let in_ = unit(madd(p.neg(), along, p.dot(along)))
+        let up = along.cross(in_)
+        let big = 8.4 * (1.0 - u).pow(0.55) * smoothstep(u, -0.1, 0.10) + 0.9
+        // a drum of bone, and the spine that stands out from it
+        m.paint(if i % 2 == 0 { MARVEL_BONE } else { 0x9d8f73 })
+        m.tube([p.lerp(next, 0.10), p.lerp(next, 0.5), p.lerp(next, 0.86)], [big, big * 0.74, big * 0.96], 8)
+        m.paint(MARVEL_BONE)
+        m.tube([p, madd(madd(p, in_, -big * 2.5), along, big * 0.9)], [big * 0.42, big * 0.10], 5)
+        for s in [-1.0f64, 1.0] { m.tube([p, madd(madd(p, up, s * big * 2.1), in_, -big * 0.4)], [big * 0.36, big * 0.10], 5) }
+        // ribs, longest at the chest, that close round the light
+        if i > 5 && i < 31 {
+            let v = (i.to_f64() - 5.0) / 26.0
+            let long = 66.0 * (std.f64.PI * (0.18 + 0.80 * v)).sin().max(0.0).pow(0.7)
+            for s in [-1.0f64, 1.0] {
+                if i == 17 && s > 0.0 { continue }
+                let rib: Vec<math.DVec3> = []
+                let wide: Vec<f64> = []
+                let end: u64 = if i == 24 && s < 0.0 { 5 } else { 9 }
+                for k in 0..end {
+                    let t = k.to_f64() / 8.0 * 2.55
+                    rib.push(madd(madd(madd(p, up, s * long * 0.62 * t.sin()), in_, long * 0.62 * (1.0 - t.cos())), along, 9.0 * t.sin()))
+                    wide.push(mix(2.5, 0.7, k.to_f64() / 8.0))
+                }
+                m.tube(rib, wide, 6)
+            }
+        }
+        // flippers: one long bone, then a hand
+        if i == 9 {
+            for s in [-1.0f64, 1.0] {
+                let root = madd(madd(p, up, s * 16.0), in_, 20.0)
+                let wrist = madd(madd(root, up, s * 40.0), along, 22.0)
+                m.tube([root, wrist], [5.4, 4.0], 7)
+                for k in 0..5u64 {
+                    let f = k.to_f64()
+                    let way = unit(madd(madd(up.scale(s), along, 0.20 + 0.30 * f), in_, 0.10 * f))
+                    let from = wrist
+                    for j in 0..5u64 {
+                        let step = (17.0 - 1.9 * j.to_f64()) * (1.0 - 0.10 * (f - 1.5).abs())
+                        let to = madd(madd(from, way, step), along, 1.4 * j.to_f64())
+                        m.tube([madd(from, way, 1.2), from.lerp(to, 0.5), to], [2.5 - 0.36 * j.to_f64(), 1.5 - 0.2 * j.to_f64(), 2.2 - 0.36 * j.to_f64()], 6)
+                        from = to
+                    }
+                }
+            }
+        }
+    }
+    // the skull lies along the way its back began
+    let p = marvel_back_at(0.0)
+    let along = unit(p.sub(marvel_back_at(0.02)))
+    let in_ = unit(madd(p.neg(), along, p.dot(along)))
+    let up = along.cross(in_)
+    let skull = Xf { x: in_, y: up, z: along, t: p }
+    let rings: [(f64, f64, f64, f64); 10] = [(-6.0, 7.0, 7.0, 0.0), (2.0, 19.0, 17.0, -1.0), (14.0, 24.0, 21.0, -2.0), (28.0, 22.0, 17.0, 0.0), (40.0, 17.0, 11.0, 3.0), (56.0, 12.0, 7.6, 7.0), (74.0, 9.0, 5.6, 12.0), (92.0, 6.6, 4.2, 18.0), (108.0, 4.0, 2.8, 25.0), (116.0, 0.6, 0.6, 29.0)]
+    for i in 1..10u64 {
+        let (z0, w0, h0, x0) = rings[i - 1]
+        let (z1, w1, h1, x1) = rings[i]
+        for k in 0..28u64 {
+            let a = ring_at(k, 28)
+            let b = ring_at(k + 1, 28)
+            m.paint(if i > 4 && k % 14 == 7 { 0xa59674 } else { MARVEL_BONE })
+            let dent = 1.0
+            m.quad(skull.at(v3(x0 + a.sin() * h0 * dent, a.cos() * w0 * dent, z0)), skull.at(v3(x0 + b.sin() * h0 * dent, b.cos() * w0 * dent, z0)), skull.at(v3(x1 + b.sin() * h1, b.cos() * w1, z1)), skull.at(v3(x1 + a.sin() * h1, a.cos() * w1, z1)))
+        }
+    }
+    m.paint(0xa89b80)
+    for s in [-1.0f64, 1.0] {
+        // the jaw has dropped open
+        m.tube([skull.at(v3(12.0, s * 19.0, 6.0)), skull.at(v3(26.0, s * 21.0, 26.0)), skull.at(v3(37.0, s * 15.0, 62.0)), skull.at(v3(44.0, s * 5.0, 104.0))], [3.6, 4.4, 3.2, 1.2], 7)
+        // a ring of bone about the eye, and the dark in it
+        m.paint(0x0c0a09)
+        m.frame(Xf { x: skull.x.scale(8.6), y: skull.y.scale(4.0), z: skull.z.scale(8.6), t: skull.at(v3(-1.0, s * 20.4, 21.0)) })
+        m.dome()
+        m.whole()
+        m.paint(0xa89b80)
+        for k in 0..10u64 {
+            let a = ring_at(k, 10)
+            let b = ring_at(k + 1, 10)
+            m.tube([skull.at(v3(-1.0 + a.sin() * 8.0, s * 21.5, 21.0 + a.cos() * 8.0)), skull.at(v3(-1.0 + b.sin() * 8.0, s * 21.5, 21.0 + b.cos() * 8.0))], [1.5, 1.5], 5)
+        }
+    }
+    let bones = marvel_stand(mut w, mut d, m, Node { parent: 0 }, 1.0, 900.0)
+    marvel_lit_from(mut w, bones, 0.0, 190.0)
+    for i in 0..16u64 { marvel_bar(mut w, marvel_back_at(i.to_f64() / 16.0), 19.0 - 0.8 * i.to_f64()) }
+    let round = Model.new(441)
+    round.light(LAMP, 1.0)
+    round.solid(from_ico(icosahedron().split().split().split()))
+    let lamp = marvel_stand(mut w, mut d, round, Node { parent: 0, size: math.DVec3.splat(17.0) }, 3.4, 900.0)
+    w.parts.push(lamp)
+    let _ = w.c.add(Node { parent: 0, paint: flare(1500.0 * MARVEL_SIZE * 0.42, 0xffc070, 0.0, 0.7) })
+    marvel_bar(mut w, math.DVec3.ZERO, 22.0)
+}
+
+// ---- nine who watch ----
+
+const MARVEL_SEATS: u64 = 9
+priv fn marvel_seat_at(i: u64) -> f64 { (i.to_f64() - 4.0) * 0.52 }
+
+/// The folds of a robe, round it.
+priv fn marvel_fold(a: f64, k: f64) -> f64 { 1.0 + 0.055 * (a * 11.0 + k).sin() }
+
+priv fn marvel_audience(mut w: Wonder, mut d: Depot) {
+    // one of them, on a block, hands on its knees; the head is its own
+    let m = Model.new(450)
+    m.sways(METAL)
+    m.paint(0x57545f)
+    m.put(v3(0.0, -86.0, -6.0), math.DVec3.ZERO, v3(62.0, 40.0, 58.0))
+    m.box()
+    m.put(v3(0.0, -112.0, 2.0), math.DVec3.ZERO, v3(74.0, 12.0, 80.0))
+    m.box()
+    m.whole()
+    // the robe: over the seat, the knees and down to the feet
+    let gown: [(f64, f64, f64, f64); 9] = [(-106.0, 27.0, 17.0, 26.0), (-84.0, 25.0, 15.0, 27.0), (-66.0, 28.0, 21.0, 21.0), (-58.0, 28.0, 29.0, 9.0), (-44.0, 25.0, 22.0, -4.0), (-18.0, 22.0, 15.0, -9.0), (8.0, 25.0, 13.0, -9.0), (20.0, 21.0, 11.0, -8.0), (28.0, 9.0, 8.0, -6.0)]
+    for i in 1..9u64 {
+        let (y0, w0, d0, z0) = gown[i - 1]
+        let (y1, w1, d1, z1) = gown[i]
+        for k in 0..28u64 {
+            let a = ring_at(k, 28)
+            let b = ring_at(k + 1, 28)
+            let f = std.f64.min(1.0, i.to_f64() / 3.0)
+            m.paint(if i == 7 { 0xa58a5a } else if k % 7 == 3 { 0x57525f } else { MARVEL_STONEWARE })
+            m.quad(v3(a.sin() * w0 * marvel_fold(a, 0.0), y0, z0 + a.cos() * d0 * marvel_fold(a, 0.0)), v3(b.sin() * w0 * marvel_fold(b, 0.0), y0, z0 + b.cos() * d0 * marvel_fold(b, 0.0)),
+                   v3(b.sin() * w1 * marvel_fold(b, f), y1, z1 + b.cos() * d1 * marvel_fold(b, f)), v3(a.sin() * w1 * marvel_fold(a, f), y1, z1 + a.cos() * d1 * marvel_fold(a, f)))
+        }
+    }
+    for s in [-1.0f64, 1.0] {
+        m.paint(MARVEL_STONEWARE)
+        m.tube([v3(s * 22.0, 16.0, -8.0), v3(s * 30.0, -14.0, -2.0), v3(s * 27.0, -38.0, 14.0), v3(s * 16.0, -44.0, 32.0)], [8.0, 7.4, 6.6, 6.0], 9)
+        m.paint(0x857f8c)
+        m.tube([v3(s * 16.0, -44.0, 32.0), v3(s * 13.0, -45.5, 39.0)], [4.2, 3.4], 7)
+        for k in 0..4u64 { m.tube([v3(s * (10.5 + 2.0 * k.to_f64()), -45.0, 38.0), v3(s * (10.0 + 2.3 * k.to_f64()), -50.0, 45.0), v3(s * (10.0 + 2.3 * k.to_f64()), -56.0, 46.0)], [1.1, 1.0, 0.7], 5) }
+    }
+    let body = d.add(MODEL_STRIDE, m.verts.clone(), 0)
+    w.c.owned.push(body)
+
+    // the head looks along +Z: a hood, and in the dark of it two lamps
+    let h = Model.new(451)
+    h.sways(METAL)
+    h.paint(MARVEL_STONEWARE)
+    let hood: [(f64, f64, f64); 7] = [(-15.0, 9.0, 10.0), (-11.0, 13.5, 15.0), (-2.0, 15.5, 17.0), (8.0, 14.5, 16.0), (16.0, 10.5, 12.0), (21.0, 5.0, 6.0), (23.0, 0.1, 0.1)]
+    for i in 1..7u64 {
+        let (y0, w0, d0) = hood[i - 1]
+        let (y1, w1, d1) = hood[i]
+        for k in 0..20u64 {
+            let a = ring_at(k, 20)
+            let b = ring_at(k + 1, 20)
+            let face = (k < 3 || k > 16) && i > 1 && i < 5
+            let back = if face { 0.70 } else { 1.0 }
+            h.paint(if face { 0x0b0a0d } else if k == 3 || k == 16 { 0xa58a5a } else { MARVEL_STONEWARE })
+            h.quad(v3(a.sin() * w0, y0, a.cos() * d0 * back), v3(b.sin() * w0, y0, b.cos() * d0 * back), v3(b.sin() * w1, y1, b.cos() * d1 * back), v3(a.sin() * w1, y1, a.cos() * d1 * back))
+            // the cloth goes on over the edge of the face
+            if face && (k == 2 || k == 17) {
+                let e = if k == 2 { b } else { a }
+                h.paint(0x5d5966)
+                h.quad(v3(e.sin() * w0, y0, e.cos() * d0 * 0.6), v3(e.sin() * w0, y0, e.cos() * d0 * 1.12), v3(e.sin() * w1, y1, e.cos() * d1 * 1.12), v3(e.sin() * w1, y1, e.cos() * d1 * 0.6))
+            }
+        }
+    }
+    h.light(0xffd890, 2.6)
+    for s in [-1.0f64, 1.0] {
+        h.put(v3(s * 4.6, 3.6, 12.4), math.DVec3.ZERO, v3(1.7, 1.1, 1.0))
+        h.dome()
+    }
+    let head = d.add(MODEL_STRIDE, h.verts.clone(), 0)
+    w.c.owned.push(head)
+    for i in 0..MARVEL_SEATS {
+        let a = marvel_seat_at(i)
+        // each a little nearer or higher than the next, so that all can see
+        let far = 176.0 + 14.0 * (i % 2).to_f64()
+        let lift = 20.0 + 18.0 * (i % 2).to_f64()
+        let at = v3(a.sin() * far, lift, -a.cos() * far + 60.0)
+        let face = v3(-a.sin(), 0.0, a.cos())
+        let seated = craft(body, 1.0)
+        seated.told[0] = 900.0
+        let _ = w.c.add(Node { parent: 0, pos: at, rot: v3(0.0, -a, 0.0), paint: seated })
+        let looking = craft(head, 1.0)
+        looking.told[0] = 900.0
+        w.parts.push(w.c.add(Node { parent: 0, pos: at.add(v3(0.0, 43.0, 0.0)).add(face.scale(-5.0)), rot: facing(face), paint: looking }))
+        w.ways.push(face)
+        for y in [-82.0f64, -38.0, 6.0, 46.0] { marvel_bar(mut w, at.add(v3(0.0, y, 0.0)), 36.0) }
+    }
+    // the stage: three steps, footlights, and a chair
+    let s = Model.new(452)
+    s.sways(METAL)
+    for k in 0..3u64 {
+        let r = 74.0 - 9.0 * k.to_f64()
+        s.paint(if k == 1 { 0x6a3a34 } else { 0x4c4650 })
+        s.put(v3(0.0, -78.0 + 5.0 * k.to_f64(), 60.0), math.DVec3.ZERO, v3(r, 5.0, r))
+        s.prism(40, 0.99)
+    }
+    for k in 0..24u64 {
+        let a = ring_at(k, 24)
+        s.light(LAMP, 1.9)
+        s.put(v3(a.sin() * 60.0, -62.0, 60.0 + a.cos() * 60.0), math.DVec3.ZERO, math.DVec3.splat(1.5))
+        s.gem()
+    }
+    s.paint(0x7a4a2c)
+    s.put(v3(0.0, -46.0, 60.0), math.DVec3.ZERO, v3(16.0, 2.4, 16.0))
+    s.box()
+    s.put(v3(0.0, -33.0, 67.0), math.DVec3.ZERO, v3(16.0, 24.0, 2.0))
+    s.box()
+    s.whole()
+    for x in [-7.0f64, 7.0] { for z in [53.0f64, 67.0] { s.tube([v3(x, -63.0, z), v3(x, -46.0, z)], [1.1, 1.1], 6) } }
+    let _ = marvel_stand(mut w, mut d, s, Node { parent: 0 }, 1.0, 14.0)
+    // a light falls on it, from nothing that can be seen
+    let shaft = w.c.add(Node { parent: 0, pos: v3(0.0, 210.0, 60.0), rot: v3(std.f64.PI, 0.0, 0.0) })
+    beam(mut w.c, shaft, math.DVec3.ZERO, Beam { long: 280.0, wide: 62.0, root: 15.0, shove: 0.0, color: 0xffe2a4, bright: 0.55, single: true })
+    marvel_bar(mut w, v3(0.0, -40.0, 60.0), 22.0)
+}
+
+// ---- a sea in a bottle ----
+
+const MARVEL_JAR: f64 = 168.0
+/// How high the water stands in it, of its radius.
+const MARVEL_JAR_LEVEL: f64 = -0.06
+
+priv fn marvel_corked(mut w: Wonder, mut d: Depot) {
+    let level = MARVEL_JAR * MARVEL_JAR_LEVEL
+    // the island, a town on it, and its light
+    let m = Model.new(460)
+    m.sways(METAL)
+    for i in 0..46u64 {
+        let a = m.rand() * std.f64.TAU
+        let r = 50.0 * m.rand().sqrt()
+        let tall = 26.0 * (1.0 - r / 58.0)
+        m.paint(if i % 4 == 0 { 0x6f8a5a } else if i % 4 == 1 { 0x8a7c66 } else { 0x5c6a4c })
+        m.put(v3(a.sin() * r * 1.25, level - 5.0 + tall * 0.42, a.cos() * r), v3(m.rand(), m.rand() * 6.0, m.rand()), v3(17.0 - 0.13 * r, 7.0 + tall * 0.75, 16.0 - 0.13 * r))
+        m.rock(0.24)
+    }
+    for i in 0..34u64 {
+        let a = m.rand() * std.f64.TAU
+        let r = 16.0 + 31.0 * m.rand()
+        let y = level + 17.0 * (1.0 - r / 58.0) + 3.0
+        let turned = m.rand() * 3.0
+        let tall = m.span(5.0, 10.0)
+        m.sways(METAL)
+        m.paint(if i % 3 == 0 { 0xe6dcc6 } else if i % 3 == 1 { 0xd2b48c } else { 0xc7cfd0 })
+        m.put(v3(a.sin() * r * 1.2, y, a.cos() * r), v3(0.0, turned, 0.0), v3(5.0, tall, 6.4))
+        m.box()
+        m.paint(LIVERY)
+        m.put(v3(a.sin() * r * 1.2, y + tall * 0.5, a.cos() * r), v3(0.0, turned + 0.785, 0.0), v3(4.6, 3.6, 4.6))
+        m.prism(4, 0.0)
+        m.light(0xffc878, 1.9)
+        m.put(v3(a.sin() * r * 1.2, y + tall * 0.14, a.cos() * r), v3(0.0, turned, 0.0), v3(5.2, 1.6, 1.8))
+        m.box()
+    }
+    // under the water it goes on down, a mountain on a bed of sand, and things that
+    // shine have grown on it
+    for i in 0..74u64 {
+        let u = i.to_f64() / 74.0
+        let a = i.to_f64() * 2.4 + m.rand()
+        let wide = mix(46.0, 30.0, smoothstep(u, 0.0, 0.45)) + 34.0 * smoothstep(u, 0.5, 1.0)
+        let r = wide * (0.55 + 0.35 * m.rand())
+        let y = mix(level - 8.0, -146.0, u)
+        m.paint(if i % 5 == 0 { 0x3f6a52 } else if i % 3 == 0 { 0x6d6a5c } else { 0x565a55 })
+        m.put(v3(a.sin() * r * 1.15, y, a.cos() * r), v3(m.rand(), m.rand() * 6.0, m.rand()), v3(wide * 0.52, 12.0 + 9.0 * m.rand(), wide * 0.50))
+        m.rock(0.24)
+        if i % 3 == 1 {
+            let out = wide * 1.34
+            let tall = m.span(3.0, 7.0)
+            m.light(if i % 2 == 0 { 0x6affd0 } else { 0xff9a7a }, 1.3)
+            m.put(v3(a.sin() * out * 1.15, y + 6.0, a.cos() * out), v3(m.rand(), 0.0, m.rand()), v3(1.1, tall, 1.1))
+            m.gem()
+        }
+    }
+    m.whole()
+    m.sways(METAL)
+    m.paint(0x9c906c)
+    m.lathe([(94.0, -138.0), (70.0, -143.0), (40.0, -139.0), (0.0, -139.0)], 36, all)
+    let foot = v3(-8.0, level + 14.0, 2.0)
+    m.sways(METAL)
+    for k in 0..6u64 {
+        m.paint(if k % 2 == 0 { 0xefe6d2 } else { LIVERY })
+        m.put(foot.add(v3(0.0, k.to_f64() * 8.0, 0.0)), math.DVec3.ZERO, v3(6.6 - 0.55 * k.to_f64(), 8.0, 6.6 - 0.55 * k.to_f64()))
+        m.prism(14, 0.92)
+    }
+    m.paint(IRON)
+    m.put(foot.add(v3(0.0, 48.0, 0.0)), math.DVec3.ZERO, v3(5.6, 1.4, 5.6))
+    m.prism(14, 1.0)
+    m.light(LAMP, 3.0)
+    m.put(foot.add(v3(0.0, 52.5, 0.0)), math.DVec3.ZERO, v3(2.6, 3.4, 2.6))
+    m.dome()
+    m.paint(LIVERY)
+    m.put(foot.add(v3(0.0, 56.0, 0.0)), math.DVec3.ZERO, v3(5.0, 5.0, 5.0))
+    m.prism(14, 0.0)
+    // two boats, out for the evening
+    for (x, z, a) in [(74.0f64, 56.0f64, 0.7f64), (-88.0, 40.0, 2.4)] {
+        m.paint(0x6a3a24)
+        m.put(v3(x, level + 1.0, z), v3(0.0, a, 0.0), v3(4.0, 3.0, 11.0))
+        m.gem()
+        m.paint(0xf0e4cc)
+        m.put(v3(x, level + 3.0, z), v3(0.0, a, 0.0), v3(0.5, 15.0, 6.0))
+        m.prism(3, 0.0)
+        m.light(LAMP, 2.2)
+        m.put(v3(x, level + 5.0, z), math.DVec3.ZERO, math.DVec3.splat(1.1))
+        m.gem()
+    }
+    let island = marvel_stand(mut w, mut d, m, Node { parent: 0 }, 1.0, 400.0)
+    w.c.nodes[island].paint.told[8] = level.to_f32()
+    w.c.nodes[island].paint.told[9] = MARVEL_JAR.to_f32()
+    let light: [f32; 28] = [0.0; 28]
+    tell(mut light, 0, 0xffe2a4, 0.0)
+    light[4] = 0.8
+    let _ = w.c.add(Node { parent: 0, pos: foot.add(v3(0.0, 52.5, 0.0)), paint: Paint { program: P_FLARE, mesh: M_QUAD, additive: true, size: 620.0, told: light } })
+    let turning = w.c.add(Node { parent: 0, pos: foot.add(v3(0.0, 52.5, 0.0)), rot: v3(0.0, 0.0, std.f64.HALF_PI) })
+    w.parts.push(turning)
+    beam(mut w.c, turning, math.DVec3.ZERO, Beam { long: 108.0, wide: 13.0, root: 1.6, shove: 0.0, color: 0xffe2a4, bright: 0.9 })
+
+    // the neck, the cork, and a label on a string
+    let n = Model.new(461)
+    n.sways(METAL)
+    n.paint(0x9fc4c0)
+    n.sways(GLASS)
+    n.lathe([(47.0, 158.0), (39.0, 172.0), (36.0, 196.0), (39.0, 218.0)], 36, all)
+    n.sways(METAL)
+    n.paint(BRASS)
+    n.lathe([(38.0, 216.0), (45.0, 219.0), (45.0, 226.0), (38.0, 229.0)], 36, all)
+    n.paint(0xb58a5a)
+    n.lathe([(35.0, 212.0), (37.0, 230.0), (40.0, 252.0), (39.0, 256.0), (0.0, 257.0)], 28, all)
+    n.paint(0xcbbfa6)
+    for k in 0..3u64 { n.lathe([(37.4, 184.0 + 3.4 * k.to_f64()), (39.6, 185.6 + 3.4 * k.to_f64()), (37.4, 187.2 + 3.4 * k.to_f64())], 28, all) }
+    n.tube([v3(0.0, 187.0, 38.0), v3(9.0, 172.0, 58.0), v3(24.0, 150.0, 92.0), v3(40.0, 118.0, 134.0)], [0.9, 0.9, 0.9, 0.9], 4)
+    n.sways(SCRIPT)
+    n.paint(0xe2d5ba)
+    n.put(v3(46.0, 92.0, 146.0), v3(-0.35, 0.33, -0.12), v3(38.0, 54.0, 1.6))
+    n.box()
+    let _ = marvel_stand(mut w, mut d, n, Node { parent: 0 }, 1.0, 400.0)
+
+    // the water, and the glass over it
+    for way in [0.0f64, 1.0] {
+        let told: [f32; 28] = [0.0; 28]
+        told[0] = way.to_f32()
+        told[1] = MARVEL_JAR_LEVEL.to_f32()
+        told[4] = (foot.x / MARVEL_JAR).to_f32()
+        told[5] = (foot.y / MARVEL_JAR).to_f32()
+        told[6] = (foot.z / MARVEL_JAR).to_f32()
+        let _ = w.c.add(Node { parent: 0, size: math.DVec3.splat(MARVEL_JAR * (1.0 + 0.004 * way)), paint: Paint { program: P_JAR, mesh: M_SPHERE, alpha: 0.99, told } })
+    }
+    // the way in is through the glass: only the island and the cork are hard
+    marvel_bar(mut w, v3(0.0, level - 36.0, 0.0), 53.0)
+    marvel_bar(mut w, foot.add(v3(0.0, 24.0, 0.0)), 7.0)
+    marvel_bar(mut w, foot.add(v3(0.0, 44.0, 0.0)), 6.0)
+    for i in 0..3u64 { marvel_bar(mut w, v3(0.0, level - 72.0 - 28.0 * i.to_f64(), 0.0), 44.0 + 4.0 * i.to_f64()) }
+    marvel_bar(mut w, v3(0.0, 205.0, 0.0), 38.0)
+}
+
+// ---- a marvel_stair to itself ----
+
+const MARVEL_STEPS_UP: u64 = 90
+const MARVEL_STAIR_FOOT: f64 = -190.0
+const MARVEL_STAIR_TOP: f64 = 150.0
+const MARVEL_STAIR_WIDE: f64 = 118.0
+/// Half the width of a door, and its height.
+const MARVEL_DOOR_HALF: f64 = 34.0
+const MARVEL_DOOR_TALL: f64 = 104.0
+
+/// The foot of a door, below or above. They marvel_stand one over the other, and look
+/// the same way: so whoever is moved from one to the other sees the same sky.
+priv fn marvel_door_at(above: bool) -> math.DVec3 { v3(0.0, if above { MARVEL_STAIR_TOP } else { MARVEL_STAIR_FOOT }, MARVEL_STAIR_WIDE) }
+
+priv fn marvel_stair(mut w: Wonder, mut d: Depot) {
+    let m = Model.new(470)
+    for i in 0..MARVEL_STEPS_UP {
+        // three turns, from door to door
+        let u = (i.to_f64() + 0.5) / MARVEL_STEPS_UP.to_f64()
+        let a = u * std.f64.TAU * 3.0
+        let y = mix(MARVEL_STAIR_FOOT, MARVEL_STAIR_TOP, u)
+        m.sways(METAL)
+        m.paint(if i % 10 == 9 { 0x7a6650 } else { 0x9c8f7a })
+        m.put(polar(a, MARVEL_STAIR_WIDE, y - 2.0), v3(0.0, a, 0.0), v3(23.0, 3.6, 52.0))
+        m.box()
+        m.paint(0x4a4650)
+        m.put(polar(a, MARVEL_STAIR_WIDE, y - 5.0), v3(0.0, a, 0.0), v3(19.0, 3.0, 45.0))
+        m.box()
+        m.paint(BRASS)
+        m.put(polar(a - 0.093, MARVEL_STAIR_WIDE, y - 0.1), v3(0.0, a, 0.0), v3(1.6, 1.4, 52.5))
+        m.box()
+        m.whole()
+        // a rail on both sides, and a lamp on every fifth post
+        for r in [MARVEL_STAIR_WIDE - 25.0, MARVEL_STAIR_WIDE + 25.0] {
+            m.paint(IRON)
+            m.tube([polar(a, r, y), polar(a, r, y + 15.0)], [0.7, 0.6], 5)
+            m.paint(BRASS)
+            m.tube([polar(a - 0.105, r, y + 13.1), polar(a + 0.105, r, y + 16.9)], [0.95, 0.95], 5)
+            if i % 5 == 2 {
+                m.paint(IRON)
+                m.tube([polar(a, r, y + 15.0), polar(a, r, y + 27.0)], [0.8, 0.5], 5)
+                m.lantern(polar(a, r, y + 30.0), 4.2, LAMP, 2.2)
+            }
+        }
+    }
+    for above in [false, true] {
+        let at = marvel_door_at(above)
+        m.sways(METAL)
+        // a landing, posts, a lintel with writing on it, and the leaf, wide open
+        m.paint(0x7a6650)
+        m.put(at.add(v3(0.0, -3.5, 0.0)), math.DVec3.ZERO, v3(104.0, 6.0, 62.0))
+        m.box()
+        m.paint(0x6b5140)
+        for s in [-1.0f64, 1.0] {
+            m.put(at.add(v3(s * (MARVEL_DOOR_HALF + 6.0), MARVEL_DOOR_TALL * 0.5, 0.0)), math.DVec3.ZERO, v3(12.0, MARVEL_DOOR_TALL, 14.0))
+            m.box()
+            m.put(at.add(v3(s * (MARVEL_DOOR_HALF + 6.0), 4.0, 0.0)), math.DVec3.ZERO, v3(16.0, 9.0, 18.0))
+            m.box()
+        }
+        m.put(at.add(v3(0.0, MARVEL_DOOR_TALL + 13.0, 0.0)), math.DVec3.ZERO, v3(104.0, 5.0, 20.0))
+        m.box()
+        m.sways(SCRIPT)
+        m.paint(0x5a4436)
+        m.put(at.add(v3(0.0, MARVEL_DOOR_TALL + 5.0, 0.0)), math.DVec3.ZERO, v3(94.0, 12.0, 13.0))
+        m.box()
+        m.sways(METAL)
+        m.whole()
+        let hinge = at.add(v3(MARVEL_DOOR_HALF + 1.0, 0.0, 6.0))
+        let out = v3(0.42, 0.0, 0.907)
+        m.paint(0x9a4030)
+        for (lo, hi) in [(1.0f64, 48.0f64), (52.0, MARVEL_DOOR_TALL - 2.0)] {
+            m.put(madd(hinge, out, MARVEL_DOOR_HALF).add(v3(0.0, (lo + hi) * 0.5, 0.0)), v3(0.0, -1.137, 0.0), v3(MARVEL_DOOR_HALF * 2.0 - 2.0, hi - lo, 3.0))
+            m.box()
+        }
+        m.paint(0x7a3024)
+        m.put(madd(hinge, out, MARVEL_DOOR_HALF).add(v3(0.0, 50.0, 0.0)), v3(0.0, -1.137, 0.0), v3(MARVEL_DOOR_HALF * 2.0 - 2.0, 6.0, 4.0))
+        m.box()
+        m.paint(BRASS)
+        m.put(madd(hinge, out, MARVEL_DOOR_HALF * 1.8).add(v3(0.0, 48.0, 0.0)), math.DVec3.ZERO, math.DVec3.splat(3.4))
+        m.dome()
+        m.whole()
+        for s in [-1.0f64, 1.0] { m.lantern(at.add(v3(s * 47.0, MARVEL_DOOR_TALL + 23.0, 0.0)), 6.4, LAMP, 2.6) }
+        let told: [f32; 28] = [0.0; 28]
+        told[0] = 2.0
+        told[4] = (if above { 1.0f64 } else { 0.0 }).to_f32()
+        let _ = w.c.add(Node { parent: 0, pos: at.add(v3(0.0, MARVEL_DOOR_TALL * 0.5, 0.0)), size: v3(MARVEL_DOOR_HALF * 2.0, MARVEL_DOOR_TALL, 1.0), paint: Paint { program: P_JAR, mesh: M_QUAD, alpha: 0.99, told } })
+        let _ = w.c.add(Node { parent: 0, pos: at.add(v3(0.0, MARVEL_DOOR_TALL + 23.0, 0.0)), paint: flare(300.0, 0xffd890, 0.0, 0.3) })
+    }
+    let _ = marvel_stand(mut w, mut d, m, Node { parent: 0 }, 1.0, 22.0)
+}
+
+// ---- how they move, and what they do ----
+
+/// One frame. `ship` is where the ship is from the same origin as `middle`.
+/// Answers how far the ship is moved, if it went through a door.
+pub fn Wonder.step(mut w: Wonder, dt: f64, t: f64, middle: math.DVec3, ship: math.DVec3) -> math.DVec3 {
+    w.c.nodes[0].pos = middle
+    let here = ship.sub(middle).scale(1.0 / MARVEL_SIZE)
+    let moved = math.DVec3.ZERO
+    match w.kind {
+        0 => {
+            // it breathes; and as somebody comes to it, it begins to close
+            let near = 1.0 - smoothstep(here.length(), 230.0, 700.0)
+            let apart = 58.0 - 26.0 * near
+            for i in 0..w.parts.len() {
+                let own = (t * 0.35 + i.to_f64() * 1.7).sin()
+                w.c.nodes[w.parts[i]].pos = w.ways[i].scale(apart + 5.0 * own)
+                w.c.stones[i].at = w.ways[i].scale((104.0 + apart + 5.0 * own) * MARVEL_SIZE)
+            }
+        }
+        1 => {
+            // the lamp in its arms is not quite steady
+            let beat = 1.0 + 0.05 * (t * 0.8).sin() + 0.02 * (t * 5.3).sin()
+            w.c.nodes[w.parts[0]].size = math.DVec3.splat(17.0 * beat)
+        }
+        2 => {
+            for i in 0..w.parts.len() {
+                let n = w.parts[i]
+                let to = unit(here.sub(w.c.nodes[n].pos))
+                let a = marvel_seat_at(i)
+                let front = v3(-a.sin(), 0.0, a.cos())
+                // as far as a neck goes: past that they look ahead again
+                let goal = unit(front.lerp(to, 0.82 * smoothstep(to.dot(front), -0.55, 0.05)))
+                w.ways[i] = unit(w.ways[i].lerp(goal, std.f64.min(1.0, dt * (0.7 + 0.13 * (i % 4).to_f64()))))
+                w.c.nodes[n].rot = facing(w.ways[i])
+            }
+        }
+        3 => w.c.nodes[w.parts[0]].rot = v3(0.0, t * 0.55, std.f64.HALF_PI)
+        _ => {
+            if w.was is .Some(b) {
+                for above in [false, true] {
+                    let door = marvel_door_at(above)
+                    let p = b.sub(door)
+                    let q = here.sub(door)
+                    if p.z * q.z > 0.0 || (q.z - p.z).abs() < 1.0e-9 || dist(b, here) > 200.0 { continue }
+                    let on = p.lerp(q, p.z / (p.z - q.z))
+                    if on.x.abs() > MARVEL_DOOR_HALF || on.y < 0.0 || on.y > MARVEL_DOOR_TALL { continue }
+                    moved = marvel_door_at(!above).sub(door).scale(MARVEL_SIZE)
+                }
+            }
+        }
+    }
+    w.was = .Some(here.add(moved.scale(1.0 / MARVEL_SIZE)))
+    w.c.settle()
+    moved
+}
+
+test "each fall of a day leads to another marvel, until all have been seen" {
+    for seed in 0u32..40 {
+        let seen: Set<u64> = []
+        for trip in 1u32..6 { let _ = seen.insert(marvel_of(seed * 7919, trip)) }
+        assert seen.len() == MARVELS
+        let (mouth, star) = far_mouth(seed * 7919, 1)
+        let at = marvel_place(seed * 7919, mouth, star)
+        // in sight of whoever comes out toward the star, past the pull of the hole, clear
+        // of the star's planets
+        assert dist(at, mouth) > MOUTH_FAR * HOLE_REACH + 1200.0 && dist(at, star) > 7000.0
+        assert unit(at.sub(madd(mouth, unit(star.sub(mouth)), MOUTH_FAR * 6.5))).dot(unit(star.sub(mouth))) > 0.75
+        assert dist(at, plan_finds(seed * 7919).wreck) > 1900.0
+    }
+}
+
+test "the door at the top of the stair is the door at its foot" {
+    let d = Depot.new()
+    let w = Wonder.new(4, 7, math.DVec3.ZERO, mut d)
+    let top = marvel_door_at(true).add(v3(4.0, 40.0, 0.0)).scale(MARVEL_SIZE)
+    let _ = w.step(0.016, 1.0, math.DVec3.ZERO, top.add(v3(0.0, 0.0, 30.0)))
+    let through = top.add(v3(0.0, 0.0, -30.0))
+    let moved = w.step(0.016, 1.0, math.DVec3.ZERO, through)
+    assert (moved.y - (MARVEL_STAIR_FOOT - MARVEL_STAIR_TOP) * MARVEL_SIZE).abs() < 1.0e-6
+    // and it is not thrown back by the door it comes out of
+    assert w.step(0.016, 1.0, math.DVec3.ZERO, through.add(moved)).length() == 0.0
+    // past the door, not through it
+    let _ = w.step(0.016, 1.0, math.DVec3.ZERO, top.add(v3(400.0, 0.0, 30.0)))
+    assert w.step(0.016, 1.0, math.DVec3.ZERO, top.add(v3(400.0, 0.0, -30.0))).length() == 0.0
+}
+
+test "a marvel is as hard as it is large" {
+    let d = Depot.new()
+    for kind in [0u64, 1, 2, 3] {
+        let w = Wonder.new(kind, 7, math.DVec3.ZERO, mut d)
+        let _ = w.step(0.016, 1.0, v3(500.0, -200.0, 90.0), math.DVec3.ZERO)
+        for s in w.c.stones {
+            let middle = w.c.nodes[0].world.t.add(s.at)
+            let ship = madd(middle, math.DVec3.X, s.r * 0.6)
+            for _ in 0..200 { ship = madd(ship, sector_push(w.c, ship, 1.0, 0.016), 0.016) }
+            assert dist(ship, middle) > s.r
+        }
+    }
+}
+
+test "the audience turns its heads" {
+    let d = Depot.new()
+    let w = Wonder.new(2, 7, math.DVec3.ZERO, mut d)
+    let ship = v3(900.0, 300.0, 2500.0)
+    for _ in 0..400 { let _ = w.step(0.016, 1.0, math.DVec3.ZERO, ship) }
+    let look = unit(w.c.nodes[w.parts[4]].world.dir(math.DVec3.Z))
+    assert look.dot(unit(ship.sub(w.c.nodes[w.parts[4]].world.t))) > 0.96
+}

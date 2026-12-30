@@ -1,0 +1,82 @@
+/// The deterministic streams the universe is drawn from. Bit for bit the
+/// generators of the TypeScript game, so a seed means the same system in both.
+namespace eph
+
+/// mulberry32.
+pub struct Rng { priv a: u32 }
+
+pub fn Rng.new(seed: u32) -> Rng { Rng { a: seed } }
+
+/// The next number in [0, 1).
+@overflow(wrap)
+pub fn Rng.next(mut r: Rng) -> f64 {
+    r.a += 0x6d2b79f5
+    let a = r.a
+    let t: u32 = (a ^ (a >> 15)) * (1 | a)
+    t = (t + (t ^ (t >> 7)) * (61 | t)) ^ t
+    (t ^ (t >> 14)).to_f64() / 4294967296.0
+}
+
+/// `floor(next * n)`, one draw.
+pub fn Rng.below(mut r: Rng, n: u64) -> u64 { (r.next() * n.to_f64()).to_u64() % n }
+
+/// A 31-bit seed for a body, one draw.
+pub fn Rng.seed(mut r: Rng) -> u32 { (r.next() * 2147483648.0).to_u32() }
+
+/// `next - 0.5`, the centred draw most placements use.
+pub fn Rng.mid(mut r: Rng) -> f64 { r.next() - 0.5 }
+
+/// Three draws, bunched round zero.
+pub fn Rng.gaussish(mut r: Rng) -> f64 {
+    let a = r.next()
+    let b = r.next()
+    let c = r.next()
+    (a + b + c) / 3.0 - 0.5
+}
+
+/// Mixes sector coordinates and a world seed. The shift-xors between rounds
+/// keep mirrored sectors apart.
+@overflow(wrap)
+pub fn hash_coords(x: i64, y: i64, z: i64, seed: u32) -> u32 {
+    let h = (seed ^ (x.to_u32() * 0x9e3779b1)) * 0x85ebca6b
+    h = h ^ (h >> 13)
+    h = (h ^ (y.to_u32() * 0xc2b2ae35)) * 0x27d4eb2f
+    h = h ^ (h >> 13)
+    h = (h ^ (z.to_u32() * 0x165667b1)) * 0x9e3779b1
+    h ^ (h >> 16)
+}
+
+const SYLLABLES: [str; 12] = ["KHE", "VEL", "ORA", "TAU", "MIR", "SEN", "DUV", "ALK", "RHO", "ZEPH", "CAL", "IMB"]
+const SUFFIXES: [str; 5] = ["EXPANSE", "REACH", "DRIFT", "VERGE", "DEEP"]
+
+/// A two-syllable proper name, e.g. "KHEVEL".
+pub fn make_name(mut r: Rng) -> str {
+    let a = r.below(12)
+    let b = r.below(12)
+    "${SYLLABLES[a]}${SYLLABLES[b]}"
+}
+
+pub fn sector_name(mut r: Rng) -> str {
+    let name = make_name(mut r)
+    let s = r.below(5)
+    "$name ${SUFFIXES[s]}"
+}
+
+test "mulberry32 is the JS generator" {
+    let r = Rng.new(1)
+    assert (r.next() - 0.6270739405881613).abs() < 1.0e-15
+}
+
+test "mirrored sectors differ" {
+    assert hash_coords(1, 2, 3, 9) != hash_coords(1, -2, -3, 9)
+    assert hash_coords(1, 2, -3, 9) != hash_coords(1, -2, 3, 9)
+}
+
+/// FNV-1a: the seed of a day, or of any name.
+@overflow(wrap)
+pub fn seed_of(label: str) -> u32 {
+    let h: u32 = 0x811c9dc5
+    let b: [u8] = label
+    for c in b { h = (h ^ c.to_u32()) * 0x01000193 }
+    h
+}

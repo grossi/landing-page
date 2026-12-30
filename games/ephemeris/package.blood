@@ -1,0 +1,11 @@
+/// EPHEMERIS in Blood: the whole game, compiled to WebAssembly. `web/` is its
+/// host (WebGL2, input events, storage, audio); it holds no game rules.
+Package {
+    name: "ephemeris"
+    src: "src"
+    entry: "eph.root"
+    deps: [Dep { name: "math", source: .Blood, caps: [] }]
+    caps: []
+    toolchain: "0.0.28"
+    ffi: Ffi { symbols: ["eph_*"] }
+}

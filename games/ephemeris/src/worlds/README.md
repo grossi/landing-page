@@ -1,0 +1,57 @@
+# Making a world
+
+A world is two files: `src/worlds/N_name.blood` (its shape, what stands on it, its rules) and `web/worlds/N_name.js` (how it looks). `6_sea` is the worked example. Read it first.
+
+## What to know
+
+- **Local km.** All world code works in local km in the planet's own turning frame: a point is `q`, its direction `d`, straight up is `d`. `g.stretch` is the radius in local km (620 for worlds 0 and 1 and 2, then 660, 830, 1280, 1950). Height is over the datum, the sphere of that radius.
+- **Size of things.** The ship is 0.25 km from wing tip to wing tip. It cruises near the ground at about 2.5 km/s and burns at about 10, faster with height. It keeps 0.38 km off the ground and 0.2 km off anything built. A gap to fly through wants 2 km or more; a landmark that reads from a distance, 5 to 30 km.
+- **Two clocks.** `t` is the tide's clock, 0 to 240: the four minutes of a loop (in free drift it runs up and back down, so nothing may depend on it only going up). `age` always grows. `time` and `tide` in GLSL are the same two.
+- **Noon** is at longitude 0 when a loop begins, and the world turns 45 degrees east-to-west under the sun in a loop: longitude -45 goes from mid-morning to noon, 0 from noon to mid-afternoon, 45 from mid-afternoon to sunset, and beyond 90 either way it is night. In a world's own frame the sun is over `spot(0.0, -age * HOME_SPIN * 180.0 / PI)`. Put first impressions between longitude -50 and 10.
+- **Places.** Seven: five near each other (`Route.places`), two on other sides of the world (`Route.far`, at least 53 degrees from every other).
+- **Gates.** A place that takes the world's rule to get into says so in `Place.gate`, a clue of a few words, with the seconds of a loop between which the rule works (`from`, `until`). The day's last find goes to such a place, so a gate must hold against a ship that flies straight at it and yield to one that knows. Teach `checks/gates.mjs` the way in; `--without` flies straight at it, and `check.sh` fails if that gets in. The day's bell goes to one of the first three places without a gate.
+- **Hurt.** `Push.cost` is seconds of light. Set it in the same frame as the `Push.say` that gives the reason.
+- **Home worlds are the same every day.** Kinds 1, 2, 3 and 6 are met beyond home as well (`strange_kind` in `7_strange.blood`). There only `n` (not `q`) is moved, and there are no places: anything keyed to `q` or a place must cope with `g.home` false and `g.sites` empty.
+
+## The Blood side
+
+| Function | |
+|---|---|
+| `X_ROUTE` | The name, biome, rule and places. The glide path starts 54 km out from place 0 on its +Z side, 23 km up, and flies toward -Z. Keep every place's `goal` clear of ground, blocks and (unless meant) the flood; the shared test checks. Place the near ones 40 to 150 km apart. |
+| `X_land` | The ground, sampled about 300,000 times a second and also baked from orbit: keep it under about 0.5 microseconds. Big shapes (tens of km to hundreds) make the silhouette from space; small ones the ground. Flatten or carve round each place with `g.near(i, q)`. `matter` and `wear` (0..1) go to the shader. |
+| `X_flood`, `X_wave`, `X_open` | What fills it (say `close` for a sea deeper than about 30 km, or a ship in it flies as if it were high over the ground), how it moves with `t`, where it can be passed through. `X_wave` must be the same sum as `wave` in the shader. |
+| `X_signals` | 32 numbers for every shader of the world, from the two clocks alone. |
+| `X_crops`, `X_plant` | What grows or lies everywhere, as instanced models. All of a crop stands out to about `spacing * reach` km (reach up to about 13), farther for large plants; beyond that it thins out to four times as far. Far ones are drawn with 20 to 200 triangles, made from the model. One that is `wet` grows on walls and all, and is all there out to its reach; `swap` gives it a cheaper look of your own farther off. |
+| `X_build`, `X_blocks` | What stands at each place, and what of it is solid. Up to about 40,000 triangles each; flat-shaded, colored, some of it glowing. It is seen from space on: coarser likenesses are made of it by themselves (`src/kit.blood`), so a landmark wants a shape that reads when all of it is ten pixels high. |
+| `X_step` | The rules: wind, throws, grip, messages, and what to draw that moves (`Show.model` for models from `X_movers`, `Show.effect` for shaders of its own). `Push.song` and `Push.wrong` tell the ear how near a note the ship is. `XLife` is its memory; it needs a default for every field, and derives `Keep`, so that a flight can be left and gone on with (`@Keep(skip)` on what is looked up again). |
+
+`src/noise.blood` has the noise, `src/model.blood` the modeling tools, `src/worlds.blood` the types.
+
+## The shader side
+
+`web/shaders/world.js` says what a module exports and what its GLSL can call. Things that bite:
+
+- A sum of a few sines meets itself in a grid of dots, and from high up that is all there is to see. Bend each wave train with slow noise, give each its own waters, and flatten each by its own length: `TRAINS` in `6_sea.js`. A flood that works out its own slope says `slopes: true`.
+- Fade anything finer than a pixel: `seen(size, s.grainy)`, `bands(x)`, `fine(s, f)`, `drift_(q, f)`. The same `surface` paints the world from orbit, where a pixel is 10 km.
+- `s.p` is for noise finer than 1 km (use 1, 2, 4 .. 64 lumps a km); `s.q` for anything broader.
+- Both meshes of a world, the ball from space and its tiles, are on screen together while one fades into the other. Choose a look by `s.grainy` or `s.range`, never by `tiled`, and run `node tools/handover.mjs OUT N` to see.
+- `roofed: true` says no sun reaches the ground under the flood. An effect on `M_SPHERE` about the middle of the world is its sky: paint it with `sunned(color, cover, ray)` and say `over: true`.
+- What is hidden is not shaded, but only as long as a shader leaves `gl_FragDepth` alone. A flood that moves its own surface says `deepens: true`; one that is all cloud can say `small: true` and be painted at half size.
+- Volumes to march through are effects with `soft: true`: painted at half size, all in one go. End the march at `room()`, the distance to the first solid thing.
+- `drift_(q, f)` fades with the pixel, `stirred(q, f, far)` curls the place it is read at. Cloud needs both, or it looks like a grid of lumps.
+- `node tools/gpu.mjs --parts 'world 3'` says what each layer costs. Aim for 8 ms in all at 1280 x 720 on an M2.
+- A planet beyond home has a `seed` that is not 0. Its `grain` and `mist` are read elsewhere, but for those in `wave`, and at the very end all its colors are turned to a hue of its own (`web/shaders/world.js`). A module that is many worlds and not one, as `7_strange.js` and `8_giant.js` are, sets its own air and colors from `seed` in `begins`.
+- `water` is for a sea so deep that one color of murk will not do, and `grown` for growth that is smooth and moves as it will: a corner then holds its slope and what it is made of. `6_reef.blood` and `6_reef.js` are the example.
+- `flat`, `half`, `long`, `packed`, `input`, `output`, `sample`, `filter`, `common` are reserved words.
+- The night side must be readable and worth seeing: give the world lights of its own.
+
+## Looking at it
+
+```sh
+./build.sh && node tools/shoot.mjs /tmp/out '[{"name":"a","route":3},{"name":"b","park":[3,20,-10,1.5,90,-5]}]'
+blood test
+```
+
+`checks/seen.mjs` draws a view with and without each moving part and compares the two: a shader that throws everything away says nothing. Give it a view for whatever your world's rule moves. A hollow place wants `Block.Pipe`, a hall with open ends and perhaps a door.
+
+`tools/shoot.mjs` documents the camera. `checks/core.mjs` has a `Game` class to fly the module in Node and print numbers.

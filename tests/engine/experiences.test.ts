@@ -2,12 +2,10 @@
 import * as THREE from 'three';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createDeepField } from 'components/deepfield/createDeepField';
-import { createEphemeris } from 'components/ephemeris/createEphemeris';
 import { createStage, type Stage } from 'engine/render/stage';
 import { createGovernorState, qualityForLevel } from 'engine/core/governor';
 import { createResourceTracker } from 'engine/render/resourceTracker';
 import { ICO_LOW } from 'engine/render/assets';
-import { createHud } from './ephemerisHarness';
 
 vi.mock('engine/render/stage', async importOriginal => ({
   ...await importOriginal<typeof import('engine/render/stage')>(), createStage: vi.fn(),
@@ -72,30 +70,4 @@ it('deep field reverses transitions without resetting the camera and settles bac
   expect(frame).toBeNull();
   expect(container.querySelector('canvas')).toBeNull();
   expect(sharedDispose).not.toHaveBeenCalled();
-});
-
-it('ephemeris survives a distant warp and remount, cleaning its debug handle and owned resources', async () => {
-  const container = host();
-  const hud = createHud();
-  const sharedDispose = vi.spyOn(ICO_LOW, 'dispose');
-  const geometryDispose = vi.spyOn(THREE.BufferGeometry.prototype, 'dispose');
-  const windowDebug = window as unknown as { __EPHEMERIS?: { warp(x: number, y: number, z: number): void; shipAbs(): { x: number; y: number; z: number } } };
-  const { dispose } = createEphemeris(container, hud);
-  await advance(3);
-  expect(hud.sector.textContent).toBeTruthy();
-  windowDebug.__EPHEMERIS!.warp(1_000_000, -500_000, 300_000);
-  await advance(3);
-  const position = windowDebug.__EPHEMERIS!.shipAbs();
-  expect(Math.abs(position.x - 1_000_000)).toBeLessThan(10);
-  expect(Number.isFinite(stage.camera.position.length())).toBe(true);
-  const before = geometryDispose.mock.calls.length;
-  dispose();
-  expect(windowDebug.__EPHEMERIS).toBeUndefined();
-  expect(geometryDispose.mock.calls.length).toBeGreaterThan(before);
-  expect(sharedDispose).not.toHaveBeenCalled();
-  expect(container.querySelector('canvas')).toBeNull();
-  const again = createEphemeris(container, hud);
-  await advance(2);
-  expect(windowDebug.__EPHEMERIS).toBeDefined();
-  again.dispose();
 });

@@ -33,10 +33,8 @@ const live = reducedMotion.matches ? null : fetchWater();
 // The pond and the shore behind every page. It is mounted once and stays: a
 // new page moves its camera and never replaces the picture.
 export default function World({
-  hidden,
   projects,
 }: {
-  hidden: boolean;
   /** Whether the page is the one about the projects. */
   projects: boolean;
 }) {
@@ -52,7 +50,6 @@ export default function World({
   const [broken, setBroken] = useState(false);
   const [primed, setPrimed] = useState(false);
   const flat = still || broken;
-  const away = useRef(hidden);
 
   useEffect(() => {
     const change = () => setStill(reducedMotion.matches);
@@ -115,7 +112,7 @@ export default function World({
       started = true;
       size();
       root.current!.dataset.surface = flat ? 'flat' : 'live';
-      setAlive(!still && !away.current);
+      setAlive(!still);
       aim('haze', 0);
       // Then warm up one scene, never the others or the gameplay.
       timer = window.setTimeout(() => setPrimed(true), 1300);
@@ -140,12 +137,7 @@ export default function World({
     };
     let last = 0;
     const lean = (event: PointerEvent) => {
-      if (
-        event.pointerType !== 'mouse' ||
-        still ||
-        away.current ||
-        camera.lift.target < 1
-      )
+      if (event.pointerType !== 'mouse' || still || camera.lift.target < 1)
         return;
       aim('lean', (event.clientX / window.innerWidth) * 2 - 1);
     };
@@ -174,7 +166,7 @@ export default function World({
   useLayoutEffect(
     () =>
       follow((seconds) => {
-        if (away.current || !root.current) return;
+        if (!root.current) return;
         const { clientWidth, clientHeight } = root.current;
         const lift = camera.lift.value;
         if (flat) {
@@ -197,10 +189,7 @@ export default function World({
     [flat]
   );
 
-  useLayoutEffect(() => {
-    away.current = hidden;
-    setAlive(!hidden && !still && !!renderer.current);
-  }, [hidden, still]);
+  useLayoutEffect(() => setAlive(!still && !!renderer.current), [still]);
 
   const veil = useRef<HTMLDivElement>(null);
   const opening = useOpening();
@@ -225,7 +214,7 @@ export default function World({
   );
 
   return (
-    <div className="world" ref={root} data-surface="none" hidden={hidden}>
+    <div className="world" ref={root} data-surface="none">
       <div className="visible" ref={visible} />
       <Scenes water={renderer} ready={primed} named={projects} />
       <div className="plane" ref={plane} aria-hidden="true">

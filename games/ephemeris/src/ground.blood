@@ -1,0 +1,194 @@
+/// The ground of one planet. What it looks like is each world's own business
+/// (`src/worlds/`); here is what they share: places with a frame of their
+/// own, and one probe that the meshes, the skins, the altimeter and the floor
+/// under the ship all read.
+///
+/// Two units. "Planet km" are the distances of space. "Local km" are the
+/// world's own: planet km over `scale`, so a small world has the same room
+/// for detail as a large one. World code works in local km throughout, and
+/// calls a point in the planet's rotating frame, in local km, `q`.
+namespace eph
+
+/// What is at one spot.
+@derive(Copy)
+pub struct Land {
+    /// Local km over the datum, the sphere of the planet's radius.
+    pub height: f64 = 0.0
+    /// Two numbers, 0..1, that mean whatever the world's shader takes them to:
+    /// kind of rock, damp, a crack's glow.
+    pub matter: f64 = 0.0
+    pub wear: f64 = 0.0
+}
+
+/// Somewhere to find, logged in the atlas by flying through it.
+pub struct Place {
+    pub name: str
+    pub note: str
+    /// Where on the world, in degrees. Longitude 0 faces +Z, 90 faces +X.
+    pub lat: f64
+    pub lon: f64
+    /// Which way the place faces: degrees its -Z is turned from north to east.
+    pub turn: f64
+    /// The height of its floor, local km over the datum.
+    pub level: f64
+    /// The point to reach, in the place's own frame, and how near counts.
+    pub goal: math.DVec3
+    pub reach: f64
+    /// If it takes the world's rule to get in: the rule as a clue, in a few
+    /// words a player can act on ("UNDER THE SAND · GO IN BY THE SHADE").
+    pub gate: str = ""
+    /// Seconds into a loop between which the rule lets anyone in.
+    pub from: f64 = 0.0
+    pub until: f64 = 240.0
+    /// It opens to a ship that waits right before it.
+    pub wait_here: bool = false
+}
+
+/// A world's places: five near each other, the first the one its glide path
+/// leads to, and two far from them, on other sides of the world.
+pub struct Route {
+    pub name: str
+    pub biome: str
+    /// Said on arrival and in the atlas: what the world does, in a few words.
+    pub rule: str = ""
+    pub places: [Place; 5]
+    pub far: [Place; 2] = [NOWHERE, NOWHERE]
+    /// Nobody can wait lower than this, local km over the datum, and what is said to who tries.
+    pub wait_over: f64 = -1.0e6
+    pub wait_says: str = ""
+}
+
+/// Stands where a world has no far place yet.
+pub const NOWHERE: Place = Place { name: "", note: "", lat: 0.0, lon: 0.0, turn: 0.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 0.0, z: 0.0 }, reach: 0.0 }
+
+/// All of a world's places, near ones first.
+pub fn places_of(kind: u64) -> Vec<Place> {
+    let out: Vec<Place> = []
+    for i in 0..5u64 { out.push(ROUTES[kind].places[i].clone()) }
+    for i in 0..2u64 { if ROUTES[kind].far[i].name.len() > 0 { out.push(ROUTES[kind].far[i].clone()) } }
+    out
+}
+
+/// Where a place is kept in the atlas: the far ones after all the near ones.
+pub const ATLAS_ROOM: u64 = 49
+pub fn atlas_index(kind: u64, i: u64) -> u64 { if i < 5 { kind * 5 + i } else { 35 + kind * 2 + (i - 5) } }
+
+/// The frame of a place, local km: X to its right, Y up, -Z ahead.
+@derive(Copy)
+pub struct Site { pub up: math.DVec3 = UP, pub right: math.DVec3 = math.DVec3.X, pub aft: math.DVec3 = math.DVec3.Z, pub level: f64 = 0.0 }
+
+pub fn spot(lat: f64, lon: f64) -> math.DVec3 {
+    let a = lat * std.f64.PI / 180.0
+    let b = lon * std.f64.PI / 180.0
+    math.DVec3.new(a.cos() * b.sin(), a.sin(), a.cos() * b.cos())
+}
+
+/// Along the ground toward the north pole.
+pub fn north_of(d: math.DVec3) -> math.DVec3 { unit(madd(UP, d, -d.y)) }
+
+/// Upright on the ground at `at`: Y is `up`, -Z the way north.
+pub fn upright(up: math.DVec3, at: math.DVec3) -> Xf {
+    let north = north_of(up)
+    Xf { x: north.cross(up), y: up, z: north.neg(), t: at }
+}
+
+pub fn Site.at(lat: f64, lon: f64, turned: f64, level: f64) -> Site {
+    let up = spot(lat, lon)
+    let north = unit(madd(UP, up, -up.y))
+    let east = north.cross(up)
+    let a = turned * std.f64.PI / 180.0
+    let ahead = north.scale(a.cos()).add(east.scale(a.sin()))
+    Site { up, right: ahead.cross(up), aft: ahead.neg(), level }
+}
+
+/// The frame of place `i` of a home world whose radius is `stretch` local km.
+pub fn site_of(kind: u64, i: u64, stretch: f64) -> Site {
+    let p = if i < 5 { ROUTES[kind].places[i].clone() } else { ROUTES[kind].far[i - 5].clone() }
+    Site.at(p.lat, p.lon, p.turn, stretch + p.level)
+}
+
+/// From the planet's frame to the place's, both local km. The planet's curve
+/// counts: ground at the datum falls away below y = -level.
+pub fn Site.local(s: Site, q: math.DVec3) -> math.DVec3 { math.DVec3.new(q.dot(s.right), q.dot(s.up) - s.level, q.dot(s.aft)) }
+pub fn Site.planet(s: Site, p: math.DVec3) -> math.DVec3 { madd(madd(s.up.scale(p.y + s.level), s.right, p.x), s.aft, p.z) }
+pub fn Site.frame(s: Site) -> Xf { Xf { x: s.right, y: s.up, z: s.aft, t: s.up.scale(s.level) } }
+
+pub struct Ground {
+    pub kind: u32
+    pub home: bool
+    /// 0 for a home world, else a number that its looks come from.
+    pub number: u32
+    /// Planet km.
+    pub radius: f64
+    pub scale: f64
+    /// The radius in local km.
+    pub stretch: f64
+    /// What a wild planet adds to a point before it reads noise from it.
+    offset: math.DVec3
+    /// The places of a home world, levels from the planet's centre.
+    pub sites: Vec<Site>
+}
+
+/// Home worlds are the same every day: they are places to know. A wild planet
+/// of the same kind has its own geography, and no places.
+pub fn Ground.new(seed: u32, radius: f64, kind: u32, home: bool) -> Ground {
+    let scale = std.f64.min(1.0, radius / 620.0)
+    let stretch = radius / scale
+    let own = if home { 7001 + kind } else { seed }
+    let r = Rng.new(own ^ 0x9e37)
+    let far = if home { 0.0 } else { 9000.0 }
+    let sites: Vec<Site> = []
+    if home {
+        for p in places_of(kind.to_u64()) { sites.push(Site.at(p.lat, p.lon, p.turn, stretch + p.level)) }
+    }
+    Ground { kind, home, number: if home { 0 } else { strange_number(seed) }, radius, scale, stretch, offset: mid_point(mut r, far, far, far), sites: move sites }
+}
+
+/// Home world `kind`, as it is every day.
+pub fn Ground.of_home(kind: u32) -> Ground { Ground.new(0, HOME_RADII[kind.to_u64() + 1], kind, true) }
+
+/// A place of a home world while it is being built, and the ground it stands on.
+pub struct Plot { pub g: Ground, pub lat: Vec<f32>, pub site: Site }
+
+pub fn Plot.new(kind: u32, i: u64) -> Plot {
+    let g = Ground.of_home(kind)
+    let site = g.sites[i]
+    Plot { g: move g, lat: make_lattice(), site }
+}
+/// The ground under a point of the place, in its frame.
+pub fn Plot.under(p: Plot, x: f64, z: f64) -> math.DVec3 { p.land(v3(x, 0.0, z)) }
+pub fn Plot.land(p: Plot, at: math.DVec3) -> math.DVec3 {
+    let d = unit(p.site.planet(at))
+    p.site.local(d.scale(p.g.stretch + p.g.probe(p.lat, d).land.height))
+}
+
+/// Where `q` is in the frame of place `i`, or very far off if there is none.
+pub fn Ground.near(g: Ground, i: u64, q: math.DVec3) -> math.DVec3 {
+    if i >= g.sites.len() { return math.DVec3.new(0.0, 0.0, 1.0e6) }
+    // the far side of the world is not in the place's plane
+    if q.dot(g.sites[i].up) < 0.0 { return math.DVec3.new(0.0, 0.0, 1.0e6) }
+    g.sites[i].local(q)
+}
+
+@derive(Copy)
+pub struct Probe {
+    /// Planet km from the centre to the ground.
+    pub height: f64
+    pub land: Land
+}
+
+/// Samples the ground under a unit direction in the planet's own frame.
+pub fn Ground.probe(g: Ground, lat: [f32], d: math.DVec3) -> Probe {
+    let q = d.scale(g.stretch)
+    let land = land_of(g, lat, q, q.add(g.offset), d)
+    Probe { height: g.scale * (g.stretch + land.height), land }
+}
+
+test "a place's frame round-trips, and looks where it is turned" {
+    let s = Site.at(20.0, 75.0, 90.0, 650.0)
+    let p = math.DVec3.new(3.0, 1.5, -12.0)
+    assert dist(s.local(s.planet(p)), p) < 1.0e-9
+    // turned 90: ahead is east
+    assert s.aft.neg().dot(unit(UP.cross(s.up))) > 0.999
+    assert s.right.cross(s.up).dot(s.aft) > 0.999
+}

@@ -1,0 +1,81 @@
+/// Unit icospheres: the ball that planets, stars and rocks are cut from.
+namespace eph
+
+/// Unit icosphere tables, one level per rung of the LOD ladder. A level's
+/// first vertices are its parent's, so a promoted planet never shifts.
+pub struct Ico { pub dirs: Vec<f32>, pub tris: Vec<u32> }
+
+pub fn Ico.vertices(i: Ico) -> u64 { i.dirs.len() / 3 }
+
+pub fn Ico.dir(i: Ico, v: u64) -> math.DVec3 {
+    math.DVec3.new(i.dirs[v * 3].to_f64(), i.dirs[v * 3 + 1].to_f64(), i.dirs[v * 3 + 2].to_f64())
+}
+
+priv fn push_unit(mut dirs: Vec<f32>, v: math.DVec3) {
+    let u = unit(v)
+    dirs.push(u.x.to_f32())
+    dirs.push(u.y.to_f32())
+    dirs.push(u.z.to_f32())
+}
+
+const ICO_TRIS: [u32; 60] = [
+    0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11,
+    1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+    3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9,
+    4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1,
+]
+
+const PHI: f64 = 1.618_033_988_749_895
+const ICO_POINTS: [math.DVec3; 12] = [
+    math.DVec3 { x: -1.0, y: PHI, z: 0.0 }, math.DVec3 { x: 1.0, y: PHI, z: 0.0 }
+    math.DVec3 { x: -1.0, y: -PHI, z: 0.0 }, math.DVec3 { x: 1.0, y: -PHI, z: 0.0 }
+    math.DVec3 { x: 0.0, y: -1.0, z: PHI }, math.DVec3 { x: 0.0, y: 1.0, z: PHI }
+    math.DVec3 { x: 0.0, y: -1.0, z: -PHI }, math.DVec3 { x: 0.0, y: 1.0, z: -PHI }
+    math.DVec3 { x: PHI, y: 0.0, z: -1.0 }, math.DVec3 { x: PHI, y: 0.0, z: 1.0 }
+    math.DVec3 { x: -PHI, y: 0.0, z: -1.0 }, math.DVec3 { x: -PHI, y: 0.0, z: 1.0 }
+]
+
+pub fn icosahedron() -> Ico {
+    let dirs: Vec<f32> = []
+    for p in ICO_POINTS { push_unit(mut dirs, p) }
+    Ico { dirs: move dirs, tris: [i for i in ICO_TRIS] }
+}
+
+/// Splits every triangle in four.
+pub fn Ico.split(p: Ico) -> Ico {
+    let dirs = p.dirs.clone()
+    dirs.reserve(p.dirs.len() * 3)
+    let tris = Vec.with_capacity<u32>(p.tris.len() * 4)
+    let mids = Map.with_capacity<u64, u32>(p.tris.len() / 2)
+    let at: u64 = 0
+    while at < p.tris.len() {
+        let c: [u32; 3] = [p.tris[at], p.tris[at + 1], p.tris[at + 2]]
+        let m: [u32; 3] = [0, 0, 0]
+        for e in 0..3u64 {
+            let a = c[e]
+            let b = c[(e + 1) % 3]
+            let key = if a < b { a.to_u64() << 32 | b.to_u64() } else { b.to_u64() << 32 | a.to_u64() }
+            m[e] = match mids.get_view(key) {
+                .Some(v) => v
+                .None => {
+                    let id = (dirs.len() / 3).to_u32()
+                    push_unit(mut dirs, p.dir(a.to_u64()).add(p.dir(b.to_u64())))
+                    let _ = mids.insert(key, id)
+                    id
+                }
+            }
+        }
+        for i in [c[0], m[0], m[2], c[1], m[1], m[0], c[2], m[2], m[1], m[0], m[1], m[2]] { tris.push(i) }
+        at += 3
+    }
+    Ico { dirs: move dirs, tris: move tris }
+}
+
+test "an icosphere closes: V = 10·4^n + 2" {
+    let i = icosahedron()
+    assert i.vertices() == 12
+    for want in [42u64, 162, 642] {
+        i = i.split()
+        assert i.vertices() == want && i.tris.len() == (want - 2) * 6
+    }
+}

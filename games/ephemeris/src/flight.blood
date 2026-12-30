@@ -1,0 +1,341 @@
+/// How the ship flies: the speed law, body-rate steering, the roll leveler and
+/// the trailing camera. Steering and camera were tuned in the original, where the
+/// reasons behind each number are documented (src/engine/core/motion.ts and
+/// flight.ts). The speed law is this game's own.
+///
+/// Between a canyon and the next world lie four powers of ten, and no one speed
+/// does for both. The original made speed a share of the distance to the nearest
+/// ground, so that leaving a world multiplied it by ten in a second, and the
+/// world was a dot before anyone had seen it become a ball. What the eye goes by
+/// is not that distance but how large the world stands in the view. So that is
+/// what is held to here, and all the rest follows from three rules:
+///
+/// - No world opens or closes in the view by more than `SWELL` radians a second,
+///   for the way the ship is headed: the horizon falls away, bends and shuts to a
+///   ball at one even pace, whether the world is large or small. Seen from the
+///   ground that is a push of `SWELL` squared times the radius, a few km/s², which
+///   is the weight one feels on the way up; and it lets go by itself further out.
+/// - From far off the ship is slowed in time by `EASE`, a steady push and not a
+///   wall, until that first rule has it.
+/// - The engines have only so much strength (`engine_push`, `Brake`), and it comes
+///   on and goes off again over some tenths of a second. A burn can be felt to
+///   build, for ten seconds in the open, and be let go at any moment of it; a short
+///   one is a small correction.
+namespace eph
+
+const SWELL: f64 = 0.11
+const EASE: f64 = 450.0
+/// The least a body slows the ship to, km/s, and what that grows by with a km
+/// of its radius: the last of the way down is the ground's own law.
+const GROUND_PACE: f64 = 6.0
+const GROUND_PACE_WIDE: f64 = 0.004
+pub const ENVELOPE_RADII: f64 = 4.0
+pub const ENVELOPE_REARM_RADII: f64 = 5.0
+pub const FORWARD: math.DVec3 = math.DVec3 { x: 0.0, y: 0.0, z: -1.0 }
+pub const UP: math.DVec3 = math.DVec3 { x: 0.0, y: 1.0, z: 0.0 }
+/// An upright phone, where the menu is at the foot of the screen. The same is asked
+/// by `(max-width: 739px) and (orientation: portrait)` in web/ephemeris.css.
+pub fn is_upright(width: f64, height: f64) -> bool { width < 740.0 && width < height }
+
+pub const CRUISE_FOV: f64 = 64.0
+/// How soon the law answers in open space, a second.
+pub const LAW_RATE: f64 = 2.4
+/// The most the engines push, km/s²: from cruise to full speed in ten seconds.
+const PUSH: f64 = 450.0
+
+/// The fastest a ship may go that is `range` from the middle of a body of this
+/// `radius`; `ahead` is the cosine between its course and the way there. It holds
+/// for all of the way that is still to come, so that whoever keeps to it never
+/// has to brake hard.
+pub fn swell_limit(range: f64, ahead: f64, radius: f64) -> f64 {
+    let d = std.f64.max(range, radius * 1.00001)
+    let rr = radius * radius
+    // along the course to where it is nearest to the middle, and how near that is
+    let s = std.f64.max(d * ahead.abs(), 1.0e-3)
+    let near = d * d * (1.0 - ahead * ahead)
+    let room = near - rr
+    // the size in the view changes by v * r * s / (d² * sqrt(d² - r²))
+    let now = SWELL * d * d * (d * d - rr).sqrt() / (radius * s)
+    let floor = GROUND_PACE + GROUND_PACE_WIDE * radius
+    // a course that passes it by: the body swells the fastest some way before the
+    // nearest point, and shrinks the fastest as far behind it
+    let (turn_, most) = if room > 0.0 {
+        let u = ((room * room + 8.0 * near * room).sqrt() - room) / 4.0
+        (u.sqrt(), SWELL * (near + u) * ((u + room) / u).sqrt() / radius)
+    } else { (0.0f64, SWELL * radius * (near / rr).pow(4.0)) }
+    if s <= turn_ { return floor + most }
+    if ahead <= 0.0 { return floor + now }
+    // how far it is still to where that counts, and what can be shed by then
+    let left = std.f64.max(0.0, if room > 0.0 { s - turn_ } else { s - (-room).sqrt() })
+    let over = std.f64.max(0.0, now * now - most * most)
+    let shed = 2.0 * EASE * left
+    floor + (most * most + (if over + shed > 0.0 { over * shed / (over + shed) } else { 0.0 })).sqrt()
+}
+
+/// How hard the engines can slow the ship: `most`, km/s², at speed, and `soft`
+/// times what is left of the speed when it is slow.
+@derive(Copy)
+pub struct Brake { most: f64, soft: f64 }
+/// Coming off the burn: six seconds from full speed to cruise.
+pub const COASTING: Brake = Brake { most: 1000.0, soft: 1.6 }
+/// For a world that is near, whatever the hands do.
+pub const HELD_BACK: Brake = Brake { most: 1500.0, soft: 3.0 }
+/// To hold still, or not to miss what lies right ahead.
+pub const FULL_STOP: Brake = Brake { most: 2400.0, soft: 7.0 }
+
+pub fn Brake.at(b: Brake, speed: f64) -> f64 { b.most * speed / (speed + b.most / b.soft) }
+/// The km it takes to a stop.
+pub fn Brake.room(b: Brake, speed: f64) -> f64 { speed * speed / (2.0 * b.most) + speed / b.soft }
+/// The speed from which it is down to `last` after `room` km.
+pub fn Brake.from(b: Brake, room: f64, last: f64) -> f64 {
+    let c = b.most / b.soft
+    (c * c + 2.0 * b.most * (std.f64.max(0.0, room) + b.room(last))).sqrt() - c
+}
+
+/// How hard they can speed it up. Slow ships gather speed slowly, or a touch of
+/// the burn would throw them. `low` is how near the ground is, 0 to 1.
+pub fn engine_push(speed: f64, low: f64, scale: f64) -> f64 { std.f64.min(PUSH, mix(80.0, 14.0 * scale, low) + 0.9 * speed) }
+
+/// The push that brings `speed` to `goal`, eased from what it is now. `weak` is
+/// how much of their strength the engines have, 0 to 1.
+pub fn drive(thrust: f64, speed: f64, goal: f64, rate: f64, push: f64, brake: f64, weak: f64, dt: f64) -> f64 {
+    let want = std.f64.clamp((goal - speed) * rate, -brake * weak, push * weak)
+    // on in some tenths of a second, but never slower than the law asks; and what
+    // is on goes off as fast, or a hard brake would outlast its need
+    let quick = std.f64.max(2.5, 1.3 * rate) * dt
+    thrust + std.f64.clamp(want - thrust, -quick * std.f64.max(brake, thrust.abs()), quick * std.f64.max(push, thrust.abs()))
+}
+
+/// Clouds and swarms slow the ship a little; they never stop it.
+pub fn diffuse_drag(d: f64, radius: f64) -> f64 {
+    if d >= 0.0 { return 1.0 }
+    1.0 - 0.65 * smooth(std.f64.min(1.0, -d / std.f64.max(radius, 1.0e-6)))
+}
+
+/// Rolls toward `up`, unless the pilot is steering or the nose is at a pole.
+pub fn level_roll(q: math.DQuat, steer: f64, dt: f64, up: math.DVec3, rate: f64) -> math.DQuat {
+    let fade = 1.0 - steer.abs() / 0.5
+    if rate <= 0.0 || fade <= 0.0 { return q }
+    let err = std.f64.atan2(up.dot(turn(q, v3(1.0, 0.0, 0.0))), up.dot(turn(q, UP)))
+    if err.abs() < 1.0e-9 { return q }
+    let pole = 1.0 - turn(q, FORWARD).dot(up).abs()
+    let k = std.f64.min(1.0, dt * rate * fade * pole)
+    if k == 0.0 { return q }
+    qnorm(q.mul(math.DQuat.from_rotation_z(-err * k)))
+}
+
+pub fn ease_up(up: math.DVec3, goal: math.DVec3, dt: f64) -> math.DVec3 {
+    if up.dot(goal) < -0.9999 { return goal }
+    unit(up.lerp(goal, std.f64.min(1.0, dt * 1.5)))
+}
+
+/// The ship, and the virtual camera that trails it. Positions are local to
+/// the floating origin.
+@derive(Copy, Keep)
+pub struct Rig {
+    pub pos: math.DVec3 = math.DVec3.ZERO
+    pub q: math.DQuat = math.DQuat.IDENTITY
+    /// Visual only: never feeds back into the flight.
+    pub bank: f64 = 0.0
+    pub size: f64 = 1.0
+    pub up: math.DVec3 = UP
+    pub cam: math.DVec3 = math.DVec3.ZERO
+    pub cam_q: math.DQuat = math.DQuat.IDENTITY
+    pub fov: f64 = CRUISE_FOV
+    /// What a fall adds to that. Added, not chosen between: it begins from nothing.
+    pub wide: f64 = 0.0
+}
+
+/// How wide the eye sees, degrees.
+pub fn Rig.sees(r: Rig) -> f64 { r.fov + r.wide }
+
+pub fn Rig.forward(r: Rig) -> math.DVec3 { turn(r.q, FORWARD) }
+
+pub fn Rig.steer(mut r: Rig, x: f64, y: f64, dt: f64) {
+    let step = math.DQuat.from_euler(.Yxz, -x * 2.2 * dt, -y * 1.7 * dt, 0.0)
+    r.q = qnorm(r.q.mul(step))
+    r.q = level_roll(r.q, std.f64.hypot(x, y), dt, r.up, 1.2)
+    r.bank += (-x * 0.9 - r.bank) * std.f64.min(1.0, dt * 8.0)
+}
+
+priv fn chase_point(r: Rig) -> math.DVec3 { turn(r.q, v3(0.0, 2.6, 9.0)).add(r.pos) }
+
+/// Points the ship and puts the camera where it would have settled.
+pub fn Rig.aim(mut r: Rig, dir: math.DVec3) {
+    r.q = heading(dir, r.up)
+    r.cam = chase_point(r)
+    r.cam_q = r.q
+}
+
+/// `swift` is how fast the ship goes, for where it is, and `effort` how hard it
+/// is pushed, or, below zero, braked. The ship draws ahead of the eye as it
+/// gathers speed, and comes back as it sheds it; and sight widens with both.
+pub fn Rig.trail(mut r: Rig, dt: f64, swift: f64, effort: f64) {
+    let goal = chase_point(r)
+    r.cam = r.cam.lerp(goal, std.f64.min(1.0, dt * 5.0))
+    let lag = r.cam.sub(goal)
+    let n = lag.length_sq().sqrt()
+    let most = 8.0 + 4.0 * swift + 3.0 * effort
+    if n > most { r.cam = madd(goal, lag, most / n) }
+    r.cam_q = slerp(r.cam_q, r.q, std.f64.min(1.0, dt * 6.0))
+    let fov = CRUISE_FOV + 6.0 * swift + 3.5 * effort
+    if (r.fov - fov).abs() > 0.01 { r.fov += (fov - r.fov) * std.f64.min(1.0, dt * 5.0) }
+}
+
+/// What the hands ask for. The host reports devices; ramps and rate limits,
+/// the feel of them, are here.
+@derive(Copy)
+pub struct Hands {
+    /// Mouse over the game, NDC, y up.
+    pub px: f64 = 0.0
+    pub py: f64 = 0.0
+    /// Held steering keys, -1, 0 or 1. Positive y is nose down.
+    pub kx: f64 = 0.0
+    pub ky: f64 = 0.0
+    /// A thumb steers, and how far it is dragged. Positive y is down.
+    pub touch: bool = false
+    pub tx: f64 = 0.0
+    pub ty: f64 = 0.0
+    pub burn: bool = false
+}
+
+@derive(Copy, Keep)
+struct Axis { ramp: f64 = 0.0, side: f64 = 0.0 }
+
+priv fn ramp(a: Axis, held: f64, step: f64) -> Axis {
+    if held == 0.0 { return Axis { ramp: std.f64.max(0.0, a.ramp - step / 0.15), side: a.side } }
+    let from = if held != a.side { 0.0 } else { a.ramp }
+    Axis { ramp: std.f64.min(1.0, from + step / 0.4), side: held }
+}
+
+@derive(Copy, Keep)
+pub struct Stick {
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    keys: bool = false
+    parked_x: f64 = 0.0
+    parked_y: f64 = 0.0
+    ax: Axis = Axis {}
+    ay: Axis = Axis {}
+}
+
+/// Keys keep the stick until the mouse moves again. Whoever steers, the
+/// steer moves at most five units a second.
+pub fn Stick.read(mut s: Stick, h: Hands, dt: f64) {
+    let step = std.f64.max(0.0, std.f64.min(dt, 0.1))
+    if h.kx != 0.0 || h.ky != 0.0 {
+        s.keys = true
+        s.parked_x = h.px
+        s.parked_y = h.py
+    } else if s.keys && (h.touch || h.px != s.parked_x || h.py != s.parked_y) {
+        s.keys = false
+    }
+    s.ax = ramp(s.ax, h.kx, step)
+    s.ay = ramp(s.ay, h.ky, step)
+    let (gx, gy) = if s.keys {
+        (s.ax.side * s.ax.ramp * 0.7, s.ay.side * s.ay.ramp * 0.7)
+    } else if h.touch {
+        (std.f64.clamp(h.tx, -1.0, 1.0), std.f64.clamp(h.ty, -1.0, 1.0))
+    } else {
+        (std.f64.clamp(h.px, -1.0, 1.0), std.f64.clamp(-h.py, -1.0, 1.0))
+    }
+    let most = 5.0 * step
+    s.x += std.f64.clamp(gx - s.x, -most, most)
+    s.y += std.f64.clamp(gy - s.y, -most, most)
+}
+
+/// A ship that leaves a body, or comes to it, as fast as it is let: the most its
+/// size in the view changes, radians a second, the most it is pushed for that, and
+/// how long it takes from one height to another.
+priv fn test_leg(radius: f64, from: f64, to: f64) -> (f64, f64, f64) {
+    let dt = 1.0 / 60.0
+    let away = to > from
+    let (h, t, turned, pushed) = (from, 0.0f64, 0.0f64, 0.0f64)
+    while (if away { h < to } else { h > to }) && t < 200.0 {
+        let v = swell_limit(radius + h, if away { -1.0 } else { 1.0 }, radius)
+        let next = if away { h + v * dt } else { h - v * dt }
+        let size = (radius / (radius + h)).asin() - (radius / (radius + next)).asin()
+        turned = std.f64.max(turned, size.abs() / dt)
+        pushed = std.f64.max(pushed, (swell_limit(radius + next, if away { -1.0 } else { 1.0 }, radius) - v).abs() / dt)
+        h = next
+        t += dt
+    }
+    (turned, pushed, t)
+}
+
+test "a world turns to a ball, and a ball to a world, at one pace, however large it is" {
+    for radius in [395.0f64, 830.0, 1950.0] {
+        // off the ground, until it is as wide as a hand held out: ten seconds
+        let (shut, _, up) = test_leg(radius, 0.1 * radius, 3.0 * radius)
+        assert shut < SWELL * 1.4 && up > 6.0 && up < 12.0
+        // and down again, never braked harder than the engines can
+        let (open, braked, down) = test_leg(radius, 8000.0, 0.1 * radius)
+        assert open < SWELL * 1.4 && braked < EASE * 1.5 && down > 8.0 && down < 22.0
+    }
+}
+
+test "what a ship flies past slows it the less the farther off it is" {
+    let last = 0.0
+    for miss in [100.0f64, 400.0, 900.0, 2000.0, 5000.0] {
+        // abreast of it, and before that as fast at least
+        let abreast = swell_limit(800.0 + miss, 0.0, 800.0)
+        assert abreast > last * 1.2
+        last = abreast
+        for along in [500.0f64, 3000.0, 9000.0] {
+            let d = std.f64.hypot(800.0 + miss, along)
+            assert swell_limit(d, along / d, 800.0) >= abreast * 0.999 && swell_limit(d, -along / d, 800.0) >= abreast * 0.999
+        }
+    }
+    assert last > 4000.0
+}
+
+test "ten seconds up to full speed, six down again, and a touch of the burn is a touch" {
+    let dt = 1.0 / 60.0
+    let (v, a, t) = (100.0f64, 0.0f64, 0.0f64)
+    let touched = 0.0
+    while v < 3900.0 {
+        a = drive(a, v, 4000.0, LAW_RATE, engine_push(v, 0.0, 1.0), COASTING.at(v), 1.0, dt)
+        v += a * dt
+        t += dt
+        if t < 0.25 { touched = v }
+    }
+    assert t > 8.0 && t < 11.5 && touched < 140.0
+    let gone = 0.0
+    let from = v
+    t = 0.0
+    while v > 150.0 {
+        a = drive(a, v, 100.0, LAW_RATE, engine_push(v, 0.0, 1.0), COASTING.at(v), 1.0, dt)
+        v += a * dt
+        gone += v * dt
+        t += dt
+    }
+    assert t > 4.5 && t < 7.5
+    // a ship that was flung is braked hard, and comes down to its pace, not past it
+    let (w, b, least) = (14000.0f64, 0.0f64, 14000.0f64)
+    for _ in 0..1800 {
+        b = drive(b, w, 100.0, LAW_RATE, engine_push(w, 0.0, 1.0), COASTING.at(w) + 1.4 * std.f64.max(0.0, w - 4400.0), 1.0, dt)
+        w = std.f64.max(0.0, w + b * dt)
+        least = std.f64.min(least, w)
+    }
+    assert least > 85.0 && w < 101.0
+    // and it knows how far that takes it
+    let room = COASTING.room(from) - COASTING.room(150.0)
+    assert gone > room && gone < room * 1.25 && (COASTING.from(room, 150.0) - from).abs() < 1.0
+}
+
+test "a tapped key is a nudge and a flicked mouse is a ramp" {
+    let s = Stick {}
+    s.read(Hands { kx: 1.0 }, 0.1)
+    assert s.x > 0.1 && s.x < 0.2
+    let m = Stick {}
+    m.read(Hands { px: 1.0 }, 0.1)
+    assert m.x == 0.5
+}
+
+test "the leveler rights an idle ship and leaves a steered one alone" {
+    let tilted = math.DQuat.from_rotation_z(0.6)
+    let idle = tilted
+    for _ in 0..600 { idle = level_roll(idle, 0.0, 0.0166, UP, 1.2) }
+    assert turn(idle, v3(1.0, 0.0, 0.0)).y.abs() < 0.01
+    assert level_roll(tilted, 0.7, 0.0166, UP, 1.2) == tilted
+}

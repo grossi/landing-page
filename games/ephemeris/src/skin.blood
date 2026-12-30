@@ -1,0 +1,150 @@
+/// A planet's skin: its whole surface, sampled once into the six faces of a
+/// cube texture. Workers beside the game bake them while the title is up,
+/// so a planet has all its detail from the first moment it is seen, and what
+/// is seen from orbit is the ground that will be landed on. Finer squares of it
+/// round the ship are baked on the way down, a block at a time (web/near.js).
+namespace eph
+
+/// The direction of a texel, as WebGL lays out a cube's faces. `s` and `t`
+/// run -1..1.
+priv fn texel(face: u64, s: f64, t: f64) -> math.DVec3 {
+    match face {
+        0 => math.DVec3.new(1.0, -t, -s)
+        1 => math.DVec3.new(-1.0, -t, s)
+        2 => math.DVec3.new(s, 1.0, t)
+        3 => math.DVec3.new(s, -1.0, -t)
+        4 => math.DVec3.new(s, -t, 1.0)
+        _ => math.DVec3.new(-s, -t, -1.0)
+    }
+}
+
+/// What is being baked: a face of the cube, or a square of the plane it lies in,
+/// about `s`, `t` and `half` as far each way. That may be past the edge of the face:
+/// the plane goes on.
+@derive(Copy)
+pub struct Sheet { pub face: u64, pub s: f64 = 0.0, pub t: f64 = 0.0, pub half: f64 = 1.0 }
+
+priv fn Sheet.at(s: Sheet, x: f64, y: f64) -> math.DVec3 { unit(texel(s.face, s.s + x * s.half, s.t + y * s.half)) }
+
+priv fn byte(v: f64) -> u8 { (std.f64.clamp(v, 0.0, 1.0) * 255.0 + 0.5).to_u8() }
+
+/// A number in the sixteen bits a texture of halves keeps it in.
+pub fn half_bits(v: f64) -> u32 {
+    let b = std.f32.to_bits(v.to_f32())
+    let sign = (b >> 16) & 0x8000
+    let size = ((b >> 23) & 255).to_i64() - 112
+    if size <= 0 { return sign }
+    if size > 30 { return sign | 0x7bff }
+    // rounded to the nearest; a carry goes into the exponent, as it should
+    sign | ((((size.to_u32() << 23) | (b & 0x7fffff)) + 0x1000) >> 13)
+}
+
+/// Bakes `rows` rows of one sheet, from `row`. Four bytes a texel in each:
+/// `a` the normal and matter, `b` the height, local km, and wear, two halves.
+/// After them, if there is room, the same at half the size, and half that: `mips` in all.
+pub fn bake(g: Ground, lat: [f32], sheet: Sheet, size: u64, row: u64, rows: u64, mips: u64, mut a: [u8], mut b: [u8]) {
+    let wide = size + 4
+    let ways = Vec.with_capacity<math.DVec3>(wide * (rows + 4))
+    let raw = Vec.with_capacity<Land>(wide * (rows + 4))
+    for j in 0..rows + 4 {
+        let t = ((row + j).to_f64() - 1.5) / size.to_f64() * 2.0 - 1.0
+        for i in 0..wide {
+            let d = sheet.at((i.to_f64() - 1.5) / size.to_f64() * 2.0 - 1.0, t)
+            ways.push(d)
+            raw.push(g.probe(lat, d).land)
+        }
+    }
+    // Each is a mean of those round it. Rows of fins a few texels apart would
+    // else beat against the pixels, and show as hatching from far off
+    let w = size + 2
+    let at = Vec.with_capacity<math.DVec3>(w * (rows + 2))
+    let land = Vec.with_capacity<Land>(w * (rows + 2))
+    for j in 1..rows + 3 {
+        for i in 1..wide - 1 {
+            let k = j * wide + i
+            let m = Land {}
+            for y in 0..3u64 { for x in 0..3u64 {
+                let l = raw[k + y * wide + x - wide - 1]
+                let much = (if x == 1 { 0.5 } else { 0.25 }) * (if y == 1 { 0.5 } else { 0.25 })
+                m.height += l.height * much
+                m.matter += l.matter * much
+                m.wear += l.wear * much
+            } }
+            at.push(ways[k].scale(g.scale * (g.stretch + m.height)))
+            land.push(m)
+        }
+    }
+    let now = Vec.with_capacity<Texel>(size * rows)
+    for j in 0..rows {
+        for i in 0..size {
+            let k = (j + 1) * w + i + 1
+            let n = unit(at[k + 1].sub(at[k - 1]).cross(at[k + w].sub(at[k - w])))
+            if n.dot(at[k]) < 0.0 { n = n.neg() }
+            now.push(Texel { n, land: land[k] })
+        }
+    }
+    let o: u64 = 0
+    let across = size
+    for m in 0..mips {
+        if m > 0 {
+            // four of the last make one
+            let next = Vec.with_capacity<Texel>(now.len() / 4)
+            for j in 0..now.len() / across / 2 { for i in 0..across / 2 {
+                let t = Texel {}
+                for q in [0u64, 1, across, across + 1] {
+                    let s = now[(j * 2) * across + i * 2 + q]
+                    t.n = madd(t.n, s.n, 0.25)
+                    t.land.height += s.land.height * 0.25
+                    t.land.matter += s.land.matter * 0.25
+                    t.land.wear += s.land.wear * 0.25
+                }
+                next.push(t)
+            } }
+            now = move next
+            across /= 2
+        }
+        for t in now {
+            a[o] = byte(t.n.x * 0.5 + 0.5)
+            a[o + 1] = byte(t.n.y * 0.5 + 0.5)
+            a[o + 2] = byte(t.n.z * 0.5 + 0.5)
+            a[o + 3] = byte(t.land.matter)
+            let h = half_bits(t.land.height)
+            let v = half_bits(t.land.wear)
+            b[o] = (h & 255).to_u8()
+            b[o + 1] = (h >> 8).to_u8()
+            b[o + 2] = (v & 255).to_u8()
+            b[o + 3] = (v >> 8).to_u8()
+            o += 4
+        }
+    }
+}
+
+@derive(Copy)
+struct Texel { n: math.DVec3 = math.DVec3.ZERO, land: Land = Land {} }
+
+test "a skin's normals look out, and its shore is where the ground's is" {
+    // (one whose bed falls away in none of the places that are looked at: a wall is softened)
+    let g = Ground.new(9, 700.0, 6, false)
+    let lat = make_lattice()
+    let a: Vec<u8> = Vec.filled<u8>(16 * 16 * 4 + 8 * 8 * 4, 0)
+    let b: Vec<u8> = Vec.filled<u8>(16 * 16 * 4 + 8 * 8 * 4, 0)
+    for f in 0..7u64 {
+        // the last is a square past the edge of its face
+        let sheet = if f < 6 { Sheet { face: f } } else { Sheet { face: 2, s: 1.1, t: 0.3, half: 0.2 } }
+        bake(g, lat, sheet, 16, 0, 16, 2, mut a, mut b)
+        let d = sheet.at(1.0 / 16.0, 1.0 / 16.0)
+        let o: u64 = (8 * 16 + 8) * 4
+        let n = math.DVec3.new(a[o].to_f64(), a[o + 1].to_f64(), a[o + 2].to_f64()).scale(2.0 / 255.0).sub(math.DVec3.ONE)
+        assert n.dot(d) > 0.3
+        // the top of a half is the size of what it holds: the same, give or take a
+        // step, however the ground was softened
+        // and the mean of four is near them
+        assert (a[1024 + (4 * 8 + 4) * 4 + 3].to_f64() - a[o + 3].to_f64()).abs() < 90.0
+        assert (b[o + 1].to_f64() - (half_bits(g.probe(lat, d).land.height) >> 8).to_f64()).abs() < 5.0
+    }
+}
+
+test "halves are what a texture reads" {
+    assert half_bits(1.0) == 0x3c00 && half_bits(-2.5) == 0xc100 && half_bits(0.0) == 0
+    assert half_bits(65000.0) == 0x7bef && half_bits(1.0e9) == 0x7bff && half_bits(12.34) == 0x4a2c
+}

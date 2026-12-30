@@ -1,0 +1,219 @@
+/// The planets beyond home that are like none of the seven: bare ones of four
+/// sorts, and giants that are cloud to a great depth. They have no places, no
+/// gates and nothing that hurts: they are there to be found and flown over,
+/// and no two are alike. How they look is in web/worlds/7_strange.js and
+/// web/worlds/8_giant.js; both work out the same sort from the same number.
+namespace eph
+
+const STRANGE_BARE: u32 = 7
+const STRANGE_GIANT: u32 = 8
+
+/// The number a planet's shaders know it by. Home worlds have 0.
+pub fn strange_number(seed: u32) -> u32 { 1 + seed % 997 }
+
+/// What a planet beyond home is made as. Four of the seven worlds have a like
+/// out there, with another face and in other colors; what the rest are known
+/// by (the mouth and its rift, the canyons, the storm's eye) is only at home.
+pub fn strange_kind(seed: u32, radius: f64) -> u32 {
+    let large: [u32; 12] = [8, 7, 6, 7, 8, 1, 7, 3, 8, 7, 2, 7]
+    let small: [u32; 12] = [7, 7, 6, 7, 7, 1, 7, 3, 7, 7, 2, 7]
+    let i = (seed / 1009 % 12).to_u64()
+    if radius > 600.0 { large[i] } else { small[i] }
+}
+
+/// How a planet's axis leans, how far round it is to begin with, and how far
+/// its face is rolled off that axis: not a giant's, whose bands go round it.
+pub fn strange_lean(seed: u32, radius: f64) -> math.DVec3 {
+    let r = Rng.new(seed ^ 0x1ea9)
+    let over = r.mid() * 1.9
+    let round = r.next() * std.f64.TAU
+    v3(over, round, if strange_kind(seed, radius) == STRANGE_GIANT { 0.0 } else { r.mid() * 2.6 })
+}
+
+/// How much air it has, 1 as much as a home world. The shaders have the same.
+pub fn strange_air(g: Ground) -> f64 {
+    if g.kind != STRANGE_BARE { return 1.0 }
+    match g.number % 4 { 0 => 0.0, 1 => 0.35, 2 => 0.6, _ => 1.0 }
+}
+
+pub fn strange_land(g: Ground, lat: [f32], n: math.DVec3) -> Land {
+    match g.number % 4 {
+        0 => strange_cratered(lat, n)
+        1 => strange_frozen(lat, n)
+        2 => strange_burning(lat, n)
+        _ => strange_layered(lat, n)
+    }
+}
+
+/// Struck by everything that ever came past, and never rained on. `matter` is
+/// how fresh a scar is, `wear` how much of it is an old flat sea of lava.
+priv fn strange_cratered(lat: [f32], n: math.DVec3) -> Land {
+    let broad = fbm(lat, n, 0.0042, 3)
+    let plain = 1.0 - smoothstep(broad, -0.24, 0.06)
+    let h = 8.0 * broad * (1.0 - 0.7 * plain) + 1.5 * ridges(lat, n, 0.03, 2) * (1.0 - plain)
+    let fresh = 0.0
+    let sizes: [f64; 3] = [220.0, 78.0, 26.0]
+    for k in 0..3u64 {
+        let c = cell(lat, n.add(math.DVec3.splat(k.to_f64() * 311.7)), 1.0 / sizes[k])
+        // the plains are younger, and have fewer
+        let there = smoothstep(c.id - 0.45 * plain, 0.16, 0.26)
+        if there <= 0.0 { continue }
+        let r = sizes[k] * (0.13 + 0.27 * (c.id * 7.31 % 1.0))
+        let x = c.near * sizes[k] / r
+        if x > 2.2 { continue }
+        let edge = there * smoothstep(c.next - c.near, 0.0, 0.16)
+        let deep = std.f64.min(r * 0.17, 5.5) * edge
+        let rim = (x - 1.0) / (if x < 1.0 { 0.16 } else { 0.34 })
+        if x < 1.0 { h += deep * std.f64.max(x * x - 1.0, -0.72) }
+        h += 0.42 * deep * (-rim * rim).exp()
+        // the largest rose again in the middle
+        if k < 2 { h += 0.5 * deep * (-x * x * 42.0).exp() }
+        if c.id > 0.92 { fresh = std.f64.max(fresh, edge * (1.0 - smoothstep(x, 0.8, 2.2))) }
+    }
+    Land { height: h, matter: clamp01(fresh), wear: plain }
+}
+
+/// A sea with a lid of ice on it, that has cracked and healed ever since. `wear`
+/// is how near a crack is, `matter` where the lid broke up into rafts.
+priv fn strange_frozen(lat: [f32], n: math.DVec3) -> Land {
+    let h = 1.3 * fbm(lat, n, 0.009, 2)
+    let line = 0.0
+    // plates, small ones in large ones, a little bent; and one long crack that has
+    // nothing to do with either
+    let bent = warp(lat, n, 0.012, 14.0)
+    let great = cell(lat, bent, 1.0 / 330.0)
+    let small = cell(lat, bent.add(math.DVec3.splat(977.0)), 1.0 / 118.0)
+    let long = noise(lat, n.add(math.DVec3.splat(2113.0)), 0.0031).abs() / 0.0046
+    let ways: [(f64, f64); 3] = [((great.next - great.near) * 165.0, 1.0), ((small.next - small.near) * 59.0, 0.62), (long, 0.85)]
+    for (w, much) in ways {
+        if w > 9.0 { continue }
+        // two ridges, and the crack between them
+        let a = (w - 2.6) / 1.3
+        h += much * (1.5 * (-a * a).exp() - 1.7 * (-w * w / 1.4).exp())
+        line = std.f64.max(line, much * (1.0 - smoothstep(w, 1.0, 8.0)))
+    }
+    let broken = smoothstep(fbm(lat, n, 0.0085, 2), 0.10, 0.20)
+    if broken > 0.0 {
+        let raft = cell(lat, n, 1.0 / 17.0)
+        h += broken * ((raft.id - 0.4) * 2.0 - 1.6 * (1.0 - smoothstep(raft.next - raft.near, 0.03, 0.13)))
+    }
+    Land { height: h, matter: broken, wear: clamp01(line) }
+}
+
+/// Never still: lakes of fire in flat pits, each with what it has thrown out
+/// lying round it. `wear` is how hot it is, `matter` how thick that lies.
+priv fn strange_burning(lat: [f32], n: math.DVec3) -> Land {
+    let h = 3.2 * fbm(lat, n, 0.007, 3)
+    // a few old mountains stand up out of it
+    let high = ridges(lat, n, 0.0062, 2)
+    h += 11.0 * smoothstep(high, 0.62, 0.95) * (0.6 + 0.6 * noise(lat, n, 0.05))
+    let heat = 0.0
+    let ash = 0.0
+    let sizes: [f64; 2] = [168.0, 47.0]
+    for k in 0..2u64 {
+        let c = cell(lat, n.add(math.DVec3.splat(k.to_f64() * 521.3)), 1.0 / sizes[k])
+        if c.id < 0.3 { continue }
+        let r = sizes[k] * (0.05 + 0.10 * (c.id * 5.17 % 1.0))
+        let ragged = noise(lat, n, 1.1 / r)
+        let x = c.near * sizes[k] / r * (1.0 + 0.24 * ragged)
+        if x > 6.0 { continue }
+        let edge = smoothstep(c.next - c.near, 0.0, 0.2)
+        h += edge * (3.6 - 2.0 * k.to_f64()) * (1.0 - smoothstep(x, 1.0, 5.0))
+        h -= edge * (5.0 - 2.4 * k.to_f64()) * (1.0 - smoothstep(x, 0.78, 1.0))
+        heat = std.f64.max(heat, edge * (1.0 - smoothstep(x, 0.55, 0.82)))
+        ash = std.f64.max(ash, edge * (1.0 - smoothstep(x + 1.1 * ragged, 1.4, 5.0)))
+    }
+    Land { height: h, matter: clamp01(ash), wear: clamp01(heat) }
+}
+
+/// Laid down one bed on another and worn back in steps, like a cut stone. The
+/// shader colors each step by its height. `matter` is where sand lies on them.
+priv fn strange_layered(lat: [f32], n: math.DVec3) -> Land {
+    let raw = 25.0 * fbm(lat, warp(lat, n, 0.0052, 46.0), 0.0046, 4)
+    Land { height: terrace(raw, STRANGE_BED, 0.22), matter: smoothstep(noise(lat, n, 0.021), 0.1, 0.5), wear: 0.0 }
+}
+/// How thick a bed is, local km.
+const STRANGE_BED: f64 = 1.7
+
+/// Rocks lie about on all of them: large ones to fly round, and rubble.
+pub fn strange_crops() -> Vec<Crop> {
+    let models: Vec<Model> = []
+    for i in 0..3u32 {
+        let m = Model.new(710 + i)
+        m.paint(0xffffff)
+        m.put(v3(0.0, 0.32, 0.0), v3(0.3 * i.to_f64(), 0.9, 0.2), v3(1.0, 0.62 + 0.2 * i.to_f64(), 0.86))
+        m.rock(0.2)
+        for k in 0..2 + i {
+            let a = k.to_f64() * 2.3 + i.to_f64()
+            m.put(v3(1.1 * a.sin(), 0.10, 1.0 * a.cos()), v3(a, a * 1.7, 0.4), math.DVec3.splat(0.30 + 0.12 * k.to_f64()))
+            m.rock(0.24)
+        }
+        models.push(move m)
+    }
+    let rubble: Vec<Model> = []
+    for i in 0..2u32 {
+        let m = Model.new(720 + i)
+        m.paint(0xffffff)
+        for k in 0..4u32 {
+            let a = k.to_f64() * 1.9 + i.to_f64() * 0.7
+            let far = 0.9 * (k.to_f64() * 0.61 + 0.2)
+            m.put(v3(far * a.sin(), 0.08, far * a.cos()), v3(a, a * 2.1, 0.0), math.DVec3.splat(0.34 - 0.05 * k.to_f64()))
+            m.rock(0.24)
+        }
+        rubble.push(move m)
+    }
+    [Crop { models: move models, spacing: 7.0, reach: 4, cluster: 2, solid: true }, Crop { models: move rubble, spacing: 1.7, reach: 5, cluster: 3, solid: false }]
+}
+
+pub fn strange_plant(c: u64, land: Land, mut r: Rng) -> Option<Plant> {
+    let size = r.next()
+    let which = r.next()
+    // nothing lies in the fire
+    if land.wear > 0.3 && land.height < -2.5 { return .None }
+    if c == 0 {
+        if r.next() < 0.45 { return .None }
+        return .Some(Plant { model: (which * 3.0).to_u64(), wide: 0.35 + 1.5 * size * size, tall: 0.35 + 1.5 * size * size, lean: r.mid() * 0.3, sink: 0.12 })
+    }
+    if r.next() < 0.35 { return .None }
+    .Some(Plant { model: (which * 2.0).to_u64(), wide: 0.10 + 0.28 * size * size, tall: 0.10 + 0.28 * size * size, sink: 0.02 })
+}
+
+/// Under the clouds of a giant, far down, is something that glows.
+pub fn strange_deep(lat: [f32], n: math.DVec3) -> Land { Land { height: -52.0 + 9.0 * fbm(lat, n, 0.018, 3), matter: 0.0, wear: 0.0 } }
+/// Its clouds hang where the ground of another world would be.
+pub fn strange_clouds() -> Flood { Flood { stuff: .Vapor, level: 0.0 } }
+/// They heave, slowly. The same sum as `wave` in web/worlds/8_giant.js.
+pub fn strange_swell(q: math.DVec3, age: f64) -> f64 {
+    1.5 * (q.x * 0.031 + q.y * 0.017 + q.z * 0.024 + 0.06 * age).sin() + 1.1 * (q.y * 0.047 - q.x * 0.019 + q.z * 0.033 - 0.05 * age).sin() + 0.7 * (q.x * 0.071 - q.y * 0.029 + q.z * 0.052 + 0.08 * age).sin()
+}
+
+test "planets beyond home are of many kinds, none of them what only home has" {
+    let seen: [u64; 9] = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let sorts: [u64; 4] = [0, 0, 0, 0]
+    let r = Rng.new(77)
+    for i in 0..2000u64 {
+        let seed = r.seed()
+        let kind = strange_kind(seed, if i % 2 == 0 { 200.0 } else { 1200.0 })
+        seen[kind.to_u64()] += 1
+        if kind == STRANGE_BARE { sorts[(strange_number(seed) % 4).to_u64()] += 1 }
+    }
+    assert seen[0] == 0 && seen[4] == 0 && seen[5] == 0
+    for k in [1u64, 2, 3, 6, 7, 8] { assert seen[k] > 80 }
+    for n in sorts { assert n > 100 }
+}
+
+test "each sort has ground of its own, and rocks only where a rock can lie" {
+    let lat = make_lattice()
+    for seed in 0u32..4 {
+        let g = Ground.new(seed, 700.0, STRANGE_BARE, false)
+        let (lo, hi) = (1.0e9f64, -1.0e9f64)
+        let r = Rng.new(5)
+        for _ in 0..1500 {
+            let p = g.probe(lat, unit(v3(r.mid(), r.mid(), r.mid())))
+            lo = std.f64.min(lo, p.land.height)
+            hi = std.f64.max(hi, p.land.height)
+        }
+        assert hi - lo > 2.5 && hi - lo < 60.0
+    }
+    assert strange_plant(0, Land { height: -4.0, matter: 0.5, wear: 0.9 }, mut Rng.new(3)).is_none()
+}

@@ -1,0 +1,98 @@
+/// What a low flight stirs up: spray off water, dust off land, powder off
+/// snow. It gives speed something to be seen against.
+namespace eph
+
+@derive(Copy)
+struct Puff { at: math.DVec3, vel: math.DVec3, age: f64, life: f64, size: f64 }
+
+pub struct Wake { puffs: Vec<Puff>, due: f64, side: f64, rng: Rng }
+
+const MOST: u64 = 220
+
+pub fn Wake.new() -> Wake { Wake { puffs: [], due: 0.0, side: 1.0, rng: Rng.new(77) } }
+
+/// One frame, in local km and the planet's frame. `low` is the height over
+/// whatever is below, `right` across the wings; `burst` throws up a splash.
+pub fn Wake.step(mut w: Wake, dt: f64, q: math.DVec3, vel: math.DVec3, right: math.DVec3, low: f64, burst: f64) {
+    let up = unit(q)
+    let speed = vel.length()
+    let near = 1.0 - smoothstep(low, 0.5, 1.5)
+    w.due += dt * near * std.f64.min(240.0, 26.0 * speed) + burst * 60.0
+    while w.due >= 1.0 {
+        w.due -= 1.0
+        if w.puffs.len() >= MOST { continue }
+        w.side = -w.side
+        // from the ground under each wing tip, thrown out and up. It keeps most
+        // of the ship's speed at first, or the camera would never see it
+        let out = right.scale(w.side)
+        let force = 0.25 + 0.05 * speed + burst
+        let at = madd(madd(q, up, -low), out, 0.1 + 0.12 * w.rng.next())
+        let v = madd(madd(vel.scale(0.8 + 0.12 * w.rng.next()), out, force * (0.5 + 1.1 * w.rng.next())), up, force * (0.6 + 1.3 * w.rng.next()))
+        w.puffs.push(Puff { at: madd(at, vel, -dt * w.rng.next()), vel: v, age: 0.0, life: 0.35 + 0.6 * w.rng.next(), size: 0.02 + 0.05 * w.rng.next() })
+    }
+    for p in mut w.puffs {
+        p.age += dt
+        p.vel = madd(p.vel.scale(1.0 - std.f64.min(1.0, dt * 2.2)), up, -1.6 * dt)
+        p.at = madd(p.at, p.vel, dt)
+    }
+    w.puffs.retain { p => p.age < p.life }
+}
+
+/// Five floats for each: where it is from the camera, how solid, how wide.
+pub fn Wake.points(w: Wake, anchor: Xf, scale: f64, cam: math.DVec3) -> Vec<f32> {
+    let out = Vec.with_capacity<f32>(w.puffs.len() * 5)
+    for p in w.puffs {
+        let u = p.age / p.life
+        push3(mut out, anchor.at(p.at.scale(scale)).sub(cam))
+        out.push(((1.0 - u) * smoothstep(u, 0.0, 0.12) * 0.5).to_f32())
+        out.push((p.size * (0.6 + 2.2 * u) * scale).to_f32())
+    }
+    out
+}
+
+/// Its color on each kind of world, over land.
+const DUST: [u32; 9] = [0x6a5560, 0xf2dfb4, 0x9db68c, 0xe9f7ff, 0xead0da, 0xd9906f, 0xd9ccaa, 0xb9b2a8, 0xe0dcd6]
+pub fn dust_color(kind: u32, wet: bool) -> u32 { if wet { 0xe6f6f8 } else { DUST[kind] } }
+
+pub const M_STREAKS: u32 = 44
+/// Seconds of flight that a mote in open space is drawn out over: two frames, so
+/// that from one to the next it is a line and not a scatter of dots.
+const STREAK: f64 = 0.034
+/// From this speed on they begin to be lines, and from this on they are nothing
+/// else, km/s.
+pub const STREAKS_FROM: f64 = 250.0
+pub const STREAKS_ALL: f64 = 1100.0
+
+/// The motes round the ship as lines, along the way it goes, for `P_STREAM`: speed
+/// can be seen by them, and which way the ship still drifts in a turn.
+pub fn dust_streaks(dust: [f32], cam: math.DVec3, vel: math.DVec3) -> Vec<f32> {
+    let out = Vec.with_capacity<f32>(dust.len() * 10)
+    let line = vel.scale(STREAK)
+    for i in 0..dust.len() / 3 {
+        let a = v3(dust[i * 3].to_f64(), dust[i * 3 + 1].to_f64(), dust[i * 3 + 2].to_f64()).sub(cam)
+        let b = a.add(line)
+        // one that goes by right before the eye would be a beam across all of it
+        let near = std.f64.min(a.length(), b.length())
+        let shine = smoothstep(near, 40.0, 140.0) * (1.0 - smoothstep(near, 380.0, 500.0))
+        if shine <= 0.0 { continue }
+        let side = unit(line.cross(a))
+        let (u, w) = (side.scale(a.length() * 0.0011), side.scale(b.length() * 0.0011))
+        for (p, lit, across) in [(a.sub(u), 1.0f64, -1.0f64), (a.add(u), 1.0, 1.0), (b.add(w), 0.0, 1.0), (a.sub(u), 1.0, -1.0), (b.add(w), 0.0, 1.0), (b.sub(w), 0.0, -1.0)] {
+            push3(mut out, p)
+            out.push((lit * shine).to_f32())
+            out.push(across.to_f32())
+        }
+    }
+    out
+}
+
+test "a low fast flight leaves a wake, a high one none" {
+    let w = Wake.new()
+    let q = math.DVec3.new(0.0, 700.0, 0.0)
+    for _ in 0..60 { w.step(0.016, q, math.DVec3.new(9.0, 0.0, 0.0), math.DVec3.Z, 5.0, 0.0) }
+    assert w.puffs.len() == 0
+    for _ in 0..60 { w.step(0.016, q, math.DVec3.new(9.0, 0.0, 0.0), math.DVec3.Z, 0.4, 0.0) }
+    assert w.puffs.len() > 30 && w.puffs.len() <= MOST
+    for _ in 0..120 { w.step(0.016, q, math.DVec3.ZERO, math.DVec3.Z, 5.0, 0.0) }
+    assert w.puffs.len() == 0
+}

@@ -1,0 +1,181 @@
+/// Geometry, and the queue it waits in until the host uploads it. A mesh is a
+/// flat list of floats; `stride` 3 is a position, 4 and 5 add per-vertex data.
+namespace eph
+
+pub struct Mesh {
+    pub id: u32
+    pub stride: u32
+    pub verts: Vec<f32>
+    pub index: Vec<u32>
+    /// Draws with the index list of this other mesh, 0 for its own or none.
+    pub index_of: u32
+}
+
+pub const M_SPHERE: u32 = 1
+pub const M_QUAD: u32 = 2
+pub const M_DISC: u32 = 3
+pub const M_BOX: u32 = 8
+pub const M_ROCK: u32 = 17
+pub const M_STARS: u32 = 18
+pub const M_HULL: u32 = 19
+pub const M_DUST: u32 = 23
+pub const M_DOTS: u32 = 24
+pub const M_CLOUDS: u32 = 27
+/// A flat grid, 0..1 in x and y: ribbons, funnels, curtains.
+pub const M_SHEET: u32 = 29
+/// Points anywhere in a unit cube, each with a number of its own.
+pub const M_MOTES: u32 = 40
+pub const M_WAKE: u32 = 41
+/// Filled in place by the host from `eph_terrain`.
+pub const M_TERRAIN: u32 = 28
+/// Index lists of the icosphere levels, 1 to 6.
+pub const M_LEVEL: u32 = 30
+const FIRST_OWNED: u32 = 100
+
+/// Hands out ids, and holds what the host has yet to collect. An empty mesh
+/// tells it to free that id.
+pub struct Depot { next: u32, pub waiting: std.VecDeque<Mesh> }
+
+pub fn Depot.new() -> Depot { Depot { next: FIRST_OWNED, waiting: std.VecDeque.new() } }
+
+pub fn Depot.put(mut d: Depot, id: u32, stride: u32, move verts: Vec<f32>, move index: Vec<u32>) {
+    d.waiting.push_back(Mesh { id, stride, verts: move verts, index: move index, index_of: 0 })
+}
+
+/// Queues a mesh of its own id.
+pub fn Depot.add(mut d: Depot, stride: u32, move verts: Vec<f32>, index_of: u32) -> u32 {
+    let id = d.next
+    d.next += 1
+    d.waiting.push_back(Mesh { id, stride, verts: move verts, index: [], index_of })
+    id
+}
+
+pub fn Depot.free(mut d: Depot, id: u32) {
+    if id >= FIRST_OWNED { d.waiting.push_back(Mesh { id, stride: 0, verts: [], index: [], index_of: 0 }) }
+}
+
+pub fn push3(mut v: Vec<f32>, p: math.DVec3) {
+    v.push(p.x.to_f32())
+    v.push(p.y.to_f32())
+    v.push(p.z.to_f32())
+}
+
+/// The same into floats that are there, from `at` on; and with a fourth.
+pub fn put3(mut a: [f32], at: u64, p: math.DVec3) {
+    a[at] = p.x.to_f32()
+    a[at + 1] = p.y.to_f32()
+    a[at + 2] = p.z.to_f32()
+}
+pub fn put4(mut a: [f32], at: u64, p: math.DVec3, w: f64) {
+    put3(mut a, at, p)
+    a[at + 3] = w.to_f32()
+}
+
+/// Points and faces, drawn as triangles.
+pub struct Solid { pub points: Vec<math.DVec3>, pub tris: Vec<u64> }
+
+pub fn Solid.new() -> Solid { Solid { points: [], tris: [] } }
+
+/// A flat polygon, wound the way its points are listed.
+pub fn Solid.face(mut s: Solid, ps: [math.DVec3]) {
+    let at = s.points.len()
+    for p in ps { s.points.push(p) }
+    for i in 1..ps.len() - 1 {
+        s.tris.push(at)
+        s.tris.push(at + i)
+        s.tris.push(at + i + 1)
+    }
+}
+
+pub fn Solid.fill(s: Solid) -> Vec<f32> {
+    let out = Vec.with_capacity<f32>(s.tris.len() * 3)
+    for i in s.tris { push3(mut out, s.points[i]) }
+    out
+}
+
+pub fn from_ico(i: Ico) -> Solid {
+    Solid { points: [i.dir(v) for v in 0..i.vertices()], tris: [t.to_u64() for t in i.tris] }
+}
+
+/// A grid of `nu` by `nv` cells over a parametric surface.
+pub fn sheet(nu: u64, nv: u64, at: (f64, f64) -> math.DVec3) -> Solid {
+    let s = Solid.new()
+    for j in 0..nv + 1 {
+        for i in 0..nu + 1 { s.points.push(at(i.to_f64() / nu.to_f64(), j.to_f64() / nv.to_f64())) }
+    }
+    let w = nu + 1
+    for j in 0..nv {
+        for i in 0..nu {
+            let a = j * w + i
+            for k in [a, a + w, a + 1, a + w, a + w + 1, a + 1] { s.tris.push(k) }
+        }
+    }
+    s
+}
+
+pub fn sphere(nu: u64, nv: u64) -> Solid {
+    sheet(nu, nv) { u, v =>
+        let a = u * std.f64.TAU
+        let b = v * std.f64.PI
+        math.DVec3.new(-a.cos() * b.sin(), b.cos(), a.sin() * b.sin())
+    }
+}
+
+priv fn cube() -> Solid {
+    let s = Solid.new()
+    for q in [math.DQuat.IDENTITY, math.DQuat.from_rotation_y(std.f64.HALF_PI), math.DQuat.from_rotation_y(std.f64.PI),
+              math.DQuat.from_rotation_y(-std.f64.HALF_PI), math.DQuat.from_rotation_x(std.f64.HALF_PI), math.DQuat.from_rotation_x(-std.f64.HALF_PI)] {
+        s.face([turn(q, math.DVec3.new(-0.5, -0.5, 0.5)), turn(q, math.DVec3.new(0.5, -0.5, 0.5)),
+                turn(q, math.DVec3.new(0.5, 0.5, 0.5)), turn(q, math.DVec3.new(-0.5, 0.5, 0.5))])
+    }
+    s
+}
+
+priv fn octahedron() -> Solid {
+    let s = Solid.new()
+    for y in [1.0f64, -1.0] {
+        for i in 0..4u64 {
+            let a = i.to_f64() * std.f64.HALF_PI
+            let b = a + y * std.f64.HALF_PI
+            s.face([math.DVec3.new(0.0, y, 0.0), math.DVec3.new(a.sin(), 0.0, a.cos()), math.DVec3.new(b.sin(), 0.0, b.cos())])
+        }
+    }
+    s
+}
+
+/// Everything that is the same in every system.
+pub fn Depot.stock(mut d: Depot, levels: Vec<Ico>) {
+    d.put(M_SPHERE, 3, sphere(72, 48).fill(), [])
+    d.put(M_QUAD, 3, [-0.5, -0.5, 0.0, 0.5, -0.5, 0.0, 0.5, 0.5, 0.0, -0.5, -0.5, 0.0, 0.5, 0.5, 0.0, -0.5, 0.5, 0.0], [])
+    let disc = sheet(192, 1) { u, v =>
+        let a = u * std.f64.TAU
+        let r = mix(1.24, 2.28, v)
+        math.DVec3.new(r * a.cos(), r * a.sin(), 0.0)
+    }
+    d.put(M_DISC, 3, disc.fill(), [])
+    d.put(M_ROCK, 3, from_ico(levels[3]).fill(), [])
+    d.put(M_BOX, 3, cube().fill(), [])
+    d.put(M_CLOUDS, 3, sphere(160, 100).fill(), [])
+    let r = Rng.new(0x307e5)
+    d.put(M_MOTES, 4, [r.next().to_f32() for _ in 0..2400 * 4], [])
+    let grid = sheet(64, 64) { u, v => math.DVec3.new(u, v, 0.0) }
+    d.put(M_SHEET, 3, grid.fill(), [])
+    d.put(M_HULL, MODEL_STRIDE, ship_model(), [])
+    for l in 1..levels.len() { d.put(M_LEVEL + l.to_u32(), 3, [], levels[l].tris.clone()) }
+    stock_deep(mut d, levels)
+}
+
+test "every face of a solid looks out" {
+    let ico = icosahedron()
+    assert octahedron().tris.len() == 24
+    // on a convex solid round the origin, every face looks out
+    for s in [cube(), octahedron(), from_ico(ico)] {
+        let i: u64 = 0
+        while i < s.tris.len() {
+            let a = s.points[s.tris[i]]
+            let n = s.points[s.tris[i + 1]].sub(a).cross(s.points[s.tris[i + 2]].sub(a))
+            assert n.dot(a) > 0.0
+            i += 3
+        }
+    }
+}

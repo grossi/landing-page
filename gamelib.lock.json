@@ -72,7 +72,7 @@
    "size": 83304,
    "via": "push"
   },
-  "public/ephemeris/hearth.mp3": {
+  "public/arcade/ephemeris/music/hearth.mp3": {
    "id": "58cukf6uz",
    "license": null,
    "role": "primary",
@@ -80,7 +80,7 @@
    "size": 2493183,
    "via": "fetch"
   },
-  "public/ephemeris/mist.mp3": {
+  "public/arcade/ephemeris/music/mist.mp3": {
    "id": "w5wgb6tbs",
    "license": null,
    "role": "primary",
