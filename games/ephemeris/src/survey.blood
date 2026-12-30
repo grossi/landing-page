@@ -258,6 +258,14 @@ pub fn DayLog.found(l: DayLog) -> Found {
     out
 }
 
+/// Takes in another log of the same day, from another page of the same browser.
+pub fn DayLog.learn(mut l: DayLog, other: DayLog) {
+    for name in other.logged { if !l.logged.contains(name) { l.logged.push(name.clone()) } }
+    l.loops = std.num.max(l.loops, other.loops)
+    if other.best > 0 && (l.best == 0 || other.best < l.best) { l.best = other.best }
+    if other.time > 0.0 && (l.time == 0.0 || other.time < l.time) { l.time = other.time }
+}
+
 pub fn DayLog.charted(l: DayLog) -> bool { l.logged.len() == 5 }
 
 /// A loop starts. A charted day keeps its log and its count: what is flown
@@ -280,6 +288,15 @@ pub fn DayLog.keep(mut l: DayLog, f: Find) -> bool {
     let first = l.best == 0
     if first || loops < l.best { l.best = loops }
     first
+}
+
+test "two logs of a day make one, with the best of both" {
+    let l = DayLog.parse(r#"{"logged":["relay"],"loops":2,"best":0,"time":0.0}"#)
+    l.learn(DayLog.parse(r#"{"logged":["bell","relay"],"loops":1,"best":3,"time":120.0}"#))
+    assert l.logged.len() == 2 && l.found().has(.Bell) && l.found().has(.Relay)
+    assert l.loops == 2 && l.best == 3 && l.time == 120.0
+    l.learn(DayLog.parse("junk"))
+    assert l.logged.len() == 2 && l.loops == 2 && l.best == 3 && l.time == 120.0
 }
 
 test "a slow pass logs a find in a second and a half, a fast one never" {

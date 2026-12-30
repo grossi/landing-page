@@ -99,6 +99,7 @@ pub fn Surface.reset(mut s: Surface, mut depot: Depot) {
     s.grip = 1.0
     s.shake = 0.0
     s.song = 0.0
+    s.hit = 0.0
     s.arm = 1.0
     s.blocks_of = 99
 }

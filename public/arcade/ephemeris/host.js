@@ -15,10 +15,10 @@ const store = {
   get(key) { try { return localStorage.getItem(key); } catch { return null; } },
   set(key, value) { try { localStorage.setItem(key, value); } catch { /* kept for the visit only */ } },
 };
+const tellTrouble = (text) => { $('trouble').textContent = text; $('trouble').hidden = false; };
 const fail = (error) => {
   console.error(error);
-  $('trouble').textContent = /WebGL/.test(error) ? 'This game needs WebGL 2. Enable hardware acceleration and reload.' : `The game stopped: ${error.message ?? error}`;
-  $('trouble').hidden = false;
+  tellTrouble(/WebGL/.test(error) ? 'This game needs WebGL 2. Enable hardware acceleration and reload.' : `The game stopped: ${error.message ?? error}`);
 };
 /** Says why there is no game, and goes no further: nothing below this can do without. */
 const give = (error) => { fail(error); return new Promise(() => {}); };
@@ -27,7 +27,7 @@ const loading = createLoading();
 const MODULE = 0.15;
 
 // ---- the module ----
-const { instance } = await WebAssembly.instantiateStreaming(fetch(new URL('./ephemeris.wasm', import.meta.url)).then((r) => (r.ok ? counted(r, (share) => loading.tell(share * MODULE, null, 'Fetching the ship')) : r)), {}).catch(give);
+const { instance, module } = await WebAssembly.instantiateStreaming(fetch(new URL('./ephemeris.wasm', import.meta.url)).then((r) => (r.ok ? counted(r, (share) => loading.tell(share * MODULE, null, 'Fetching the ship')) : r)), {}).catch(give);
 const e = instance.exports;
 e.__wasm_call_ctors?.();
 const take = (n) => e.blood_alloc(n, 16) >>> 0;
@@ -54,14 +54,15 @@ const params = new URLSearchParams(location.search), asked = params.get('seed') 
 const day = asked.toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 24) || today;
 const LOG = `ephemeris.log.${day}`, ATLAS = 'ephemeris.places', CHARTED = 'ephemeris.charted';
 const seed = send(day, (p, n) => e.eph_seed(p, n) >>> 0);
-// the day's log and the atlas, one after the other in the same room
-const game = (() => {
+/** Calls `fn` with the day's log and the atlas as they are stored, one after the other in the same room. */
+const withStored = (fn) => {
   const log = encoder.encode(store.get(LOG) ?? ''), known = encoder.encode(store.get(ATLAS) ?? '');
   const bytes = new Uint8Array(e.memory.buffer, room.text, log.length + known.length);
   bytes.set(log);
   bytes.set(known, log.length);
-  return e.eph_new(seed, room.text, log.length, room.text + log.length, known.length);
-})();
+  return fn(room.text, log.length, room.text + log.length, known.length);
+};
+const game = withStored((...stored) => e.eph_new(seed, ...stored));
 const system = day === today ? `Daily system  /  ${day.slice(0, 4)}.${day.slice(4, 6)}.${day.slice(6)} UTC` : `System  /  ${day}`;
 /** Which system a flight of that day is in, for whoever is in another. */
 const systemOf = (of) => {
@@ -166,7 +167,7 @@ const planets = () => {
 const PHASES = ['title', 'survey', 'closed', 'drift'];
 let phase = '', reading = false, poised = false, touch = matchMedia('(pointer: coarse)').matches;
 const flying = () => phase === 'survey' || phase === 'drift';
-const skins = createSkins({ planets, renderer: () => renderer, small: matchMedia('(pointer: coarse)').matches, flying });
+const skins = createSkins({ module, failed: () => tellTrouble('Some of what stands on the worlds could not be made. Reload the page to see it.'), planets, renderer: () => renderer, small: matchMedia('(pointer: coarse)').matches, flying });
 const kits = createKits({ ask: skins.kit, renderer: () => renderer });
 const sound = createSound();
 // what the ear needs of a frame; made once, refilled
@@ -264,14 +265,16 @@ function showPhase(next) {
   $('flight').hidden = !flying();
   $('menu').hidden = flying();
   $('clockbox').hidden = phase !== 'survey';
-  if (phase === 'closed') shelf.drop('loop');
+  if (phase === 'closed') {
+    shelf.drop('loop');
+    if (JSON.parse(text(1)).first) store.set(CHARTED, String((Number(store.get(CHARTED)) || 0) + 1));
+  }
   if (!flying()) showMenu();
 }
 function showMenu() {
   const { log, record, worlds, next } = JSON.parse(text(2));
   poise(false);
   const closed = phase === 'closed', end = closed ? JSON.parse(text(1)) : null, charted = log.logged.length === 5;
-  if (end?.first) store.set(CHARTED, String((Number(store.get(CHARTED)) || 0) + 1));
   $('title').textContent = !closed ? 'Ephemeris' : end.run && end.charted ? 'All five, in one' : end.charted ? 'System charted' : 'The dark came in';
   const days = `${count(Number(store.get(CHARTED)) || 0, 'day')} charted.`, once = end?.charted && end.now.length === 5;
   const best = record ? `Best run · ${record}` : 'Now that you know where they are: all five, in one loop.';
@@ -374,7 +377,7 @@ click('free', () => (under ? goOn(under) : start(1)));
 click('home', () => { params.delete('seed'); location.search = params; });
 click('explore', () => openBook(true));
 click('guide', () => openBook(false));
-click('forget', () => { e.eph_forget(game); shelf.drop('loop'); keepLog(); showMenu(); });
+click('forget', () => { e.eph_forget(game); shelf.drop('loop'); storeLog(); showMenu(); });
 // (on the burn the mouse is the stick, wherever it is: an instrument it happens to be on is not meant)
 const instrument = (id, fn) => click(id, () => { if (touch || !input.burning()) fn(); });
 instrument('menuback', pause);
@@ -411,10 +414,28 @@ const showTouch = () => {
 addEventListener('pointerdown', (ev) => { if (ev.pointerType === 'touch' && !touch) { touch = true; showTouch(); } });
 showTouch();
 
-function keepLog() {
+function storeLog() {
   store.set(LOG, text(3));
   store.set(ATLAS, text(5));
 }
+/** What another page of the game has found meanwhile is found here too. */
+const learn = () => withStored((...stored) => e.eph_learn(game, ...stored));
+function keepLog() {
+  learn();
+  storeLog();
+}
+/** Another page has stored something: the title is to offer what there is now. */
+function catchUp() {
+  learn();
+  if (phase === 'title') showMenu();
+}
+addEventListener('storage', ({ key, newValue }) => {
+  if (key !== null && !/^ephemeris\.(log|places|flight)/.test(key)) return;
+  // (only a day that was forgotten there has a log without a loop)
+  if (key === LOG && newValue && !flying() && /"loops":0\b/.test(newValue)) e.eph_forget(game);
+  catchUp();
+});
+addEventListener('pageshow', (ev) => { if (ev.persisted) catchUp(); });
 
 // ---- the frame ----
 const written = new Map();
@@ -462,7 +483,7 @@ function frame(at) {
   if (frames > 120 && pace.frame(late, renderer.took, at / 1000)) sized = false;
   // a hand on the stick or the burn, and it goes on; the mouse may look round first
   // (not while it is being made ready: whoever presses then has not seen where they are)
-  if (poised && !held) { const [, , kx, ky, thumb, , , burn] = input.read(); if (kx || ky || thumb || burn) poise(false); }
+  if (poised && !held && input.held()) poise(false);
   step(held || poised ? 0 : dt, true);
   if (!held && !poised && flying() && (since += dt) > KEEP_EACH) keepFlight();
 }
@@ -514,7 +535,11 @@ function step(dt, live = false) {
     write('speed', hud.speed);
     write('loop', hud.loop_name);
   }
-  if (s[35]) keepLog();
+  if (s[35]) {
+    keepLog();
+    // the flight goes with it, or one that is taken up again would not know of the find
+    keepFlight();
+  }
   // what a hurt cost, the heat, how black it is, how fast the clock runs, how hard the engines work
   const more = f64(room.state + 512, 5).slice();
   if (!flying()) {
@@ -562,8 +587,10 @@ const guard = (fn) => (...args) => {
 const play = guard(step);
 frame = guard(frame);
 function syncSound() { sound.running(!document.hidden && !reading && !lost && !held && !poised); }
-document.addEventListener('visibilitychange', () => { syncSound(); if (document.hidden) keepFlight(); });
-addEventListener('pagehide', keepFlight);
+/** (one that has not gone on since it was kept may have been given up in another page) */
+const keepIfFlown = () => { if (since > 0) keepFlight(); };
+document.addEventListener('visibilitychange', () => { syncSound(); if (document.hidden) keepIfFlown(); });
+addEventListener('pagehide', keepIfFlown);
 for (const id of ['book', 'pause']) {
   $(id).addEventListener('close', () => { reading = false; last = performance.now(); syncSound(); });
   new MutationObserver(syncSound).observe($(id), { attributes: true, attributeFilter: ['open'] });
@@ -576,8 +603,7 @@ canvas.addEventListener('webglcontextlost', (ev) => {
   ev.preventDefault();
   lost = true;
   syncSound();
-  const say = (text) => { if (lost) $('trouble').textContent = text; };
-  $('trouble').hidden = false;
+  const say = (text) => { if (lost) tellTrouble(text); };
   say('The picture was lost. The clock waits for it to come back.');
   setTimeout(() => say('The picture has not come back. Reload the page to go on; your log is kept.'), 8000);
 });

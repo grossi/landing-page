@@ -42,8 +42,9 @@ export function createInput(area, { burnZone, indicator, enabled, press, command
       if (!spent) mouse.down = true;
       return;
     }
-    touching = true;
+    // (a tap that was for the menu does not steer)
     if (spent) return;
+    touching = true;
     if (burnTouch === null && inBurn(e)) {
       burnTouch = e.pointerId;
       return;
@@ -94,7 +95,8 @@ export function createInput(area, { burnZone, indicator, enabled, press, command
   addEventListener('pointermove', (e) => { if (e.pointerType !== 'touch' && !(e.buttons & 1)) mouse.down = false; });
   addEventListener('contextmenu', () => { mouse.down = false; });
   addEventListener('keydown', (e) => {
-    if (!enabled() || e.target.closest?.('a, button, input, textarea, select, dialog')) {
+    // the browser's own shortcuts are none of the game's
+    if (!enabled() || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('a, button, input, textarea, select, dialog')) {
       stale.add(e.code);
       return;
     }
@@ -107,7 +109,7 @@ export function createInput(area, { burnZone, indicator, enabled, press, command
     // (a key that opens something must not go on to close it: Esc)
     const used = command(e.code);
     if (used) e.preventDefault();
-    if (used || e.ctrlKey || e.metaKey || e.altKey || PASSIVE.test(e.code)) return;
+    if (used || PASSIVE.test(e.code)) return;
     if (press(e.code)) stale.add(e.code);
     else keys.add(e.code);
   });
@@ -120,12 +122,15 @@ export function createInput(area, { burnZone, indicator, enabled, press, command
 
   const burning = () => mouse.down || burnTouch !== null || keys.has('Space');
   const held = (...codes) => (codes.some((c) => keys.has(c)) ? 1 : 0);
+  const across = () => held('ArrowRight', 'KeyD') - held('ArrowLeft', 'KeyA'), along = () => held('ArrowDown', 'KeyS') - held('ArrowUp', 'KeyW');
   return {
     release, burning,
+    /** Whether there is a hand on it at this moment: a key, a thumb or the burn, but not a mouse that looks round. */
+    held: () => anchor !== null || burning() || across() !== 0 || along() !== 0,
     /** px, py, kx, ky, touch, tx, ty, burn: the order `eph_frame` reads. */
     read: () => [
       mouse.x, mouse.y,
-      held('ArrowRight', 'KeyD') - held('ArrowLeft', 'KeyA'), held('ArrowDown', 'KeyS') - held('ArrowUp', 'KeyW'),
+      across(), along(),
       touching ? 1 : 0, stick.x, stick.y,
       burning() ? 1 : 0,
     ],

@@ -7,8 +7,12 @@ import { BLOCK, MIPS } from './near.js';
 const COARSE = 128, FACES = [0, 1, 2, 3, 4, 5];
 const FADE = 0.5; // seconds for a finer picture to come in over the last
 
-/** `planets()` lists those in range, largest first; `renderer()` takes the pictures. */
-export function createSkins({ planets, renderer, small, flying }) {
+/** How many workers may fail before no more are tried. */
+const FAILURES = 6;
+
+/** `module` is the game's, for the workers; `planets()` lists those in range, largest first;
+ *  `renderer()` takes the pictures; `failed()` is told if the workers cannot be had. */
+export function createSkins({ module, planets, renderer, small, flying, failed }) {
   const FINE = small ? 256 : 512;
   // by a planet's tag, how fine a skin has been asked for, and how fine one is there
   const asked = new Map(), there = new Map();
@@ -75,8 +79,17 @@ export function createSkins({ planets, renderer, small, flying }) {
       w.postMessage(order);
     }
   }
-  for (let i = 0, n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 4) - 2)); i < n; i++) {
+  let failures = 0;
+  function hire() {
     const w = new Worker(new URL('./baker.js', import.meta.url), { type: 'module' });
+    // one that fails goes, and the next one gets what it was at
+    w.onerror = w.onmessageerror = () => {
+      w.terminate();
+      workers.splice(workers.indexOf(w), 1);
+      if (w.job) queue.unshift(w.job);
+      if (++failures > FAILURES) failed();
+      else setTimeout(hire, 500 * failures);
+    };
     w.onmessage = ({ data }) => {
       const job = w.job;
       w.idle = true;
@@ -86,8 +99,10 @@ export function createSkins({ planets, renderer, small, flying }) {
       else if (job) back.push({ much: job.whole ? 5 : 1, hand: () => job.done(data.made) });
       order();
     };
+    w.postMessage({ module });
     workers.push(w);
   }
+  for (let n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 4) - 2)); n > 0; n--) hire();
   return {
     turn,
     /** Has a worker make some models, before all that waits. */

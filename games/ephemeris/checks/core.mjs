@@ -14,6 +14,8 @@ const take = (n) => {
 };
 const TEXT = 1 << 16;
 const text = take(TEXT), args = take(1 << 16), out = take(1 << 16);
+// one set for all games: each is done with before the next call
+const scratch = { v: take(8 << 20), i: take(4 << 20) }, kept = take(1 << 20);
 const f64 = (p, n) => new Float64Array(e.memory.buffer, p, n);
 
 /** Calls `fn(argPtr, argLen, outPtr, outLen)` with numbers in and out. */
@@ -31,15 +33,18 @@ export function withText(value, fn) {
   new Uint8Array(e.memory.buffer, text, b.length).set(b);
   return fn(text, b.length);
 }
+const stored = (log, atlas, fn) => { const n = new TextEncoder().encode(log).length; return withText(log + atlas, (p, all) => fn(p, n, p + n, all - n)); };
 export const seedOf = (label) => withText(label, (p, n) => e.eph_seed(p, n) >>> 0);
 
 export class Game {
   /** `atlas` is a character for each place, 1 where it is known. */
   constructor(label, log = '', atlas = '') {
-    const seed = seedOf(label), n = new TextEncoder().encode(log).length;
-    this.h = withText(log + atlas, (p, all) => e.eph_new(seed, p, n, p + n, all - n));
+    const seed = seedOf(label);
+    this.h = stored(log, atlas, (...both) => e.eph_new(seed, ...both));
     this.draws = 0;
   }
+  /** What another page has stored meanwhile. */
+  learn(log, atlas) { stored(log, atlas, (...both) => e.eph_learn(this.h, ...both)); }
   start(mode, route = -1) { e.eph_start(this.h, mode, route); }
   act(what) { return e.eph_act(this.h, what); }
   frame(dt, x, y, burn, w = 1280, h = 720) {
@@ -54,16 +59,15 @@ export class Game {
   }
   /** Takes the meshes a host would upload. */
   drain() {
-    this.scratch ??= { v: take(8 << 20), i: take(4 << 20) };
     const head = out;
     this.uploaded = 0;
     while (e.eph_mesh_next(this.h, head, 5)) {
       const [id, stride, nv, ni, of] = new Uint32Array(e.memory.buffer, head, 5);
       this.onMesh?.(id, stride, nv, of);
-      e.eph_mesh_take(this.h, this.scratch.v, nv, this.scratch.i, ni);
+      e.eph_mesh_take(this.h, scratch.v, nv, scratch.i, ni);
       this.uploaded += nv + ni;
     }
-    while (e.eph_terrain(this.h, this.scratch.v, 1859, this.scratch.i, 864) >= 0);
+    while (e.eph_terrain(this.h, scratch.v, 1859, scratch.i, 864) >= 0);
   }
   park(...at) { e.eph_park(this.h, ...at); }
   /** A place of a home world as it is now, absolute, and the way into its frame, local km. */
@@ -79,13 +83,11 @@ export class Game {
   }
   /** The flight as it is kept, all of it; and goes on with one. */
   putDown() {
-    this.kept ??= take(1 << 20);
-    return new Uint8Array(e.memory.buffer, this.kept, e.eph_put_down(this.h, this.kept, 1 << 20)).slice();
+    return new Uint8Array(e.memory.buffer, kept, e.eph_put_down(this.h, kept, 1 << 20)).slice();
   }
   takeUp(bytes, gently = false) {
-    this.kept ??= take(1 << 20);
-    new Uint8Array(e.memory.buffer, this.kept, bytes.length).set(bytes);
-    return e.eph_take_up(this.h, this.kept, bytes.length, gently ? 1 : 0) === 1;
+    new Uint8Array(e.memory.buffer, kept, bytes.length).set(bytes);
+    return e.eph_take_up(this.h, kept, bytes.length, gently ? 1 : 0) === 1;
   }
   text(what) { return JSON.parse(string((p, n) => e.eph_text(this.h, what, p, n))); }
   /** All that eph_debug says, as it says it. */

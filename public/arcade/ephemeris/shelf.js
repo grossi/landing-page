@@ -9,7 +9,7 @@ export function createShelf(storage, day) {
   const read = (name) => {
     try {
       const it = JSON.parse(storage.getItem(name));
-      if (it?.v !== VERSION || typeof it.state !== 'string' || !it.state) return null;
+      if (it?.v !== VERSION || ![it.state, it.says?.place, it.says?.loop_name, it.says?.clock].every((v) => typeof v === 'string') || !it.state) return null;
       return { ...it, day: KEY.exec(name)[1], mode: KEY.exec(name)[2] };
     } catch { return null; }
   };

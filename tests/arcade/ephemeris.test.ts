@@ -25,4 +25,11 @@ describe('the module of EPHEMERIS', () => {
     expect(new Game('20261127', log).text(2).log).toMatchObject({ logged: ['bell', 'relay'], loops: 3 });
     expect(new Game('20261127', '{broken').text(2).log).toMatchObject({ logged: [], loops: 0 });
   });
+
+  it('takes in what another page has found, and loses nothing of its own', () => {
+    const game = new Game('20261127', '{"logged":["relay"],"loops":2,"best":0}', '100');
+    game.learn('{"logged":["bell"],"loops":1,"best":0}', '010');
+    expect(game.text(3)).toMatchObject({ logged: ['relay', 'bell'], loops: 2 });
+    expect(game.text(2).worlds[0].found.slice(0, 3)).toEqual([true, true, false]);
+  });
 });

@@ -8,9 +8,19 @@ pub struct App { game: Game, draws: Vec<f32>, count: u64 }
 /// known.
 @export("eph_new")
 pub fn eph_new(seed: u32, log: [u8], visited: [u8]) -> u64 {
-    let text = std.text.from_utf8_slice(log) ?? ""
     let stops = [i < visited.len() && visited[i] == '1' for i in 0..ATLAS_ROOM]
-    std.hot.box_new(App { game: Game.new(seed, DayLog.parse(text), stops), draws: [], count: 0 })
+    std.hot.box_new(App { game: Game.new(seed, stored_log(log), stops), draws: [], count: 0 })
+}
+
+priv fn stored_log(log: [u8]) -> DayLog { DayLog.parse(std.text.from_utf8_slice(log) ?? "") }
+
+/// Takes in what another page of the same browser has stored since `eph_new`.
+@export("eph_learn")
+pub fn eph_learn(h: u64, log: [u8], visited: [u8]) {
+    let a = std.hot.box_take<App>(h)
+    a.game.log.learn(stored_log(log))
+    for i in 0..ATLAS_ROOM { if i < visited.len() && visited[i] == '1' { a.game.visited[i] = true } }
+    std.hot.box_put(h, move a)
 }
 
 @export("eph_free")
@@ -189,7 +199,7 @@ priv fn view_state(g: Game, width: f64, height: f64, mut out: [f64]) {
     out[46] = if g.landed() is .Some(at) { g.places[at.0].bodies[at.1].kind_code() } else { -1.0 }
     out[47] = g.surface.deep
     // a tool may have room for less
-    if out.len() >= 68 {
+    if out.len() >= 69 {
         out[64] = g.hurt_now
         out[65] = g.heat
         out[66] = g.veil()

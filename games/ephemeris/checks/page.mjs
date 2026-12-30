@@ -2,7 +2,7 @@
 // log, a phone, a picture lost and found, a window dragged, what the GPU is left
 // holding, and the way down to every world. Each check has a page of its own.
 //   node checks/page.mjs [URL] [OUT_DIR]   (starts a server of its own without a URL)
-//   ONLY=leaving node checks/page.mjs      only the flights that are left and gone on with
+//   ONLY=desk,twoPages node checks/page.mjs      only these parts: the names at the end of this file
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +16,8 @@ const [given, out = '/tmp/ephemeris-look'] = process.argv.slice(2);
 const server = given ? null : spawn(process.execPath, [fileURLToPath(new URL('../serve.mjs', import.meta.url)), '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
 const url = given || (await new Promise((resolve) => server.stdout.once('data', (d) => resolve(String(d).trim()))));
 mkdirSync(out, { recursive: true });
-await turn(2); // one of these times frames
+const only = process.env.ONLY?.split(',');
+await turn(!only || only.includes('landing') ? 2 : 1); // that one times frames
 const browser = await launch();
 const results = [];
 // (said at once: a check that hangs is found by what it said last)
@@ -477,36 +478,62 @@ function sharpness() {
   check('a dearer view is met within a few frames', acts > 0 && acts < 15, `after ${acts}`);
   check('and three hitches cost no more than a few seconds of sharpness', hitches.lastIndexOf(hitches.findLast((l) => l < 1)) < 300 && hitches.at(-1) === 1, `${hitches.filter((l) => l < 1).length} frames`);
 }
-const only = process.env.ONLY;
-if (only === 'leaving') {
-  await leaving('desk', {}, false);
-  await leaving('hand', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }, true);
-  await browser.close();
-  server?.kill();
-  console.log(results.join('\n'));
-  process.exit(results.some((r) => r.startsWith('FAIL')) ? 1 : 0);
+/** Two pages of one browser: neither undoes what the other has found, kept or given up. */
+async function twoPages() {
+  const one = await open(), other = await one.context().newPage();
+  other.on('pageerror', (error) => check(`no page error: ${error}`, false));
+  const stored = () => one.evaluate(() => ({ log: JSON.parse(localStorage.getItem('ephemeris.log.20261127') ?? 'null'), flights: Object.keys(localStorage).filter((k) => k.includes('.flight.')).length, places: localStorage.getItem('ephemeris.places') }));
+  await other.goto(`${url}?seed=20261127`);
+  await other.waitForSelector('.eph-page[data-drawn=true]');
+  // one starts a loop and is paused; the other, open all the while, offers to go on with it
+  await one.bringToFront();
+  await one.click('#begin');
+  await one.waitForTimeout(700);
+  await one.keyboard.press('Escape');
+  await one.waitForSelector('#pause[open]');
+  await other.bringToFront();
+  const offered = await other.waitForSelector('#again:not([hidden])', { timeout: 5000 }).then(() => true, () => false);
+  check('two pages: a flight that is left in one is offered in the other', offered, await text(other, 'blurb'));
+  // given up there, it does not come back when the first is closed
+  await other.evaluate(() => { document.getElementById('begin').click(); });
+  await other.waitForTimeout(500);
+  await other.keyboard.press('Escape');
+  await other.click('#giveup');
+  await other.waitForTimeout(200);
+  await one.evaluate(() => { dispatchEvent(new Event('pagehide')); });
+  check('two pages: one that is given up stays gone when the other is closed', (await stored()).flights === 0);
+  // what is found in one is not lost when the other writes its own
+  await other.evaluate(() => { localStorage.setItem('ephemeris.log.20261127', '{"logged":["relay"],"loops":2,"best":0,"time":0}'); localStorage.setItem('ephemeris.places', `01${'0'.repeat(47)}`); });
+  await one.evaluate(() => { document.getElementById('giveup').click(); });
+  await one.waitForTimeout(300);
+  await one.click('#begin');
+  await one.waitForTimeout(600);
+  const { log, places } = await stored();
+  check('two pages: what one has found the other knows and keeps', log.logged.join() === 'relay' && log.loops === 3 && places[1] === '1', JSON.stringify(log));
+  await one.context().close();
 }
-sharpness();
-await Promise.all([controls(), wholeLoop(), phone()]);
-await leaving('desk', {}, false);
-await leaving('hand', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }, true);
-await lostAndDragged();
-await lostEarly();
-await loadingScreen();
-await cannotStart();
-await leftovers();
-await waysDown();
-// alone, so nothing else shares the GPU
-const page = await open();
-await page.click('#explore');
-await page.click('section[data-world="6"] button');
-await page.waitForTimeout(5000);
-const { frames, cost } = await page.evaluate(async () => {
-  const b = window.__EPHEMERIS_BLOOD, from = b.stats().frames;
-  await new Promise((r) => setTimeout(r, 3000));
-  return { frames: b.stats().frames - from, cost: [...b.cost].sort((x, y) => x - y) };
-});
-check('a landing keeps up with the screen', frames >= 150, `${(frames / 3).toFixed(0)} fps, module ${cost[cost.length >> 1].toFixed(2)} ms a frame, worst ${cost.at(-1).toFixed(1)}`);
+async function landing() {
+  const page = await open();
+  await page.click('#explore');
+  await page.click('section[data-world="6"] button');
+  await page.waitForTimeout(5000);
+  const { frames, cost } = await page.evaluate(async () => {
+    const b = window.__EPHEMERIS_BLOOD, from = b.stats().frames;
+    await new Promise((r) => setTimeout(r, 3000));
+    return { frames: b.stats().frames - from, cost: [...b.cost].sort((x, y) => x - y) };
+  });
+  check('a landing keeps up with the screen', frames >= 150, `${(frames / 3).toFixed(0)} fps, module ${cost[cost.length >> 1].toFixed(2)} ms a frame, worst ${cost.at(-1).toFixed(1)}`);
+}
+const HAND = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
+const PARTS = {
+  sharpness, flying: () => Promise.all([controls(), wholeLoop(), phone()]),
+  desk: () => leaving('desk', {}, false), hand: () => leaving('hand', HAND, true), twoPages,
+  lostAndDragged, lostEarly, loadingScreen, cannotStart, leftovers, waysDown,
+  // alone, so nothing else shares the GPU
+  landing,
+};
+for (const name of only ?? []) if (!PARTS[name]) throw new Error(`no part ${name}: ${Object.keys(PARTS)}`);
+for (const name in PARTS) if (!only || only.includes(name)) await PARTS[name]();
 await browser.close();
 server?.kill();
 process.exit(results.every(Boolean) ? 0 : 1);

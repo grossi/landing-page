@@ -1,8 +1,12 @@
 // A worker with the Blood module to itself: samples a planet's ground, a face of its
 // skin or a few blocks round the ship at a time, and makes the models of its worlds.
-const { instance } = await WebAssembly.instantiateStreaming(fetch(new URL('./ephemeris.wasm', import.meta.url)), {});
-const e = instance.exports;
-e.__wasm_call_ctors?.();
+let e = null;
+/** The page sends its own module first: compiled once, and never of another release than the page. */
+function open(module) {
+  e = new WebAssembly.Instance(module, {}).exports;
+  e.__wasm_call_ctors?.();
+  postMessage({});
+}
 let room = 0, a = 0, b = 0, ground = 0, of = null;
 let head = 0;
 /** The models of one part of a world: see src/kit.blood. */
@@ -18,7 +22,8 @@ function kit([kind, part]) {
   e.eph_kit_free(made);
   postMessage({ meshes }, meshes.map((m) => m.bytes.buffer));
 }
-onmessage = ({ data: { kit: wanted, planet: p, face, blocks, half, size, mips } }) => {
+onmessage = ({ data: { module, kit: wanted, planet: p, face, blocks, half, size, mips } }) => {
+  if (module) return open(module);
   if (wanted) return kit(wanted);
   // most jobs are for the planet the last one was for
   if (of !== p.tag) {
@@ -40,4 +45,3 @@ onmessage = ({ data: { kit: wanted, planet: p, face, blocks, half, size, mips } 
   });
   postMessage({ made }, made.flat().map((v) => v.buffer));
 };
-postMessage({ job: null });
