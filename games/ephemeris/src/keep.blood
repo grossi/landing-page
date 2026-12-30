@@ -18,7 +18,7 @@
 /// the shape does not show, such as ground that lies elsewhere.
 namespace eph
 
-const KEEP_VERSION: u64 = 4
+const KEEP_VERSION: u64 = 5
 
 pub struct Pages {
     bytes: Vec<u8>

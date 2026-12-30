@@ -481,9 +481,9 @@ pub fn Game.frame(mut g: Game, real: f64, hands: Hands, width: f64, height: f64)
     // what the places in range do to it, away from any ground
     if flying && g.landed().is_none() && g.hole.transit < 0.0 {
         let push = math.DVec3.ZERO
-        for c in g.places { push = push.add(sector_push(c, g.rig.pos, g.time, dt)) }
+        for c in g.places { push = push.add(sector_push(c, g.rig.pos, g.time, dt, g.calm)) }
         // (the marvel stays at the far end of the fall when the ship comes home)
-        if g.wonder is .Some(w) { if g.beyond() { push = push.add(sector_push(w.c, g.rig.pos, g.time, dt)) } }
+        if g.wonder is .Some(w) { if g.beyond() { push = push.add(sector_push(w.c, g.rig.pos, g.time, dt, g.calm)) } }
         g.rig.pos = madd(g.rig.pos, push, dt)
         g.rig.cam = madd(g.rig.cam, push, dt)
     }
