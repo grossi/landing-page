@@ -15,11 +15,17 @@ pub fn eph_new(seed: u32, log: [u8], visited: [u8]) -> u64 {
 priv fn stored_log(log: [u8]) -> DayLog { DayLog.parse(std.text.from_utf8_slice(log) ?? "") }
 
 /// Takes in what another page of the same browser has stored since `eph_new`.
+/// `afresh`: 1 the log, 2 the atlas, 3 both were forgotten there, and are to be
+/// as they are stored.
 @export("eph_learn")
-pub fn eph_learn(h: u64, log: [u8], visited: [u8]) {
+pub fn eph_learn(h: u64, log: [u8], visited: [u8], afresh: u32) {
     let a = std.hot.box_take<App>(h)
-    a.game.log.learn(stored_log(log))
-    for i in 0..ATLAS_ROOM { if i < visited.len() && visited[i] == '1' { a.game.visited[i] = true } }
+    if afresh & 1 != 0 { a.game.log = stored_log(log) } else { a.game.log.learn(stored_log(log)) }
+    for i in 0..ATLAS_ROOM {
+        let there = i < visited.len() && visited[i] == '1'
+        a.game.visited[i] = there || (afresh & 2 == 0 && a.game.visited[i])
+    }
+    a.game.look_ahead()
     std.hot.box_put(h, move a)
 }
 
@@ -62,6 +68,7 @@ pub fn eph_forget(h: u64) {
     a.game.log_changed = true
     a.game.visits_changed = true
     a.game.menu()
+    a.game.look_ahead()
     std.hot.box_put(h, move a)
 }
 

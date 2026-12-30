@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInput } from '../../public/arcade/ephemeris/input.js';
 import { createShelf } from '../../public/arcade/ephemeris/shelf.js';
 import { createSkins } from '../../public/arcade/ephemeris/skins.js';
+import { store } from '../../public/arcade/ephemeris/store.js';
 
 describe('the hands', () => {
   const pointer = (type: string, on: EventTarget, id = 1) =>
@@ -73,6 +74,47 @@ describe('the shelf', () => {
     createShelf(kept, '20261127').put('loop', new Uint8Array([1, 2, 3]), left);
     expect(createShelf(kept, '20261127').get('loop')).toBeNull();
     expect(Object.keys(kept)).toEqual([]);
+  });
+
+  it.each(['', undefined, 1.5, 9])('takes no world from what is not one: %j', (world) => {
+    const kept = storage();
+    createShelf(kept, '20261127').put('loop', new Uint8Array([1]), { ...says, world });
+    expect(createShelf(kept, '20261127').get('loop')!.says.world).toBe(-1);
+  });
+
+  it('lets a page replace and end only its own flight', () => {
+    const kept = storage(), one = createShelf(kept, '20261127'), other = createShelf(kept, '20261127');
+    const put = (shelf: typeof one, clock: string) => shelf.put('loop', new Uint8Array([1]), { ...says, clock });
+    const there = () => other.get('loop')?.says.clock;
+    put(one, '3:00');
+    // begun anew in the other page: the first neither ends it nor writes over it
+    other.drop('loop');
+    expect(one.moved('loop')).toBe(true);
+    put(other, '4:00');
+    one.end('loop');
+    expect(there()).toBe('4:00');
+    // gone on with in the first: now it is that one's
+    one.take(one.get('loop')!);
+    expect(put(one, '3:50')).toBe(true);
+    expect([other.moved('loop'), put(other, '3:55'), there()]).toEqual([true, false, '3:50']);
+    // given up there, it does not come back
+    one.end('loop');
+    expect([put(other, '3:55'), there()]).toEqual([false, undefined]);
+    // but a new flight of a page takes the place of any
+    other.letGo();
+    expect([put(other, '4:00'), there()]).toEqual([true, '4:00']);
+  });
+});
+
+describe('the store', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it('gives back what the browser would not write, and not what was there before', () => {
+    vi.stubGlobal('localStorage', { getItem: () => 'old', setItem: () => { throw new Error('QuotaExceededError'); } });
+    store.set('ephemeris.test', 'new');
+    expect(store.get('ephemeris.test')).toBe('new');
+    vi.stubGlobal('localStorage', { getItem: () => 'old', setItem: () => {} });
+    store.set('ephemeris.test', 'newer');
+    expect(store.get('ephemeris.test')).toBe('old');
   });
 });
 

@@ -127,13 +127,14 @@ export function createMenu({ say, phase, flights, hud, system, daily, on }) {
   click('pageatlas', () => openBook(true));
   click('resume', close);
   click('close', close);
-  $('book').addEventListener('keydown', (ev) => { if (ev.code === 'KeyL' && !ev.repeat) { ev.preventDefault(); close(); } });
+  $('book').addEventListener('keydown', (ev) => { if (ev.code === 'KeyL' && !ev.repeat && !ev.ctrlKey && !ev.metaKey && !ev.altKey) { ev.preventDefault(); close(); } });
   for (const id of ['book', 'pause']) {
     // (its event comes a little after it has closed, and by then another may be open)
     $(id).addEventListener('close', () => { if (!$('book').open && !$('pause').open) { open = false; on.back(); } });
   }
   return {
     show, openBook, pause,
+    close() { $('book').close(); $('pause').close(); },
     /** Whether something is being read, and the clock stands still for it. */
     get open() { return open; },
   };

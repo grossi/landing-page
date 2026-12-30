@@ -451,22 +451,35 @@ async function twoPages() {
   await other.bringToFront();
   const offered = await other.waitForSelector('#again:not([hidden])', { timeout: 5000 }).then(() => true, () => false);
   check('two pages: a flight that is left in one is offered in the other', offered, await text(other, 'blurb'));
+  // begun anew there, the first has no flight any more, and does not take away the new one
+  const start = async (page) => { await page.bringToFront(); await page.evaluate(() => { document.getElementById('begin').click(); }); await page.waitForTimeout(500); await page.keyboard.press('Escape'); await page.waitForTimeout(200); };
+  await start(other);
+  const ended = await one.waitForFunction(() => document.getElementById('page').dataset.phase === 'title' && !document.querySelector('dialog[open]'), null, { timeout: 5000 }).then(() => true, () => false);
+  await one.evaluate(() => { document.getElementById('giveup').click(); });
+  check('two pages: a loop that is begun anew in one ends in the other, and stays', ended && (await stored()).flights === 1, await text(one, 'blurb'));
   // given up there, it does not come back when the first is closed
-  await other.evaluate(() => { document.getElementById('begin').click(); });
-  await other.waitForTimeout(500);
-  await other.keyboard.press('Escape');
   await other.click('#giveup');
   await other.waitForTimeout(200);
   await one.evaluate(() => { dispatchEvent(new Event('pagehide')); });
   check('two pages: one that is given up stays gone when the other is closed', (await stored()).flights === 0);
   // what is found in one is not lost when the other writes its own
-  await other.evaluate(() => { localStorage.setItem('ephemeris.log.20261127', '{"logged":["relay"],"loops":2,"best":0,"time":0}'); localStorage.setItem('ephemeris.places', `01${'0'.repeat(47)}`); });
-  await one.evaluate(() => { document.getElementById('giveup').click(); });
-  await one.waitForTimeout(300);
-  await one.click('#begin');
-  await one.waitForTimeout(600);
+  const find = (day) => other.evaluate((day) => { localStorage.setItem(`ephemeris.log.${day}`, '{"logged":["relay"],"loops":2,"best":0,"time":0}'); localStorage.setItem('ephemeris.places', `01${'0'.repeat(47)}`); }, day);
+  await find('20261127');
+  await one.waitForTimeout(200);
+  const next = await text(one, 'blurb');
+  await start(one);
   const { log, places } = await stored();
-  check('two pages: what one has found the other knows and keeps', log.logged.join() === 'relay' && log.loops === 3 && places[1] === '1', JSON.stringify(log));
+  check('two pages: what one has found the other knows and keeps', log.logged.join() === 'relay' && log.loops === 3 && places[1] === '1' && /1 of 5/.test(next) && !/A relay calls/.test(next), `${JSON.stringify(log)}, ${next}`);
+  await one.click('#giveup');
+  // forgotten in one, it is forgotten in one that is at another day as well
+  const third = await one.context().newPage();
+  await third.goto(`${url}?seed=20261126`);
+  await drawn(third);
+  await one.bringToFront();
+  await one.click('#forget');
+  await third.waitForTimeout(300);
+  await start(third);
+  check('two pages: what is forgotten in one does not come back from another day’s', !(await stored()).places.includes('1') && (await stored()).log.logged.length === 0, (await stored()).places);
   await one.context().close();
 }
 async function landing() {

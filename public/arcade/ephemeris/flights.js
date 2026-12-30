@@ -19,9 +19,10 @@ export function createFlights({ module, game, shelf, day, today, mode }) {
     return !!kept && shelf.put(mode(), kept, JSON.parse(module.text(game, 6)));
   }
   return {
-    keep, drop: shelf.drop,
-    /** (One that has not gone on since it was kept may have been given up in another page.) */
+    keep, drop: shelf.drop, end: shelf.end, letGo: shelf.letGo,
     keepIfFlown() { if (since > 0) keep(); },
+    /** Whether the flight at hand is no longer this page's: see shelf.js. */
+    get moved() { return !!mode() && shelf.moved(mode()); },
     /** Seconds have gone by in flight. One is kept every few of them, for a page that is gone without a word. */
     flown(dt) { if ((since += dt) > 4) keep(); },
     /** The flight the title offers first, and a drift that lies under a loop. */
@@ -41,9 +42,9 @@ export function createFlights({ module, game, shelf, day, today, mode }) {
     forget() { left = under = null; },
     /** Goes on with it, as it was. False if it cannot. */
     takeUp(it) {
-      if (module.takeUp(game, shelf.bytes(it), true)) return true;
-      shelf.drop(it.mode);
-      return false;
+      const taken = module.takeUp(game, shelf.bytes(it), true);
+      if (taken) shelf.take(it); else shelf.drop(it.mode);
+      return taken;
     },
     /** Where it was, in a sentence, and how much there is left of it. */
     describe: ({ says, mode, day: of }) => (mode === 'loop'

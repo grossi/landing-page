@@ -42,7 +42,7 @@ export function openModule(e) {
     seedOf: (day) => send([day], (p, n) => e.eph_seed(p, n) >>> 0),
     /** A game, with the day's log and the atlas as they were stored; and what another page has stored since. */
     open: (seed, log, atlas) => send([log, atlas], (...both) => e.eph_new(seed, ...both)),
-    learn: (game, log, atlas) => send([log, atlas], (...both) => e.eph_learn(game, ...both)),
+    learn: (game, log, atlas, logAfresh = false, atlasAfresh = false) => send([log, atlas], (...both) => e.eph_learn(game, ...both, (logAfresh ? 1 : 0) + (atlasAfresh ? 2 : 0))),
     /** What it says as text: see `eph_text`. */
     text: (game, what) => decoder.decode(u8(room.text, e.eph_text(game, what, room.text, TEXT))),
     /** One frame. `hands` are the eight numbers of input.js; how many draws there are, and the numbers for state.js. */

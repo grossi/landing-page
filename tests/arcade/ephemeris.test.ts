@@ -32,4 +32,17 @@ describe('the module of EPHEMERIS', () => {
     expect(game.text(3)).toMatchObject({ logged: ['relay', 'bell'], loops: 2 });
     expect(game.text(2).worlds[0].found.slice(0, 3)).toEqual([true, true, false]);
   });
+
+  it('says what comes next by what it has taken in, and forgets with the other page', () => {
+    const game = new Game('20261127');
+    expect(game.text(2).next).toContain('A relay calls');
+    game.learn('{"logged":["relay"],"loops":1,"best":0}', '100');
+    expect(game.text(2).next).toBe(new Game('20261127', '{"logged":["relay"],"loops":1,"best":0}', '100').text(2).next);
+    // another day was forgotten: only the atlas goes
+    game.learn('{"logged":["relay"],"loops":1,"best":0}', '000', false, true);
+    expect([game.text(3).logged, game.text(2).worlds[0].found[0]]).toEqual([['relay'], false]);
+    game.learn('{"logged":[],"loops":0,"best":0}', '000', true, true);
+    expect(game.text(3)).toMatchObject({ logged: [], loops: 0 });
+    expect(game.text(2).next).toContain('A relay calls');
+  });
 });

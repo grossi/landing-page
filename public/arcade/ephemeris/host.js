@@ -146,9 +146,9 @@ const flights = createFlights({ module, game, day, today, shelf: createShelf((()
 const menu = createMenu({ say, flights, hud, system, daily: { day, today }, phase: () => phase, on: {
   goOn, begin() { flights.drop('loop'); start(0); }, drift: () => start(1), visit: (world) => start(1, world),
   home() { params.delete('seed'); location.search = params; },
-  forget() { e.eph_forget(game); flights.drop('loop'); storeLog(); menu.show(); },
+  forget() { e.eph_forget(game); flights.drop('loop'); storeLog(); markForgotten(); menu.show(); },
   leave() { e.eph_act(game, 0); play(0); },
-  giveUp() { e.eph_act(game, 0); flights.drop('loop'); play(0); },
+  giveUp() { e.eph_act(game, 0); flights.end('loop'); play(0); },
   radar: () => e.eph_act(game, 1), hover: () => e.eph_act(game, 2),
   steering: () => !touch && input.burning(), reading: () => input.release(), back() { last = performance.now(); },
 } });
@@ -176,7 +176,7 @@ function goOn(it) {
     return;
   }
   if (!flights.takeUp(it)) return menu.show();
-  hurry(it.says.world ?? -1);
+  hurry(it.says.world);
   // (first the frame: a phone lets the music start only from the tap itself)
   play(0);
   poise(true);
@@ -195,10 +195,11 @@ function showPhase(next) {
   $('menu').hidden = flying();
   $('clockbox').hidden = phase !== 'survey';
   if (phase === 'closed') {
-    flights.drop('loop');
+    flights.end('loop');
     if (say(1).first) countDay();
   }
   if (flying()) return;
+  flights.letGo();
   poise(false);
   menu.show();
 }
@@ -227,8 +228,19 @@ function storeLog() {
   store.set(LOG, module.text(game, 3));
   store.set(ATLAS, module.text(game, 5));
 }
-/** What another page of the game has found meanwhile is found here too. */
-const learn = () => module.learn(game, ...stored());
+/** When each day was last forgotten, in whatever page. The atlas is one for all days, and goes with any of them. */
+const FORGOT = 'ephemeris.forgot', forgotten = () => { try { return JSON.parse(store.get(FORGOT)) ?? {}; } catch { return {}; } };
+let knownForgotten = forgotten();
+function markForgotten() {
+  knownForgotten = { ...forgotten(), [day]: Date.now() };
+  store.set(FORGOT, JSON.stringify(knownForgotten));
+}
+/** What another page of the game has found meanwhile is found here too, and what was forgotten there is gone. */
+function learn() {
+  const now = forgotten(), changed = Object.keys(now).filter((of) => now[of] !== knownForgotten[of]);
+  knownForgotten = now;
+  module.learn(game, ...stored(), changed.includes(day), changed.length > 0);
+}
 function keepLog() {
   learn();
   storeLog();
@@ -236,14 +248,14 @@ function keepLog() {
 /** Another page has stored something: the title is to offer what there is now. */
 function catchUp() {
   learn();
-  if (phase === 'title') menu.show();
+  if (flying() && flights.moved) {
+    // the flight was given up there, or goes on there: here it ends
+    menu.close();
+    e.eph_act(game, 0);
+    play(0);
+  } else if (phase === 'title') menu.show();
 }
-addEventListener('storage', ({ key, newValue }) => {
-  if (key !== null && !/^ephemeris\.(log|places|flight)/.test(key)) return;
-  // (only a day that was forgotten there has a log without a loop)
-  if (key === LOG && newValue && !flying() && /"loops":0\b/.test(newValue)) e.eph_forget(game);
-  catchUp();
-});
+addEventListener('storage', ({ key }) => { if (key === null || /^ephemeris\.(log|places|flight|forgot)/.test(key)) catchUp(); });
 addEventListener('pageshow', (ev) => { if (ev.persisted) catchUp(); });
 
 // ---- the frame ----

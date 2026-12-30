@@ -270,10 +270,17 @@ pub fn Game.new(seed: u32, move log: DayLog, visited: Vec<bool>) -> Game {
     g.rig.aim(spawn_heading())
     show_system(mut g, false)
     g.stream(true)
-    // the log on the title tells the same hours as the loop will
-    g.loop_now.gifts = g.gifts()
-    g.loop_now.hours = hours_of(seed, g.loop_now.gifts, g.plan.light_hours)
+    g.look_ahead()
     g
+}
+
+/// On the title, the log and what comes next are those of the loop that would begin now.
+pub fn Game.look_ahead(mut g: Game) {
+    if g.phase != .Title { return }
+    g.loop_now.run = g.log.charted()
+    g.loop_now.found = g.log.found()
+    g.loop_now.gifts = g.gifts()
+    g.loop_now.hours = hours_of(g.seed, g.loop_now.gifts, g.plan.light_hours)
 }
 
 /// 11,500 stars: a direction, and two numbers for size and tint.
@@ -460,7 +467,11 @@ pub fn Game.park(mut g: Game, kind: u64, lat: f64, lon: f64, alt: f64, bearing: 
     g.warp(at, .Some(at.add(look)))
 }
 
-pub fn Game.menu(mut g: Game) { if g.phase != .Title { set_phase(mut g, .Title) } }
+pub fn Game.menu(mut g: Game) {
+    if g.phase == .Title { return }
+    set_phase(mut g, .Title)
+    g.look_ahead()
+}
 
 /// A press on the game that no control took. True if it started a loop.
 pub fn Game.press(mut g: Game) -> bool {

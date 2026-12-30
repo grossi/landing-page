@@ -2,6 +2,7 @@
 // were charted, the volume. Where it may keep nothing, they last for the visit.
 const visit = new Map();
 export const store = {
-  get(key) { try { return localStorage.getItem(key) ?? visit.get(key) ?? null; } catch { return visit.get(key) ?? null; } },
+  // (what could not be written is newer than what lies there)
+  get(key) { try { return visit.get(key) ?? localStorage.getItem(key); } catch { return null; } },
   set(key, value) { try { localStorage.setItem(key, value); visit.delete(key); } catch { visit.set(key, value); } },
 };

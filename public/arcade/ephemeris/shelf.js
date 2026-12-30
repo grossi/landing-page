@@ -1,6 +1,7 @@
 // The flights that were left, under the day whose system they are in: for each day
 // one loop and one free drift. The module writes a flight down and takes it up
 // again (src/keep.blood); here it only lies, with a line that says what it is.
+// The game may be open in two pages: each replaces and takes away only its own flight.
 const KEY = /^ephemeris\.flight\.(.+)\.(loop|drift)$/, VERSION = 1, MOST = 8;
 const key = (day, mode) => `ephemeris.flight.${day}.${mode}`;
 
@@ -10,7 +11,9 @@ export function createShelf(storage, day) {
     try {
       const it = JSON.parse(storage.getItem(name));
       if (it?.v !== VERSION || ![it.state, it.says?.place, it.says?.loop_name, it.says?.clock].every((v) => typeof v === 'string') || !it.state) return null;
-      return { ...it, day: KEY.exec(name)[1], mode: KEY.exec(name)[2] };
+      // (the kind of world under it, if there is one)
+      const { world } = it.says, says = { ...it.says, world: Number.isInteger(world) && world >= 0 && world < 9 ? world : -1 };
+      return { ...it, says, day: KEY.exec(name)[1], mode: KEY.exec(name)[2] };
     } catch { return null; }
   };
   const drop = (mode, of = day) => { try { storage.removeItem(key(of, mode)); } catch { /* nothing lies there */ } };
@@ -21,18 +24,32 @@ export function createShelf(storage, day) {
   // junk goes, and what is left lying for longer than anyone goes back to
   for (const [name, it] of all()) if (!it) try { storage.removeItem(name); } catch { /* it stays */ }
   for (const it of newest(all().map(([, it]) => it)).slice(MOST)) drop(it.mode, it.day);
+  // by its mode, the flight of this page: the one that it went on with or laid down last
+  const own = new Map(), idOf = (mode) => read(key(day, mode))?.id, moved = (mode) => own.has(mode) && idOf(mode) !== own.get(mode);
   return {
-    /** Lays a flight down in place of the last. False if the browser would not have it. */
+    /** Lays a flight down. The first of a page takes the place of whatever lies there. False if the
+     *  browser would not have it, or if it is another page's now. */
     put(mode, bytes, says) {
+      if (moved(mode)) return false;
       let state = '';
       for (let i = 0; i < bytes.length; i += 8192) state += String.fromCharCode(...bytes.subarray(i, i + 8192));
       try {
-        storage.setItem(key(day, mode), JSON.stringify({ v: VERSION, at: Date.now(), says, state: btoa(state) }));
+        const at = Date.now(), id = `${at} ${Math.random()}`;
+        storage.setItem(key(day, mode), JSON.stringify({ v: VERSION, id, at, says, state: btoa(state) }));
+        own.set(mode, id);
         return true;
       } catch { return false; }
     },
     get: (mode) => read(key(day, mode)),
     drop,
+    /** Whether the flight of this page was given up, begun anew or gone on with in another. */
+    moved,
+    /** This page goes on with that one. */
+    take: (it) => own.set(it.mode, it.id),
+    /** The flight of this page is over: it goes, unless it is another's by now. */
+    end(mode) { if (own.has(mode) && !moved(mode)) drop(mode); own.delete(mode); },
+    /** No flight is this page's any more: what lies there is for whoever goes on with it. */
+    letGo: () => own.clear(),
     /** The one last left in the system of another day. */
     elsewhere: () => newest(all().map(([, it]) => it).filter((it) => it && it.day !== day))[0] ?? null,
     bytes(it) {

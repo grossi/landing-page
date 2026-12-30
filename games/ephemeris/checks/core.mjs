@@ -25,7 +25,7 @@ export class Game {
     this.on = {};
   }
   /** What another page has stored meanwhile. */
-  learn(log, atlas) { module.learn(this.h, log, atlas); }
+  learn(...stored) { module.learn(this.h, ...stored); }
   start(mode, route = -1) { e.eph_start(this.h, mode, route); }
   act(what) { return e.eph_act(this.h, what); }
   frame(dt, x, y, burn, w = 1280, h = 720) {
