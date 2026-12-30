@@ -28,7 +28,7 @@ const FAR = 1000000, NEAR = 0.008; // planet km; without EXT_clip_control nothin
 const SAMPLES = 4;
 // What a planet's programs are told of what its draw says: the uniform, its place, and how many numbers it is.
 const TOLD = Object.entries({ seed: 1, radius: 1, unit: 1, altitude: 1, skyUp: 3, lampPosition: 3, shipAt: 3, lampDirection: 3, stretch: 1, level: 1, stuff: 1, under: 1, anchor: 3, tiled: 1,
-  sunWide: 1, eyeAt: 3, shipDir: 3, minWidth: 1, addGlow: 1, stands: 3, span: 2 }).map(([name, size]) => [name, PLANET[name], size]);
+  sunWide: 1, eyeAt: 3, shipDir: 3, minWidth: 1, addGlow: 1, stands: 3, span: 2, thins: 1 }).map(([name, size]) => [name, PLANET[name], size]);
 
 /** `kept` is the geometry of a renderer whose context was lost, to go on with. */
 export function createRenderer(canvas, kept = new Map(), phone = false) {

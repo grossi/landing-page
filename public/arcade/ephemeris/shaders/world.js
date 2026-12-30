@@ -370,8 +370,20 @@ vec3 bumped(vec3 n, vec3 at, float h) {
 const SCENERY_VERTEX = (w) => `
 layout(location = 0) in vec3 position; layout(location = 1) in vec4 tint; layout(location = 2) in vec2 aux;
 layout(location = 4) in vec3 root; layout(location = 5) in vec2 size; layout(location = 6) in float sight; layout(location = 7) in vec4 turned; layout(location = 8) in vec4 own;
-uniform mat4 model; uniform mat3 view; uniform vec4 lens; uniform vec2 depth; uniform float listed, unit, time; uniform vec2 span; uniform vec3 shipAt;
+uniform mat4 model; uniform mat3 view; uniform vec4 lens; uniform vec2 depth; uniform float listed, unit, time, thins; uniform vec2 span; uniform vec3 shipAt;
 float come = 1.; // how much of it is there
+// How much of it is there for one who is high up, where all of it would stand against the sky and
+// a world have a fringe. It goes where the ground is seen aslant, the higher up the more. What
+// grows thins out by how far off it is, too, by its logarithm: a burn slows down with the height.
+// (thins is how far off that has none left; for what stands about it is less than nothing, and how
+// large the world is.) A shader that comes in its own way (grown) has to ask this too
+float inSpace(vec3 at, float d) {
+  if (thins == 0.) return 1.;
+  vec3 mid = model[3].xyz, there = (model * vec4(at, 1.)).xyz;
+  float high = length(shipAt - mid) / length(there - mid) - 1., slant = dot(normalize(there - mid), normalize(shipAt - there));
+  float much = mix(1., smoothstep(.22, .5, slant), smoothstep(.02, .12, high));
+  return thins < 0. ? much : much * (1. - smoothstep(0., 1., 1. + log(max(d, 1e-3) * (1. + .4 * own.w) / thins) / log(5.)));
+}
 ${w.grown ? `${NOISE} uniform float radius, stretch, under, params[16]; uniform vec3 skyUp, eyeAt, shipDir;
 out vec4 leaf, mine; float light_;
 ${w.grown.vertex}
@@ -382,6 +394,7 @@ vec3 placed_() {` : 'vec3 placed() {'}
   // changes: what grows as one comes near is seen to grow (checks/still.mjs watches for it)
   float d = length((model * vec4(root, 1.)).xyz - shipAt) / unit;
   come = 1. - smoothstep(sight * .6, sight * .98, d);
+  come *= inSpace(root, d);
   // and gives way to a coarser likeness of itself, that is there before this one goes
   float likeness = smoothstep(span.x * .87, span.x * .93, d) * (1. - smoothstep(span.y * .93, span.y * .99, d));
   vec3 p = position;

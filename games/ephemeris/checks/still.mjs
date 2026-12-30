@@ -4,7 +4,9 @@
 // --numbers does without a browser (1 to 3), --shader is only what needs one (4); --sudden
 // lists what is drawn from some height on, and how large it would have been before.
 //
-// 1. What grows, by its numbers: how large each plant is seen where it begins to come in.
+// 1. What grows, by its numbers: how large each plant is seen where it begins to come in. (The
+//    largest are let in by how far off they are, over most of the way down: see THINS in
+//    src/scatter.blood. They are counted apart, and 4 looks at how slowly they come.)
 // 2. What a world draws by itself, seen from two heights at the same moment, for four such
 //    pairs: a thing that is there from both must be as large, and in the same place.
 // 3. On the way down on the burn: no plant is handed over when it should have been seen before.
@@ -37,6 +39,13 @@ function kitOf(kind, part) {
   e.eph_kit_free(made);
   return sizes;
 }
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/** How much there is of a plant at `q` for a ship at `ship`, both from the middle of its world: `come` of its shader, and `inSpace`. */
+function comes(q, ship, sight, own, thins) {
+  const to = ship.map((v, i) => v - q[i]), d = Math.hypot(...to), r = Math.hypot(...q), high = Math.hypot(...ship) / r - 1, slant = to.reduce((a, v, i) => a + v * q[i], 0) / d / r;
+  const much = (1 - smooth(sight * 0.6, sight * 0.98, d)) * (1 + (smooth(0.22, 0.5, slant) - 1) * smooth(0.02, 0.12, high));
+  return thins > 0 ? much * (1 - smooth(0, 1, 1 + Math.log((d * (1 + 0.4 * own)) / thins) / Math.log(5))) : much;
+}
 /** A game that keeps the lists it is given. */
 function open() {
   const g = new Game('20261127');
@@ -49,7 +58,7 @@ const groundOf = (g) => { const d = g.list(); for (let i = 0; i < g.draws; i++) 
 
 for (const kind of shaderOnly ? [] : kinds) {
   // ---- 1: what grows ----
-  const g = open(), grows = kitOf(kind, 0), pixels = [];
+  const g = open(), grows = kitOf(kind, 0), pixels = [], thinned = [];
   g.start(kind);
   for (let i = 0; i < 20; i++) g.frame(1 / 60, 0, 0, false, { w: 1920, h: 1080 });
   const done = new Set();
@@ -65,10 +74,10 @@ for (const kind of shaderOnly ? [] : kinds) {
       const high = Math.hypot(rows[o], rows[o + 1], rows[o + 2]) / unit;
       const tall = (half(bits[o + 3] >>> 16) / unit) * m.top, size = Math.max(tall, ((2 * half(bits[o + 3] & 65535)) / unit) * m.wide);
       if (d[PLANET.stuff] && high + tall < level) continue;
-      pixels.push((size / rows[o + 4]) * LENS);
+      (rows[o + 4] > d[PLANET.thins] * 0.999 ? thinned : pixels).push((size / rows[o + 4]) * LENS);
     }
   }
-  if (pixels.length) say(at(pixels, 0.5) <= USUAL && at(pixels, 0.99) <= MOST, `world ${kind}: a plant begins to come in ${at(pixels, 0.5).toFixed(1)} pixels high, one in a hundred at ${at(pixels, 0.99).toFixed(1)} or more (${pixels.length} plants)`);
+  if (pixels.length) say(at(pixels, 0.5) <= USUAL && at(pixels, 0.99) <= MOST, `world ${kind}: a plant begins to come in ${at(pixels, 0.5).toFixed(1)} pixels high, one in a hundred at ${at(pixels, 0.99).toFixed(1)} or more (${pixels.length} plants)${thinned.length ? `; ${thinned.length} thin out by how far off they are, ${at(thinned, 0.5).toFixed(0)} pixels high in the middle where they begin` : ''}`);
 
   // ---- 2: what is drawn one by one, from two heights ----
   const moves = kitOf(kind, 1), site = [[21.8, -26.9], [34.6, -21.6], [7.4, 34.3], [12, -41], [-10, -33], [-29.8, 158], [14, 112]], grown = [];
@@ -140,7 +149,8 @@ for (const kind of shaderOnly ? [] : kinds) {
         if (d[PLANET.stuff] && Math.hypot(rows[o], rows[o + 1], rows[o + 2]) / unit < d[PLANET.stretch] + d[PLANET.level] + 0.5) continue;
         came++;
         // half there, or more, the first time it is there at all
-        if (Math.hypot(rows[o] - q[0], rows[o + 1] - q[1], rows[o + 2] - q[2]) / unit < 0.8 * rows[o + 4]) late++;
+        const own = new Uint32Array(rows.buffer, rows.byteOffset + (o + 7) * 4, 1)[0] >>> 24;
+        if (d[PLANET.thins] >= 0 && comes([0, 1, 2].map((k) => rows[o + k] / unit), q.map((v) => v / unit), rows[o + 4], own / 255, d[PLANET.thins]) > 0.5) late++;
       }
     }
   }
@@ -181,8 +191,8 @@ if (!numbersOnly) {
       gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, back);
       gl.bufferData(gl.TRANSFORM_FEEDBACK_BUFFER, 48, gl.DYNAMIC_READ);
       gl.enable(gl.RASTERIZER_DISCARD);
-      const sizes = [], comes = [];
-      for (let far = 5; far < SIGHT * 1.1; far += 2.5) {
+      const sizes = [], comes = [], slow = [];
+      const look = (far) => {
         set('model', 'uniformMatrix4fv', false, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -R, -far, 1]));
         gl.beginTransformFeedback(gl.TRIANGLES);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -190,14 +200,20 @@ if (!numbersOnly) {
         const v = new Float32Array(12);
         gl.getBufferSubData(gl.TRANSFORM_FEEDBACK_BUFFER, 0, v);
         const high = Math.hypot(v[4] - v[0], v[5] - v[1], v[6] - v[2]);
-        if (high > 0) { sizes.push(high); comes.push(v[3]); }
-      }
+        return [high, high > 0 ? v[3] : 0];
+      };
+      set('thins', 'uniform1f', 0);
+      for (let far = 5; far < SIGHT * 1.1; far += 2.5) { const [high, come] = look(far); if (high > 0) { sizes.push(high); comes.push(come); } }
+      // a large one, that comes in by how far off it is: never a tenth of it over a thirtieth of the way
+      gl.vertexAttrib1f(6, 1e4);
+      set('thins', 'uniform1f', SIGHT);
+      for (let far = 5; far < SIGHT * 1.1; far += SIGHT / 30) slow.push(look(far)[1]);
       gl.disable(gl.RASTERIZER_DISCARD);
-      results.push({ kind, key, error: gl.getError(), n: sizes.length, least: Math.min(...sizes), most: Math.max(...sizes), first: comes[0], last: comes.at(-1) });
+      results.push({ kind, key, error: gl.getError(), n: sizes.length, least: Math.min(...sizes), most: Math.max(...sizes), first: comes[0], last: comes.at(-1), whole: slow[0], none: slow.at(-1), leap: Math.max(...slow.slice(1).map((v, i) => Math.abs(v - slow[i]))) });
     }
     return results;
   }, [...kinds, ...(args.length ? [] : [7])].filter((k) => k < 8));
-  for (const r of out) say(!r.error && r.n > 20 && r.most / r.least < 1.001 && r.first > 0.999 && r.last < 0.2, `world ${r.kind}, ${r.key}: a plant is ${r.least.toFixed(3)} to ${r.most.toFixed(3)} high at ${r.n} distances, all there near by and ${(r.last * 100).toFixed(1)}% where it is last seen${r.error ? `, error ${r.error}` : ''}`);
+  for (const r of out) say(!r.error && r.n > 20 && r.most / r.least < 1.001 && r.first > 0.999 && r.last < 0.2 && r.whole > 0.999 && r.none === 0 && r.leap < 0.1, `world ${r.kind}, ${r.key}: a plant is ${r.least.toFixed(3)} to ${r.most.toFixed(3)} high at ${r.n} distances, all there near by and ${(r.last * 100).toFixed(1)}% where it is last seen${r.error ? `, error ${r.error}` : ''}`);
   await browser.close();
 }
 finish();
