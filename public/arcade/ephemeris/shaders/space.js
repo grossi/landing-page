@@ -193,7 +193,7 @@ void main() {
   mat3 turn = mat3(model[0].xyz, model[1].xyz, model[2].xyz) / length(model[0].xyz);
   vec3 from = -model[3].xyz * turn / R, dir = normalize(place) * turn;
   float mid = -dot(from, dir), b2 = dot(from, from) - mid * mid, b = sqrt(max(0., b2)), far = length(from);
-  float front = b < 1. ? mid - sqrt(1. - b2) : 1e9;
+  float front = b < 1. ? mid - sqrt(1. - b2) : 1e9, before = front;
   // the light above the limb, thin and even, with streamers in it further out
   float above = max(0., (mid > 0. ? b : far) - 1.);
   vec3 at = normalize(from + dir * max(mid, 0.));
@@ -203,13 +203,17 @@ void main() {
   // a great one has an air as deep as itself, and shreds of it that go; a small one has next to none
   if (sort == 1) {
     float torn = mist(at * 2.3 + vec3(own[2] * 9., time * .012 - above * .7, 0.));
-    air = b < 1. ? .20 * smoothstep(.80, 1., b) : exp(-above * 2.6) * (.20 + .75 * smoothstep(.34, .70, torn)) + exp(-above * 16.) * .45;
+    // (it lies over the limb too, thinner toward the middle: where the star ends cannot be told.
+    // It is never quite round, so its air begins where it stands out the farthest)
+    air = exp(-above * 2.6) * (.20 + .75 * smoothstep(.34, .70, torn)) + exp(-above * 9.) * .40;
+    if (b < 1.) { air *= exp((b - 1.) * 7.) * smoothstep(.45, .95, b); }
+    if (b2 < 1.2) before = mid - sqrt(1.2 - b2);
   } else if (sort == 2) air = b < 1. ? 0. : exp(-above * 26.) * .7 + exp(-above * 3.) * .16;
   air *= 1. - smoothstep(own[1] * .62, own[1] * .97, b);
   // (and none of it is on the side away from the star: the ball is about the eye there)
   air *= smoothstep(0., .6, mid / far);
   // tongues all along the edge
-  if (b >= 1. && above < .16 && sort != 2) {
+  if (b >= 1. && above < .16 && sort != 2 && sort != 1) {
     float px = length(fwidth(at));
     float t = grain(at * 26. + vec3(0., above * -9., time * .16)) * .6 + mix(.5, grain(at * 74. + vec3(above * -30., 0., time * .3)), 1. - smoothstep(.2, .8, px * 74.)) * .4;
     air += smoothstep(.012 + .11 * t * t * t, 0., above) * .55;
@@ -246,9 +250,9 @@ void main() {
     fire += (cord * beads + .10 * exp(-off * off * 12.)) * grown * exp(-w * w / (size * size * .05)) * smoothstep(-.02, .015, length(p + c) - 1.) * 2.6;
   }
   float dim = color.a;
-  vec3 hot = mix(color.rgb, vec3(1., .93, .8), .30), red = color.rgb * vec3(1., .55, .4);
+  vec3 hot = mix(color.rgb, vec3(1., .93, .8), sort == 1 ? .10 : .30), red = color.rgb * vec3(1., .55, .4);
   vec3 sum = hot * air + (red * .62 + hot * fire * .10) * fire * limb;
-  gl_FragDepth = depthAt(max(.02, min(front, max(mid, .02)) * R));
+  gl_FragDepth = depthAt(max(.02, min(before, max(mid, .02)) * R));
   pixel = vec4(1. - exp(-sum * 1.3), dim);
 }`)];
 
@@ -536,12 +540,11 @@ void main() {
     vec3 g = n * 2.1 + own[1] + (vec3(grain(n * 2.6 + time * .008), grain(n * 2.6 + 9.), grain(n * 2.6 + 21. - time * .006)) - .5) * 1.7;
     float big = mist(g + time * .010), seam = pow(1. - abs(2. * grain(g * 1.9 + 5. - time * .012) - 1.), 5.);
     float h = .16 + .95 * smoothstep(.30, .74, big) - .20 * seam + .22 * (heat - .4);
-    // its edge is not a surface: it frays, and what is left there glows like the air behind it
-    float fray = grain(n * 9. + own[1] + time * .02) * .6 + grain(n * 27. - time * .03) * .4;
-    if (face < .30 * smoothstep(.30, .75, fray)) discard;
     h *= .52 + .55 * pow(face, .85);
     plasma = mix(mix(low * .55, color.rgb * .95, smoothstep(.04, .42, h)), mix(color.rgb, vec3(1., .88, .62), .62), smoothstep(.42, .95, h));
-    plasma = mix(color.rgb * vec3(1., .72, .62), plasma, smoothstep(.02, .42, face));
+    // it has no edge: it goes dark there, unevenly, and the air before it takes over
+    float fray = grain(n * 6. + own[1] + time * .02) * .6 + grain(n * 19. - time * .03) * .4;
+    plasma *= mix(.10, 1., smoothstep(0., .30 + .45 * smoothstep(.25, .75, fray), face));
   } else if (sort == 2) {
     // smooth, and too bright to have a face: only its limb and a slow shimmer tell that it is a ball
     float sheen = grain(n * vec3(3., 11., 3.) + own[1] + time * .05) * .6 + grain(n * 26. - time * .1) * .4;
