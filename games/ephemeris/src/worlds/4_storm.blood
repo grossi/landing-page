@@ -206,13 +206,23 @@ pub fn storm_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.D
 
 pub fn storm_flood(t: f64) -> Flood { Flood { stuff: .Vapor, level: 0.0 } }
 
+/// How ragged the storm is at a height `y` over the equator's plane, 0..1: not at all
+/// where something is moored.
+priv fn storm_wild(y: f64) -> f64 { smoothstep((y + 0.145).abs(), 0.07, 0.24) * smoothstep((y - 0.314).abs(), 0.03, 0.18) }
+
 /// The wall of storm that goes round the world once a tide, and back again: 0..1.
+/// The shader has the same sums (`wallOf`).
 priv fn storm_wall(d: math.DVec3, t: f64) -> f64 {
     // it passes the anchorage half way through
     let front = 2.5587 + t * std.f64.TAU / TIDE_SECONDS
     let x = front - std.f64.atan2(d.x, d.z)
     x -= std.f64.TAU * (x / std.f64.TAU + 0.5).floor()
-    smoothstep(x, -0.026, 0.004) * (1.0 - smoothstep(x, 0.02, 0.17)) * (1.0 - smoothstep(d.y.abs(), 0.75, 0.95))
+    // it is bent like a bow that trails toward the poles, winds, and has gaps; but it
+    // comes to each of the places on time, and whole
+    let y = d.y
+    let wild = storm_wild(y)
+    x += wild * (0.4 * (0.313 - y) * (y + 0.14) + 0.075 * (6.1 * y + 1.0).sin() + 0.035 * (15.0 * y + 2.0).sin() + 0.014 * (41.0 * y).sin())
+    smoothstep(x, -0.026, 0.004) * (1.0 - smoothstep(x, 0.02, 0.17)) * (1.0 - smoothstep(y.abs(), 0.36, 0.9)) * (1.0 - wild * (0.35 + 0.35 * (23.0 * y + 0.5).sin()))
 }
 
 /// How open the deck is round the tornadoes: 1 in the well of one.
@@ -2226,6 +2236,44 @@ test "the wall of storm passes the masts half way through the tide" {
     let d = storm_dock(0)
     assert storm_wall(d, 0.0) == 0.0 && storm_wall(d, 239.0) == 0.0
     assert storm_wall(d, 121.5) > 0.9
+}
+
+test "the storm is bent and has gaps, but over the places it is as if it were straight" {
+    let g = Ground.new(1, 830.0, 4, true)
+    assert g.sites.len() == 7
+    for s in g.sites { assert storm_wild(s.up.y) == 0.0 }
+    for l in STORM_LIFTS { assert storm_wild(l.at.y) == 0.0 }
+    // on the open deck it is not in a line
+    let least = 1.0e9
+    let most = -1.0e9
+    // how strong it is where it is weakest and strongest, short of the poles
+    let weak = 1.0
+    let strong = 0.0
+    for i in 0..40u64 {
+        let y = -0.6 + 0.03 * i.to_f64()
+        let r = (1.0 - y * y).sqrt()
+        let here = 0.0
+        for k in 0..240u64 {
+            let a = 2.5587 + 1.8 - 0.005 * k.to_f64()
+            here = std.f64.max(here, storm_wall(v3(r * a.sin(), y, r * a.cos()), 1.2 * TIDE_SECONDS / std.f64.TAU))
+        }
+        if y.abs() < 0.36 {
+            weak = std.f64.min(weak, here)
+            strong = std.f64.max(strong, here)
+        }
+        for k in 0..240u64 {
+            // from ahead of it, back to where it stands
+            let x = 0.6 - 0.005 * k.to_f64()
+            let a = 2.5587 + 1.2 + x
+            if storm_wall(v3(r * a.sin(), y, r * a.cos()), 1.2 * TIDE_SECONDS / std.f64.TAU) > 0.1 {
+                least = std.f64.min(least, x)
+                most = std.f64.max(most, x)
+                break
+            }
+        }
+    }
+    assert most - least > 0.15
+    assert weak < 0.6 && strong > 0.9
 }
 
 test "the deck is whole until the storm has been by, and then it is torn, but not over the docks" {
