@@ -20,7 +20,10 @@ export function launch(more = [], shown = false) {
 export async function serve(root = fileURLToPath(new URL('..', import.meta.url))) {
   const server = spawn(process.execPath, [join(root, 'serve.mjs'), '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
   process.on('exit', () => server.kill());
-  const url = await new Promise((done) => server.stdout.once('data', (d) => done(String(d).trim())));
+  const url = await new Promise((done, fail) => {
+    server.stdout.once('data', (d) => done(String(d).trim()));
+    server.once('exit', () => fail(new Error(`no server in ${root}`)));
+  });
   // (who is done need not wait for it)
   server.unref();
   server.stdout.unref();
