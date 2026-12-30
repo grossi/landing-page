@@ -358,11 +358,11 @@ priv fn draw_bodies(mut g: Game, p: u64, aspect: f64, mut rings: u32, mut out: V
             if m.t.length() > b.radius * 1.06 { out.push(Draw { program: P_AIR, mesh: M_SPHERE, blend: ADD, cull: CULL_FRONT, model: shell, alpha: seen, layer: over, extra, signals }) }
         } else {
             let size = if p == 0 { 1.0 } else { b.drawn() }
-            // it is let in as large as it is: what grows as one comes near is seen to grow
-            if b.mesh != 0 { out.push(Draw { program: P_STAR, mesh: b.mesh, blend: solid, cull: CULL_BACK, model: m.mul(around(size)), color: star_color(b, p == 0), alpha: seen, extra: star_told(b, p == 0) }) }
             // from afar a star is a glow; near by it has an air of its own, and fire
             // standing in it
             let near = 1.0 - smoothstep(m.t.length() / b.radius, 9.0, 16.0)
+            // it is let in as large as it is: what grows as one comes near is seen to grow
+            if b.mesh != 0 { out.push(Draw { program: P_STAR, mesh: b.mesh, blend: solid, cull: CULL_BACK, model: m.mul(around(size)), color: star_color(b, p == 0), alpha: seen, extra: star_told(b, p == 0, near) }) }
             if near > 0.0 {
                 let e: [f32; 52] = [0.0; 52]
                 e[0] = (b.radius * size).to_f32()

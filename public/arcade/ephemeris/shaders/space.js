@@ -490,7 +490,8 @@ void main() {
 }`)],
   // `color` is a star's own
   // own: 0 its sort: usual, a great red one, a small white one, one that is drawn out toward its
-  // neighbour, or one with a companion; 1 a number of its own; 2 its radius; 3 how far it is drawn out
+  // neighbour, or one with a companion; 1 a number of its own; 2 its radius; 3 how far it is drawn out;
+  // 4 how much of its air there is round it
   star: [vertex('local = position; radial = mat3(model) * position; eye = -world;', `out vec3 local, radial, eye; uniform float own[8], time; ${NOISE}
 vec3 placed() {
   // (the mesh is as large as the star)
@@ -544,7 +545,7 @@ void main() {
     plasma = mix(mix(low * .55, color.rgb * .95, smoothstep(.04, .42, h)), mix(color.rgb, vec3(1., .88, .62), .62), smoothstep(.42, .95, h));
     // it has no edge: it goes dark there, unevenly, and the air before it takes over
     float fray = grain(n * 6. + own[1] + time * .02) * .6 + grain(n * 19. - time * .03) * .4;
-    plasma *= mix(.10, 1., smoothstep(0., .30 + .45 * smoothstep(.25, .75, fray), face));
+    plasma *= mix(mix(1., .10, own[4]), 1., smoothstep(0., .30 + .45 * smoothstep(.25, .75, fray), face));
   } else if (sort == 2) {
     // smooth, and too bright to have a face: only its limb and a slow shimmer tell that it is a ball
     float sheen = grain(n * vec3(3., 11., 3.) + own[1] + time * .05) * .6 + grain(n * 26. - time * .1) * .4;

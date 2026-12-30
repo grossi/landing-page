@@ -1009,13 +1009,14 @@ pub const STAR_COMPANION: u64 = 4
 pub fn Body.drawn(b: Body) -> f64 { match b.sort { STAR_GIANT => 1.18, STAR_DWARF => 0.44, STAR_EATEN => 0.94, _ => 1.0 } }
 
 /// What a star's shader is told: 0 its sort, 1 a number of its own, 2 its radius, 3 how far
-/// it is drawn out along its own X.
-pub fn star_told(b: Body, home: bool) -> [f32; 52] {
+/// it is drawn out along its own X, 4 how much of its air is drawn round it.
+pub fn star_told(b: Body, home: bool, air: f64) -> [f32; 52] {
     let e: [f32; 52] = [0.0; 52]
     e[0] = (if home { STAR_USUAL } else { b.sort }).to_f32()
     e[1] = ((b.seed % 97).to_f64()).to_f32()
     e[2] = (b.radius * b.drawn()).to_f32()
     e[3] = if b.sort == STAR_EATEN { 0.30 } else { 0.0 }
+    e[4] = air.to_f32()
     e
 }
 
