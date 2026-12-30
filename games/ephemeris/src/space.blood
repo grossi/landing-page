@@ -104,6 +104,9 @@ priv fn rebase(mut g: Game, d: math.DVec3) {
     find_beacons(mut g, here)
 }
 
+/// Beyond the Eyelet, or as far out as that: nothing of home is within a million km.
+pub fn Game.beyond(g: Game) -> bool { g.absolute().length() > 1.0e6 }
+
 /// Puts the ship at absolute coordinates.
 pub fn Game.warp(mut g: Game, at: math.DVec3, look: Option<math.DVec3>) {
     let corner = at.scale(1.0 / SECTOR).floor().scale(SECTOR)
@@ -113,7 +116,9 @@ pub fn Game.warp(mut g: Game, at: math.DVec3, look: Option<math.DVec3>) {
     g.vel = math.DVec3.ZERO
     g.thrust = 0.0
     g.surface.reset(mut g.depot)
-    g.solid.dist = std.f64.INFINITY
+    // (they are of the sectors that go now)
+    g.nearest = Near {}
+    g.solid = Near {}
     g.drag = 1.0
     g.announced.clear()
     // the trail stays where it was

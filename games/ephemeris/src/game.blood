@@ -270,6 +270,9 @@ pub fn Game.new(seed: u32, move log: DayLog, visited: Vec<bool>) -> Game {
     g.rig.aim(spawn_heading())
     show_system(mut g, false)
     g.stream(true)
+    // the log on the title tells the same hours as the loop will
+    g.loop_now.gifts = g.gifts()
+    g.loop_now.hours = hours_of(seed, g.loop_now.gifts, g.plan.light_hours)
     g
 }
 
@@ -350,6 +353,8 @@ priv fn set_phase(mut g: Game, p: Phase) {
     g.ease = false
     g.aside_left = 0.0
     g.ended = 0.0
+    // both screens are of home, sky and all
+    if (p == .Title || p == .Closed) && g.beyond() { g.warp(SPAWN, .Some(SPAWN.add(spawn_heading()))) }
     show_system(mut g, p != .Title)
     if p != .Closed { g.dark = 0.0 }
 }
@@ -747,7 +752,7 @@ pub fn Game.frame(mut g: Game, real: f64, hands: Hands, width: f64, height: f64)
         let push = math.DVec3.ZERO
         for c in g.places { push = push.add(sector_push(c, g.rig.pos, g.time, dt)) }
         // (the marvel stays at the far end of the fall when the ship comes home)
-        if g.wonder is .Some(w) { if g.absolute().length() > 1.0e6 { push = push.add(sector_push(w.c, g.rig.pos, g.time, dt)) } }
+        if g.wonder is .Some(w) { if g.beyond() { push = push.add(sector_push(w.c, g.rig.pos, g.time, dt)) } }
         g.rig.pos = madd(g.rig.pos, push, dt)
         g.rig.cam = madd(g.rig.cam, push, dt)
     }

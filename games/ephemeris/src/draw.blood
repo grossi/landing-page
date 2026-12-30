@@ -514,7 +514,7 @@ pub fn Game.draw(mut g: Game, aspect: f64, mut out: Vec<f32>) -> u64 {
         draw_nodes(g, g.places[p], mood, mut list)
     }
     if g.phase == .Survey { draw_nodes(g, g.relics.c, mood, mut list) }
-    if g.wonder is .Some(w) { if g.absolute().length() > 1.0e6 { draw_nodes(g, w.c, mood, mut list) } }
+    if g.wonder is .Some(w) { if g.beyond() { draw_nodes(g, w.c, mood, mut list) } }
     // both mouths of the Eyelet
     draw_mouth(g, g.hole.home(), mut list)
     if g.hole.far is .Some(f) { draw_mouth(g, Mouth { at: f, radius: MOUTH_FAR, home: false }, mut list) }

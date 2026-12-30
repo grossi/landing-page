@@ -101,9 +101,9 @@ pub fn Game.countdown(g: Game) -> f64 {
 }
 
 /// The far mouth of the Eyelet, from the render origin, for a ship on that
-/// side of it.
+/// side of it. (It stays known to one that has come home.)
 priv fn way_home(g: Game) -> Option<math.DVec3> {
-    if g.absolute().length() < 200000.0 { return .None }
+    if g.mouth().home { return .None }
     if g.hole.far is .Some(f) { .Some(way_straight(g, f.sub(g.origin), NO_BODY).at) } else { .None }
 }
 

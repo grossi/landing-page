@@ -589,7 +589,7 @@ pub fn Game.whereabouts(g: Game) -> str {
     if g.hole.transit >= 0.0 { return "in the Eyelet" }
     let mouth = g.mouth()
     if mouth.home && dist(mouth.at, g.absolute()) < HOLE_REACH * mouth.radius { return "at the Eyelet" }
-    if g.absolute().length() > 1.0e6 { return "beyond the Eyelet" }
+    if !mouth.home { return "beyond the Eyelet" }
     if g.landed() is .Some(at) {
         let near = g.surface.altitude < 120.0 * ground_scale(g, at)
         if g.charted_world() is .Some(kind) { return "${if near { "on" } else { "over" }} ${ROUTES[kind].name.replace("The ", "the ")}" }

@@ -254,7 +254,7 @@ pub fn Game.mood(g: Game) -> Mood {
 
 /// What stands at the far end: it moves, and is told of once it is reached.
 priv fn step_wonder(mut g: Game, dt: f64) {
-    if g.absolute().length() < 1.0e6 { return }
+    if !g.beyond() { return }
     let w = std.mem.take(mut g.wonder) ?? return
     let middle = w.at.sub(g.origin)
     let moved = w.step(dt, g.time, middle, g.rig.pos)
@@ -276,7 +276,7 @@ priv fn step_wonder(mut g: Game, dt: f64) {
 
 /// The marvel out here, from the render origin, as long as it has not been told of.
 priv fn untold(g: Game) -> Option<math.DVec3> {
-    if g.wonder is .Some(w) { if !w.told && g.absolute().length() > 1.0e6 { return .Some(w.c.nodes[0].pos) } }
+    if g.wonder is .Some(w) { if !w.told && g.beyond() { return .Some(w.c.nodes[0].pos) } }
     .None
 }
 
@@ -285,7 +285,7 @@ priv fn marvel_range(g: Game, middle: math.DVec3) -> f64 { std.f64.max(0.0, dist
 
 /// The marvel's own line in the readouts, while nothing else is nearer.
 priv fn wonder_hud(mut g: Game, nearest: f64) {
-    if g.absolute().length() < 1.0e6 { return }
+    if !g.beyond() { return }
     if g.wonder is .Some(w) {
         let far = marvel_range(g, w.c.nodes[0].pos)
         // anything else is only a neighbour of it, unless the ship is there

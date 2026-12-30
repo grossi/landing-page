@@ -438,7 +438,7 @@ pub fn eph_debug(h: u64, mut out: [f64]) {
         out[60] = crown.x
         out[61] = crown.y
         out[62] = crown.z
-        if out.len() < 90 { return }
+        if out.len() < 91 { return }
         let l = g.plan.light
         let b = g.plan.bell
         let more = [g.loop_now.hours[2].until, g.loop_now.hours[4].from, g.loop_now.hours[4].until, l.world.to_f64(), l.place.to_f64(), b.world.to_f64(), b.place.to_f64()
