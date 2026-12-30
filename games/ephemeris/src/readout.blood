@@ -107,8 +107,8 @@ priv fn way_over(g: Game, kind: u64, i: u64) -> Way {
     Way { at: goal }
 }
 
-/// The reticle leads to the nearest place of the nearest world that is still to be
-/// found, and once its five near ones are, to those on its other sides.
+/// The reticle leads to the places of the nearest world that are still to be found:
+/// the five near each other, and then those on its other sides.
 priv fn compass(mut g: Game, aspect: f64) {
     // far from home, first to what stands there, and then the way back
     if unseen(g) is .Some(at) {
@@ -130,8 +130,8 @@ priv fn compass(mut g: Game, aspect: f64) {
     if next_place(g) is .Some(p) { point_at(mut g, way_to_place(g, p.0, p.1).at, aspect) }
 }
 
-/// The nearest place of the nearest world that is still to be found: its world, and
-/// which it is there.
+/// The next place to be found on the nearest world: its first, which the way down
+/// leads to, and then whichever is nearest. Its world, and which it is there.
 priv fn next_place(g: Game) -> Option<(u64, u64)> {
     let kind: u64 = 0
     let least = std.f64.INFINITY
@@ -142,9 +142,10 @@ priv fn next_place(g: Game) -> Option<(u64, u64)> {
             kind = i
         }
     }
+    if !g.visited[place_index(kind, 0)] { return .Some((kind, 0)) }
     let next: Option<u64> = .None
     let nearest = std.f64.INFINITY
-    for i in 0..g.guide[kind].len() {
+    for i in 1..g.guide[kind].len() {
         // (the first five stand near each other)
         if g.visited[place_index(kind, i)] || (i > 4 && (next ?? 99) < 5) { continue }
         let d = dist(g.place_at(kind, i), g.rig.pos)
@@ -181,12 +182,12 @@ pub fn Game.throttle(g: Game) -> f64 {
     mix(part.sqrt(), part, g.surface.proximity)
 }
 
-test "the radar leads to the near places of a world first, and then to its far ones" {
+test "the radar leads to a world's first place, then to the near ones, and then to the far" {
     let g = Game.new(seed_of("20261127"), Vec.filled<bool>(PLACE_ROOM, false))
     g.start(.Some(2))
-    for _ in 0..5u64 {
+    for n in 0..5u64 {
         let p = next_place(g) ?? (99, 99)
-        assert p.0 == 2 && p.1 < 5 && !g.visited[place_index(2, p.1)]
+        assert p.0 == 2 && p.1 < 5 && (p.1 == 0) == (n == 0) && !g.visited[place_index(2, p.1)]
         g.visited[place_index(2, p.1)] = true
     }
     let far = next_place(g) ?? (99, 99)
