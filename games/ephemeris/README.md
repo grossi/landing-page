@@ -20,7 +20,7 @@ Every world has seven places to find, five near each other and two on other side
 
 What fills the worlds, a sea, sand, ice or cloud, moves with a tide: four minutes one way and four back. A flood, lava, a star or a hard knock takes the hands off the ship for a moment, and throws it. `Esc` pauses.
 
-A flight can be left at any moment and gone on with later, to the last bit: it is kept when the game is paused, when the page is hidden or closed, and every few seconds. The title then has Continue where Play was, and the ship stands still until there is a hand on it. There is room for one flight for each day, in `localStorage`.
+A flight can be left at any moment and gone on with later, to the last bit (but for the light on the ship, if that was swinging over from one star to another): it is kept when the game is paused, when the page is hidden or closed, and every few seconds. The title then has Continue where Play was, and the ship stands still until there is a hand on it. There is room for one flight for each day, in `localStorage`.
 
 In flight the speed is all there is to read, and that is on purpose: no messages, names, labels or hints. What a world does has to show in the picture and the sound. The controls are behind the pause.
 
