@@ -77,6 +77,8 @@ pub struct Node {
     pub size: math.DVec3 = math.DVec3.ONE
     pub paint: Paint = Paint {}
     pub hidden: bool = false
+    /// It goes round the star of its sector, and is drawn where that is: see `star_company`.
+    pub by_star: bool = false
     pub world: Xf = XF_ID
 }
 

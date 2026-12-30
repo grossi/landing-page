@@ -636,7 +636,7 @@ void main() {
   }
   vec3 lean = pit.xyz - l * dot(pit.xyz, l), m = normalize(n - mat3(model) * lean / length(model[0].xyz) * .33);
   float day = smoothstep(-.08, .13, dot(n, sun) + .26 * (b - .5));
-  pixel = vec4(rock * (.075 + day * (.22 + .76 * max(0., dot(m, sun)))) + vec3(.01, .012, .04) + glow, 1.);
+  pixel = vec4(rock * (.075 + day * (.22 + .76 * max(0., dot(m, sun)))) + vec3(.01, .012, .04) + glow, alpha);
 }`)],
   // lays in a flood that was painted small, over the sky that is behind it. Its color
   // is multiplied by its cover, so an edge is as soft as a texel is wide. Depth that

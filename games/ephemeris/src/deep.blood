@@ -1026,6 +1026,7 @@ pub fn star_company(mut c: Content, mut d: Depot, b: u64, radius: f64) {
     c.bodies[b].sort = c.form
     let star = c.bodies[b].node
     let r = Rng.new(c.salt ^ 0x57a2)
+    let from = c.nodes.len()
     match c.form {
         STAR_DWARF => ash_ring(mut c, mut d, radius * 1.65, radius * 0.055)
         STAR_EATEN => {
@@ -1046,6 +1047,7 @@ pub fn star_company(mut c: Content, mut d: Depot, b: u64, radius: f64) {
         }
         _ => {}
     }
+    for i in from..c.nodes.len() { c.nodes[i].by_star = true }
 }
 
 /// The companions of a star keep a ship off themselves.
@@ -1266,7 +1268,14 @@ test "five sorts of sun, and a dark companion lets nothing stay inside it" {
         let ship = madd(n.t, math.DVec3.X, 5.0)
         for _ in 0..90 { ship = madd(ship, sector_push(c, ship, 30.0, 0.016, 1.0), 0.016) }
         assert dist(ship, n.t) > wide
-        // nor does it when it comes by where a ship lies
+        // the gas or the rocks that lie elsewhere in its sector are none of its company
+        for m in c.nodes { if m.paint.program == P_NEBULA || m.paint.program == P_HAZE { assert !m.by_star } }
+        // nor does it when it comes by where a ship lies: here, eight seconds from now
+        let later = one_of(3, form)
+        later.step(8.0, 38.0, 0.0)
+        ship = later.nodes[i].world.t
+        let lay = ship
+        assert dist(lay, c.nodes[i].world.t) > wide * 1.5
         let t: f64 = 30.0
         for _ in 0..600 {
             t += 1.0 / 60.0
@@ -1274,6 +1283,7 @@ test "five sorts of sun, and a dark companion lets nothing stay inside it" {
             ship = madd(ship, sector_push(c, ship, t, 1.0 / 60.0, 1.0), 1.0 / 60.0)
             assert dist(ship, c.nodes[i].world.t) > wide
         }
+        assert dist(ship, lay) > wide * 0.5
     }
 }
 
