@@ -1,8 +1,8 @@
 # Project overview
 
 This is Gabriel Rossi's personal portfolio/blog website, deployed at
-`grossi.tech` on Vercel. It also includes interactive Three.js flight experiences
-and a collection of standalone arcade games.
+`grossi.tech` on Vercel. It also includes EPHEMERIS, a space flight game written in
+Blood, and a collection of standalone Three.js arcade games.
 
 Vercel's GitHub integration deploys pushes to `main` to production and creates
 preview deployments for pull requests.
@@ -12,6 +12,14 @@ preview deployments for pull requests.
 The site uses React + TypeScript + Vite.
 The standalone arcade games live in `public/arcade/` and use their vendored
 Three.js version; the React app uses the version in `package-lock.json`.
+
+EPHEMERIS has its rules in `games/ephemeris/` (Blood, compiled to WebAssembly)
+and its page and renderer in `public/arcade/ephemeris/` (plain WebGL2, no
+library). Read `games/ephemeris/README.md` first. Vercel cannot build Blood, so
+the module is committed: after a change to a `.blood` file run `./build.sh`
+there, and commit what it writes; `npm test` fails if you forget. A change that
+is not meant to change the game is proved with `checks/same.mjs`.
+The TypeScript version it replaced is under the git tag `ephemeris-typescript`.
 
 Imports are rooted at `src/` (for example, `components/post/Post`). Keep the
 alias regex in `vite.config.ts` aligned with any new source-root imports.

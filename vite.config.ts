@@ -64,12 +64,9 @@ export default defineConfig({
     assetsInlineLimit: (path) => (path.endsWith('.woff2') ? false : undefined),
     rollupOptions: {
       output: {
-        // Vendor chunks load in parallel (modulepreload) and keep stable
-        // hashes across app-code-only deploys.
-        manualChunks: {
-          react: ['react', 'react-dom', 'react-router'],
-          three: ['three'],
-        },
+        // The vendor chunk loads in parallel (modulepreload) and keeps a stable
+        // hash across app-code-only deploys.
+        manualChunks: { react: ['react', 'react-dom', 'react-router'] },
       },
     },
   },

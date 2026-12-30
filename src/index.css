@@ -57,15 +57,12 @@ button svg, a svg { flex: none; }
 }
 @starting-style { .place[data-place='home'][data-state='in'] { opacity: 0; } }
 .place[data-place='experience'][data-state='out'], .place[data-place='blog'][data-state='out'] { transform: scale(.97); }
-.place[data-place='ephemeris'] { position: fixed; inset: 0; z-index: 6; animation: none; }
-.eph-page { transition: opacity .7s ease-out; }
-.eph-page[data-drawn='false'] { opacity: 0; }
 /* Out of the menu, which hides the old page while it goes. */
 [data-leaving] .place[data-state='out'], [data-leaving] .place[data-place='home'] .cinema { opacity: 0; transition: none; }
 [data-leaving] .place[data-state='in'] { animation-delay: .24s; }
 @keyframes arrive { from { opacity: 0; transform: translateY(26px) scale(.985); } }
 @media (prefers-reduced-motion: reduce) {
-  .site-header *, .journey *, .journal *, .lost *, .world *, .place, .eph-page, dialog::backdrop {
+  .site-header *, .journey *, .journal *, .lost *, .world *, .place, dialog::backdrop {
     transition: none !important;
     scroll-behavior: auto !important;
     animation: none !important;

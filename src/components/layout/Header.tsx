@@ -69,7 +69,7 @@ function Navigation({
 
 // One navigation at a time: along the foot of the pond at home, along the
 // top elsewhere, and behind the menu button on a phone.
-export default function Header({ away }: { away: boolean }) {
+export default function Header() {
   const menu = useRef<HTMLDialogElement>(null);
   const { pathname } = useLocation();
   const home = pathname === '/';
@@ -90,8 +90,6 @@ export default function Header({ away }: { away: boolean }) {
     <header
       className="site-header"
       data-home={home}
-      data-away={away}
-      inert={away}
     >
       <Link
         to="/"

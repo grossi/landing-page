@@ -5,7 +5,6 @@
 import { useSyncExternalStore } from 'react';
 
 let current: string | null = null;
-let playing = false;
 const listeners = new Set<() => void>();
 const tell = () => listeners.forEach((listener) => listener());
 function subscribe(listener: () => void) {
@@ -38,14 +37,6 @@ export function preloadOpening(slug: string) {
   void image.decode().catch(() => {});
   kept.push(image);
 }
-
-/** A game that lives in this app says when its first picture is up. */
-export function setPlaying(value: boolean) {
-  if (playing === value) return;
-  playing = value;
-  tell();
-}
-export const usePlaying = () => useSyncExternalStore(subscribe, () => playing);
 
 /** The game whose page the visitor comes from. Its page leaves a note (passage.js). */
 export function cameFrom() {

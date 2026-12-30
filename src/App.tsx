@@ -11,17 +11,15 @@ import Home from 'pages/Home';
 import Header from 'components/layout/Header';
 import World from 'components/world/World';
 import { aim, camera, reducedMotion } from 'components/world/camera';
-import { cameFrom, open, usePlaying } from 'components/world/opening';
+import { cameFrom, open } from 'components/world/opening';
 import { NotFound } from 'components/layout/PageLayout';
 
 const pages = {
   experience: () => import('pages/Experience'),
   blog: () => import('pages/Blog'),
-  ephemeris: () => import('pages/Ephemeris'),
 };
 const Experience = React.lazy(pages.experience);
 const Blog = React.lazy(pages.blog);
-const Ephemeris = React.lazy(pages.ephemeris);
 
 class ChunkErrorBoundary extends React.Component<
   React.PropsWithChildren,
@@ -45,12 +43,11 @@ class ChunkErrorBoundary extends React.Component<
   }
 }
 
-type Place = 'home' | 'experience' | 'blog' | 'ephemeris' | 'lost';
+type Place = 'home' | 'experience' | 'blog' | 'lost';
 function placeOf(pathname: string): Place {
   const path = pathname.replace(/\/+$/, '').toLowerCase() || '/';
   if (path === '/' || path === '/projects' || path === '/arcade') return 'home';
-  if (path === '/experience' || path === '/blog' || path === '/ephemeris')
-    return path.slice(1) as Place;
+  if (path === '/experience' || path === '/blog') return path.slice(1) as Place;
   return 'lost';
 }
 
@@ -68,11 +65,6 @@ function lookAt(place: Place, pathname: string, first: boolean) {
   }
   const go = (part: keyof typeof camera, value: number) =>
     first ? camera[part].set(value) : aim(part, value);
-  if (place === 'ephemeris') {
-    open('ephemeris');
-    go('push', 1);
-    return;
-  }
   go('push', 0);
   go('lift', place === 'home' && pathname !== '/' ? 1 : 0);
   // Between two pages at the same depth the camera only drifts sideways.
@@ -86,8 +78,6 @@ function lookAt(place: Place, pathname: string, first: boolean) {
 }
 
 const EXIT = 260;
-/** A game covers the whole screen, so the camera is in its picture before it takes over. */
-const DIVE_IN = 420;
 
 interface Visit {
   place: Place;
@@ -109,16 +99,6 @@ function Places() {
     { place, location, state: 'in' },
   ]);
   const [opening, setOpening] = React.useState(true);
-  const playing = usePlaying();
-  const [covered, setCovered] = React.useState(false);
-  // The world stays until the game has faded in over it. A game that is being
-  // left may still report its first picture.
-  const inGame = playing && place === 'ephemeris';
-  React.useEffect(() => {
-    if (!inGame) return setCovered(false);
-    const timer = window.setTimeout(() => setCovered(true), 900);
-    return () => window.clearTimeout(timer);
-  }, [inGame]);
 
   // Where the reader was, for the way back.
   React.useEffect(() => {
@@ -133,43 +113,21 @@ function Places() {
     lookAt(place, location.pathname, first.current);
     if (!first.current) setOpening(false);
     first.current = false;
-    const game = place === 'ephemeris';
     const wait = reducedMotion.matches ? 0 : EXIT;
-    const enter = () => {
-      shownKey.current = location.key;
-      setVisits((old) => {
-        const leaving = old
-          .filter((v) => v.place !== place)
-          .map((v): Visit =>
-            v.state === 'out'
-              ? v
-              : { ...v, state: 'out', scroll: window.scrollY }
-          );
-        return [
-          ...(wait && !game ? leaving : []),
-          { place, location, state: 'in' },
-        ];
-      });
-    };
-
-    // On a direct visit the camera is already there.
-    const hold =
-      game && !reducedMotion.matches && camera.push.value < 0.9 ? DIVE_IN : 0;
-    const timers: number[] = [];
-    if (hold) {
-      setVisits((old) => old.map((v) => ({ ...v, state: 'out' })));
-      void pages.ephemeris();
-      timers.push(window.setTimeout(enter, hold));
-    } else {
-      enter();
-    }
-    timers.push(
-      window.setTimeout(
-        () => setVisits((old) => old.filter((v) => v.state === 'in')),
-        hold + wait
-      )
+    shownKey.current = location.key;
+    setVisits((old) => {
+      const leaving = old
+        .filter((v) => v.place !== place)
+        .map((v): Visit =>
+          v.state === 'out' ? v : { ...v, state: 'out', scroll: window.scrollY }
+        );
+      return [...(wait ? leaving : []), { place, location, state: 'in' }];
+    });
+    const timer = window.setTimeout(
+      () => setVisits((old) => old.filter((v) => v.state === 'in')),
+      wait
     );
-    return () => timers.forEach((timer) => window.clearTimeout(timer));
+    return () => window.clearTimeout(timer);
   }, [place, location]);
 
   const latest = visits.at(-1)!;
@@ -204,11 +162,8 @@ function Places() {
 
   return (
     <>
-      <World
-        hidden={covered && inGame}
-        projects={place === 'home' && location.pathname !== '/'}
-      />
-      <Header away={place === 'ephemeris'} />
+      <World projects={place === 'home' && location.pathname !== '/'} />
+      <Header />
       {visits.map(({ place: name, location: at, state, scroll }) => (
         <div
           className="place"
@@ -231,7 +186,6 @@ function Places() {
               />
               <Route path="/experience" element={<Experience />} />
               <Route path="/blog" element={<Blog />} />
-              <Route path="/ephemeris" element={<Ephemeris />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </React.Suspense>

@@ -106,7 +106,7 @@ describe('the published reel', () => {
       'star-survival':
         'https://play.google.com/store/apps/details?id=net.jp.hoshilabs.starsurvival',
       'hoshi-labs': 'https://hoshilabs.jp.net/en/',
-      ephemeris: '/ephemeris',
+      ephemeris: '/arcade/ephemeris/index.html',
       murmur: '/arcade/murmur/index.html',
       hypertunnel: '/arcade/tunnel/index.html',
       isuzu: 'https://isuzu.work/',

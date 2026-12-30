@@ -312,7 +312,10 @@ test('EPHEMERIS launches a survey and returns to its card via the menu', async (
   const page = await launchGame(t, 'ephemeris', 'EPHEMERIS');
   await page.getByRole('button', { name: 'Begin loop' }).click();
   await page.locator('[data-phase="survey"] .eph-clock').waitFor();
-  await page.getByRole('button', { name: /Menu/ }).click();
+  assert.equal(await page.locator('.game-return').isVisible(), false);
+  await page.getByRole('button', { name: /Pause/ }).click();
+  await page.getByRole('button', { name: 'Save and leave' }).click();
+  await page.getByRole('button', { name: 'Continue' }).waitFor();
   await page.getByRole('link', { name: /Projects/ }).click();
   await page.getByRole('heading', { name: 'EPHEMERIS', exact: true }).waitFor();
 });

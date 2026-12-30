@@ -414,7 +414,7 @@ test('the phone’s own margins stay free', async (t) => {
     ['/experience', 'main :is(h1, h2, p)'],
     ['/blog', 'main :is(h1, h2, p)'],
     ['/nowhere', 'main :is(h1, p, a)'],
-    ['/ephemeris', '.eph-top > a'],
+    ['/arcade/ephemeris/index.html', '.game-return'],
   ]) {
     const page = await visit(t, path, 844, 390, 'reduce', phone);
     await margins(page, { left: 59, right: 59 });
