@@ -23,16 +23,20 @@ priv fn point_at(mut g: Game, at: math.DVec3, strength: f64, lock: bool, aspect:
     if p.x.abs() < 1.0e-9 && p.y.abs() < 1.0e-9 { g.marker.angle = -std.f64.HALF_PI }
 }
 
-/// Where to fly for a find: itself, the mouth it is behind, or round the world
-/// it is on; and round whatever else is in between.
-priv fn find_way(g: Game, f: Find, through: bool) -> Way {
-    if through {
-        return way_straight(g, g.mouth().at.sub(g.origin), NO_BODY)
-    }
-    match f {
-        .Bell => way_to_place(g, g.plan.bell)
-        .Light => way_to_place(g, g.plan.light)
-        _ => way_straight(g, g.relics.at(f), if f == .Passenger { HOME_COMET } else { NO_BODY })
+/// How well the nose points at something, 0..1.
+pub fn signal_strength(off_nose: f64) -> f64 {
+    let cone = std.f64.PI / 3.0
+    let focus = 4.0 * std.f64.PI / 180.0
+    smooth(clamp01((cone - off_nose) / (cone - focus)))
+}
+
+/// Where place `i` of home world `kind` is now, from the render origin.
+pub fn Game.place_at(g: Game, kind: u64, i: u64) -> math.DVec3 {
+    let body = g.places[0].bodies[kind + 1]
+    let anchor = g.places[0].nodes[body.node].world
+    match body.ground {
+        .Some(gr) => anchor.at(gr.sites[i].planet(g.guide[kind][i].goal).scale(gr.scale))
+        .None => anchor.t
     }
 }
 
@@ -46,11 +50,10 @@ const NO_BODY: u64 = 99
 priv fn way_clear(g: Game, way: Way, goal: math.DVec3, own: u64) -> Way {
     let ship = g.rig.pos
     let reach = dist(goal, ship)
-    let hidden = reach
     // a way that leads past an edge goes on from there
     let aim = if way.over { ship.lerp(way.at, 3.0) } else { way.at }
     let out = way
-    for pass in 0..5u64 {
+    for _ in 0..5u64 {
         let to = unit(aim.sub(ship))
         let least = 0.99999
         let next = aim
@@ -63,11 +66,6 @@ priv fn way_clear(g: Game, way: Way, goal: math.DVec3, own: u64) -> Way {
             if far >= reach { continue }
             let room = way_berth(r, dist(goal, at))
             if madd(off, to, -std.f64.clamp(off.dot(to), 0.0, reach)).length() > r + room { continue }
-            // (what is only near the line hides nothing, nor does a rock like the comet)
-            if pass == 0 && far < hidden && r > 60.0 && way_past(at, r, 0.0, ship, goal).over {
-                hidden = far
-                out.behind = .Some((p, i))
-            }
             let round = way_past(at, r, room, ship, aim).at
             let bend = unit(round.sub(ship)).dot(to)
             if bend < least {
@@ -85,21 +83,6 @@ priv fn way_clear(g: Game, way: Way, goal: math.DVec3, own: u64) -> Way {
 /// The way to something in the open, or to the body `own` itself.
 priv fn way_straight(g: Game, goal: math.DVec3, own: u64) -> Way { way_clear(g, Way { at: goal }, goal, own) }
 
-/// What a body is called: a home world by the name the atlas has for it.
-priv fn way_body_name(g: Game, at: (u64, u64)) -> str {
-    if at.0 == 0 && at.1 >= 1 && at.1 <= 7 { return std.text.upper(ROUTES[at.1 - 1].name) }
-    g.places[at.0].pois[at.1].name.clone()
-}
-
-/// How near a find that is told of, but shut, is to answering: 0 when it is a
-/// minute and a half off, or not what the radar is on.
-pub fn Game.countdown(g: Game) -> f64 {
-    if g.signal.find is .Some(f) {
-        if g.signal.told && !g.signal.open && !g.signal.through { return clamp01(1.0 - (g.loop_now.hours[f.index()].from - g.loop_now.elapsed()) / 90.0) }
-    }
-    0.0
-}
-
 /// The far mouth of the Eyelet, from the render origin, for a ship on that
 /// side of it. (It stays known to one that has come home.)
 priv fn way_home(g: Game) -> Option<math.DVec3> {
@@ -112,11 +95,11 @@ priv fn way_home_gap(g: Game) -> f64 { dist(g.hole.far ?? HOLE_HOME, g.absolute(
 
 /// The way to a place of a home world: round the world if that is in between,
 /// and over what stands higher on the way than the straight line to it.
-priv fn way_to_place(g: Game, h: Haunt) -> Way { way_clear(g, way_over(g, h), g.haunt_at(h), h.world + 1) }
+priv fn way_to_place(g: Game, kind: u64, i: u64) -> Way { way_clear(g, way_over(g, kind, i), g.place_at(kind, i), kind + 1) }
 
-priv fn way_over(g: Game, h: Haunt) -> Way {
-    let goal = g.haunt_at(h)
-    let body = h.world + 1
+priv fn way_over(g: Game, kind: u64, i: u64) -> Way {
+    let goal = g.place_at(kind, i)
+    let body = kind + 1
     let anchor = g.anchor((0, body))
     if g.places[0].bodies[body].ground is .Some(gr) {
         let way = way_round(anchor.t, gr.radius, 1.5 * gr.scale, g.rig.pos, goal)
@@ -124,8 +107,8 @@ priv fn way_over(g: Game, h: Haunt) -> Way {
         if way.over || far > 400.0 * gr.scale || far < 6.0 * gr.scale { return way }
         let inverse = spin_of(anchor).conjugate()
         let under: Vec<(f64, f64)> = []
-        for i in 1..9u64 {
-            let along = i.to_f64() * 0.1
+        for step in 1..9u64 {
+            let along = step.to_f64() * 0.1
             let p = turn(inverse, g.rig.pos.lerp(goal, along).sub(anchor.t))
             under.push((along, gr.probe(g.lat, unit(p)).height + 0.6 * gr.scale - p.length()))
         }
@@ -134,7 +117,7 @@ priv fn way_over(g: Game, h: Haunt) -> Way {
     Way { at: goal }
 }
 
-/// In free flight the reticle leads to a world: to its first place, to those
+/// The reticle leads to a world: to its first place, to those
 /// that a note has named, and, once all there is to read has been read, to
 /// what is on its other sides. The rest is in the notes; there the reticle
 /// only listens, and says when the nose is on something.
@@ -176,8 +159,8 @@ priv fn compass(mut g: Game, readout: bool, aspect: f64) {
     let told_at = std.f64.INFINITY
     let quiet_at = std.f64.INFINITY
     for i in 0..all {
-        if g.visited[atlas_index(kind, i)] { continue }
-        let d = dist(g.haunt_at(Haunt { world: kind, place: i }), g.rig.pos)
+        if g.visited[place_index(kind, i)] { continue }
+        let d = dist(g.place_at(kind, i), g.rig.pos)
         if (i == 0 || is_named(g, kind, i) || (i > 4 && known >= 5)) && d < told_at {
             told = .Some(i)
             told_at = d
@@ -191,7 +174,7 @@ priv fn compass(mut g: Game, readout: bool, aspect: f64) {
     if told is .Some(i) {
         // its name is on the chart, unless it is on a side nobody has seen
         let name = if least > 400.0 { world } else if i > 4 && !is_named(g, kind, i) { "SOMETHING ON THE FAR SIDE" } else { std.text.upper(g.guide[kind][i].name) }
-        let way = way_to_place(g, Haunt { world: kind, place: i })
+        let way = way_to_place(g, kind, i)
         let clue = g.guide[kind][i].gate
         if readout { g.hud.label = "$name · ${if clue.len() > 0 && told_at < 16.0 * scale { clue.clone() } else { format_distance(told_at) }}" }
         point_at(mut g, way.at, 1.0, true, aspect)
@@ -204,8 +187,8 @@ priv fn compass(mut g: Game, readout: bool, aspect: f64) {
             return
         }
         // a sound with no arrow to it: turn until it is loud
-        let to = way_to_place(g, Haunt { world: kind, place: i }).at.sub(g.rig.pos)
-        let strength = signal_strength(std.f64.clamp(g.rig.forward().dot(unit(to)), -1.0, 1.0).acos(), 0.0)
+        let to = way_to_place(g, kind, i).at.sub(g.rig.pos)
+        let strength = signal_strength(std.f64.clamp(g.rig.forward().dot(unit(to)), -1.0, 1.0).acos())
         let clue = g.guide[kind][i].gate
         if readout { g.hud.label = if quiet_at < 16.0 * scale && clue.len() > 0 && strength > 0.5 { clue.clone() } else { "SOMETHING ${bars_of(strength)} · $known OF $all FOUND" } }
         return
@@ -216,7 +199,7 @@ priv fn compass(mut g: Game, readout: bool, aspect: f64) {
 /// Whether a place already found has another's name in its note.
 priv fn is_named(g: Game, kind: u64, i: u64) -> bool {
     for j in 0..g.guide[kind].len() {
-        if j != i && g.visited[atlas_index(kind, j)] && g.guide[kind][j].note.contains(g.guide[kind][i].name) { return true }
+        if j != i && g.visited[place_index(kind, j)] && g.guide[kind][j].note.contains(g.guide[kind][i].name) { return true }
     }
     false
 }
@@ -228,69 +211,11 @@ priv fn bars_of(strength: f64) -> str {
     bars
 }
 
-/// How to let the time go by here. (On a phone the page says it another way.)
-priv fn label_wait(g: Game) -> str {
-    // (near the Eyelet H holds an orbit, and no time goes by for that)
-    if g.waiting || g.hole_holds() { return "" }
-    // from afar there is still a way to go: the bell has to be near enough to
-    // hear, and the light no further than its gate
-    let bell = g.signal.find == .Some(.Bell)
-    if g.signal.dist > (if bell { 11.5 } else { 30.0 }) * body_scale(g, (g.charted_world() ?? 0) + 1) { return if g.signal.over { " · OVER THE HORIZON" } else { " · ${format_distance(g.signal.dist)}" } }
-    let there = !bell && g.guide[g.plan.light.world][g.plan.light.place].wait_here
-    if !there { if g.charted_world() is .Some(kind) { if g.places[0].bodies[kind + 1].ground is .Some(gr) {
-        if g.surface.q.length() - gr.stretch < ROUTES[kind].wait_over { return ROUTES[kind].wait_says }
-    } } }
-    " · PRESS H TO WAIT"
-}
-
-/// In a loop: the marvel, for whoever has come through without knowing of the
-/// wreck, and has not been to it.
-priv fn sees_marvel(g: Game) -> Option<math.DVec3> { if g.phase == .Survey && !g.loop_now.told(.Wreck) && g.loop_now.scan.is_none() { untold(g) } else { .None } }
-
-/// Whether the hole is before the ship, nearer than so many radii, and nothing
-/// that is looked for stands there as well.
+/// Whether the hole is before the ship, nearer than so many radii.
 priv fn hole_fills(g: Game, near: f64) -> bool {
     let m = g.mouth()
     let to = m.at.sub(g.absolute())
-    let ahead = g.phase == .Survey && g.signal.find.is_some() && !g.signal.through && g.signal.off_nose < 0.6
-    to.length() < near * m.radius && !g.hole.leaving && g.rig.forward().dot(unit(to)) > 0.75 && !ahead
-}
-
-priv fn signal_line(g: Game) -> str {
-    if hole_fills(g, 15.0) { return "" }
-    if sees_marvel(g) is .Some(at) { return "NOT ON ANY CHART · ${format_distance(marvel_range(g, at))}" }
-    if g.loop_now.scan is .Some(f) {
-        if !g.loop_now.too_fast { return "LOGGING · ${f.label()}" }
-        return if g.boost { "TOO FAST · COME OFF THE BURN" } else { "SLOWING · ${f.label()}" }
-    }
-    if g.signal.find is .Some(f) {
-        let range = format_distance(g.signal.dist).replace(" ", "\u{a0}")
-        // known of by ear alone: as loud as the nose is on it
-        if !g.signal.told { return "${f.label()} ${bars_of(g.signal.strength)} $range" }
-        let near = on_its_world(g, f)
-        let haunt: Option<Haunt> = match f { .Bell => .Some(g.plan.bell), .Light => .Some(g.plan.light), _ => .None }
-        // where it is: the world as well, until the ship is there
-        let name = match haunt { .Some(h) => "${f.label()} · ${if near { std.text.upper(g.guide[h.world][h.place].name) } else { g.haunt_name(h) }}", .None => f.label() }
-        let hidden = match g.signal.behind { .Some(b) => " · BEHIND ${way_body_name(g, b)}", .None => "" }
-        if g.signal.through { return if way_home(g).is_some() { "THE EYELET · THE WAY HOME$hidden · $range${if g.signal.off_nose > 1.75 { " · BEHIND YOU" } else { "" }}" } else { "$name · THROUGH THE EYELET$hidden · $range" } }
-        if g.ease { return "$name · ${if g.boost { "COME OFF THE BURN" } else { "SLOWING" }}" }
-        if !g.signal.open {
-            let left = g.loop_now.hours[f.index()].from - g.loop_now.elapsed()
-            return "$name · SHUT FOR ${format_clock(left)}${if near { label_wait(g) } else { hidden }}"
-        }
-        if hidden != "" { return "$name$hidden · $range" }
-        if g.signal.over { return "$name · ${if near { "OVER THE HORIZON" } else { "ON ITS FAR SIDE" }} · $range" }
-        // at its gate the distance is no help until past it: the way in is. (Over
-        // sand or ice as hard as rock that is however near the light may be)
-        let gate = g.signal.dist / body_scale(g, g.plan.light.world + 1)
-        if f == .Light && gate < 24.0 && (gate > 7.0 || g.surface.flood.stuff == .Solid) && !g.surface.sunk { return "${f.label()} · ${g.guide[g.plan.light.world][g.plan.light.place].gate}" }
-        return "$name · $range${if g.signal.off_nose > 1.75 { " · BEHIND YOU" } else { "" }}"
-    }
-    if way_home(g) is .Some(at) { return "THE EYELET · THE WAY HOME · ${format_distance(way_home_gap(g))}${if g.rig.forward().dot(unit(at.sub(g.rig.pos))) < -0.2 { " · BEHIND YOU" } else { "" }}" }
-    if g.heard > 0 { return "SOMETHING IS ANSWERING · TURN TO SEARCH" }
-    // what is told of and over for this loop
-    for f in FINDS { if !g.loop_now.found.has(f) && g.loop_now.told(f) { return "${f.label()} · SHUT UNTIL THE NEXT LOOP${if g.waiting || g.hole_holds() { "" } else { " · PRESS H TO LET IT PASS" }}" } }
-    "NOTHING ANSWERS"
+    to.length() < near * m.radius && !g.hole.leaving && g.rig.forward().dot(unit(to)) > 0.75
 }
 
 priv fn write_hud(mut g: Game, down: bool) {
@@ -310,13 +235,6 @@ priv fn write_hud(mut g: Game, down: bool) {
                 location = if at.1 < std.f64.max(9.0, g.guide[kind][at.0].reach * 2.0) { g.guide[kind][at.0].name.clone() } else { ROUTES[kind].name }
             }
         }
-        if g.phase == .Drift {
-            let seen: u64 = 0
-            for v in g.visited { if v { seen += 1 } }
-            g.hud.contacts = if seen > 0 { "Atlas $seen/${g.guide_size()}" } else { contacts_text(g.discovered.len()) }
-        }
-    } else if g.phase == .Drift {
-        g.hud.contacts = contacts_text(g.discovered.len())
     }
     g.hud.body = move location
     let height = if down { g.surface.altitude } else { n.dist }
@@ -332,7 +250,7 @@ priv fn write_hud(mut g: Game, down: bool) {
     let speed = g.vel.length_sq().sqrt()
     // said to hold still only of a ship that does
     g.hud.speed = if g.hover && down && hover_is_swept(g) { "SWEPT ALONG" }
-        else if g.hover && speed < 20.0 { if g.waiting { "WAITING" } else { "HOVER" } }
+        else if g.hover && speed < 20.0 { "HOVER" }
         else if speed < 10.0 && down { "${std.text.fmt_f64_fixed(speed, 1)} km/s" }
         else { "${speed.to_u64()} km/s" }
     let c = g.cell ?? (0, 0, 0)
@@ -340,19 +258,6 @@ priv fn write_hud(mut g: Game, down: bool) {
         let name = ""
         for p in g.places { if p.uid != 0 && p.cell == c { name = "${p.name} · " } }
         "$name${c.0}.${c.1}.${c.2}"
-    }
-    if g.phase == .Survey {
-        g.hud.clock = format_clock(g.loop_now.left)
-        g.hud.lost = if g.lost_left > 0.0 { "−${g.lost.to_u64()}" } else { "" }
-        g.hud.hours.clear()
-        for f in FINDS {
-            let h = g.loop_now.hours[f.index()]
-            // one that is open nearly all day needs no mark
-            if h.until - h.from > 200.0 || g.loop_now.found.has(f) || !g.loop_now.told(f) { continue }
-            g.hud.hours.push(h.from / LOOP_SECONDS)
-            g.hud.hours.push(h.until / LOOP_SECONDS)
-        }
-        if g.radar { g.hud.label = signal_line(g) }
     }
     wonder_hud(mut g, height)
     hole_hud(mut g)
@@ -369,4 +274,30 @@ pub fn Game.throttle(g: Game) -> f64 {
     }
     let part = std.f64.min(1.0, speed / top)
     mix(part.sqrt(), part, g.surface.proximity)
+}
+
+// ---- how it is said ----
+
+/// `3:07`.
+pub fn clock_text(seconds: f64) -> str {
+    let whole = std.f64.max(0.0, seconds).to_u64()
+    let s = whole % 60
+    let pad = if s < 10 { "0" } else { "" }
+    "${whole / 60}:$pad$s"
+}
+
+/// Kilometres, whatever the distance: `142 km`, `31,010 km`, `7.6 million km`.
+pub fn format_distance(km: f64) -> str {
+    let d = std.f64.max(0.0, km)
+    if d >= 1.0e6 { return "${std.text.fmt_f64_fixed(d / 1.0e6, 1)} million km" }
+    let whole = d.to_u64()
+    if whole < 1000 { return "$whole km" }
+    let rest = whole % 1000
+    let pad = if rest < 10 { "00" } else if rest < 100 { "0" } else { "" }
+    "${whole / 1000},$pad$rest km"
+}
+
+test "time and distance are said one way" {
+    assert clock_text(187.4) == "3:07" && clock_text(0.0) == "0:00"
+    assert format_distance(142.9) == "142 km" && format_distance(12400.0) == "12,400 km" && format_distance(31010.0) == "31,010 km" && format_distance(7.61e6) == "7.6 million km"
 }

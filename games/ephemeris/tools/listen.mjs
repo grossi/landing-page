@@ -36,7 +36,7 @@ const SCENES = {
   shaken: [16, 2, (t) => near(-1, { kind: 7, speed: 7, shake: t > 5 && t < 11 ? 1 : 0 })],
   // each world, hovering low, and at three times of its day
   ...Object.fromEntries(WORLDS.map((name, kind) => [name, [46, 4, (t) => near(kind, { speed: 0.3, age: t, tide: t + 20 })]])),
-  ...Object.fromEntries(WORLDS.map((name, kind) => [`${name}-late`, [46, 4, (t) => near(kind, { speed: 0.3, age: t + 184, tide: t + 184, dark: 0.6 })]])),
+  ...Object.fromEntries(WORLDS.map((name, kind) => [`${name}-late`, [46, 4, (t) => near(kind, { speed: 0.3, age: t + 184, tide: t + 184 })]])),
   // skimming it, at a cruise and then at a burn: the bed of ship and world
   ...Object.fromEntries(WORLDS.map((name, kind) => [`${name}-skim`, [24, 2, (t) => near(kind, { low: 1, speed: t < 13 ? 2.4 : 9.5, burn: +(t >= 13), age: t + 70, tide: t + 70 })]])),
   'redwater-flood': [100, 4, (t) => near(5, { speed: 0.3, age: t + 45, tide: t + 45 })],
@@ -49,7 +49,7 @@ const SCENES = {
   // the song alone over the same way, at its full loudness (a flight is long under way)
   'hole-song': [34, 0, (t) => ({ dt: t < 0.01 ? 90 : 1 / 60, speed: 60, transit: WAY(t - 15) }), {}, { music: true }],
   events: [24, 0, () => ({}), { 1: ['thud', 0.4], 3.5: ['thud', 1], 6: ['whoosh', 1], 11: ['splash', 1], 14: ['splash', -1], 17: ['chime', 0], 20.5: ['chime', 3] }],
-  hurt: [14, 0, (t) => ({ hurry: t > 8 && t < 12 ? 1 : 0 }), { 1: ['hurt', 12], 5: ['hurt', -8] }],
+  hurt: [8, 0, () => ({}), { 1: ['hurt'] }],
   // the menu, the mute and the journal, at full noise
   pause: [14, 0, () => near(-1, { kind: 7, low: 0.6, speed: 10, burn: 1 }), { 4: ['running', false], 5: ['running', true], 7: ['volume', 0], 8: ['volume', 1], 9.5: ['flight', false], 10.5: ['flight', true] }],
   // everything, with the music
@@ -66,7 +66,7 @@ async function render([seconds, flight, events, { music = false, mute = false, v
   const song = music ? await ctx.decodeAudioData(await (await fetch('/arcade/ephemeris/music/hearth.mp3')).arrayBuffer()) : null;
   Object.defineProperty(ctx, 'state', { get: () => 'running' });
   ctx.suspend = ctx.resume = async () => {};
-  ctx.createMediaElementSource = (player) => { const s = ctx.createBufferSource(); if (song && player.src.includes('hearth')) { s.buffer = song; s.start(); Object.defineProperty(player, 'playbackRate', { set: (v) => s.playbackRate.setValueAtTime(v, ctx.currentTime) }); } return s; };
+  ctx.createMediaElementSource = (player) => { const s = ctx.createBufferSource(); if (song) { s.buffer = song; s.start(); Object.defineProperty(player, 'playbackRate', { set: (v) => s.playbackRate.setValueAtTime(v, ctx.currentTime) }); } return s; };
   window.AudioContext = function AudioContext() { return ctx; };
   window.Audio = function Audio(src) { return { src: String(src), paused: false, ended: false, play: async () => {}, pause() {} }; };
   const { createSound } = await import('/arcade/ephemeris/sound.js');
@@ -75,7 +75,7 @@ async function render([seconds, flight, events, { music = false, mute = false, v
   let opening = 0, costly = 0;
   const frame = (t) => {
     const began = performance.now();
-    Object.assign(s, { speed: 100, low: Infinity, deep: 0, burn: 0, kind: -1, shake: 0, tide: t, age: t, dark: 0, hole: 0, transit: 0 }, at(t));
+    Object.assign(s, { speed: 100, low: Infinity, deep: 0, burn: 0, kind: -1, shake: 0, tide: t, age: t, hole: 0, transit: 0 }, at(t));
     if (!mute) sound.air(s);
     while (due.length && due[0][0] <= t) { const [, [name, value]] = due.shift(); sound[name](value); }
     const took = performance.now() - began;
@@ -205,7 +205,7 @@ async function live() {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   /** The context's state, given it a moment to get there on a busy machine. */
   const rests = async (want) => { for (let i = 0; i < 40 && contexts[0].state !== want; i++) await wait(50); return contexts[0].state === want; };
-  const state = (more) => ({ dt: 1 / 60, speed: 3, low: 4, deep: 0, burn: 0, throttle: 0, kind: 6, shake: 0, tide: 10, age: 10, dark: 0, hole: 0, transit: 0, ...more });
+  const state = (more) => ({ dt: 1 / 60, speed: 3, low: 4, deep: 0, burn: 0, throttle: 0, kind: 6, shake: 0, tide: 10, age: 10, hole: 0, transit: 0, ...more });
   const songs = [];
   window.Audio = function Audio() { const a = document.createElement('audio'); songs.push(a); return a; };
   for (const name of Object.getOwnPropertyNames(BaseAudioContext.prototype).filter((n) => /^create(?!Buffer$|PeriodicWave)/.test(n))) {
@@ -217,7 +217,7 @@ async function live() {
   AudioScheduledSourceNode.prototype.start = follow(start);
   AudioBufferSourceNode.prototype.start = follow(play);
   window.AudioContext = class extends Real { constructor(...a) { super(...a); contexts.push(this); } };
-  const every = (sound) => { sound.splash(1); sound.thud(1); sound.whoosh(1); sound.chime(2); sound.listen(0.016, 1, 1, 20, -1); };
+  const every = (sound) => { sound.splash(1); sound.thud(1); sound.whoosh(1); sound.chime(2); sound.hurt(); };
   const fly = async (sound, seconds, more = {}) => { for (let t = 0; t < seconds; t += 0.016) { sound.air(state({ tide: 10 + t, age: 10 + t, ...more })); await wait(16); } };
 
   const sound = createSound();

@@ -14,13 +14,15 @@ node serve.mjs          # http://127.0.0.1:4180/arcade/ephemeris/ (?seed=2026112
 
 ## The game
 
-Four minutes until the sun goes out, five signals to find, and what you find stays found. The seven home worlds are the same every day; the universe round them, and where the finds are, change with the date.
+A solar system to fly about in, with no clock and nothing to win. The seven home worlds are the same every day; the universe round them changes with the date.
 
-Light is the currency: the sun, lava, a flood or a hard knock costs seconds of it. The last signal of every day lies behind a gate, a place that opens only to whoever knows how that world works; the find before it says which place, and gives a hint. `H` holds the ship still and lets the clock run on; `Esc` stops it.
+Every world has seven places to find, five near each other and two on other sides of it. Ten of them lie behind a gate, which opens to whoever knows how that world works. What is found stays found, and the radar leads to the rest.
 
-A flight can be left at any moment and gone on with later, to the last bit: it is kept when the game is paused, when the page is hidden or closed, and every few seconds. The title then offers to continue it, and the ship stands still until there is a hand on it. A loop that has ended, or was given up, leaves nothing. For each day there is room for one loop and one free drift, in `localStorage`.
+What fills the worlds, a sea, sand, ice or cloud, moves with a tide: four minutes one way and four back. A flood, lava, a star or a hard knock takes the hands off the ship for a moment, and throws it. `H` holds it still, `Esc` pauses.
 
-The radar's bracket is what a newcomer flies by, so it leads round whatever is in the way, and says what that is. A message stands until there was time to read it, and one that teaches comes back if it was cut off.
+A flight can be left at any moment and gone on with later, to the last bit: it is kept when the game is paused, when the page is hidden or closed, and every few seconds. The title then has Continue where Play was, and the ship stands still until there is a hand on it. There is room for one flight for each day, in `localStorage`.
+
+The radar's bracket is what a newcomer flies by, so it leads round whatever is in the way. A message stands until there was time to read it, and one that teaches comes back if it was cut off.
 
 | World | What is its own |
 |---|---|
@@ -35,19 +37,17 @@ The radar's bracket is what a newcomer flies by, so it leads round whatever is i
 
 Beyond home there are planets without number, and no two look alike: bare ones that were struck, froze over, burn or lie in colored beds, giants of banded cloud to dive into, and likes of four of the home worlds with another face and other colors. They have no places and no rules.
 
-Every world has seven places: five near each other, and two on other sides of it. Finding the near five gives something in every loop after. A charted day can be flown again, all five signals in one loop, against the best time.
-
 ## What is where
 
 | | |
 |---|---|
-| `src/` | The game, all of it. `game.blood` has the state, the phases and the frame; `space.blood` streams the sectors round the ship, `seeking.blood` has the day's finds, `plunge.blood` the way through the Eyelet, `readout.blood` and `messages.blood` what the screen says. Below that: `flight`, `hole` and `ship`, the ground (`ground`, `surface`, `tiles`, `scatter`), what is built (`model`, `kit`), and `draw.blood`, the list of what to draw. `root.blood` is what the page can call. |
+| `src/` | The game, all of it. `game.blood` has the state, the phases and the frame; `space.blood` streams the sectors round the ship, `plunge.blood` has the way through the Eyelet, `readout.blood` and `messages.blood` what the screen says. Below that: `flight`, `hole` and `ship`, the ground (`ground`, `surface`, `tiles`, `scatter`), what is built (`model`, `kit`), and `draw.blood`, the list of what to draw. `root.blood` is what the page can call. |
 | `src/worlds/` | One file for each home world (the sea has a second, for what lives in it), one for the planets beyond, and [how to make another](src/worlds/README.md). |
-| `web/` | The page. `host.js` has the day, the frame and the life of the renderer; `hud.js` the readouts, `menu.js` the title, the log and the pause, `flights.js` and `shelf.js` the flights that were left, `store.js` what the browser keeps. It holds no rules, and uses no library. |
+| `web/` | The page. `host.js` has the day, the frame and the life of the renderer; `hud.js` the readouts, `menu.js` the title and the pause, `flights.js` and `shelf.js` the flights that were left, `store.js` what the browser keeps. It holds no rules, and uses no library. |
 | `web/module.js`, `web/state.js`, `web/layout.js` | What the module and the page tell each other: how its exports are called, the numbers of a frame by name, and what is where in a draw. The checks use them too, and a test compares `layout.js` with the Blood sources. |
 | `web/gl.js` | The renderer: the context, the picture, and the order of a frame. `table.js` says what each program is (a new one needs a row there), `choice.js` picks one for a draw, `programs.js` and `rehearse.js` make and try them. `meshes.js` and `skinmaps.js` hold what is on the GPU. `small.js`, `shadows.js`, `heavens.js`, `bend.js` (how light goes round the hole and through it) and `bloom.js` each paint a part; `cover.js` finds the planet that stands before the sun. `calls.js` has the helpers. |
 | `web/shaders/`, `web/worlds/` | The shaders everything shares, and those of each world. |
-| `checks/` | None of these run in CI. `same.mjs OTHER.wasm` flies two builds with the same hands and compares every bit they give, for a change that is not meant to change the game: under a minute. The others: an automatic player, a long flight that watches memory, a record of the universe, and the page in a real browser. `sun.mjs` watches that the sun never slides or jumps on the way from one world to the next; `fall.mjs` measures that the way through the Eyelet has no cut in it, `gates.mjs` plays each gate by its world's rule, and with `--without` flies straight at it, which must not work; `screen.mjs` plays as somebody who only does what the screen says; `seen.mjs` makes sure that what a world moves can be seen, `keep.mjs` puts a flight down at twenty odd moments and flies on beside what was taken up again, `pilot.mjs --month YYYYMM` flies a month of days. |
+| `checks/` | None of these run in CI. `same.mjs OTHER.wasm` flies two builds with the same hands and compares every bit they give, for a change that is not meant to change the game: under a minute. The others: a long flight that watches memory, a record of the universe, and the page in a real browser. `sun.mjs` watches that the sun never slides or jumps on the way from one world to the next; `fall.mjs` measures that the way through the Eyelet has no cut in it, `gates.mjs` plays each gate by its world's rule, at both halves of the tide, and comes out again, and with `--without` flies straight at it, which must not work; `radar.mjs` flies as somebody who only follows the radar; `seen.mjs` makes sure that what a world moves can be seen, `keep.mjs` puts a flight down at twenty odd moments and flies on beside what was taken up again. |
 | `tools/` | `browser.mjs` opens the game for the others, and `common.mjs` has what they share. `shoot.mjs` puts a camera anywhere and takes pictures; `cost.mjs` and `gpu.mjs` time a frame, `versus.mjs` times two builds in turns or compares their pictures, `live.mjs` flies as a player does and counts late frames, `load.mjs` the way there; `legs.mjs` measures the way from one world to the next; `handover.mjs` watches the way down to each world for anything that pops, and `arrive.mjs` flies there as a player does and says what came into the picture by itself, and which draw it was; `listen.mjs` measures the sound. |
 
 Each frame the host calls `eph_frame` with what the hands are doing, uploads the meshes that changed, and makes the draws it gets back. Draws are relative to the camera, so float32 is enough at any distance.
@@ -79,7 +79,7 @@ No world opens or closes in the view by more than about six degrees a second, wh
 - What is solid goes first, near to far, and the sky only where it shows.
 - The tiles of the world at hand and the ball a world is from space have a program each, made of one text with `tiled` as a constant. A program is slow for what it could do, not only for what it does: this alone took 3 to 11% off five of the worlds on an M4.
 - When frames run late the host draws fewer pixels, and settles there (`web/pace.js`). It acts after three late frames in sixteen if the GPU says that it is busy, and as hitches look the same, it tries the level again three seconds later before it believes it. The GPU's own clock cannot say how much room there is: a chip with little to do runs slowly, and reads 12 to 20 ms for a frame that takes 6. The samples to a pixel never change: every shader would have to be made again for it.
-- A shader is linked, drawn with once where nobody sees it, in every way it will be, and only then used (`web/programs.js`), so that the page never waits for one. `web/loading.js` is the screen before the game: the title comes as soon as it can be drawn, and a flight begun before all the rest is made waits for it, with its clock. `node tools/tour.mjs` goes everywhere and lists the draws nobody foresaw. On a large screen that is the usual state: at 1280 x 720 an M2 needs 5 to 16 ms a frame.
+- A shader is linked, drawn with once where nobody sees it, in every way it will be, and only then used (`web/programs.js`), so that the page never waits for one. `web/loading.js` is the screen before the game: the title comes as soon as it can be drawn, and a flight begun before all the rest is made waits for it, and loses no time. `node tools/tour.mjs` goes everywhere and lists the draws nobody foresaw. On a large screen that is the usual state: at 1280 x 720 an M2 needs 5 to 16 ms a frame.
 - A canvas is given a new size only when the pictures on their way are done: with a full queue the page would stand still for 60 to 80 ms.
 
 Tried on an M4, and taken out again, for it gained 2% or less: leaving out the ground's tiles that are not in view (in the picture and in the sun's), painting the sky of space at half size, telling the GPU before the last copy that the picture's depth is not wanted, a program without what is only for under the flood, and in world 2 the mirrored trees traced in one loop.
@@ -89,10 +89,10 @@ Tried on an M4, and taken out again, for it gained 2% or less: leaving out the g
 - `src/hole.blood` has the physics, in radii of the mouth: the pull falls off with the square of the distance and changes the ship's own speed, the burn is a push of fixed strength, and the spin takes along what is nearer than 4.2. At 2.5, the inner edge of the disc, the burn just holds a ship still; nearer than that it is caught.
 - `Game.hole_grip` says how much of the speed law is left near it.
 - At 1.5 radii light can go round for ever, and there a throat begins that leads to the other mouth. The way through has three parts (`Hole.parts`): the last light falls past the ship and goes out, then it is dark, then the other side opens from one point. The shader draws all of it, and both ends, as one sum, so there is nothing to cut between; `Hole.last_light` and `Hole.first_light` say how much there is to see of either side.
-- The song is drawn in after the light: `drained` in `web/sound.js` slows it, and with that sinks it, until it is gone; it comes back from far off at its own pitch. The loop's clock nearly stands still in there.
+- The song is drawn in after the light: `drained` in `web/sound.js` slows it, and with that sinks it, until it is gone; it comes back from far off at its own pitch.
 - As the ship goes over the edge it is put at the other mouth and turned, with its camera and its speed, by the turn between the two sides (`frames`). The renderer keeps two skies, and the far one is painted before the ship gets there.
 
 ## Not the original's
 
-- The original puts the last find in whichever of twelve places is clearest, and when two are equally clear the last bit of `Math.hypot` decides: Chrome and Safari chose different places on 37 days of 2027. Here every choice of the day is made in whole numbers (`src/plan.blood`).
-- Only the music, `web/music/*.mp3`, comes from the original. The rest of the sound is synthesised in `web/sound.js` and `web/voices.js`.
+- The original is a loop of four minutes with five signals to find. That came over as well, and was taken out: the tag `ephemeris-typescript` still has it.
+- Only the music, `web/music/hearth.mp3`, comes from the original. The rest of the sound is synthesised in `web/sound.js` and `web/voices.js`.

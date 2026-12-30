@@ -47,7 +47,7 @@ function steps(v, least) {
 
 /** The mouth of that way in, once the ship is on its side of it. */
 function begin(g, way) {
-  g.start(1, -1);
+  g.start();
   g.frame(DT, 0, 0, false);
   let m = g.debug().mouth;
   if (way.far) {
@@ -60,7 +60,7 @@ function begin(g, way) {
 const place = (way, m, R) => { const [r, ...s] = way.from, n = len(s), at = m.map((v, i) => v + (s[i] / n) * r * R); return [...at, ...m.map((v, i) => v + way.look[i] * R)]; };
 
 if (!pictures && !proof) for (const [name, way] of chosen) {
-  const g = new Game('20261127'), m = begin(g, way), R = g.raw()[81];
+  const g = new Game('20261127'), m = begin(g, way), R = g.debug().radius;
   e.eph_warp(g.h, ...place(way, m, R));
   g.frame(DT, 0, 0, false);
   const speed = [], turn = [], wide = [], [x, y] = way.stick ?? [0, 0];
@@ -102,17 +102,17 @@ if (!numbers) {
       const b = window.__EPHEMERIS_BLOOD, { exports: e, game } = b, gl = b.renderer.gl;
       b.stop();
       b.pin(1);
-      const room = (b.room ??= b.module.take(768)), fly = (hands, dt) => b.fly(1, hands, { dt, each: 1 });
-      const told = () => { e.eph_debug(game, room, 96); return b.module.f64(room, 96).slice(); };
-      e.eph_start(game, 1, -1);
+      const fly = (hands, dt) => b.fly(1, hands, { dt, each: 1 });
+      const told = () => b.module.debug(game);
+      e.eph_start(game, -1);
       fly();
       let d = told();
       if (way.far) {
-        e.eph_warp(game, d[52] + 5000, d[53], d[54], d[52], d[53], d[54]);
-        for (let i = 0; i < 1500 && told()[55] !== 0; i++) fly();
+        e.eph_warp(game, d.mouth[0] + 5000, d.mouth[1], d.mouth[2], ...d.mouth);
+        for (let i = 0; i < 1500 && told().side !== 0; i++) fly();
         d = told();
       }
-      const m = [...d.slice(52, 55)], R = d[81] || 700, [r, ...s] = way.from, n = Math.hypot(...s);
+      const m = d.mouth, R = d.radius, [r, ...s] = way.from, n = Math.hypot(...s);
       e.eph_warp(game, ...m.map((v, i) => v + (s[i] / n) * r * R), ...m.map((v, i) => v + way.look[i] * R));
       // both skies are painted by then, as on any real way in
       for (let i = 0; i < 12; i++) { fly(); b.step(0); }
@@ -121,17 +121,17 @@ if (!numbers) {
       const seams = [], bright = [];
       let last = null, went = false, after = 0, near = 0;
       for (let f = 0; f < 1500 && after < 90; f++) {
-        const hold = [...(way.stick ?? [0, 0]), way.burn && !went], d0 = told(), gap = Math.hypot(d0[0] - d0[52], d0[1] - d0[53], d0[2] - d0[54]) / d0[81];
+        const hold = [...(way.stick ?? [0, 0]), way.burn && !went], d0 = told(), gap = Math.hypot(...d0.p.map((v, i) => v - d0.mouth[i])) / d0.radius;
         // one frame before a seam time all but stops: then only a cut can change the picture
-        if ((seams.length === 0 && d0[55] !== 2 && !went && gap - (d0[11] / d0[81]) / 50 < 1.5) || (seams.length === 1 && d0[55] === 2 && d0[82] > d0[88] - 1.4 / 60)) {
-          let was = null, side = d0[55], usual = 0;
+        if ((seams.length === 0 && d0.side !== 2 && !went && gap - d0.speed / d0.radius / 50 < 1.5) || (seams.length === 1 && d0.side === 2 && d0.transit > d0.lasts - 1.4 / 60)) {
+          let was = null, side = d0.side, usual = 0;
           for (let i = 0; i < 260; i++) {
             const old = was;
             take();
             was = all.slice();
-            if (old && side === told()[55]) { let sum = 0; for (let k = 0; k < was.length; k += 4) sum += Math.abs(was[k] - old[k]) + Math.abs(was[k + 1] - old[k + 1]) + Math.abs(was[k + 2] - old[k + 2]); usual = Math.max(usual, sum / (was.length * 0.75)); }
+            if (old && side === told().side) { let sum = 0; for (let k = 0; k < was.length; k += 4) sum += Math.abs(was[k] - old[k]) + Math.abs(was[k + 1] - old[k + 1]) + Math.abs(was[k + 2] - old[k + 2]); usual = Math.max(usual, sum / (was.length * 0.75)); }
             fly(hold, 1 / 6000);
-            if (told()[55] !== side) {
+            if (told().side !== side) {
               take();
               let sum = 0;
               for (let k = 0; k < was.length; k += 4) sum += Math.abs(was[k] - all[k]) + Math.abs(was[k + 1] - all[k + 1]) + Math.abs(was[k + 2] - all[k + 2]);
@@ -150,7 +150,7 @@ if (!numbers) {
         const per = (w * h) / 4 / (W * H);
         let sum = 0, light = 0;
         for (let i = 0; i < now.length; i++) { now[i] /= per; light += now[i]; if (last) sum += Math.abs(now[i] - last[i]); }
-        const side = told()[55];
+        const side = told().side;
         went ||= side === 2;
         if (went && side !== 2) after++;
         if (last) { diffs.push(sum / now.length); at.push(side); }

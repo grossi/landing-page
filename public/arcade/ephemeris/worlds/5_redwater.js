@@ -434,7 +434,7 @@ void surface(inout Site s, inout Skin k) {
       far_glow = vec3(.03, .30, .27) * smoothstep(-12., -34., h);
     }
     if (b.y > 0. && r_ < 130.) {
-      float pan = smoothstep(.5, .1, h - LOW) * smoothstep(66., 50., r_), night_ = 1. - dayAt(tiled > .5 ? skyUp : mat3(model) * s.up) * sunlight();
+      float pan = smoothstep(.5, .1, h - LOW) * smoothstep(66., 50., r_), night_ = 1. - dayAt(tiled > .5 ? skyUp : mat3(model) * s.up);
       vec2 flat_at = b.xz + 1.1 * (vec2(grain(s.q * .21), grain(s.q * .21 + 31.)) - .5);
       // salt dries into plates, and the brine comes up between them
       float edge = plates(flat_at / 2.6) * 2.6, small_ = px < .06 ? plates(flat_at / .42 + 7.) * .42 : 1., w = px * 1.2;
@@ -460,7 +460,7 @@ void surface(inout Site s, inout Skin k) {
     c = mix(c, mix(sand, vec3(.27, .11, .10), smoothstep(w * 2.1, w * .8, r.off) * .94), near_ * above);
   }
   k.color = c * (.8 + .4 * grit);
-  float day_ = dayAt(tiled > .5 ? skyUp : mat3(model) * s.up) * sunlight();
+  float day_ = dayAt(tiled > .5 ? skyUp : mat3(model) * s.up);
   k.glow = k.color * vec3(.0, .02, .05) * day_ + far_glow; // the shade is cool
   k.bump = .05 * rough + .01 * stone_(s.p, 16., px) + .003 * stone_(s.p, 64., px);
   // at night the shells of old shorelines shine: thin level lines, right round the world
@@ -474,7 +474,7 @@ void surface(inout Site s, inout Skin k) {
   flood: /* glsl */ `
 ${height}
 vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
-  float day = dayAt(skyUp) * sunlight();
+  float day = dayAt(skyUp);
   float x = behind_, face = smoothstep(.95, .6, dot(s.n, s.up)) * tiled;
   vec3 p = tiled > .5 ? transpose(mat3(model)) * ray * s.range + eyeAt : s.p;
   // across the canyon, down the face, and along: falling water is drawn out
@@ -537,7 +537,7 @@ vec3 heaven(vec3 ray, vec3 up, float day) {
   vec3 night_ = mix(vec3(.2, .1, .17), vec3(.02, .022, .07), smoothstep(0., .5, h));
   float beds = .5 + .5 * sin(h * 62. + 2.4 * grain(ray * 3. + 5.)) * smoothstep(.34, .02, h);
   noon *= .95 + .1 * beds;
-  return mix(horizon(ray), mix(night_, noon, day * sunlight()), smoothstep(0., .22, h));
+  return mix(horizon(ray), mix(night_, noon, day), smoothstep(0., .22, h));
 }`,
 
   scenery: /* glsl */ `
@@ -615,7 +615,7 @@ void main() {
   vec3 a = (lo - from) / ray, b = (hi - from) / ray, c = min(a, b), d = max(a, b);
   float t = max(0., max(max(c.x, c.y), c.z)), far = min(min(min(d.x, d.y), d.z), room());
   if (far <= t) discard;
-  float day = dayAt(skyUp) * sunlight(), left = 1., px = t * fwidth(ray.y) + .002;
+  float day = dayAt(skyUp), left = 1., px = t * fwidth(ray.y) + .002;
   vec3 light = normalize(transpose(mat3(model)) * sun), sum = vec3(0.);
   // from inside it one sees a little way
   float a_, b_, blind = smoothstep(1.2, .2, outside(from, a_, b_));
@@ -684,7 +684,7 @@ void main() {
   float puff = mist(p * 1.5 + .9 * grain(p * .9 + 3.)), jet = grain(vec3(x * 5. + own, up_ * .7 - time * 2.2, own)) * smoothstep(.55, .1, h);
   float edge = 1. - smoothstep(.25, 1., abs(x) + .55 * (.5 - puff));
   float body = edge * smoothstep(.22 + .3 * h, .62 + .2 * h, puff + .35 * jet) * smoothstep(1., .55, h) * smoothstep(0., .03, h);
-  float day = dayAt(skyUp) * sunlight();
+  float day = dayAt(skyUp);
   vec3 right = normalize(cross(skyUp, -eye));
   float side = .5 + .5 * clamp(dot(right, sun) * x * 1.6 + dot(skyUp, sun) * .4, -1., 1.);
   vec3 color = mix(mix(vec3(.55, .24, .16), vec3(.88, .56, .42), puff), mix(vec3(.72, .62, .60), vec3(1., .97, .94), puff), params[3]);
@@ -700,7 +700,7 @@ void main() {
 void main() {
   if (gl_FrontFacing == (dot(eye, eye) > model[0].x * model[0].x + model[0].y * model[0].y + model[0].z * model[0].z)) discard;
   vec3 ray = -normalize(eye), dir = transpose(mat3(model)) * ray / length(model[0].xyz);
-  float far = room(), day = dayAt(skyUp) * sunlight(), up = dot(ray, skyUp), roll = params[0];
+  float far = room(), day = dayAt(skyUp), up = dot(ray, skyUp), roll = params[0];
   // rolled over, everything in the water goes round the ship
   float a = time * 2.4 * roll;
   dir.yz = mat2(cos(a), -sin(a), sin(a), cos(a)) * dir.yz;
@@ -741,7 +741,7 @@ vec3 shaped(vec3 p) {
 in vec2 uv;
 void main() {
   writeDepth();
-  float a = uv.x * 6.28318, day = dayAt(skyUp) * sunlight();
+  float a = uv.x * 6.28318, day = dayAt(skyUp);
   if (params[1] > .5) {
     float drop_ = grain(vec3(cos(a) * 63., sin(a) * 63., uv.y * 6. - time * 4.4)) * .6 + grain(vec3(cos(a) * 117., sin(a) * 117., uv.y * 11. - time * 7.)) * .4;
     pixel = vec4(vec3(.82, .86, .9) * (.25 + .75 * day), params[0] * .4 * smoothstep(.6, .82, drop_) * smoothstep(0., .3, uv.y) * smoothstep(1., .7, uv.y));
@@ -764,7 +764,7 @@ in vec2 uv;
 void main() {
   writeDepth();
   float s = grain(vec3(uv.x * 9., uv.y * 3. - time * 1.5, params[3])) * .5 + grain(vec3(uv.x * 21., uv.y * 6. - time * 2.7, params[3])) * .5;
-  float day = dayAt(skyUp) * sunlight(), range = length(eye) / unit;
+  float day = dayAt(skyUp), range = length(eye) / unit;
   float edge = smoothstep(0., .25, uv.x) * smoothstep(1., .75, uv.x);
   vec3 color = mix(vec3(.75, .62, .56), vec3(1., .98, .95), s) * (.16 + .9 * day);
   pixel = vec4(sink(mix(color, horizon(-normalize(eye)), veil(range)), range), params[2] * smoothstep(.25, .7, s + .35 * uv.y) * edge * smoothstep(params[2] + .02, params[2] - .1, uv.y) * .92);
@@ -852,7 +852,7 @@ void main() {
   c *= .8 + .3 * grain(p * 7.);
   c *= 1. - .22 * seg(grain(p * .9 + 7.) - .5, .006 + soft * .12) * smoothstep(.5, .62, grain(p * .35 + 2.));
   // lit from the ring of lamps at the line, and from the door once it is open
-  float lamps = .36 + .6 * exp(-abs(y) * .5) * (.8 + .2 * sin(x * 3.4)), open_ = smoothstep(190., 192., tide) * dayAt(skyUp) * sunlight();
+  float lamps = .36 + .6 * exp(-abs(y) * .5) * (.8 + .2 * sin(x * 3.4)), open_ = smoothstep(190., 192., tide) * dayAt(skyUp);
   c *= vec3(1., .86, .68) * lamps + vec3(.6, .52, .5) * open_ * (.15 + .4 * smoothstep(1., -1., cos(a)));
   float range = length(eye) / unit;
   pixel = vec4(sink(c, range), 1.);

@@ -69,7 +69,7 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   c = mix(c, BANDS[set + 3], storm * .85);
   // its clouds have a sunny and a shady side
   vec3 up = mat3(model) * s.up, to = transpose(mat3(model)) * (sun - up * dot(sun, up)) * max(1.5, s.grainy * 2.);
-  float h = heads(q, s.grainy), rise = heads(q + to, s.grainy) - h, high = dot(up, sun), day = dayAt(up) * sunlight();
+  float h = heads(q, s.grainy), rise = heads(q + to, s.grainy) - h, high = dot(up, sun), day = dayAt(up);
   // (from orbit that is a fur of specks, and is left to the bands)
   float shape = mix(clamp(.40 + .85 * h - rise * 1.9, .25, 1.35), .88 + .25 * (h - .5), smoothstep(.8, 4., s.grainy));
   c = mix(c * mix(vec3(1.), BANDS[set + 1] * 1.2, .5), c, smoothstep(.25, .6, h));

@@ -34,7 +34,6 @@ pub const P_NEBULA: u32 = 23
 pub const P_TAIL: u32 = 24
 pub const P_BEAM: u32 = 25
 pub const P_FLARE: u32 = 26
-pub const P_RIPPLE: u32 = 27
 pub const P_HAZE: u32 = 28
 pub const P_WHIRL: u32 = 29
 pub const P_SHIP: u32 = 30
@@ -87,9 +86,9 @@ pub enum Motion {
     Spin { node: u64, rate: math.DVec3 }
     Orbit { node: u64, r: f64, speed: f64, phase: f64, tilt: f64 }
     Pulse { node: u64, size: f64, phase: f64 }
-    /// The day of a home world, from the same dawn every loop.
+    /// The day of a home world, from the same dawn at every start.
     Day { node: u64, rate: f64 }
-    /// The two outer worlds keep the relay's corridor between them.
+    /// The two outer worlds keep the way in from the start between them.
     Outer { node: u64, r: f64, y: f64, from: f64, rate: f64 }
     Comet { node: u64, apo: f64, minor: f64, lift: f64 }
     /// A moon crossing the rings of the world it circles.
@@ -195,7 +194,7 @@ pub fn Content.step(mut c: Content, dt: f64, t: f64, epoch: f64) {
             }
             .Pulse { node, size, phase } => c.nodes[node].size = math.DVec3.splat(size * (1.0 + (phase + t * 6.0).sin() * 0.16))
             .Day { node, rate } => {
-                // longitude 0 has its noon as the loop begins
+                // longitude 0 has its noon as a flight begins
                 let p = c.nodes[node].pos
                 c.nodes[node].rot = math.DVec3.new(0.0, std.f64.atan2(-p.x, -p.z) + (t - epoch) * rate, 0.0)
             }
@@ -500,7 +499,7 @@ pub const STRETCH: f64 = (12000.0 - 400.0 - 4.22 * 280.0) / 9000.0
 pub const MOON_REACH: f64 = 800.0 * STRETCH / 280.0 - 1.1
 pub const HOME_EXTENT: f64 = 9000.0 * STRETCH + MOON_REACH * 280.0
 pub const HOME_SUN: u64 = 0
-/// Radians a second a home world turns: an eighth of a day in a loop.
+/// Radians a second a home world turns: an eighth of a day in one tide.
 pub const HOME_SPIN: f64 = 0.0033
 pub const WATCH_RATE: f64 = 0.0044
 /// Where light comes from in a sector without a star.

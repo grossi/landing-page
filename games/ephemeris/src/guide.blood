@@ -3,10 +3,9 @@
 /// frame it is asked in.
 namespace eph
 
-/// Where to point, whether the place itself is behind the horizon, and what
-/// else hides it: a place of the game's, and one of its points of interest.
+/// Where to point, and whether the place itself is behind the horizon.
 @derive(Copy)
-pub struct Way { pub at: math.DVec3 = math.DVec3.ZERO, pub over: bool = false, pub behind: Option<(u64, u64)> = .None }
+pub struct Way { pub at: math.DVec3 = math.DVec3.ZERO, pub over: bool = false }
 
 /// How much higher than the edge of the world to aim, for each radian still to
 /// go beyond it: a ship is faster the higher it is, so a long way round climbs.

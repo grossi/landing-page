@@ -39,9 +39,9 @@ const runs = await page.evaluate((name) => {
   b.stop();
   const frame = () => { const t = performance.now(); b.step(1 / 60); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return performance.now() - t; };
   for (const [what, fast] of [['a slow way down', 0], ['a fast way down', 1]]) {
-    e.eph_start(game, 1, -1);
+    e.eph_start(game, -1);
     b.step(0);
-    const p = JSON.parse(b.text(4)).find((q) => q.name === name), n = Math.hypot(p.x, p.y, p.z), away = fast ? 3.4 : 2.1;
+    const p = JSON.parse(b.text(2)).find((q) => q.name === name), n = Math.hypot(p.x, p.y, p.z), away = fast ? 3.4 : 2.1;
     e.eph_warp(game, p.x - (p.x / n) * p.radius * away, p.y - (p.y / n) * p.radius * away + p.radius * 0.6, p.z - (p.z / n) * p.radius * away, p.x, p.y, p.z);
     const cost = [];
     for (let i = 0; i < (fast ? 700 : 1500); i++) {
@@ -54,7 +54,7 @@ const runs = await page.evaluate((name) => {
     out.push(`${what}: median ${at(0.5)} ms, 99% ${at(0.99)}, worst ${s.at(-1).toFixed(1)}`);
   }
   const jumps = [];
-  for (let k = 0; k < 7; k++) { const t = performance.now(); e.eph_start(game, 1, k); const own = performance.now() - t; jumps.push(`${(own + frame()).toFixed(0)}`); }
+  for (let k = 0; k < 7; k++) { const t = performance.now(); e.eph_start(game, k); const own = performance.now() - t; jumps.push(`${(own + frame()).toFixed(0)}`); }
   out.push(`a jump to each world, to its first picture: ${jumps.join(' ')} ms`);
   return out;
 }, WORLDS[world]);

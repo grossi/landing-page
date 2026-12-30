@@ -1,6 +1,6 @@
 // The Seed Library. What each part means: web/shaders/world.js.
 
-// The forest's year is as long as the loop: new leaf, blossom, ripe gold, and
+// The forest's year is as long as the tide: new leaf, blossom, ripe gold, and
 // seed on the wind. No two islands are at the same time of it: `grove` says how
 // far ahead of the others the land is at a point of the planet, 0..1, and
 // `season` what color that is now. lib_grove in src/worlds/2_library.blood is
@@ -157,7 +157,7 @@ void drowned_(in Site s, float deep, float day, inout Skin k) {
   k.glow += vec3(.36, .58, .42) * pow(1. - clamp(net * 1.7, 0., 1.), 4.) * exp(-deep * .12) * day * .7 * some;
 }
 void paint(in Site s, inout Skin k) {
-  float day = dayAt(skyUp) * sunlight(), dry = s.height - level, deep = max(0., -dry), far = smoothstep(.4, 2.5, s.grainy);
+  float day = dayAt(skyUp), dry = s.height - level, deep = max(0., -dry), far = smoothstep(.4, 2.5, s.grainy);
   if (s.matter < .17 && dry < -.6 && tiled > .5 && under <= 0. && deep < 11.) {
     // the bed through the water: only its silt can be made out, and the light
     // of the roots, which flood lays over it
@@ -251,7 +251,7 @@ void surface(in Site s, inout Skin k) {
   if (tree.w == 0. || length(p) < stretch + 3.5) { paint(s, k); return; }
   // in a great tree's column: the tree, the ground behind it, or the sky
   vec3 ray = transpose(mat3(model)) * normalize(-eye), n, at;
-  float leaf, light, day = dayAt(mat3(model) * tree.xyz) * sunlight();
+  float leaf, light, day = dayAt(mat3(model) * tree.xyz);
   float far = meet(p, ray, tree, stretch, false, leaf, light, at);
   vec3 live = season(grove(tree.xyz * stretch)), c;
   k.color = vec3(0.);
@@ -312,13 +312,13 @@ vec4 mirror(vec3 from, vec3 ray) {
   vec3 at;
   ${each([FIRST, ...GREAT], (t) => `t = ${t};
   if (dot(from, t.xyz) > .943 * stretch) { far = meet(from, ray, t, stretch, true, leaf, light, at); halo += exp(-light * .22); if (far >= 0. && far < near) { near = far; best = vec4(leaf, 0., 0., 1.); } }`)}
-  float day = dayAt(skyUp) * sunlight(), gone = 1. - exp(-near / 60.);
+  float day = dayAt(skyUp), gone = 1. - exp(-near / 60.);
   vec3 c = mix(vec3(.12, .085, .06), vec3(.04, .10, .06), best.x) * (.12 + .7 * day);
   return vec4(mix(c, horizon(mat3(model) * ray) * .75, gone) * best.w + vec3(1., .74, .34) * min(1., halo) * .55, best.w);
 }
 vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   if (tiled < .5 && deep > 40.) return vec4(0.);
-  float day = dayAt(skyUp) * sunlight();
+  float day = dayAt(skyUp);
   vec3 p = s.p;
   float near = 1. - smoothstep(5., 46., s.range);
   // no swell finer than a pixel
@@ -405,7 +405,7 @@ void dress(vec3 from, inout vec3 color, inout float glow) {
   vec3 v = from - model[3].xyz;
   vec3 p = vec3(dot(v, model[0].xyz) / length(model[0].xyz), dot(v, model[1].xyz) / length(model[1].xyz), dot(v, model[2].xyz) / length(model[2].xyz)) / unit;
   float px = max(length(dFdx(from)), length(dFdy(from))) / unit;
-  float day = dayAt(skyUp) * sunlight();
+  float day = dayAt(skyUp);
   vec3 n = normalize(cross(dFdx(from), dFdy(from)));
   if (dot(n, from) > 0.) n = -n;
   // what shines is round, not a disc
@@ -476,8 +476,8 @@ void dress(vec3 from, inout vec3 color, inout float glow) {
     float w = max(fwidth(uv.x), fwidth(uv.y)), flat_ = smoothstep(.3, .9, w);
     float h = hash(one.x * 1.7 + one.y * 57. + color.z * 311.), tone = hash(h * 91.);
     float ship = 1. - smoothstep(1.2, 5.5, length(from - lampPosition) / unit);
-    float lit_ = max(step(h, .16 + .60 * signals[0] + dark), ship * step(h * .8, ship));
-    lit_ = mix(lit_, clamp(.16 + .60 * signals[0] + dark + ship * .5, 0., 1.), flat_ * step(1., w * 1.4));
+    float lit_ = max(step(h, .16 + .60 * signals[0]), ship * step(h * .8, ship));
+    lit_ = mix(lit_, clamp(.16 + .60 * signals[0] + ship * .5, 0., 1.), flat_ * step(1., w * 1.4));
     vec2 edge = smoothstep(vec2(.40, .36), vec2(.46, .44), abs(in_));
     float gap = max(edge.x, edge.y), label = step(abs(in_.x), .20) * step(abs(in_.y + .10), .13), knob = 1. - smoothstep(.05, .08, length((in_ - vec2(0., .16)) * vec2(1.3, 1.)));
     vec3 wood = mix(vec3(.30, .19, .125), vec3(.52, .36, .24), h) * (.75 + .5 * mix(.5, grain(vec3(uv.x * 2.2, uv.y * 15., color.z * 9.)), seen(.07, w)));
@@ -561,7 +561,7 @@ vec3 heaven(vec3 ray, vec3 up, float day) {
   float h = max(0., dot(up, ray)), lights = 0.;
   vec3 from = anchor + eyeAt, r = normalize(transpose(mat3(model)) * ray), here = normalize(from);
   ${[FIRST, ...GREAT].map((t) => `if (dot(here, ${vec3(t)}) > .88) lights += nest(from, r, ${vec4(t)});`).join('\n  ')}
-  vec3 high = mix(vec3(.005, .015, .028), vec3(.030, .190, .310), day * sunlight());
+  vec3 high = mix(vec3(.005, .015, .028), vec3(.030, .190, .310), day);
   vec3 c = mix(horizon(ray), high, smoothstep(0., .62, sqrt(h + .0009) - .03));
   // veils of pollen, lit from the sun's side, the color of the season
   vec3 live = season(grove(from)), v = vec3(ray.x * 2.2, ray.y * 5., ray.z * 2.2) + time * .004;
@@ -593,7 +593,7 @@ void main() {
   writeDepth();
   vec3 at = normalize(at_), ray = -normalize(eye), n = normalize(out_);
   if (params[0] > 0. && at.x < -params[0]) discard;
-  float day = dayAt(skyUp) * sunlight();
+  float day = dayAt(skyUp);
   float range = length(eye) / unit;
   // the far wall is a model of its own; this is the shine on the near one
   if (dot(n, ray) > 0.) discard;
@@ -613,7 +613,7 @@ void main() {
   writeDepth();
   float r = length(uv), range = length(eye) / unit;
   float a = pow(max(0., 1. - r), 2.4) * params[4] * (1. - .7 * veil(range));
-  pixel = vec4(vec3(params[0], params[1], params[2]) * (1. - .5 * dayAt(skyUp) * sunlight()), a);
+  pixel = vec4(vec3(params[0], params[1], params[2]) * (1. - .5 * dayAt(skyUp)), a);
 }`,
     },
     { // 3: warm air climbing a great tree, seen by what it carries
@@ -657,7 +657,7 @@ void main() {
   float a = uv.x * 6.28318 + uv.y * 1.6 - time * .45;
   vec3 p = vec3(cos(a) * 3.4, uv.y * 9. - time * .5, sin(a) * 3.4);
   float streak = smoothstep(.50, .82, .16 + grain(p + params[3]) * .52 + .24 * grain(p * 2.07 + 13.) + .22 * grain(p * vec3(4.4, 2.6, 4.4)));
-  float range = length(eye) / unit, day = dayAt(skyUp) * sunlight();
+  float range = length(eye) / unit, day = dayAt(skyUp);
   vec3 c = vec3(.86, .82, .62) * (.16 + .84 * day);
   // the sky is painted over what stands against it, so it keeps to the ground
   float low = smoothstep(.05, -.03, dot(-normalize(eye), skyUp));

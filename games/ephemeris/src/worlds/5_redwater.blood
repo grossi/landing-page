@@ -1,4 +1,4 @@
-/// Redwater: the ocean comes back once a loop. Until then its bed is dry: a
+/// Redwater: the ocean comes back with every tide. Until then its bed is dry: a
 /// tree of canyons cut through slabs of red, cream and violet stone. Fifty
 /// seconds in, the sea bursts out of a well at the foot of the tree and runs
 /// every canyon to its end. A wall of air goes before it, and carries a ship
@@ -7,22 +7,19 @@ namespace eph
 
 pub const REDWATER_ROUTE: Route = Route {
     name: "Redwater"
-    biome: "Painted mesas · cliff dwellings"
     rule: "DRY CANYONS · THEN THE SEA COMES DOWN THEM"
     places: [
         Place { name: "High Aqueduct", note: "The canal is dry. The walls still bear the tide marks of an ocean.", lat: 14.864, lon: -58.792, turn: 44.15, level: -2.5, goal: math.DVec3 { x: 0.0, y: -1.6, z: 0.0 }, reach: 3.4 }
         Place { name: "Lantern Gallery", note: "Houses carved high above the waterline. The lit windows lead right at the exit.", lat: 19.075, lon: -53.580, turn: 63.92, level: -2.5, goal: math.DVec3 { x: 0.0, y: 1.6, z: 0.0 }, reach: 3.2 }
         Place { name: "Rain Catchers", note: "Every house has a bowl on its roof. Today one of them is full.", lat: 21.221, lon: -43.042, turn: 32.67, level: -2.5, goal: math.DVec3 { x: 0.0, y: 2.0, z: 0.0 }, reach: 3.4 }
         Place { name: "The Patient Harbour", note: "The quays stand high over dry sand, and the boats hang from their cranes. They knew the minute it would float them.", lat: 29.638, lon: -36.096, turn: 69.12, level: -2.5, goal: math.DVec3 { x: 0.0, y: 1.6, z: 0.0 }, reach: 3.4 }
-        Place { name: "The Painted Sea", note: "They painted the sea on the inside of a rock, for children who would never see it. It is at the right height.", lat: 34.689, lon: -28.737, turn: 19.20, level: -2.5, goal: math.DVec3 { x: 0.0, y: -1.5, z: 4.5 }, reach: 3.6, gate: "HOVER AT ITS DOOR · THE SEA CARRIES YOU IN", from: 192.0, until: 240.0, wait_here: true }
+        Place { name: "The Painted Sea", note: "They painted the sea on the inside of a rock, for children who would never see it. It is at the right height.", lat: 34.689, lon: -28.737, turn: 19.20, level: -2.5, goal: math.DVec3 { x: 0.0, y: -1.5, z: 4.5 }, reach: 3.6, gate: "HOVER AT ITS DOOR · THE SEA CARRIES YOU IN", from: 192.0, until: 240.0 }
     ]
     far: [
         Place { name: "The Swallow", note: "Yesterday’s sea goes down here, and today’s comes up on the other side. They hung a wheel in it, to count the days.", lat: -30.0, lon: 20.0, turn: 135.0, level: -2.5, goal: math.DVec3 { x: 0.0, y: -27.0, z: 0.0 }, reach: 4.6 }
         Place { name: "The Outrunner", note: "One boat was built with wheels, to stay ahead of the water. It did. They forgot to say how it should stop.", lat: 8.0, lon: 165.0, turn: 20.0, level: -2.5, goal: math.DVec3 { x: 0.0, y: 5.6, z: 0.0 }, reach: 3.6 }
     ]
     // the flood takes along whatever is no higher than that, hover or not
-    wait_over: 9.3
-    wait_says: " · CLIMB OUT OF THE CANYON TO WAIT"
 }
 
 // ---- the canyons ----
@@ -206,7 +203,7 @@ priv fn rw_bed(along: f64) -> f64 { -13.0 + 0.0042 * along }
 const RW_HIGH_WATER: f64 = -2.5
 /// The sea comes in five breaths. It runs a reach at ten km a second, then
 /// piles up for a while where the canyon widens, by each of the places, and
-/// bursts on: seconds into the loop, and how far along the front is then.
+/// bursts on: seconds of the tide, and how far along the front is then.
 const RW_BREATHS: [[f64; 2]; 11] = [
     [50.0f64, 0.0], [60.6, 106.0], [74.6, 122.0], [87.6, 252.0], [101.6, 268.0], [124.8, 500.0]
     [138.8, 518.0], [162.3, 753.0], [176.3, 770.0], [192.9, 936.0], [239.5, 1402.0]
@@ -2543,7 +2540,7 @@ pub fn redwater_step(g: Ground, lat: [f32], mut l: RedwaterLife, e: Env, mut sho
             out.throw = .Some(g.sites[4].aft.scale(std.f64.max(3.0, -0.6 * v)))
             out.free = 0.5
             out.shake = 0.6
-            // (in free flight the clock runs back as well, and then none is due)
+            // (the clock runs back as well, and then none is due)
             let left = 191.0 - e.t
             if open >= 0.6 {
                 if !l.thrown { out.say = "THE CURRENT THROWS YOU OFF · HOVER AND IT CARRIES YOU IN" }
@@ -2650,7 +2647,7 @@ pub fn redwater_step(g: Ground, lat: [f32], mut l: RedwaterLife, e: Env, mut sho
     if e.deep > 0.2 && !housed && behind > -RW_HORSESHOE && behind < 9.0 && l.rolled <= 0.0 {
         l.rolled = 3.4
         out.say = "ROLLED UNDER BY THE SEA"
-        out.cost = 8.0
+        out.hurts = true
     }
     if l.rolled > 0.0 {
         l.rolled -= e.dt
@@ -2672,11 +2669,11 @@ test "the flood runs the canyons once, from the well to the painted door" {
     for i in 0..5u64 {
         let q = spot(REDWATER_ROUTE.places[i].lat, REDWATER_ROUTE.places[i].lon).scale(1280.0)
         let t = 0.0
-        while redwater_wave(q, t, t) < -10.0 && t < LOOP_SECONDS { t += 0.5 }
+        while redwater_wave(q, t, t) < -10.0 && t < TIDE_SECONDS { t += 0.5 }
         assert t > last + 10.0 && t < 202.0
         last = t
         // and drowned to the tide mark by the end
-        assert redwater_wave(q, LOOP_SECONDS, 0.0).abs() < 1.6
+        assert redwater_wave(q, TIDE_SECONDS, 0.0).abs() < 1.6
     }
 }
 
@@ -2705,7 +2702,7 @@ test "the wall of air carries a ship down the canyon, and the sea rolls what it 
     assert redwater_step(g, make_lattice(), mut caught, e, mut show).grip < 0.5
     for _ in 0..300 { let _ = redwater_step(g, make_lattice(), mut caught, Env { t: t + 60.0, ..e }, mut show) }
     assert caught.rolled <= 0.0
-    // the tide running backwards, in free flight, is only a tide
+    // the tide running backwards is only a tide
     let back = RedwaterLife { was: t + 1.0 }
     assert redwater_step(g, make_lattice(), mut back, rw_ship_at(406.0, 2.0, t), mut show).wind.length_sq() == 0.0
 }
@@ -2719,7 +2716,7 @@ test "the last door turns a ship away, and throws off what flies at it even with
     assert redwater_step(g, make_lattice(), mut l, e, mut show).throw.is_some()
     let later = RedwaterLife { was: 210.0 }
     let push = redwater_step(g, make_lattice(), mut later, Env { t: 210.0, age: 210.0, ..e }, mut show)
-    assert push.throw.is_some() && push.say.contains("HOVER") && push.cost == 0.0
+    assert push.throw.is_some() && push.say.contains("HOVER") && !push.hurts
 }
 
 test "whoever lies still about the last door is set down inside by the sea, and pays nothing" {
@@ -2741,7 +2738,7 @@ test "whoever lies still about the last door is set down inside by the sea, and 
                 let e = Env { t, age: t, dt: 0.05, q, up: unit(q), alt: 2.0, hover: true, deep: std.f64.max(0.0, top - (q.length() - g.stretch)) }
                 show.parts.clear()
                 let push = redwater_step(g, make_lattice(), mut l, e, mut show)
-                assert push.cost == 0.0 && push.throw.is_none()
+                assert !push.hurts && push.throw.is_none()
                 wind = wind.lerp(push.wind, 0.15)
                 p = madd(p, v3(wind.dot(s.right), wind.dot(s.up), wind.dot(s.aft)), 0.05)
             }
@@ -2750,20 +2747,20 @@ test "whoever lies still about the last door is set down inside by the sea, and 
     }
 }
 
-test "being rolled under costs light once, and the reason is said with it" {
+test "being rolled under hurts once, and the reason is said with it" {
     let g = Ground.new(1, 1280.0, 5, true)
     let show = Show { parts: [], movers: [] }
     let t = rw_arrival(400.0)
     let e = rw_ship_at(399.0, 2.0, t)
     e.deep = 3.0
     let l = RedwaterLife { was: t }
-    let paid = 0.0
+    let hurt: u64 = 0
     for i in 0..60 {
         let push = redwater_step(g, make_lattice(), mut l, Env { t: t + i.to_f64() * 0.02, ..e }, mut show)
-        assert push.cost == 0.0 || push.say != ""
-        paid += push.cost
+        assert !push.hurts || push.say != ""
+        if push.hurts { hurt += 1 }
     }
-    assert paid >= 5.0 && paid <= 15.0
+    assert hurt == 1
 }
 
 test "the sea is said to be ahead or behind by where it is" {

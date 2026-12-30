@@ -1,13 +1,12 @@
 /// The Sunken Dial: a world that is a sundial, with its clockwork under the
 /// sand. The shadow of one great spire goes round it like a hand, a mark a
 /// minute. Sand in the sun is as hard as rock; sand in the shade lets the ship
-/// through, into the halls of the machine. All loop long the sand runs out,
+/// through, into the halls of the machine. As the tide goes the sand runs out,
 /// and the wheels come up.
 namespace eph
 
 pub const DIAL_ROUTE: Route = Route {
     name: "The Sunken Dial"
-    biome: "One spire · walking dunes · clockwork under the sand"
     rule: "THE SPIRE’S SHADOW OPENS THE SAND"
     places: [
         Place { name: "Needle Gate", note: "Even at noon these needles throw a second shadow. The bright head of the spire casts it.", lat: 21.837, lon: -26.865, turn: 27.9, level: 0.0, goal: math.DVec3 { x: 0.0, y: 7.0, z: 0.0 }, reach: 3.4 }
@@ -189,7 +188,7 @@ priv fn dial_mountain(q: math.DVec3) -> f64 {
     13.0 * t * t.sqrt().sqrt()
 }
 
-/// The sand stands still for a loop, so the ground can know it too.
+/// The dunes never move, so the ground can know it too.
 pub fn dial_wave(at: math.DVec3, t: f64, age: f64) -> f64 {
     // the shader reads it on the datum, so a ship over or under it must too
     let far = at.length()
@@ -217,8 +216,8 @@ priv fn dial_sand(q: math.DVec3, w: DialWork) -> f64 {
     h + dial_mountain(q)
 }
 
-/// Full as the loop begins, and six km lower as it ends.
-pub fn dial_flood(t: f64) -> Flood { Flood { stuff: .Solid, level: 3.0 - 6.0 * smooth(clamp01(t / LOOP_SECONDS)) } }
+/// Full as the tide begins, and six km lower as it turns.
+pub fn dial_flood(t: f64) -> Flood { Flood { stuff: .Solid, level: 3.0 - 6.0 * smooth(clamp01(t / TIDE_SECONDS)) } }
 
 /// The storm that goes round the dial behind the hand: where its middle is.
 /// It is as wide as it is dark: under it there is no sun.
@@ -429,13 +428,13 @@ priv fn dial_plate(x: f64, z: f64) -> Land {
     let h = -12.5 + 0.7 * smoothstep(step, 0.45, 0.52) * (1.0 - smoothstep(step, 0.93, 1.0))
     let matter: f64 = 0.5
     if r > 78.0 && r < 111.0 {
-        // the shadow falls on a mark at each whole minute of the loop
+        // the shadow falls on a mark at each whole minute of the first tide
         let first = std.f64.atan2(DIAL_SPIRE.x, DIAL_SPIRE.z)
         let minute = HOME_SPIN * 60.0
         let k = ((std.f64.atan2(x * DIAL_SPIRE.y, z) - first) / minute).round()
         let hour = first + k * minute
         let off = (x * hour.cos() * DIAL_SPIRE.y - z * hour.sin()).abs() / std.f64.hypot(hour.sin(), hour.cos() * DIAL_SPIRE.y)
-        // the five of a loop are taller
+        // the five of that tide are taller
         let tall = if k >= 0.0 && k < 5.0 { 8.0 } else { 5.2 }
         let body = 1.0 - smoothstep(off, 1.5, 3.2)
         let ends = smoothstep(r, 79.0, 81.5) * (1.0 - smoothstep(r, 106.5, 109.0))
@@ -2449,7 +2448,7 @@ pub struct DialLife {
 struct DialPart { model: u64, at: Xf, size: f64, see: f64 }
 
 /// Lays a part on the sand, `x` km right and `z` km behind the middle of a
-/// work, its origin `y` km over the sand as it lies when a loop begins.
+/// work, its origin `y` km over the sand as it lies when a flight begins.
 priv fn dial_lay(work: Site, x: f64, z: f64, y: f64, rot: math.DVec3, size: f64, model: u64, see: f64) -> DialPart {
     let up = unit(work.planet(v3(x, 0.0, z)))
     let aft = unit(madd(work.aft, up, -work.aft.dot(up)))
@@ -2648,7 +2647,7 @@ priv fn dial_show(g: Ground, mut l: DialLife, e: Env, mut show: Show) {
     let clock = g.sites[1].frame()
     if dist(clock.t, e.q) < 60.0 {
         // a heap that grows, a short hand that goes once round, a lamp for each twenty seconds
-        let k = clamp01(e.t / LOOP_SECONDS)
+        let k = clamp01(e.t / TIDE_SECONDS)
         show.model(DIAL_M_HEAP, clock.mul(Xf.of(v3(0.0, 0.3, 0.0), math.DQuat.IDENTITY, v3(2.6 + 4.6 * k, 1.2 + 3.6 * k, 2.6 + 4.6 * k))), 0.05)
         show.model(DIAL_M_HAND, clock.mul(Xf.of(v3(0.0, 5.7, 0.0), math.DQuat.from_rotation_y(-k * std.f64.TAU), math.DVec3.ONE)), 0.0)
         for i in 0..(k * 12.0).to_u64() + 1 {
@@ -3087,7 +3086,7 @@ priv fn dial_doors(g: Ground, mut l: DialLife, e: Env, high: f64, mut out: Push)
         let up = g.sites[door.0].up
         let at = if door.0 == 1 { unit(up.lerp(DIAL_SPIRE, 26.0 / (DIAL_R * dist(up, DIAL_SPIRE)))) } else { up }
         let place = if door.0 == 1 { "BESIDE THE MOUNTAIN" } else { "OVER THE MAINSPRING" }
-        l.tell(door.1, mut out, match dial_due(at.scale(DIAL_R), e.age, LOOP_SECONDS - e.t) {
+        l.tell(door.1, mut out, match dial_due(at.scale(DIAL_R), e.age, TIDE_SECONDS - e.t) {
             .Some(t) => if t > 0.0 { "THE SPIRE’S SHADOW IS $place IN ${clock_text(t)} · THE ARROW POINTS TO IT" } else { "THE SPIRE’S SHADOW IS $place NOW" }
             .None => "THE SPIRE’S SHADOW OPENS THE SAND · THE ARROW POINTS TO IT"
         })

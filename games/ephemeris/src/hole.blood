@@ -16,7 +16,7 @@ pub const HOLE_REACH: f64 = 11.0
 /// Here the ship is its own no more: it is all the hole's.
 const HOLE_HOLD: f64 = 10.7
 /// How far out the one at home begins to draw a ship that drifts, faintly. The
-/// other keeps to its reach: the wreck and the marvels stand not far beyond it.
+/// other keeps to its reach: the marvels stand not far beyond it.
 const DRAWS_FROM: f64 = 18.0
 /// The inner edge of the disc. Who is nearer than that goes in.
 pub const NO_RETURN: f64 = 2.5
@@ -53,7 +53,7 @@ pub struct Mouth { pub at: math.DVec3, pub radius: f64, pub home: bool }
 
 /// Where a fall leads: the mouth, the star beside it, and what stands there.
 @derive(Copy, Keep)
-pub struct Beyond { pub mouth: math.DVec3, pub star: math.DVec3, pub marvel: math.DVec3, pub trip: u32 }
+pub struct Beyond { pub mouth: math.DVec3, pub marvel: math.DVec3, pub trip: u32 }
 
 /// What falls on the hull: from above, from below, and from where the sun is.
 @derive(Copy, Keep)
@@ -439,11 +439,9 @@ pub fn frames(q: math.DQuat, to: math.DVec3, ahead: math.DVec3) -> math.DQuat {
     qnorm(heading(ahead, UP).mul(facing.conjugate()))
 }
 
-/// How fast it lets go of a ship, km/s: at home, at the other end, and of one
-/// that comes out before a marvel, so that it comes to rest where all of that
-/// is in sight.
+/// How fast it lets go of a ship, km/s: at home, and at the other end, where it is
+/// to come to rest with all of a marvel in sight.
 pub const OUT_HOME: f64 = 14000.0
-pub const OUT_SPEED: f64 = 3600.0
 pub const OUT_GENTLY: f64 = 2700.0
 
 // ---- tests ----

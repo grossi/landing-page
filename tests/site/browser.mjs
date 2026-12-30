@@ -308,10 +308,10 @@ async function launchGame(t, slug, name) {
   return page;
 }
 
-test('EPHEMERIS launches a survey and returns to its card via the menu', async (t) => {
+test('EPHEMERIS launches a flight and returns to its card via the menu', async (t) => {
   const page = await launchGame(t, 'ephemeris', 'EPHEMERIS');
-  await page.getByRole('button', { name: 'Begin loop' }).click();
-  await page.locator('[data-phase="survey"] .eph-clock').waitFor();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await page.locator('[data-phase="flight"] .eph-flight').waitFor();
   assert.equal(await page.locator('.game-return').isVisible(), false);
   // Drawn by the processor, the game is still behind its loading screen here.
   await page.keyboard.press('Escape');

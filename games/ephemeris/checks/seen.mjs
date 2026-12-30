@@ -39,7 +39,7 @@ for (const [name, view] of Object.entries(VIEWS)) {
   const parts = await page.evaluate(async (v) => {
     const b = window.__EPHEMERIS_BLOOD, { exports: e, game } = b, gl = b.renderer.gl, { HEAD, PROGRAM, STRIDE } = await import('/arcade/ephemeris/layout.js');
     b.stop();
-    e.eph_start(game, 1, v.park[0]);
+    e.eph_start(game, v.park[0]);
     b.fly(Math.round(v.at * 60));
     e.eph_park(game, ...v.park);
     b.fly(v.stay ? v.stay * 60 : 20);

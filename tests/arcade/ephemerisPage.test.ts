@@ -58,51 +58,58 @@ describe('the shelf', () => {
       removeItem: { value: (key: string) => { delete kept[key]; } },
     });
   };
-  const says = { place: 'over Redwater', loop_name: 'LOOP 2', clock: '3:10', logged: 1, run: false, world: 5 };
+  const some = new Uint8Array([1, 2, 3]);
 
   it('gives a flight back as it was laid down', () => {
     const bytes = Uint8Array.from({ length: 20000 }, (_, i) => i * 7);
     const kept = storage();
-    expect(createShelf(kept, '20261127').put('loop', bytes, says)).toBe(true);
-    const shelf = createShelf(kept, '20261127'), it = shelf.get('loop');
-    expect(it).toMatchObject({ says, day: '20261127', mode: 'loop' });
+    expect(createShelf(kept, '20261127').put(bytes, 5)).toBe(true);
+    const shelf = createShelf(kept, '20261127'), it = shelf.get();
+    expect(it).toMatchObject({ world: 5, day: '20261127' });
     expect(shelf.bytes(it)).toEqual(bytes);
   });
 
-  it.each([undefined, {}, { ...says, loop_name: undefined }])('lets go of one that does not say what it is: %j', (left) => {
+  it.each([undefined, -1, 1.5, 9])('takes no world from what is not one: %j', (world) => {
     const kept = storage();
-    createShelf(kept, '20261127').put('loop', new Uint8Array([1, 2, 3]), left);
-    expect(createShelf(kept, '20261127').get('loop')).toBeNull();
-    expect(Object.keys(kept)).toEqual([]);
+    createShelf(kept, '20261127').put(some, world);
+    expect(createShelf(kept, '20261127').get()!.world).toBe(-1);
   });
 
-  it.each(['', undefined, 1.5, 9])('takes no world from what is not one: %j', (world) => {
+  it('clears away junk, and all that the loop kept but the places', () => {
     const kept = storage();
-    createShelf(kept, '20261127').put('loop', new Uint8Array([1]), { ...says, world });
-    expect(createShelf(kept, '20261127').get('loop')!.says.world).toBe(-1);
+    for (const key of ['log.20261127', 'charted', 'forgot', 'flight.20261127.loop', 'flight.20261120.drift', 'flight.20261119', 'places', 'volume']) kept.setItem(`ephemeris.${key}`, '{}');
+    createShelf(kept, '20261127');
+    expect(Object.keys(kept)).toEqual(['ephemeris.places', 'ephemeris.volume']);
   });
 
-  it('lets a page replace and end only its own flight', () => {
+  it('offers the last flight of another day', () => {
+    const kept = storage();
+    vi.useFakeTimers();
+    for (const day of ['20261125', '20261126', '20261124']) { createShelf(kept, day).put(some, -1); vi.advanceTimersByTime(1000); }
+    vi.useRealTimers();
+    const shelf = createShelf(kept, '20261127');
+    expect([shelf.get(), shelf.elsewhere()!.day]).toEqual([null, '20261124']);
+  });
+
+  it('lets a page replace only its own flight', () => {
     const kept = storage(), one = createShelf(kept, '20261127'), other = createShelf(kept, '20261127');
-    const put = (shelf: typeof one, clock: string) => shelf.put('loop', new Uint8Array([1]), { ...says, clock });
-    const there = () => other.get('loop')?.says.clock;
-    put(one, '3:00');
-    // begun anew in the other page: the first neither ends it nor writes over it
-    other.drop('loop');
-    expect(one.moved('loop')).toBe(true);
-    put(other, '4:00');
-    one.end('loop');
-    expect(there()).toBe('4:00');
+    const there = () => other.get()?.world;
+    one.put(some, 1);
+    // begun anew in the other page: the first does not write over it
+    other.drop();
+    expect(one.moved()).toBe(true);
+    other.put(some, 2);
+    expect([one.put(some, 1), there()]).toEqual([false, 2]);
     // gone on with in the first: now it is that one's
-    one.take(one.get('loop')!);
-    expect(put(one, '3:50')).toBe(true);
-    expect([other.moved('loop'), put(other, '3:55'), there()]).toEqual([true, false, '3:50']);
+    one.take(one.get()!);
+    expect(one.put(some, 3)).toBe(true);
+    expect([other.moved(), other.put(some, 4), there()]).toEqual([true, false, 3]);
     // given up there, it does not come back
-    one.end('loop');
-    expect([put(other, '3:55'), there()]).toEqual([false, undefined]);
+    one.drop();
+    expect([other.put(some, 4), there()]).toEqual([false, undefined]);
     // but a new flight of a page takes the place of any
     other.letGo();
-    expect([put(other, '4:00'), there()]).toEqual([true, '4:00']);
+    expect([other.put(some, 5), there()]).toEqual([true, 5]);
   });
 });
 

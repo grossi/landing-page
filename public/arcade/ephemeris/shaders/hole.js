@@ -14,7 +14,7 @@ import { NOISE, fragment, vertex, DEPTH } from './common.js';
 
 const LIGHT = `
 uniform float own[50]; uniform float time; uniform vec4 lens; uniform mat3 view; uniform mat4 model;
-uniform samplerCube heavensAt, otherAt; uniform sampler2D scene; uniform float dark;
+uniform samplerCube heavensAt, otherAt; uniform sampler2D scene;
 `;
 
   // own: 0 its radius; 1 how far it bends light, in radii; 2..4 the way its disc
@@ -341,9 +341,6 @@ void main() {
   for (int i = 0; i < many; i++) {
     vec2 o = many == 1 ? vec2(0.) : many == 2 ? vec2(.25, .25) * (float(i) * 2. - 1.) : vec2[4](vec2(.125, .375), vec2(-.375, .125), vec2(.375, -.125), vec2(-.125, -.375))[i];
     vec3 sky, light = trace(normalize(place + dx * o.x + dy * o.y), c, px / sqrt(float(many)), n, sky);
-    // when the light of the world goes out, there is less and less that falls in:
-    // the disc is the last to go, and goes out like embers
-    light *= mix(vec3(1.), vec3(.20, .055, .022), dark * dark);
     // the eye gets used to it, or close by the bright side would be a white sheet
     light *= mix(CLOSE, 1., smoothstep(1.5, 8.5, far));
     // as film takes it: bright gold goes to white, and never flat

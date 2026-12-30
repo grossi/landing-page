@@ -8,7 +8,6 @@ namespace eph
 
 pub const CHOIR_ROUTE: Route = Route {
     name: "The Blue Choir"
-    biome: "Singing ice · halls under a frozen sea"
     rule: "YOUR SPEED IS A NOTE · THE RIGHT ONE OPENS THE ICE"
     places: [
         Place { name: "Tuning Forks", note: "When the glacier moves, the tallest spires sing first.", lat: 43.815, lon: 12.826, turn: -66.6, level: 1.338, goal: math.DVec3 { x: 0.0, y: 3.0, z: 0.0 }, reach: 3.4 }
@@ -495,8 +494,8 @@ pub fn choir_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.D
     Land { height: high + h, matter: clamp01(matter), wear: clamp01(wear) }
 }
 
-/// The sheet sinks two km while the loop lasts, and leaves shelves behind.
-pub fn choir_flood(t: f64) -> Flood { Flood { stuff: .Solid, level: -2.0 * smooth(clamp01(t / LOOP_SECONDS)) } }
+/// The sheet sinks two km with the tide, and leaves shelves behind.
+pub fn choir_flood(t: f64) -> Flood { Flood { stuff: .Solid, level: -2.0 * smooth(clamp01(t / TIDE_SECONDS)) } }
 
 /// The ice lies flat on every facet, and falls away into the cracks and the
 /// holes. The same sum is in web/worlds/3_choir.js.
@@ -605,7 +604,7 @@ pub fn choir_open(q: math.DVec3, t: f64, age: f64) -> bool {
 pub fn choir_signals(t: f64, age: f64) -> [f32; 32] {
     let out: [f32; 32] = [0.0; 32]
     // the light starts in the pit and has gone all the way round by the end
-    out[0] = (60.0 + 1300.0 * t / LOOP_SECONDS).to_f32()
+    out[0] = (60.0 + 1300.0 * t / TIDE_SECONDS).to_f32()
     out[1] = smoothstep(t, CHORUS_AT, CHORUS_AT + 3.0).to_f32()
     for k in 0..3u64 {
         put4(mut out, 4 + k * 4, lid_at(k), LIDS[k].wide)

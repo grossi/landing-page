@@ -27,7 +27,7 @@ export function createShadows(gl, { programs, meshes, drawnAs, depthOf, begin, d
     /** Draws it, if the ship is low enough by day. The frame `s` is told where it looks, and how dark a shadow is. */
     paint(d, count, s) {
       s.shade = 0;
-      if (!s.ground || s.ground.altitude > 26 * s.ground.scale || s.dark > 0.96) return;
+      if (!s.ground || s.ground.altitude > 26 * s.ground.scale) return;
       // deep in a sea there is no sun to be in the way of
       let lit = 1;
       for (let at = 0; at < count * STRIDE; at += STRIDE) if (d[at] === GROUND && d[at + PLANET.tiled] > 0 && worlds[d[at + PLANET.kind]].water) lit = Math.min(1, Math.max(0, (24 - d[at + PLANET.under]) / 8));

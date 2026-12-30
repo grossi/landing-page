@@ -69,10 +69,10 @@ function painted(work) {
 const g = new Game('20261127'), v = open(g);
 
 // among the worlds the hole is far off: it may cost next to nothing
-g.start(0);
+g.start();
 let sides = 0;
 for (let i = 0; i < 1200; i++) {
-  const p = g.text(4).find((q) => q.name.includes(['TAUALK', 'MIRKHE'][Math.floor(i / 600)])), s = toward(g.debug(), [p.x, p.y, p.z]);
+  const p = g.text(2).find((q) => q.name.includes(['TAUALK', 'MIRKHE'][Math.floor(i / 600)])), s = toward(g.debug(), [p.x, p.y, p.z]);
   sides += painted(() => v.step(1 / 60, s.x, s.y, s.off < 0.4));
 }
 say(sides <= 1200 / 6 + 12, `among the worlds a side of the sky is painted ${(sides / 1200).toFixed(2)} times a frame`);
@@ -80,11 +80,11 @@ say(sides <= 1200 / 6 + 12, `among the worlds a side of the sky is painted ${(si
 // in by several ways, and home again: worlds are on the sky, and stay there over the edge
 let entries = 0, peopled = 0, kept = 0, most = 0;
 for (const dir of [[1, 0.13, 0], [-1, 0.13, 0], [0, 0.13, -1], [0.2, 1, 0.1]]) {
-  g.start(1, -1);
+  g.start();
   for (let i = 0; i < 5; i++) v.step(1 / 60);
   for (const home of [true, false]) {
     if (home) { e.eph_warp(g.h, -47000, 22300, -67000, -67000, 22300, -67000); v.step(1 / 60); }
-    const m = g.debug().mouth, R = g.raw()[81], n = Math.hypot(...dir);
+    const m = g.debug().mouth, R = g.debug().radius, n = Math.hypot(...dir);
     e.eph_warp(g.h, ...m.map((x, k) => x + (dir[k] / n) * 3.4 * R), ...m);
     for (let i = 0; i < 20; i++) v.step(1 / 60);
 
@@ -133,11 +133,11 @@ for (const search of ['', '?depth=log']) {
   location.search = search;
   const g = new Game('20261127');
   let v;
-  g.start(1, -1);
+  g.start();
   drawsOf(() => { v = open(g); v.step(1 / 60); });
   /** From `up` planet radii over a world's day side: how many suns, planets and moons are drawn before something nearer, and how much of the sun its sky says is hidden. */
   const look = (name, up) => {
-    const { x, y, z, radius } = g.text(4).find((p) => p.name === name), n = Math.hypot(x, y, z), side = [(-0.75 * x) / n, (-0.75 * y) / n + 0.65, (-0.75 * z) / n], m = Math.hypot(...side);
+    const { x, y, z, radius } = g.text(2).find((p) => p.name === name), n = Math.hypot(x, y, z), side = [(-0.75 * x) / n, (-0.75 * y) / n + 0.65, (-0.75 * z) / n], m = Math.hypot(...side);
     e.eph_warp(g.h, ...[x, y, z].map((c, k) => c + (side[k] / m) * radius * (1 + up)), 0, 0, 0);
     drawsOf(() => v.step(0));
     const draws = drawsOf(() => v.step(0)), list = g.list(), balls = [];

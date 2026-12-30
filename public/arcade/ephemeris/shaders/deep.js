@@ -118,7 +118,7 @@ vec3 placed() {
   return at + m * (r * position) * grow;
 }`, 'placed()'), fragment(`${DEPTH} ${TOLD} ${NOISE} ${GAS_IN} ${HASH} ${FINISH}
 in vec3 local, slope, place; in vec4 kind; in float pit, faint, size;
-uniform vec3 sun; uniform float dark, alpha;
+uniform vec3 sun; uniform float alpha;
 // pits in the lattice: the slope they add, and how deep it is here
 vec4 pits(vec3 p, float seed) {
   vec4 sum = vec4(0.);
@@ -166,7 +166,7 @@ void main() {
   color *= 1. - .55 * smoothstep(0., .9, deep);
 
   float day = max(0., dot(n, sun)) * smoothstep(-.12, .2, dot(n0, sun));
-  vec3 light = vec3(3.9, 3.3, 2.6) * day * (1. - .9 * dark);
+  vec3 light = vec3(3.9, 3.3, 2.6) * day;
   light += (told[10].rgb * (.5 + .5 * n.y) + told[11].rgb * (.5 - .5 * n.y)) * .3 * (1. - .6 * deep) + told[2].z * vec3(.8, 1., 1.1);
   vec3 lit = color * light;
   // ore runs in seams, and its crystals each have a face of their own
@@ -204,7 +204,7 @@ vec3 placed() {
   return transpose(mat3(model)) * (at + mat3(x, y, z) * local);
 }`, 'placed()'), fragment(`${DEPTH} ${TOLD} ${NOISE} ${HASH} ${FINISH} ${SCRIPT}
 in vec3 local, place; in vec4 kind; flat in vec3 size;
-uniform vec3 sun; uniform float dark, alpha, time;
+uniform vec3 sun; uniform float alpha, time;
 // enough of the sky to be a reflection of it
 vec3 glimpse(vec3 d) {
   float w = mist(d * 4. + 3.), s = grain(d * 90.);
@@ -221,7 +221,7 @@ void main() {
   vec3 back = reflect(-eye, m);
   vec3 lit = glimpse(back) * (.035 + .8 * glance);
   float s = max(0., dot(back, sun));
-  lit += vec3(1., .9, .75) * (pow(s, 900.) * 9. + pow(s, 30.) * .05) * (1. - .9 * dark);
+  lit += vec3(1., .9, .75) * (pow(s, 900.) * 9. + pow(s, 30.) * .05);
   lit += vec3(.0022, .0024, .0032) * (1. + 5. * max(0., dot(n, sun)));
   // the line is on the two broad faces, a little off the middle
   vec3 a = abs(local) / size;
@@ -255,7 +255,7 @@ vec3 placed() {
   return at + mat3(ix, iy, iz) * p;
 }`, 'placed()'), fragment(`${DEPTH} ${TOLD} ${NOISE} ${HASH} ${FINISH} ${SCRIPT} ${WATER}
 in vec3 local, place, tint; in vec2 made;
-uniform vec3 sun; uniform float dark, alpha, time; uniform mat4 model;
+uniform vec3 sun; uniform float alpha, time; uniform mat4 model;
 // what is seen through the sea it stands in: the way there that is water, and its light
 vec3 sunk(vec3 lit) {
   float R = told[2].y, day = smoothstep(-.1, .35, sun.y), down = (told[2].x - local.y) / (R + told[2].x);
@@ -310,9 +310,6 @@ void main() {
     color = mix(color * (.6 + .8 * h.x), vec3(.3, .32, .34), line * .5);
     n = normalize(n + (h - .5) * .09);
     gloss = 2.2; power = 90.;
-  } else if (made.y > 2.5 && made.y < 3.5) {
-    color *= .55 + .7 * smoothstep(.3, .7, wear) * smoothstep(.2, .6, grit + .2);
-    through = .75; gloss = .05;
   } else if (made.y > 3.5 && made.y < 4.5) {
     float row = 13., b = uv.x / row, mark = script((fract(b) - .5) * row, uv.y + floor(b) * 77., 2.2, floor(b));
     // on something as pale as paper it is ink, some lines of it, and the sun does not
@@ -367,7 +364,7 @@ void main() {
     color *= .5; gloss = 1.6; power = 70.; through = .4;
   }
   float d = dot(n, sun);
-  vec3 bright = vec3(3., 2.65, 2.2) * (1. - .9 * dark);
+  vec3 bright = vec3(3., 2.65, 2.2);
   vec3 light = bright * (max(0., d) + through * max(0., -d));
   light += (told[10].rgb * (.5 + .5 * n.y) + told[11].rgb * (.5 - .5 * n.y)) * .9 + .05;
   if (told[1].z > 0.) {
@@ -398,12 +395,11 @@ layout(location = 0) out vec4 pixel; layout(location = 1) out vec4 where_;
 ${DEPTH} ${TOLD} ${NOISE} ${GAS_IN}
 ${PACKED}
 uniform float small;
-in vec3 ray; uniform mat4 model; uniform float time, alpha, size, dark; uniform vec3 sun; uniform vec4 color;
+in vec3 ray; uniform mat4 model; uniform float time, alpha, size; uniform vec3 sun; uniform vec4 color;
 float dither() { return fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711, .00584)))); }
 void lay(vec3 c, float cover, float t) {
   float away = (reach - 1.) * min(1., t / length(ray)), d = log2(1. + away) * PACK;
   gl_FragDepth = depthAt(away);
-  c *= 1. - .65 * dark;
   // painted small it is filtered later, and so carries its cover with it
   pixel = vec4(small > .5 ? c * cover : c, cover);
   where_ = vec4(floor(d * 255.) / 255., fract(d * 255.), 0., 1.);
@@ -738,25 +734,9 @@ void main() {
   pixel = vec4(c, alpha);
 }`)];
 
-// A sound, seen: shells of light going out from the bell. \`color\` is theirs.
-const ripple = [box, volume(`
-void main() {
-  float far = length(model[0].xyz), r = 0.;
-  vec3 dir = normalize(ray), to = model[3].xyz;
-  float mid = dot(to, dir), b = length(to - dir * mid);
-  for (int i = 0; i < 4; i++) {
-    float u = fract(time * .19 + float(i) * .25), R = far * u, w = 10. + R * .014;
-    if (b > R + w) continue;
-    // only the limb shows, where the ray runs along the shell
-    float in_ = sqrt(max(0., (R + w) * (R + w) - b * b)) - sqrt(max(0., (R - w) * (R - w) - b * b));
-    r += max(0., in_ / w - 2.6) * .075 * pow(1. - u, 1.2) * smoothstep(0., .06, u) * (mid > 0. || b < 1. ? 1. : .5);
-  }
-  lay(color.rgb * (1. - exp(-r)), alpha, max(1., mid));
-}`)];
-
 // 0 color; 1 where the belt begins and ends
 const haze = [vertex('local = position.xy * length(model[0].xyz); place = world;', 'out vec2 local; out vec3 place;'), fragment(`${DEPTH} ${TOLD} ${NOISE}
-in vec2 local; in vec3 place; uniform float alpha, time, dark; uniform mat4 model;
+in vec2 local; in vec3 place; uniform float alpha, time; uniform mat4 model;
 void main() {
   writeDepth();
   float r = length(local), u = (r - told[1].x) / (told[1].y - told[1].x);
@@ -769,7 +749,7 @@ void main() {
   // (but the sheet has no thickness: edge on it would be a hard line, and is left to the rocks)
   body *= min(3., .35 / (tilt + .06)) * smoothstep(.004, .07, tilt) * smoothstep(60., 1600., length(place));
   float grit = pow(grain(vec3(local * .05, 1.)), 9.) * 2. * (1. - smoothstep(3., 12., max(fwidth(local.x), fwidth(local.y))));
-  pixel = vec4(told[0].rgb * body * (.16 + .26 * smoothstep(1500., 9000., length(place)) + grit) * (1. - .8 * dark), alpha);
+  pixel = vec4(told[0].rgb * body * (.16 + .26 * smoothstep(1500., 9000., length(place)) + grit), alpha);
 }`)];
 
 // 0 color; 1 how far apart the stars are, and the first one's angle
@@ -794,6 +774,6 @@ void main() {
 }`)];
 
 export const DEEP = {
-  rock, slab, craft, nebula, tail, beam, flare, ripple, haze, whirl,
+  rock, slab, craft, nebula, tail, beam, flare, haze, whirl,
   nebulaLaid: [nebula[0], laid], tailLaid: [tail[0], laid], beamLaid: [beam[0], laid],
 };

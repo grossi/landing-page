@@ -102,7 +102,7 @@ void frozen(in Site s, inout Skin k) {
     k.bump -= .018 * hair.y;
   }
   // the sea under it is not quite dark, and by night it shows where the lid is thin
-  float dark_ = 1. - dayAt(normalize(mat3(model) * s.up)) * sunlight();
+  float dark_ = 1. - dayAt(normalize(mat3(model) * s.up));
   k.glow += mix(raft, vec3(.35, .9, 1.), .6) * (stain * .22 + web * .12) * dark_;
 }
 void burning(in Site s, inout Skin k) {
