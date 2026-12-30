@@ -756,7 +756,7 @@ void main() {
       vertex: /* glsl */ `
 out vec2 uv;
 vec3 shaped(vec3 p) {
-  float v = p.y, wide = .5 + .35 * hash(params[3]);
+  float v = p.y, wide = .5 + .35 * roll(floatBitsToUint(params[3]));
   return vec3((p.x - .5) * wide * (1. + .7 * v), 3.15 * (1. - v * v) + .05, -1.1 + 1.9 * sqrt(v) + .06 * sin(p.x * 9. + v * 5.));
 }`,
       fragment: /* glsl */ `

@@ -2,7 +2,7 @@
 /// sorts, and giants that are cloud to a great depth. They have no places, no
 /// gates and nothing that hurts: they are there to be found and flown over,
 /// and no two are alike. How they look is in web/worlds/7_strange.js and
-/// web/worlds/8_giant.js; both work out the same sort from the same number.
+/// web/worlds/8_giant.js; what a giant has of its own is in 8_giant.blood.
 namespace eph
 
 const STRANGE_BARE: u32 = 7
