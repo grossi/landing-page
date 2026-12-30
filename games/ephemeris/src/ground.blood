@@ -106,8 +106,6 @@ pub struct Ground {
     pub scale: f64
     /// The radius in local km.
     pub stretch: f64
-    /// Broad relief, one for each planet of a kind.
-    pub field: Field
     /// What a wild planet adds to a point before it reads noise from it.
     offset: math.DVec3
     /// The places of a home world, levels from the planet's centre.
@@ -126,7 +124,25 @@ pub fn Ground.new(seed: u32, radius: f64, kind: u32, home: bool) -> Ground {
     if home {
         for p in places_of(kind.to_u64()) { sites.push(Site.at(p.lat, p.lon, p.turn, stretch + p.level)) }
     }
-    Ground { kind, home, number: if home { 0 } else { strange_number(seed) }, radius, scale, stretch, field: Field.new(own), offset: mid_point(mut r, far, far, far), sites: move sites }
+    Ground { kind, home, number: if home { 0 } else { strange_number(seed) }, radius, scale, stretch, offset: mid_point(mut r, far, far, far), sites: move sites }
+}
+
+/// Home world `kind`, as it is every day.
+pub fn Ground.of_home(kind: u32) -> Ground { Ground.new(0, HOME_RADII[kind.to_u64() + 1], kind, true) }
+
+/// A place of a home world while it is being built, and the ground it stands on.
+pub struct Plot { pub g: Ground, pub lat: Vec<f32>, pub site: Site }
+
+pub fn Plot.new(kind: u32, i: u64) -> Plot {
+    let g = Ground.of_home(kind)
+    let site = g.sites[i]
+    Plot { g: move g, lat: make_lattice(), site }
+}
+/// The ground under a point of the place, in its frame.
+pub fn Plot.under(p: Plot, x: f64, z: f64) -> math.DVec3 { p.land(v3(x, 0.0, z)) }
+pub fn Plot.land(p: Plot, at: math.DVec3) -> math.DVec3 {
+    let d = unit(p.site.planet(at))
+    p.site.local(d.scale(p.g.stretch + p.g.probe(p.lat, d).land.height))
 }
 
 /// Where `q` is in the frame of place `i`, or very far off if there is none.

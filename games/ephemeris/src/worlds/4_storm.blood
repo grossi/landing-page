@@ -377,11 +377,9 @@ priv fn storm_panel(mut m: Model, a: math.DVec3, b: math.DVec3, c: math.DVec3, d
     for i in [0u64, 1, 2, 0, 2, 3] { storm_vert(mut m, at[i], uv[i], stuff) }
 }
 
-priv fn storm_plain(mut m: Model) { m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE) }
-
 /// A square lattice mast or arm from `a` to `b`.
 priv fn storm_lattice(mut m: Model, a: math.DVec3, b: math.DVec3, wide: f64, thin: f64) {
-    storm_plain(mut m)
+    whole(mut m)
     let along = unit(b.sub(a))
     let x = unit(along.cross(if along.z.abs() < 0.9 { math.DVec3.Z } else { math.DVec3.X }))
     let z = along.cross(x)
@@ -400,7 +398,7 @@ priv fn storm_lattice(mut m: Model, a: math.DVec3, b: math.DVec3, wide: f64, thi
 
 /// A walk of planks from `a` to `b`, laid across it.
 priv fn storm_walk(mut m: Model, a: math.DVec3, b: math.DVec3, wide: f64, deep: f64) {
-    storm_plain(mut m)
+    whole(mut m)
     let along = unit(b.sub(a))
     let side = unit(along.cross(UP)).scale(wide * 0.5)
     let down = math.DVec3.new(0.0, -deep, 0.0)
@@ -414,7 +412,7 @@ priv fn storm_walk(mut m: Model, a: math.DVec3, b: math.DVec3, wide: f64, deep: 
 
 /// A line from `a` to `b` that hangs `sag` km in the middle.
 priv fn storm_line(mut m: Model, a: math.DVec3, b: math.DVec3, sag: f64, r: f64) {
-    storm_plain(mut m)
+    whole(mut m)
     m.light(STORM_HEMP, STORM_ROPE)
     let steps: u64 = if sag == 0.0 { 1 } else { 10 }
     let path: Vec<math.DVec3> = []
@@ -428,7 +426,7 @@ priv fn storm_line(mut m: Model, a: math.DVec3, b: math.DVec3, sag: f64, r: f64)
 /// A knot: a line that goes `p` times round one way while it goes `q` times
 /// round the other.
 priv fn storm_knot(mut m: Model, at: math.DVec3, p: f64, q: f64, size: f64, r: f64) {
-    storm_plain(mut m)
+    whole(mut m)
     m.light(STORM_HEMP, STORM_ROPE)
     let path: Vec<math.DVec3> = []
     for i in 0..121u64 {
@@ -441,7 +439,7 @@ priv fn storm_knot(mut m: Model, at: math.DVec3, p: f64, q: f64, size: f64, r: f
 
 /// A long float, sharp at both ends.
 priv fn storm_float(mut m: Model, a: math.DVec3, b: math.DVec3, r: f64, color: u32) {
-    storm_plain(mut m)
+    whole(mut m)
     m.paint(color)
     let path: Vec<math.DVec3> = []
     for u in [0.0f64, 0.08, 0.22, 0.78, 0.92, 1.0] { path.push(a.lerp(b, u)) }
@@ -467,7 +465,7 @@ priv fn storm_lamp(mut m: Model, at: math.DVec3, foot: f64, size: f64, color: u3
 
 /// A gas bag sewn of gores in two colors.
 priv fn storm_bag(mut m: Model, at: math.DVec3, r: math.DVec3, a: u32, b: u32) {
-    storm_plain(mut m)
+    whole(mut m)
     let gores: u64 = 12
     let rows: u64 = 7
     for i in 0..gores {
@@ -787,7 +785,7 @@ priv fn storm_masts(mut m: Model) {
         // a pennant that streams from the round top
         m.sways(0.6)
         m.light(if i % 3 == 0 { STORM_ROSE } else { STORM_LINEN }, STORM_SAIL)
-        storm_plain(mut m)
+        whole(mut m)
         m.tri(math.DVec3.new(s * 8.6, tall * 0.98, z), math.DVec3.new(s * 8.6, tall * 0.88, z), math.DVec3.new(s * 11.8, tall * 0.9, z + 0.5))
         m.sways(0.0)
         for x in [5.6f64, 10.2] { storm_lamp(mut m, math.DVec3.new(s * x, 1.35, z + 0.75), 0.33, 0.13, STORM_AMBER, 1.4) }
@@ -890,7 +888,7 @@ priv fn storm_drydock(mut m: Model) {
             path.push(math.DVec3.new(x + 0.06 * (i.to_f64() * 1.7).sin(), 3.95, 5.4 - 0.72 * i.to_f64()))
             thick.push(if i == 0 || i == 14 { 0.07 } else { 0.27 + 0.07 * (i.to_f64() * 2.1 + x).sin() })
         }
-        storm_plain(mut m)
+        whole(mut m)
         m.light(if k == 1 { STORM_ROSE } else { STORM_LINEN }, STORM_SAIL)
         m.tube(path, thick, 8)
         for i in 0..5u64 {
@@ -908,7 +906,7 @@ priv fn storm_drydock(mut m: Model) {
             m.prism(5, 0.6)
         }
         storm_line(mut m, math.DVec3.new(7.4, 5.8, z), math.DVec3.new(7.4, 5.8, z - 3.4), 0.25, 0.035)
-        storm_plain(mut m)
+        whole(mut m)
         m.sways(0.25)
         m.light(if k % 2 == 0 { STORM_LINEN } else { STORM_ROSE }, STORM_SAIL)
         for i in 0..6u64 {
@@ -1004,7 +1002,7 @@ priv fn storm_ferry(mut m: Model) {
             let u = i.to_f64() / 7.0
             path.push(from.add(math.DVec3.new(0.2 * (u * 5.0 + v.to_f64() * 2.1).sin() * u, 0.06 - down * u.pow(1.6), 0.16 + 0.2 * u.sqrt())))
         }
-        storm_plain(mut m)
+        whole(mut m)
         m.sways(0.08)
         m.paint(0x3f7a48)
         m.tube(path, Vec.filled<f64>(9, 0.025), 4)
@@ -1080,7 +1078,7 @@ priv fn storm_hung(i: u64) -> (math.DVec3, f64, f64) {
 /// Seven wrecks move on their chains (see `storm_step`); here is the hook that
 /// has none, and the lamps someone hung to find the way back.
 priv fn storm_fleet(mut m: Model) {
-    storm_plain(mut m)
+    whole(mut m)
     m.light(STORM_PLUM, STORM_HUNG)
     for k in 0..16u64 {
         m.put(math.DVec3.new(0.0, 3.6 + 0.42 * k.to_f64(), 0.0), math.DVec3.new(0.0, k.to_f64() * std.f64.HALF_PI, 0.0), math.DVec3.new(0.17, 0.3, 0.17))
@@ -1123,7 +1121,7 @@ priv fn storm_room(mut m: Model) {
         m.prism(6, 0.9)
         // the side that faces you has no wall
         if k != 11 {
-            storm_plain(mut m)
+            whole(mut m)
             m.paint(if k % 2 == 0 { STORM_ROSE } else { 0xb8626d })
             let up = math.DVec3.new(0.0, 0.75, 0.0)
             m.quad(p, q, q.add(up), p.add(up))
@@ -1228,7 +1226,7 @@ priv fn storm_town(mut m: Model) {
         let b = (k + 1).to_f64() / n.to_f64() * std.f64.TAU
         let p = math.DVec3.new(a.sin(), 0.0, a.cos())
         let q = math.DVec3.new(b.sin(), 0.0, b.cos())
-        storm_plain(mut m)
+        whole(mut m)
         // the street, laid across, on a girder bent round
         storm_panel(mut m, p.scale(STORM_WHEEL), q.scale(STORM_WHEEL), q.scale(6.4), p.scale(6.4), 0.9 / 0.3, 2.0, STORM_WOOD)
         for r in [STORM_WHEEL, 6.4f64] {
@@ -1263,7 +1261,7 @@ priv fn storm_town(mut m: Model) {
     // what holds it up, in a net of lines
     let crown = math.DVec3.new(0.0, 17.0, 0.0)
     storm_bag(mut m, crown, math.DVec3.new(7.2, 5.2, 7.2), STORM_LINEN, STORM_ROSE)
-    storm_plain(mut m)
+    whole(mut m)
     m.light(STORM_BRASS, 0.15)
     m.put(math.DVec3.new(0.0, 12.9, 0.0), flat, math.DVec3.splat(4.1))
     m.arc(0.0, std.f64.TAU, 0.05, 0.08, 28)
@@ -1347,7 +1345,7 @@ priv fn storm_house(mut m: Model) {
         let p = math.DVec3.new(a.sin(), 0.0, a.cos())
         let q = math.DVec3.new(b.sin(), 0.0, b.cos())
         let up = math.DVec3.new(0.0, 0.3, 0.0)
-        storm_plain(mut m)
+        whole(mut m)
         storm_panel(mut m, p.scale(1.7).add(up), q.scale(1.7).add(up), q.scale(7.0).add(up), p.scale(7.0).add(up), 1.0, 5.3 / 0.6, STORM_WOOD)
         m.paint(STORM_PLUM)
         m.quad(p.scale(7.0), q.scale(7.0), q.scale(7.0).add(up), p.scale(7.0).add(up))
@@ -1359,7 +1357,7 @@ priv fn storm_house(mut m: Model) {
     m.put(math.DVec3.new(0.0, 0.62, 0.0), math.DVec3.new(std.f64.PI, 0.0, 0.0), math.DVec3.new(1.9, 0.4, 1.9))
     m.prism(20, 0.4)
     // eight ribs, wide enough apart to fly between
-    storm_plain(mut m)
+    whole(mut m)
     for k in 0..8u64 {
         let a = k.to_f64() * std.f64.TAU / 8.0
         let path: Vec<math.DVec3> = []
@@ -1562,7 +1560,7 @@ pub fn storm_movers() -> Vec<Model> {
         wreck.put(math.DVec3.new(0.0, -8.4, -2.8 + 1.4 * k.to_f64()), math.DVec3.new(0.12 * k.to_f64() - 0.2, 0.0, 0.0), math.DVec3.new(1.2, 1.5, 1.2))
         wreck.arc(-0.1, if k == 3 { 1.7 } else { 3.24 }, 0.06, 0.08, 14)
     }
-    storm_plain(mut wreck)
+    whole(mut wreck)
     wreck.light(0xb98f8f, STORM_SAIL)
     for k in 0..5u64 {
         let a = 0.5 + 0.4 * k.to_f64()
@@ -1590,7 +1588,7 @@ pub fn storm_movers() -> Vec<Model> {
     gull.paint(0xfaf2e8)
     gull.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.new(0.05, 0.05, 0.2))
     gull.gem()
-    storm_plain(mut gull)
+    whole(mut gull)
     for s in [-1.0f64, 1.0] {
         gull.paint(0xe6dce0)
         gull.quad(math.DVec3.new(0.0, 0.0, -0.08), math.DVec3.new(s * 0.26, 0.16, -0.12), math.DVec3.new(s * 0.26, 0.16, 0.02), math.DVec3.new(0.0, 0.0, 0.08))
@@ -1604,7 +1602,7 @@ pub fn storm_movers() -> Vec<Model> {
         wrack.put(math.DVec3.new(0.5 * k.to_f64() - 0.5, 0.3 * k.to_f64(), 0.4), math.DVec3.new(k.to_f64(), 0.7, 0.4), math.DVec3.new(1.1, 0.06, 0.16))
         wrack.box()
     }
-    storm_plain(mut wrack)
+    whole(mut wrack)
     wrack.light(STORM_LINEN, STORM_SAIL)
     wrack.quad(math.DVec3.new(-0.6, 0.0, 0.0), math.DVec3.new(0.3, 0.3, 0.2), math.DVec3.new(0.5, 1.0, -0.1), math.DVec3.new(-0.4, 0.8, 0.3))
     // 4: a wheel of sails, turning about Z
@@ -1616,7 +1614,7 @@ pub fn storm_movers() -> Vec<Model> {
         let a = k.to_f64() * std.f64.TAU / 6.0
         let c = a.cos()
         let s = a.sin()
-        storm_plain(mut sails)
+        whole(mut sails)
         sails.light(if k % 2 == 0 { STORM_LINEN } else { STORM_ROSE }, STORM_SAIL)
         sails.quad(math.DVec3.new(c * 0.2, s * 0.2, 0.05), math.DVec3.new(c * 1.5, s * 1.5, 0.05), math.DVec3.new(c * 1.45 - s * 0.55, s * 1.45 + c * 0.55, -0.12), math.DVec3.new(c * 0.3 - s * 0.2, s * 0.3 + c * 0.2, -0.05))
     }
@@ -1828,15 +1826,10 @@ pub fn storm_step(g: Ground, mut l: StormLife, e: Env, mut show: Show) -> Push {
     for s in STORM_STACKS {
         let base = s.at.scale(g.stretch)
         if dist(e.q, base) > 1300.0 || !storm_over(e.up.dot(s.at), size / g.stretch, 1.0 + (s.top * 1.2 + 2.0) / g.stretch, s.wide * 1.75 / g.stretch) { continue }
-        let north = unit(madd(UP, s.at, -s.at.y))
-        let p: [f32; 16] = [0.0; 16]
-        p[0] = s.wide.to_f32()
-        p[1] = s.top.to_f32()
-        p[2] = (s.seed * std.f64.TAU).to_f32()
-        p[4] = nearby.to_f32()
         // the three round the lightning house are lit by what they give it
-        p[5] = (if g.sites.len() > 6 && s.at.dot(STORM_HOUSE) > 0.997 { 0.9 * stroke.bright + 0.35 * stroke.flash } else { 0.0 }).to_f32()
-        show.effect(4, M_SPHERE, Xf { x: north.cross(s.at), y: s.at, z: north.neg(), t: base }, p)
+        let lit = if g.sites.len() > 6 && s.at.dot(STORM_HOUSE) > 0.997 { 0.9 * stroke.bright + 0.35 * stroke.flash } else { 0.0 }
+        let north = north_of(s.at)
+        show.effect(4, M_SPHERE, Xf { x: north.cross(s.at), y: s.at, z: north.neg(), t: base }, params([s.wide, s.top, s.seed * std.f64.TAU, 0.0, nearby, lit]))
     }
     for i in 0..STORM_LIFTS.len() {
         let lift = STORM_LIFTS[i]

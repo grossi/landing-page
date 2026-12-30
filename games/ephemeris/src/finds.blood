@@ -131,7 +131,7 @@ priv fn bead() -> Vec<f32> {
     m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.splat(6.5))
     m.rock(0.22)
     m.paint(BRASS)
-    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    whole(mut m)
     for k in 0..5u64 {
         let a = k.to_f64() * 1.2566
         m.tube([v3(a.cos() * 4.0, a.sin() * 4.0, 2.0), v3(a.cos() * 5.0, a.sin() * 5.0, 22.0), v3(a.cos() * 9.0, a.sin() * 9.0, 40.0 + 6.0 * (k % 2).to_f64())], [0.8, 0.6, 0.1], 4)
@@ -488,7 +488,7 @@ pub struct Relics {
     pub c: Content
     roots: [u64; 5]
     relay: u64, relay_lamp: u64, relay_glow: u64, bead: u64
-    buds: u64, ember: u64
+    ember: u64
     bell: u64, clapper: u64, ripple: u64, bell_glow: u64
     lamp: u64, lamp_glow: u64, petals: [u64; 9]
     t: f64
@@ -528,7 +528,7 @@ pub fn Relics.new() -> Relics {
     let _ = c.add(Node { parent: w, paint: craft(M_STERN, 1.0) })
     let _ = c.add(Node { parent: w, pos: v3(66.0, 52.0, -46.0), rot: v3(-0.5, 0.42, 0.3), paint: craft(M_BOW, 1.0) })
     let loose = craft(M_BUD, 1.0)
-    let buds = c.add(Node { parent: w, paint: Paint { list: M_CARGO, count: CARGO, ..loose } })
+    let _ = c.add(Node { parent: w, paint: Paint { list: M_CARGO, count: CARGO, ..loose } })
     let last = cargo_way(1.06)
     let _ = c.add(Node { parent: w, pos: last, rot: v3(0.4, 0.0, 0.7), size: math.DVec3.splat(9.0), paint: craft(M_BUD, 2.4) })
     let _ = c.add(Node { parent: w, pos: last, paint: flare(190.0, 0x7ff0ff, 0.02, 0.4) })
@@ -567,7 +567,7 @@ pub fn Relics.new() -> Relics {
         petals[k] = c.add(Node { parent: a.to_i64(), pos: v3(0.0, 0.0, 36.0), paint: leaf })
     }
     c.age = 100.0
-    Relics { c: move c, roots: root, relay, relay_lamp, relay_glow, bead, buds, ember, bell, clapper, ripple, bell_glow, lamp, lamp_glow, petals, t: 0.0 }
+    Relics { c: move c, roots: root, relay, relay_lamp, relay_glow, bead, ember, bell, clapper, ripple, bell_glow, lamp, lamp_glow, petals, t: 0.0 }
 }
 
 /// How far the bell is heard to answer, km.

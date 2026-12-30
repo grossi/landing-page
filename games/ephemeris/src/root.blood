@@ -134,93 +134,68 @@ pub fn eph_frame(h: u64, dt: f64, width: f64, height: f64, hands: [f64], mut out
     n
 }
 
+/// What the page needs of a frame, in the order that web/state.js names them.
 priv fn view_state(g: Game, width: f64, height: f64, mut out: [f64]) {
     let q = g.cam_q.conjugate()
     let title = g.phase == .Title
-    let tall = width < 740.0 && width < height
-    out[0] = match g.phase { .Title => 0.0, .Survey => 1.0, .Closed => 2.0, .Drift => 3.0 }
-    out[1] = g.rig.sees()
-    // the title sets the planet off to one side of its menu
     let closed = g.phase == .Closed
-    out[2] = if title { if tall { -0.18 } else { -0.504 } } else if closed && !tall { -0.44 } else { 0.0 }
-    out[3] = if title { if tall { -0.48 } else { -0.03 } } else if closed && tall { -0.40 } else { 0.0 }
-    let i: u64 = 4
-    for axis in [math.DVec3.X, math.DVec3.Y, math.DVec3.Z] {
-        let c = turn(q, axis)
-        out[i] = c.x
-        out[i + 1] = c.y
-        out[i + 2] = c.z
-        i += 3
-    }
-    out[13] = g.age()
-    out[14] = if g.phase == .Closed { 0.0 } else { 0.000055 + (0.0006 - 0.000055) * g.dark }
-    out[15] = g.dark
-    out[16] = clamp01(g.ping_left / 0.5)
-    // the ring: how much of a find is logged, or, below zero, how near a shut
-    // one is to answering
-    out[17] = if g.phase == .Survey { if g.loop_now.scan.is_some() { g.loop_now.progress } else { -g.countdown() } } else { 0.0 }
-    out[18] = flag(g.marker.shown)
-    out[19] = g.marker.strength
-    out[20] = g.marker.angle
-    out[21] = flag(g.marker.locked)
-    out[22] = g.marker.x
-    out[23] = g.marker.y
-    out[24] = g.throttle()
-    out[25] = g.loop_now.left
-    out[26] = flag(g.boost)
-    out[27] = flag(g.hover)
-    out[28] = flag(g.radar)
-    out[29] = find_code(g.signal.find)
-    out[30] = g.signal.strength
-    out[31] = find_code(g.chime)
-    out[32] = (g.surface.tiles.fresh_tiles.len() + g.surface.tiles.fresh_index.len()).to_f64()
-    out[33] = g.surface.tiles.count.to_f64()
-    out[34] = flag(g.hud_changed)
-    out[35] = flag(g.log_changed || g.visits_changed)
-    out[36] = g.depot.waiting.len().to_f64()
-    // for the shadow map: the ship from the camera, how much daylight there
-    // is over it, and where it stands between two texels of the sun's view
+    let tall = width < 740.0 && width < height
+    let (x, y, z) = (turn(q, math.DVec3.X), turn(q, math.DVec3.Y), turn(q, math.DVec3.Z))
     let ship = g.rig.pos.sub(g.cam)
-    out[37] = ship.x
-    out[38] = ship.y
-    out[39] = ship.z
-    out[40] = if g.landed() is .Some(at) { ground_scale(g, at) } else { 0.0 }
-    out[41] = g.surface.altitude
-    out[42] = std.f64.max(g.surface.shake, g.knock)
-    out[43] = g.surface.cam_deep
-    let world = g.absolute().sub(if g.landed() is .Some(at) { g.places[at.0].at(g.places[at.0].bodies[at.1].node).add(g.origin) } else { math.DVec3.ZERO })
-    let sun = if g.landed() is .Some(at) { g.sun_over(at.0, g.places[at.0].at(g.places[at.0].bodies[at.1].node)) } else { FIXED_SUN }
+    // of the world at hand, if there is one
+    let (scale, kind, middle, sun) = match g.landed() {
+        .Some(at) => {
+            let middle = g.places[at.0].at(g.places[at.0].bodies[at.1].node)
+            (ground_scale(g, at), g.places[at.0].bodies[at.1].kind_code(), middle.add(g.origin), g.sun_over(at.0, middle))
+        }
+        .None => (0.0f64, -1.0f64, math.DVec3.ZERO, FIXED_SUN)
+    }
+    let down = kind >= 0.0
+    let world = g.absolute().sub(middle)
     let right = unit(UP.cross(sun))
-    out[44] = world.dot(right)
-    out[45] = world.dot(sun.cross(right))
-    out[48] = sun.x
-    out[49] = sun.y
-    out[50] = sun.z
-    out[46] = if g.landed() is .Some(at) { g.places[at.0].bodies[at.1].kind_code() } else { -1.0 }
-    out[47] = g.surface.deep
-    // a tool may have room for less
-    if out.len() >= 69 {
-        out[64] = g.hurt_now
-        out[65] = g.heat
-        out[66] = g.veil()
-        out[67] = (g.hurry - 1.0) / 7.0
+    let v: [f64; 69] = [
+        match g.phase { .Title => 0.0, .Survey => 1.0, .Closed => 2.0, .Drift => 3.0 }
+        g.rig.sees()
+        // the title sets the planet off to one side of its menu
+        if title { if tall { -0.18 } else { -0.504 } } else if closed && !tall { -0.44 } else { 0.0 }
+        if title { if tall { -0.48 } else { -0.03 } } else if closed && tall { -0.40 } else { 0.0 }
+        x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z
+        g.age()
+        if closed { 0.0 } else { 0.000055 + (0.0006 - 0.000055) * g.dark }
+        g.dark
+        clamp01(g.ping_left / 0.5)
+        // the ring: how much of a find is logged, or, below zero, how near a shut
+        // one is to answering
+        if g.phase == .Survey { if g.loop_now.scan.is_some() { g.loop_now.progress } else { -g.countdown() } } else { 0.0 }
+        flag(g.marker.shown), g.marker.strength, g.marker.angle, flag(g.marker.locked), g.marker.x, g.marker.y
+        g.throttle(), g.loop_now.left, flag(g.boost), flag(g.hover), flag(g.radar)
+        find_code(g.signal.find), g.signal.strength, find_code(g.chime)
+        (g.surface.tiles.fresh_tiles.len() + g.surface.tiles.fresh_index.len()).to_f64()
+        g.surface.tiles.count.to_f64()
+        flag(g.hud_changed), flag(g.log_changed || g.visits_changed)
+        g.depot.waiting.len().to_f64()
+        // for the shadow map: the ship from the camera, how much daylight there
+        // is over it, and where it stands between two texels of the sun's view
+        ship.x, ship.y, ship.z
+        scale, g.surface.altitude, std.f64.max(g.surface.shake, g.knock), g.surface.cam_deep
+        world.dot(right), world.dot(sun.cross(right))
+        kind, g.surface.deep
+        sun.x, sun.y, sun.z
+        g.tide(), g.hole_near(), g.hole.heard()
+        if down { g.surface.altitude / scale } else { 1.0e9 }
+        g.vel.length(), g.knock, g.surface.hit
+        if g.warned() { 0.0 } else { clamp01(g.note_left / 1.5) }
+        g.thrown
+        if g.found_place is .Some(i) { i.to_f64() } else { -1.0 }
+        if down { clamp01(0.5 - 4.0 * g.surface.up.dot(sun)) } else { 0.0 }
+        g.surface.song, g.surface.wrong
+        g.hurt_now, g.heat, g.veil(), (g.hurry - 1.0) / 7.0
         // how hard the engines work: all of it as the ship gathers speed, less once
         // it has it
-        out[68] = if g.boost { 0.45 + 0.55 * std.f64.max(0.0, g.effort) } else { 0.0 }
-    }
-    out[51] = g.tide()
-    out[52] = g.hole_near()
-    out[53] = g.hole.heard()
-    out[54] = if g.landed() is .Some(at) { g.surface.altitude / ground_scale(g, at) } else { 1.0e9 }
-    out[55] = g.vel.length()
-    out[56] = g.knock
-    out[57] = g.surface.hit
-    out[58] = if g.warned() { 0.0 } else { clamp01(g.note_left / 1.5) }
-    out[59] = g.thrown
-    out[60] = if g.found_place is .Some(i) { i.to_f64() } else { -1.0 }
-    out[61] = if g.landed().is_some() { clamp01(0.5 - 4.0 * g.surface.up.dot(v3(out[48], out[49], out[50]))) } else { 0.0 }
-    out[62] = g.surface.song
-    out[63] = g.surface.wrong
+        if g.boost { 0.45 + 0.55 * std.f64.max(0.0, g.effort) } else { 0.0 }
+    ]
+    // (a tool may have room for less)
+    for i in 0..std.num.min(v.len(), out.len()) { out[i] = v[i] }
 }
 
 @export("eph_draws")
@@ -555,27 +530,11 @@ pub fn eph_solids(h: u64, mut out: [f64]) -> u32 {
     }
 }
 
-/// Samples of the pure functions. `what`: 0 the stream of a seed, 1 the hash
-/// of a cell, 2 the relief field, 3 the laws of motion and signal.
-@export("eph_sample")
-pub fn eph_sample(what: u32, seed: u32, x: [f64], mut out: [f64]) {
-    match what {
-        0 => {
-            let r = Rng.new(seed)
-            for i in 0..out.len() { out[i] = r.next() }
-        }
-        1 => out[0] = hash_coords(x[0].to_i64(), x[1].to_i64(), x[2].to_i64(), seed).to_f64()
-        2 => {
-            let f = Field.new(seed)
-            for i in 0..out.len() { out[i] = f.at(math.DVec3.new(x[i * 3], x[i * 3 + 1], x[i * 3 + 2])) }
-        }
-        _ => {
-            out[0] = swell_limit(x[0] + x[2], x[1], x[2])
-            out[1] = COASTING.room(x[0])
-            out[2] = signal_strength(x[3], x[0] * 0.0 + x[4])
-            out[3] = darkness(x[5])
-        }
-    }
+/// The stream of a seed, 0..1: the noise that every shader reads (web/gl.js).
+@export("eph_noise")
+pub fn eph_noise(seed: u32, mut out: [f64]) {
+    let r = Rng.new(seed)
+    for i in 0..out.len() { out[i] = r.next() }
 }
 
 /// The ground of home world `kind` under each direction in `x`: planet km from

@@ -148,6 +148,13 @@ pub fn Show.model(mut s: Show, i: u64, at: Xf, glow: f64) {
 /// `M_SHEET` (a 0..1 grid), `M_SPHERE`, `M_QUAD`, `M_DISC`.
 pub fn Show.effect(mut s: Show, n: u32, mesh: u32, at: Xf, params: [f32; 16]) { s.parts.push(Part { effect: n, mesh, at, params }) }
 
+/// The numbers of a part, as a shader reads them; what is not said is 0.
+pub fn params(v: [f64]) -> [f32; 16] {
+    let out: [f32; 16] = [0.0; 16]
+    for i in 0..v.len() { out[i] = v[i].to_f32() }
+    out
+}
+
 // ---- the switchboard ----
 
 pub const ROUTES: [Route; 7] = [CINDER_ROUTE, DIAL_ROUTE, LIBRARY_ROUTE, CHOIR_ROUTE, STORM_ROUTE, REDWATER_ROUTE, SEA_ROUTE]

@@ -1,0 +1,127 @@
+/// Space as it streams in round the ship, and the origin that goes with it.
+namespace eph
+
+// ---- space, streamed ----
+
+priv fn cell_at(p: math.DVec3) -> (i64, i64, i64) {
+    ((p.x / SECTOR).floor().to_i64(), (p.y / SECTOR).floor().to_i64(), (p.z / SECTOR).floor().to_i64())
+}
+
+priv fn is_home(c: (i64, i64, i64)) -> bool { c.0.abs() <= 1 && c.1.abs() <= 1 && c.2.abs() <= 1 }
+/// Cells nothing is ever built in: home's, and all that the Eyelet reaches.
+priv fn is_kept(c: (i64, i64, i64)) -> bool {
+    is_home(c) || v3(cell_short(c.0, HOLE_HOME.x), cell_short(c.1, HOLE_HOME.y), cell_short(c.2, HOLE_HOME.z)).length() < HOLE_REACH * MOUTH_HOME
+}
+/// How far cell `i` along an axis stops short of `x`.
+priv fn cell_short(i: i64, x: f64) -> f64 {
+    let low = i.to_f64() * SECTOR
+    std.f64.max(0.0, std.f64.max(low - x, x - low - SECTOR))
+}
+
+priv fn gap(a: (i64, i64, i64), b: (i64, i64, i64)) -> i64 {
+    std.num.max(std.num.max((a.0 - b.0).abs(), (a.1 - b.1).abs()), (a.2 - b.2).abs())
+}
+
+/// Sectors whose main feature is a planet, a star or a pulsar: seen from afar.
+pub fn is_grand(kind: u64) -> bool { kind == 2 || kind == 3 || kind == 4 || kind == 6 }
+
+priv fn build_cell(mut g: Game, c: (i64, i64, i64)) {
+    let made = build_sector(c, g.seed, g.origin, g.next_uid, mut g.depot)
+    g.next_uid += 1
+    g.places.push(move made)
+}
+
+/// Keeps the 27 cells round the ship alive: two new ones a frame, or all of
+/// them at once after a jump.
+pub fn Game.stream(mut g: Game, now: bool) {
+    let here = cell_at(g.absolute())
+    if g.cell != .Some(here) || now {
+        g.cell = .Some(here)
+        let i: u64 = 1
+        while i < g.places.len() {
+            let far = gap(g.places[i].cell, here)
+            if far > 2 || (far == 2 && !g.places[i].grand) {
+                let gone = g.places.remove(i) ?? Content.new(0, (0, 0, 0), "")
+                for m in gone.owned { g.depot.free(m) }
+                for b in gone.bodies { if b.mesh != 0 { g.depot.free(b.mesh) } }
+            } else {
+                i += 1
+            }
+        }
+        g.held.retain { c => gap(c, here) <= 1 }
+        g.queue.clear()
+        for dx in -1i64..2 { for dy in -1i64..2 { for dz in -1i64..2 {
+            let c = (here.0 + dx, here.1 + dy, here.2 + dz)
+            let known = g.held.contains(c)
+            for p in g.places { if p.uid != 0 && p.cell == c { known = true } }
+            if !known { g.queue.push(c) }
+        } } }
+        // and past them the ones with a planet or a star to see
+        for dx in -2i64..3 { for dy in -2i64..3 { for dz in -2i64..3 {
+            let c = (here.0 + dx, here.1 + dy, here.2 + dz)
+            if gap(c, here) < 2 || is_kept(c) { continue }
+            let known = false
+            for p in g.places { if p.uid != 0 && p.cell == c { known = true } }
+            let r = cell_stream(c, g.seed)
+            if !known && is_grand(draw_header(mut r, c).kind) { g.queue.push(c) }
+        } } }
+        find_beacons(mut g, here)
+    }
+    let budget = if now { g.queue.len() } else { std.num.min(2, g.queue.len()) }
+    for k in 0..budget {
+        let c = g.queue[k]
+        // a reserved cell still takes its turn
+        if is_kept(c) { g.held.push(c) } else { build_cell(mut g, c) }
+    }
+    g.queue = g.queue.slice(budget, g.queue.len())
+}
+
+/// Dots for the sectors past the streamed ones.
+priv fn find_beacons(mut g: Game, here: (i64, i64, i64)) {
+    g.beacons.clear()
+    for dx in -2i64..3 { for dy in -2i64..3 { for dz in -2i64..3 {
+        let c = (here.0 + dx, here.1 + dy, here.2 + dz)
+        if gap(c, here) < 2 || is_kept(c) { continue }
+        let r = cell_stream(c, g.seed)
+        let head = draw_header(mut r, c)
+        push3(mut g.beacons, head.at.sub(g.origin))
+        g.beacons.push(beacon_brightness(head.kind).to_f32())
+    } } }
+}
+
+/// Moves the render origin by whole cells, so nothing drawn is ever far from
+/// it and nothing seems to move.
+priv fn rebase(mut g: Game, d: math.DVec3) {
+    g.origin = g.origin.add(d)
+    g.rig.pos = g.rig.pos.sub(d)
+    g.rig.cam = g.rig.cam.sub(d)
+    g.cam = g.cam.sub(d)
+    for i in 0..g.places.len() {
+        g.places[i].nodes[0].pos = g.places[i].nodes[0].pos.sub(d)
+        g.places[i].settle()
+    }
+    let here = g.cell ?? (0, 0, 0)
+    find_beacons(mut g, here)
+}
+
+/// Puts the ship at absolute coordinates.
+pub fn Game.warp(mut g: Game, at: math.DVec3, look: Option<math.DVec3>) {
+    let corner = at.scale(1.0 / SECTOR).floor().scale(SECTOR)
+    let d = corner.sub(g.origin)
+    if d.length_sq() > 0.0 { rebase(mut g, d) }
+    g.rig.pos = at.sub(g.origin)
+    g.vel = math.DVec3.ZERO
+    g.thrust = 0.0
+    g.surface.reset(mut g.depot)
+    g.solid.dist = std.f64.INFINITY
+    g.drag = 1.0
+    g.announced.clear()
+    // the trail stays where it was
+    g.jets = Jets.new()
+    if look is .Some(p) {
+        g.rig.aim(unit(p.sub(at)))
+        g.cam = g.rig.cam
+        g.cam_q = g.rig.cam_q
+    }
+    g.stream(true)
+}
