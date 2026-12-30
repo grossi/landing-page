@@ -28,9 +28,9 @@ export class Game {
   learn(places) { module.learn(this.h, places); }
   /** In the open, or above the first place of a home world. */
   start(world = -1) { e.eph_start(this.h, world); }
-  act(what) { e.eph_act(this.h, what); }
-  frame(dt, x, y, burn, w = 1280, h = 720) {
-    const { count, numbers } = module.frame(this.h, dt, w, h, [x, y, 0, 0, 0, 0, 0, burn ? 1 : 0]);
+  /** `look` is how far the mouse has moved since the last frame, heights of the picture. */
+  frame(dt, x, y, burn, { w = 1280, h = 720, slow = false, look = [0, 0] } = {}) {
+    const { count, numbers } = module.frame(this.h, dt, w, h, [x, y, 0, 0, 0, 0, 0, burn ? 1 : 0, slow ? 1 : 0, ...look]);
     this.draws = count;
     module.collect(this.h, this.on);
     return numbers;

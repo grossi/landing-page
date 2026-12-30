@@ -32,29 +32,49 @@ const stored = (page) => page.evaluate(() => Object.keys(localStorage).filter((k
 const poised = (page) => page.evaluate(() => window.__EPHEMERIS_BLOOD.stats().poised);
 const text = (page, id) => page.textContent(`#${id}`);
 
+/** Radians between two noses. */
+const apart = (a, b) => Math.acos(Math.min(1, a.nose.reduce((sum, v, i) => sum + v * b.nose[i], 0)));
+
 async function controls() {
-  const page = await open(), radar = () => page.evaluate(() => Number(document.getElementById('scope').style.opacity) === 1);
+  const page = await open(), held = async (key, ms) => { await page.keyboard.down(key); await page.waitForTimeout(ms); await page.keyboard.up(key); };
   await page.screenshot({ path: `${out}/page-title.png` });
   check('the title has one button', (await page.locator('#menu .eph-launch button:visible').allTextContents()).join() === 'Play');
   await page.click('#play');
-  check('a flight starts with its radar off', (await phase(page)) === 'flight' && !(await radar()));
-  await page.keyboard.press('KeyR');
-  await page.waitForTimeout(300);
-  check('radar answers a key pressed right after the start', await radar());
-  await page.keyboard.down('Space');
+  check('a flight starts', (await phase(page)) === 'flight');
+  for (const key of ['Space', 'KeyW']) {
+    await held(key, 900);
+    const fast = (await at(page)).speed;
+    await page.waitForTimeout(2200);
+    const slow = (await at(page)).speed;
+    // (a burn builds up: it takes ten seconds to be at its fastest)
+    check(`${key} burns, and lets go`, fast > 180 && slow < 130, `${fast.toFixed(0)} then ${slow.toFixed(0)} km/s`);
+  }
+  check('the speed is all there is to read in flight', /^[\d.]+ km\/s$/.test((await page.innerText('#flight')).trim().toLowerCase()), await page.innerText('#flight'));
+  await held('KeyS', 900);
+  await page.waitForTimeout(400);
+  const slowed = await at(page);
   await page.waitForTimeout(900);
-  const fast = (await at(page)).speed;
-  await page.keyboard.up('Space');
-  await page.waitForTimeout(2200);
-  const slow = (await at(page)).speed;
-  // (a burn builds up: it takes ten seconds to be at its fastest)
-  check('Space burns, and lets go', fast > 180 && slow < 130, `${fast.toFixed(0)} then ${slow.toFixed(0)} km/s`);
-  check('the speed is all there is to read in flight', /^[\d.]+ km\/s$/.test((await page.innerText('#flight')).replace('◇', '').trim().toLowerCase()), await page.innerText('#flight'));
-  await page.keyboard.press('KeyH');
-  const from = (await at(page)).age;
-  await page.waitForTimeout(1800);
-  const held = await at(page);
-  check('H holds still, and time goes by as ever', held.hover && held.speed < 5 && held.age - from < 2.6 && (await page.getAttribute('#throttle', 'aria-pressed')) === 'true', `${(held.age - from).toFixed(1)} s went by`);
+  const still = await at(page);
+  check('S slows the ship, and it keeps the pace it is left with', !still.stands && still.speed > 15 && still.speed < 80 && Math.abs(still.speed - slowed.speed) < 2, `${slowed.speed.toFixed(1)} then ${still.speed.toFixed(1)} km/s`);
+  await held('KeyS', 1800);
+  await page.waitForTimeout(500);
+  const stopped = await at(page);
+  await page.waitForTimeout(500);
+  check('and stops it, for good', stopped.stands && (await at(page)).speed < 0.5);
+  // there the mouse turns the ship as far as it goes, and no further
+  await page.mouse.move(640, 360);
+  await page.waitForTimeout(700);
+  const ahead = await at(page);
+  await page.mouse.move(820, 360, { steps: 6 });
+  await page.waitForTimeout(800);
+  const aside = await at(page);
+  await page.waitForTimeout(800);
+  const later = await at(page), turned = apart(ahead, aside);
+  check('at a stop the mouse looks about, and the view stays where it is left', Math.abs(turned - 0.65) < 0.05 && apart(aside, later) < 0.005, `${(turned * 57.3).toFixed(0)} degrees, then ${(apart(aside, later) * 57.3).toFixed(1)} more`);
+  await held('KeyW', 300);
+  await page.waitForTimeout(1500);
+  const off = await at(page);
+  check('W goes on the way one looks', !off.stands && off.speed > 80 && apart(later, off) < 0.03, `${off.speed.toFixed(0)} km/s, ${(apart(later, off) * 57.3).toFixed(1)} degrees off`);
   await page.keyboard.press('Escape');
   const paused = (await at(page)).age;
   await page.waitForTimeout(600);
@@ -68,7 +88,7 @@ async function controls() {
   await page.waitForTimeout(500);
   const [, down, burns] = await page.evaluate(() => { const b = window.__EPHEMERIS_BLOOD, v = b.input.read(); return [v[0], v[1], v[7]]; });
   await page.mouse.up();
-  check('a mouse on the readout still flies the ship', down < -0.7 && burns === 1 && !(await at(page)).hover, `stick ${down.toFixed(2)}`);
+  check('a mouse on the speed still flies the ship', down < -0.7 && burns === 1, `stick ${down.toFixed(2)}`);
   await page.keyboard.press('Escape');
   await page.click('#controls');
   await page.screenshot({ path: `${out}/page-controls.png` });
@@ -109,6 +129,29 @@ async function phone() {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await page.waitForTimeout(200);
   check('two thumbs: one burns, one steers', speed > 180 && stick && !(await page.isVisible('#stick')), `${speed} km/s`);
+  // the other button slows the ship down, and at a stop a thumb looks about
+  const slow = await page.locator('#slow').boundingBox(), brake = { x: slow.x + slow.width / 2, y: slow.y + slow.height / 2, id: 4 };
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [brake] });
+  await page.waitForTimeout(1000);
+  await page.screenshot({ path: `${out}/page-phone-slow.png` });
+  const lit = await page.getAttribute('#slow', 'data-on');
+  await page.waitForTimeout(2600);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(400);
+  const from = await at(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 100, y: 400, id: 5 }] });
+  for (let x = 110; x <= 200; x += 10) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: 400, id: 5 }] });
+  await page.waitForTimeout(700);
+  const to = await at(page);
+  await page.waitForTimeout(600);
+  const rests = apart(to, await at(page));
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(400);
+  check('the button beside Burn stops it, and a thumb looks about', lit === 'true' && from.stands && Math.abs(apart(from, to) - 0.308) < 0.04 && rests < 0.005 && apart(to, await at(page)) < 0.005, `${from.speed.toFixed(1)} km/s, ${(apart(from, to) * 57.3).toFixed(0)} degrees`);
+  const { x, y, width, height } = await page.locator('#speed').boundingBox();
+  await page.touchscreen.tap(x + width / 2, y + height / 2);
+  await page.waitForTimeout(300);
+  check('and a tap on the speed does nothing', (await at(page)).stands);
 }
 /** A flight that is left waits: paused, left and kept, the page closed on it, begun afresh, of another day. */
 async function leaving(name, options, touch) {

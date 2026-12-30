@@ -18,7 +18,7 @@ pub const REDWATER_ROUTE: Route = Route {
         Place { name: "The Swallow", lat: -30.0, lon: 20.0, turn: 135.0, level: -2.5, goal: math.DVec3 { x: 0.0, y: -27.0, z: 0.0 }, reach: 4.6 }
         Place { name: "The Outrunner", lat: 8.0, lon: 165.0, turn: 20.0, level: -2.5, goal: math.DVec3 { x: 0.0, y: 5.6, z: 0.0 }, reach: 3.6 }
     ]
-    // the flood takes along whatever is no higher than that, hover or not
+    // the flood takes along whatever is no higher than that, standing still or not
 }
 
 // ---- the canyons ----
@@ -2493,7 +2493,7 @@ pub fn redwater_step(g: Ground, lat: [f32], mut l: RedwaterLife, e: Env, mut sho
     // the last door is shut to all but the sea, and to what the sea brings: a ship
     // that lies still before it, or has come down the canyons with the wall of air.
     // One that has waited there may then fly in by itself
-    l.lain = if e.hover { l.lain + e.dt } else { 0.0 }
+    l.lain = if e.stands { l.lain + e.dt } else { 0.0 }
     let door = g.near(4, e.q)
     let at_door = g.home && door.length() < RW_TAKES && door.y < 26.0
     if !at_door && !l.riding { l.rode = 0.0 }
@@ -2511,7 +2511,7 @@ pub fn redwater_step(g: Ground, lat: [f32], mut l: RedwaterLife, e: Env, mut sho
     // whoever comes at the rock from above or behind cannot see the door: the
     // wind of the canyon goes round it, and takes them to its front
     if g.home {
-        let pull = if !l.guest { rw_round(door, 0.0) } else if e.hover || l.rode > 4.0 { rw_carry(door, open) } else { math.DVec3.ZERO }
+        let pull = if !l.guest { rw_round(door, 0.0) } else if e.stands || l.rode > 4.0 { rw_carry(door, open) } else { math.DVec3.ZERO }
         if pull.length_sq() > 0.0 && (l.guest || e.deep < 6.0) {
             let s = g.sites[4]
             out.wind = s.right.scale(pull.x).add(s.up.scale(pull.y)).add(s.aft.scale(pull.z))
@@ -2655,7 +2655,7 @@ test "whoever lies still about the last door is set down inside by the sea, and 
                 t += 0.05
                 let q = s.planet(p)
                 let top = RW_HIGH_WATER + redwater_wave(q, t, t)
-                let e = Env { t, age: t, dt: 0.05, q, up: unit(q), alt: 2.0, hover: true, deep: std.f64.max(0.0, top - (q.length() - g.stretch)) }
+                let e = Env { t, age: t, dt: 0.05, q, up: unit(q), alt: 2.0, stands: true, deep: std.f64.max(0.0, top - (q.length() - g.stretch)) }
                 show.parts.clear()
                 let push = redwater_step(g, make_lattice(), mut l, e, mut show)
                 assert !push.hurts && push.throw.is_none()

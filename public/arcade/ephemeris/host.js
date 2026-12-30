@@ -1,6 +1,6 @@
 // The page round the Blood game: loads the module, feeds it input, draws and writes
 // what it returns, and keeps the places found. No rule of the game is here. hud.js has
-// the readouts, menu.js the screens, flights.js what was left.
+// the speed, menu.js the screens, flights.js what was left.
 import { createFlights } from './flights.js';
 import { createHud } from './hud.js';
 import { createInput } from './input.js';
@@ -115,7 +115,7 @@ const sound = createSound();
 // what the ear needs of a frame; made once, refilled
 const air = { dt: 0, speed: 0, low: Infinity, deep: 0, burn: 0, throttle: 0, kind: -1, shake: 0, tide: 0, age: 0, hole: 0, transit: 0, night: 0, song: 0, wrong: 0 };
 const input = createInput(world, {
-  burnZone: $('burn'), indicator: $('stick'),
+  burnZone: $('burn'), slowZone: $('slow'), indicator: $('stick'),
   enabled: () => !menu.open,
   /** By a key, or, with none, by the mouse or a thumb. */
   press(code) {
@@ -126,8 +126,6 @@ const input = createInput(world, {
   command(code) {
     if (!flying()) return false;
     if (code === 'Escape') return void menu.pause() ?? true;
-    if (code === 'KeyR') return void e.eph_act(game, 1) ?? true;
-    if (code === 'KeyH') return void e.eph_act(game, 2) ?? true;
     return false;
   },
 });
@@ -135,9 +133,8 @@ const hud = createHud();
 const flights = createFlights({ module, game, flying, world: () => over, shelf: createShelf((() => { try { return localStorage; } catch { return undefined; } })(), day) });
 const menu = createMenu({ flights, on: {
   play: go, afresh,
-  leave() { e.eph_act(game, 0); play(0); },
-  hover: () => e.eph_act(game, 2),
-  steering: () => !touch && input.burning(), reading: () => input.release(), back() { last = performance.now(); },
+  leave() { e.eph_menu(game); play(0); },
+  reading: () => input.release(), back() { last = performance.now(); },
 } });
 
 /** Has the world at hand made before all others, or those of the title. */
@@ -202,10 +199,9 @@ const setVolume = (v) => {
 document.querySelectorAll('[data-sound]').forEach((b) => b.addEventListener('click', () => { b.blur(); setVolume(volume ? 0 : loud); }));
 setVolume(volume);
 const showTouch = () => {
-  page.dataset.touch = String(touch);
-  $('burn').hidden = !touch;
+  $('burn').hidden = $('slow').hidden = !touch;
   $('menuback').hidden = !touch;
-  $('hands').textContent = touch ? 'Drag to steer. Hold Burn to burn.' : 'Steer with the mouse or WASD. Hold Space to burn.';
+  $('hands').textContent = touch ? 'Drag to steer. One button burns, the other slows down.' : 'Steer with the mouse or A and D. W to burn, S to slow down.';
 };
 addEventListener('pointerdown', (ev) => { if (ev.pointerType === 'touch' && !touch) { touch = true; showTouch(); } });
 showTouch();
@@ -222,7 +218,7 @@ function catchUp() {
   if (flying() && flights.moved) {
     // the flight was given up there, or goes on there: here it ends
     menu.close();
-    e.eph_act(game, 0);
+    e.eph_menu(game);
     play(0);
   } else if (phase === 'title') menu.show();
 }
@@ -258,12 +254,12 @@ function frame(at) {
   step(still ? 0 : dt, true);
   if (!still && flying()) flights.flown(dt);
 }
-const STILL = [0, 0, 0, 0, 0, 0, 0, 0];
 /** `live`: the browser asked for this frame, and will be given time after it. */
 function step(dt, live = false) {
   if (lost) return;
   const w = world.clientWidth || 1, h = world.clientHeight || 1, began = performance.now();
-  const { count, numbers } = module.frame(game, dt, w, h, poised ? STILL : input.read()), s = read(numbers);
+  // (poised it is told only where the mouse is, so that going on does not turn the ship toward it)
+  const hands = input.read(), { count, numbers } = module.frame(game, dt, w, h, poised ? hands.slice(0, 2) : hands), s = read(numbers);
   cost[frames++ % 240] = performance.now() - began;
   inRange = module.planets(game);
   collect();
@@ -274,7 +270,7 @@ function step(dt, live = false) {
   if (s.placesChanged) keepPlaces();
   over = s.kind;
   if (!flying()) return;
-  hud.show(s, w, h);
+  hud.show(s);
   hear(s, dt);
 }
 /** Has pictures, models and shaders made for where the ship is. */
@@ -331,6 +327,7 @@ canvas.addEventListener('webglcontextlost', (ev) => {
 });
 canvas.addEventListener('webglcontextrestored', guard(() => {
   openRenderer(renderer.kept);
+  input.read(); // (what the mouse did meanwhile is not to turn the ship)
   e.eph_terrain_again(game);
   lost = false;
   warmed = sized = ready = false;
@@ -354,10 +351,10 @@ requestAnimationFrame((at) => { last = at; requestAnimationFrame(frame); });
 window.__EPHEMERIS_BLOOD = { exports: e, module, game, cost, input, step: play, stop() { stopped = true; }, collect, planets, pace, keepFlight: flights.keep,
   text: (what) => module.text(game, what), stats: () => ({ frames, phase, poised }), get renderer() { return renderer; },
   /** Flies on by itself for some frames, unseen, and hands over what is new as it goes. Stops early where `until` says so of the frame. */
-  fly(frames, [x = 0, y = 0, burn = 0] = [], { dt = 1 / 60, each = 20, until } = {}) {
+  fly(frames, [x = 0, y = 0, burn = 0, slow = 0] = [], { dt = 1 / 60, each = 20, until } = {}) {
     let s = null;
     for (let i = 0; i < frames && !(s && until?.(s)); i++) {
-      s = read(module.frame(game, dt, innerWidth, innerHeight, [x, y, 0, 0, 0, 0, 0, burn ? 1 : 0]).numbers);
+      s = read(module.frame(game, dt, innerWidth, innerHeight, [x, y, 0, 0, 0, 0, 0, burn ? 1 : 0, slow ? 1 : 0]).numbers);
       if (i % each === each - 1) collect();
     }
     return s;

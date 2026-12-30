@@ -15,13 +15,12 @@
 //            named place, on the side dx,dy,dz, looking at it
 //   warp     [x, y, z, lookX, lookY, lookZ], absolute km
 //   at       seconds into the flight to be at first (floods, weather, moving parts)
-//   fly      [[frames, steerX, steerY, burn], ...] at 60 a second; steer is the
+//   fly      [[frames, steerX, steerY, burn, slow], ...] at 60 a second; steer is the
 //            mouse, -1..1, y up
 //   every    also take a picture each N frames while flying (name-000.png ...)
 //   size     [width, height], default [1280, 720]
 //   hud      false hides the page's text
-//   radar    true turns the radar on
-//   hold     true presses H once the ship is there: near the Eyelet it holds an orbit
+//   stop     true brings the ship to a stop once it is there: near the Eyelet, to an orbit
 //   settle   frames to let pass before the first picture, default 60
 //   wait     false shoots without waiting for skins, shaders and the ground at hand
 //   eval     JavaScript run in the page first; `b` is window.__EPHEMERIS_BLOOD
@@ -61,7 +60,6 @@ async function take(shot) {
       b.stop();
       if (s.mode !== 'title') e.eph_start(game, s.route ?? s.park?.[0] ?? -1);
       if (s.eval) new Function('b', s.eval)(b);
-      if (s.radar) e.eph_act(game, 1);
       if (s.at) b.fly(s.at * 60, [0, 0.3], { each: 30 });
       if (s.park) e.eph_park(game, ...s.park);
       if (s.near) {
@@ -71,7 +69,7 @@ async function take(shot) {
         e.eph_warp(game, ...at, p.x, p.y, p.z);
       }
       if (s.warp) e.eph_warp(game, ...s.warp);
-      if (s.hold) { b.fly(2); e.eph_act(game, 2); }
+      if (s.stop) b.fly(180, [0, 0, 0, 1]);
       // a second with the hands off lets the finest detail and the camera settle
       b.fly(s.settle ?? 60, [], { each: 30 });
       b.step(0);

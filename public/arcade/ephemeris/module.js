@@ -4,7 +4,7 @@ import { MOST_DRAWS, STRIDE, TILE_FLOATS, TILE_INDEX } from './layout.js';
 
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 /** How many numbers of a frame there is room for, and how many bytes of text and of a flight that is kept. */
-const NUMBERS = 96, TEXT = 1 << 16, KEPT = 1 << 18, VERTS = 8 << 20, INDEX = 4 << 20, PLANETS = 1000;
+const NUMBERS = 96, TEXT = 1 << 16, KEPT = 1 << 18, VERTS = 8 << 20, INDEX = 4 << 20, PLANETS = 1000, HANDS = 11;
 
 /** `e` are the exports of an instance that nobody has used yet. */
 export function openModule(e) {
@@ -14,7 +14,7 @@ export function openModule(e) {
     if (!p) throw new Error('out of memory');
     return p;
   };
-  const room = { hands: take(64), state: take(NUMBERS * 8), text: take(TEXT), draws: take(MOST_DRAWS * STRIDE * 4), planets: take(PLANETS * 8), verts: take(VERTS), index: take(INDEX), head: take(32), kept: take(KEPT) };
+  const room = { hands: take(HANDS * 8), state: take(NUMBERS * 8), text: take(TEXT), draws: take(MOST_DRAWS * STRIDE * 4), planets: take(PLANETS * 8), verts: take(VERTS), index: take(INDEX), head: take(32), kept: take(KEPT) };
   // the module's memory can move when it grows, so views are made per use
   const u8 = (p, n) => new Uint8Array(e.memory.buffer, p, n), u32 = (p, n) => new Uint32Array(e.memory.buffer, p, n);
   const f32 = (p, n) => new Float32Array(e.memory.buffer, p, n), f64 = (p, n) => new Float64Array(e.memory.buffer, p, n);
@@ -45,10 +45,12 @@ export function openModule(e) {
     learn: (game, places) => send([places], (p, n) => e.eph_learn(game, p, n)),
     /** What it says as text: see `eph_text`. */
     text: (game, what) => decoder.decode(u8(room.text, e.eph_text(game, what, room.text, TEXT))),
-    /** One frame. `hands` are the eight numbers of input.js; how many draws there are, and the numbers for state.js. */
+    /** One frame. `hands` are the numbers of input.js, and those left out are nothing; how many draws there are, and the numbers for state.js. */
     frame(game, dt, w, h, hands) {
-      f64(room.hands, 8).set(hands);
-      const count = e.eph_frame(game, dt, w, h, room.hands, 8, room.state, NUMBERS);
+      const held = f64(room.hands, HANDS);
+      held.fill(0);
+      held.set(hands);
+      const count = e.eph_frame(game, dt, w, h, room.hands, HANDS, room.state, NUMBERS);
       return { count, numbers: Array.from(f64(room.state, NUMBERS)) };
     },
     /** Where the ship is and how it does, for the checks and tools: the numbers of `eph_debug`, by name. The mouth is that
@@ -58,7 +60,7 @@ export function openModule(e) {
       const d = Array.from(f64(room.state, NUMBERS));
       return {
         p: d.slice(0, 3), fov: d[3], speed: d[4], altitude: d[5], planet: d[6], mouth: d.slice(7, 10), radius: d[10], side: d[11], transit: d[12], lasts: d[13],
-        nose: d.slice(14, 17), crown: d.slice(17, 20), deep: d[20], sunk: !!d[21], hover: !!d[22], mercy: d[23], tide: d[24], age: d[25], trial: d[26],
+        nose: d.slice(14, 17), crown: d.slice(17, 20), deep: d[20], sunk: !!d[21], stands: !!d[22], mercy: d[23], tide: d[24], age: d[25], trial: d[26], slowed: !!d[27],
       };
     },
     /** The draws of the last frame. Good until the memory moves: take the meshes first. */

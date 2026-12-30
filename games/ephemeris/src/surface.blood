@@ -193,9 +193,11 @@ priv fn clear_blocks(mut s: Surface, g: Ground, mut q: math.DVec3, margin: f64) 
     hit
 }
 
+/// `stands` is whether the ship was brought to a stop, and `levels` how much of its say
+/// the horizon has over the nose, 0 to 1.
 pub fn Surface.step(
     mut s: Surface, spot: Spot, g: Ground, lat: [f32], anchor: Xf, origin: math.DVec3, mut depot: Depot,
-    mut rig: Rig, mut vel: math.DVec3, clock: Env, pitch: f64, hover: bool, loose: bool,
+    mut rig: Rig, mut vel: math.DVec3, clock: Env, pitch: f64, stands: bool, levels: f64, loose: bool,
 ) -> Push {
     let dt = clock.dt
     s.hit = 0.0
@@ -215,7 +217,7 @@ pub fn Surface.step(
     // the world has its way with the ship first
     let k = 1.0 / g.scale
     s.q = turn(s.inverse, rig.pos.sub(s.center)).scale(k)
-    let env = Env { q: s.q, vel: turn(s.inverse, vel).scale(k), up: unit(s.q), alt: s.altitude * k, deep: s.deep, hover, ..clock }
+    let env = Env { q: s.q, vel: turn(s.inverse, vel).scale(k), up: unit(s.q), alt: s.altitude * k, deep: s.deep, stands, ..clock }
     s.show.parts.clear()
     env.nose = turn(s.inverse, rig.forward())
     let push = if s.altitude < std.f64.INFINITY { step_world(g, lat, mut s.life, env, mut s.show) } else { Push {} }
@@ -308,7 +310,9 @@ pub fn Surface.step(
     // with the stick at rest the nose keeps to the horizon well above that, so
     // a held burn follows the land instead of leaving it off the first crest
     if coast { lift = std.f64.max(lift, 0.45 * (1.0 - smoothstep(clear, 12.0, 34.0))) }
-    if !hover && !loose && lift > 0.0 && (inward > 0.0 || coast) {
+    // (not for one that was slowed down to look at something)
+    lift *= levels
+    if !loose && lift > 0.0 && (inward > 0.0 || coast) {
         let tangent = madd(nose, up, inward)
         if tangent.length_sq() < 0.002 {
             let crown = turn(rig.q, UP)

@@ -19,8 +19,20 @@ export function toward(d, aim) {
   const sx = dot(v, right), sy = dot(v, d.crown), side = Math.hypot(sx, sy) || 1, off = Math.acos(Math.max(-1, Math.min(1, dot(v, d.nose))));
   return { x: (sx / side) * Math.min(1, off * 3.2), y: (sy / side) * Math.min(1, off * 3.2), off };
 }
-const HOVER = 2;
-const still = (d) => ({ x: 0, y: 0, burn: false, act: d.hover ? 0 : HOVER });
+/** Slows down to a stop, and stays there. */
+const still = (d) => ({ x: 0, y: 0, burn: false, slow: !d.stands });
+
+/** The same hands, for a ship that was slowed and has waited long enough: at a stop it is first
+ *  turned on the spot for a moment, as with the mouse, and then a touch of the burn takes it back up. */
+function goOn() {
+  let turned = 0;
+  return (d, hands) => {
+    if (!d.slowed || hands.slow || !(hands.x || hands.y)) { turned = 0; return hands; }
+    turned += DT;
+    if (d.stands && hands.off > 0.3 && turned < 0.8) return { x: 0, y: 0, burn: false, look: [0.03 * hands.x, -0.03 * hands.y] };
+    return { ...hands, burn: true };
+  };
+}
 
 /** True when a distance has not come down by a km for some seconds. */
 export function stuck(seconds) {
@@ -133,7 +145,7 @@ const GATES = {
 };
 /** Makes a pilot for each. */
 const WAYS = {
-  // over the pool, and hold still until the toll
+  // over the pool, and stopped there until the toll
   '0.3': () => (d, whole, place) => {
     const p = place.local(d.p);
     if (flat(p) < 7 && p[1] < 9) return still(d);
@@ -199,7 +211,7 @@ const WAYS = {
   // still before the door, until the sea has taken it in
   '5.4': () => (d, whole, place) => {
     const p = place.local(d.p), wait = [0, 5, 22], far = len(sub(p, wait));
-    if (far < 8 || (d.hover && flat(p) < 30)) return still(d);
+    if (far < 8 || (d.stands && flat(p) < 30)) return still(d);
     const s = toward(d, place.world(wait));
     return { ...s, burn: s.off < 0.4 && far > 25 };
   },
@@ -217,21 +229,19 @@ const WAYS = {
 
 /** The way through a gate, one frame at a time: call it with what `debug` says. */
 function through(g, world, place) {
-  const way = WAYS[`${world}.${place}`]();
+  const way = WAYS[`${world}.${place}`](), on = goOn();
   return (d) => {
     const here = g.place(world, place);
-    // there: hold still
+    // there: stop
     if (len(sub(d.p, here.goal)) < here.reach * here.scale * 0.7) return still(d);
-    const hands = { act: 0, ...way(d, g.place(world, 99), here) };
-    // and let go again of a ship that has waited long enough
-    if (d.hover && (hands.x || hands.y)) hands.act = HOVER;
-    return hands;
+    const hands = way(d, g.place(world, 99), here);
+    return d.stands ? on(d, hands) : hands;
   };
 }
 
 /** Nose on it, and burn. */
 function straight(g, world, place) {
-  return (d) => { const s = toward(d, g.place(world, place).goal); return { ...s, burn: s.off < 0.35 && d.age % 6 < 4, act: 0 }; };
+  return (d) => { const s = toward(d, g.place(world, place).goal); return { ...s, burn: s.off < 0.35 && d.age % 6 < 4 }; };
 }
 
 /** When to be at a gate, s into the flight, and from which side: at 240 s the tide turns, and at 480 again. */
@@ -254,7 +264,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       d = g.debug();
       // (one that the tide opens may first have to wait for the next)
       const opens = place.from > at ? place.from - at : at > 240 && place.from ? 480 + place.from - at : 0, way = without ? straight(g, k, i) : through(g, k, i);
-      const step = ({ x, y, burn, act = 0 }) => { if (act) g.act(act); g.frame(DT, x, y, burn); d = g.debug(); };
+      const step = ({ x, y, burn, slow, look }) => { g.frame(DT, x, y, burn, { slow, look }); d = g.debug(); };
       let near = Infinity, stay = 0, came = 0, out = 0;
       for (let n = 0; n < Math.max(80, opens + 40) * 60 && !came; n++) {
         step(way(d));
@@ -266,8 +276,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       }
       if (without) { right &&= !came; took.push(came ? `IN, ${came.toFixed(0)} s` : `${near.toFixed(1)} km off`); continue; }
       // and nobody is shut in
-      const inside = () => d.sunk || belled(g, d), home = leave(g, k);
-      while (came && inside() && out < 90) { step({ ...home(d), act: d.hover ? HOVER : 0 }); out += DT; }
+      const inside = () => d.sunk || belled(g, d), home = leave(g, k), on = goOn();
+      while (came && inside() && out < 90) { step(on(d, home(d))); out += DT; }
       right &&= came > 0 && !inside() && !!Number(g.found()[k * 5 + i]);
       took.push(!came ? `NOT IN, ${near.toFixed(1)} km off` : inside() ? `${came.toFixed(0)} s, AND NOT OUT` : `${came.toFixed(0)} s${out > 1 ? `, out in ${out.toFixed(0)}` : ''}`);
     }

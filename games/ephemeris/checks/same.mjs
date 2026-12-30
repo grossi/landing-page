@@ -17,8 +17,8 @@ const low = (i) => [0.35 * Math.sin(i / 70), i < 500 ? -0.1 : 0.02, i % 500 > 26
 const FLIGHTS = {
   ...Object.fromEntries(['20261127', '20270103', 'khevel'].map((day) => [`home ${day}`, { day, begin: (g) => g.start(), hands: steer, frames: 1500 }])),
   ...Object.fromEntries(WORLDS.map((_, k) => [`world ${k}`, { begin: (g) => g.start(k), hands: low, frames: 1500 }])),
-  // held still, so that each world's tide comes round
-  ...Object.fromEntries(WORLDS.map((_, k) => [`hours ${k}`, { begin: (g) => { g.start(k); g.act(2); }, hands: () => [0, 0, false], frames: 1200, dt: 0.05 }])),
+  // brought to a stop, so that each world's tide comes round
+  ...Object.fromEntries(WORLDS.map((_, k) => [`hours ${k}`, { begin: (g) => g.start(k), hands: (i) => [0, 0, false, i < 100, [i % 300 > 280 ? 0.02 : 0, 0]], frames: 1200, dt: 0.05 }])),
   dive: { begin: (g) => { g.start(6); g.park(6, 7.02, -7.6, -26, 300, 5); }, hands: (i) => [0.1 * Math.sin(i / 60), -0.15, i % 300 > 200], frames: 1500 },
   fall: { begin(g, e) { g.start(); const m = g.debug().mouth, R = g.debug().radius; e.eph_warp(g.h, m[0] + 2.2 * R, m[1] + 0.3 * R, m[2], ...m); }, hands: (i) => [0.1 * Math.sin(i / 90), 0, false], frames: 1500 },
   far: { begin(g, e) { g.start(); e.eph_warp(g.h, 9.1e6, -2.4e6, 5.3e6, 0, 0, 0); }, hands: steer, frames: 1200 },
@@ -64,7 +64,7 @@ async function fly(name) {
     const fresh = () => { sums = Object.fromEntries(['state', 'draws', 'meshes', 'ground'].map((what) => [what, createHash('sha256')])); };
     fresh();
     for (let i = 0; i < frames; i++) {
-      const [x, y, burn] = hands(i), state = g.frame(dt, x, y, burn);
+      const [x, y, burn, slow, look] = hands(i), state = g.frame(dt, x, y, burn, { slow, look });
       all(sums.state, new Float64Array(state.slice(0, NUMBERS)));
       all(sums.draws, g.list());
       if (i % EACH !== EACH - 1) continue;

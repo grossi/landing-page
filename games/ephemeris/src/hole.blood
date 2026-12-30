@@ -39,7 +39,7 @@ const FAR_OFF: f64 = 160.0
 /// against either.
 const ROUND: f64 = 9100.0
 /// The burn, km/s². Straight up it holds a ship still at the point of no return.
-/// Nearer than this H does not keep the ship: there is too little room for a slip.
+/// Nearer than this nothing keeps the ship on a circle: there is too little room for a slip.
 pub const HOLD_LEAST: f64 = 3.0
 pub const THRUST: f64 = ROUND * ROUND / (NO_RETURN * NO_RETURN * MOUTH_HOME)
 /// As fast as the burn alone takes a ship, once it is far away again.
@@ -83,12 +83,12 @@ pub struct Hole {
     pub caught: bool
     /// On the way out, and let be till it is out of reach.
     pub leaving: bool
-    /// H was pressed while it was still being let go: it holds as soon as it can.
+    /// It was slowed while it was still being let go: it holds as soon as it can.
     pub wish: bool
     /// The light the ship had as it went over the edge: that of the other side takes
     /// over from it on the way.
     pub lit: HullLight
-    /// How far out H keeps the ship, radii.
+    /// How far out a ship that was slowed keeps its circle, radii.
     pub held_at: f64
     /// What the spin has done to the ship on this pass, (km/s)² / 2.
     pub spun: f64
@@ -161,7 +161,7 @@ pub fn Mouth.draws_from(m: Mouth) -> f64 { if m.home { DRAWS_FROM } else { HOLE_
 /// fall, or it would come to rest just short of where the hole has it.
 pub fn Mouth.brakes(m: Mouth, r: f64) -> f64 { if m.home { smoothstep(r, 14.0, DRAWS_FROM) } else { smoothstep(r, HOLE_REACH, 12.5) } }
 
-/// From how far out H means an orbit, and not to wait where the ship is.
+/// From how far out to slow right down means an orbit, and not to stop where the ship is.
 pub fn Mouth.holds_from(m: Mouth) -> f64 { if m.home { 16.0 } else { HOLE_REACH } }
 
 /// Where a ship that is told to hold can come to: not where it is, if it is fast,

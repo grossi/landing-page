@@ -16,7 +16,7 @@ describe('the hands', () => {
     const area = document.body.appendChild(document.createElement('div'));
     const part = () => document.body.appendChild(document.createElement('div'));
     const command = vi.fn(() => true);
-    const input = createInput(area, { burnZone: part(), indicator: part(), enabled: () => true, press: spent, command });
+    const input = createInput(area, { burnZone: part(), slowZone: part(), indicator: part(), enabled: () => true, press: spent, command });
     return { area, input, command };
   };
 
@@ -26,12 +26,43 @@ describe('the hands', () => {
     pointer('pointerdown', area);
     expect(input.held()).toBe(false);
     pointer('pointerup', window);
-    expect(input.read()).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(input.read()).toEqual(Array(11).fill(0));
     title = false;
     pointer('pointerdown', area);
     expect(input.held()).toBe(true);
     pointer('pointerup', window);
     expect(input.held()).toBe(false);
+  });
+
+  it('burn with W, slow down with S, and steer with neither', () => {
+    const { input, command } = setUp(() => false);
+    command.mockReturnValue(false);
+    const key = (type: string, code: string) => document.body.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
+    const hands = (code: string) => {
+      key('keydown', code);
+      const [, , across, along, , , , burn, slow] = input.read();
+      key('keyup', code);
+      return { across, along, burn, slow };
+    };
+    expect(hands('KeyW')).toEqual({ across: 0, along: 0, burn: 1, slow: 0 });
+    expect(hands('KeyS')).toEqual({ across: 0, along: 0, burn: 0, slow: 1 });
+    expect(hands('ArrowDown')).toEqual({ across: 0, along: 1, burn: 0, slow: 0 });
+  });
+
+  it('tell how far the mouse has gone, once, and not for the way it was elsewhere', () => {
+    const { area, input } = setUp(() => false);
+    Object.defineProperty(area, 'clientHeight', { value: 100 });
+    const mouse = (type: string, clientX = 0) =>
+      (type === 'pointerleave' ? document.documentElement : window).dispatchEvent(Object.assign(new Event(type), { pointerType: 'mouse', buttons: 0, clientX, clientY: 0 }));
+    const across = () => input.read()[9];
+    mouse('pointermove', 10);
+    mouse('pointermove', 40);
+    expect([across(), across()]).toEqual([0.3, 0]);
+    mouse('pointerleave');
+    mouse('pointermove', 90);
+    expect(across()).toBe(0);
+    mouse('pointermove', 80);
+    expect(across()).toBe(-0.1);
   });
 
   it('leave the shortcuts of the browser alone', () => {
