@@ -8,7 +8,7 @@ import { MIX, UNITS, addPart, bind, blend, canvasOf, copy, cull } from './calls.
 import { createChoice } from './choice.js';
 import { createClock } from './clock.js';
 import { sunCover } from './cover.js';
-import { createHeavens } from './heavens.js';
+import { createHeavens, holeSeen } from './heavens.js';
 import { createLooks } from './kits.js';
 import { EXTRA, HEAD, MESH, PLANET, PROGRAM, SIGNALS, STRIDE } from './layout.js';
 import { createMeshes } from './meshes.js';
@@ -20,6 +20,7 @@ import { createSkinMaps } from './skinmaps.js';
 import { createSmall } from './small.js';
 import { ROWS, effectOf, isSmall, isSoft, mixOf } from './table.js';
 import { inView } from './vectors.js';
+import { wallOf, worldsBehind } from './wall.js';
 import { worlds } from './worlds/index.js';
 
 const { HOLE, GROUND, FLOOD, AIR, SKY, DOTS, WEATHER, CLOUDS, STAR, SCENERY, MOTES, PIECE } = PROGRAM;
@@ -167,7 +168,8 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     s.cover = sunCover(d, count);
     noise.use();
     sun.paint(d, count, s);
-    heavens.paint(d, count, s);
+    const wall = wallOf(d, count);
+    heavens.paint(d, count, s, wall);
     gl.disable(gl.BLEND);
     const tiles = small.paintSheet(d, count, s);
     sun.use();
@@ -188,6 +190,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       else gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     };
     for (let at = 0; at < count * STRIDE; at += STRIDE) if (isSoft(d, at)) soft = at;
+    const unseen = worldsBehind(wall, d, count);
     for (let at = 0; at < count * STRIDE; at += STRIDE) {
       const id = d[at];
       // soft effects are painted all at once, where the last of them stands
@@ -199,6 +202,8 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
         forget();
         continue;
       }
+      // (all of the picture is copied for it)
+      if (id === HOLE && !holeSeen(d, at, wall, s)) continue;
       if (id === HOLE) { copyScene(); bend.behind(picture.into, canvas.width, canvas.height, depth); }
       if (isSmall(d, at)) {
         small.layFlood();
@@ -206,6 +211,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
         continue;
       }
       if (hidden[at / STRIDE]) continue;
+      if ((id === GROUND || id === AIR || id === SCENERY) && unseen.has(d[at + PLANET.tag])) continue;
       // (a world that is behind the eye has up to 40,000 points all the same; its air goes an eighth farther out)
       if ((id === GROUND || id === AIR) && d[at + HEAD.mesh] !== MESH.TERRAIN && !inView(d.subarray(at + HEAD.place, at + HEAD.place + 3), d[at + PLANET.radius] * 1.15, s)) continue;
       // (nor what stands on it, all of it in a few lists: the highest is a spire of a quarter of a radius)
