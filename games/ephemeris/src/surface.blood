@@ -13,6 +13,9 @@ const DIVE: f64 = 0.3
 pub const ENTRY_HEIGHT: f64 = 23.0
 pub const ENTRY_DISTANCE: f64 = 54.0
 
+/// The hardest knock from what stands about: less than takes the hands off the ship.
+const SOFT: f64 = 0.5
+
 /// Which body of which place.
 @derive(Copy, Eq, Keep)
 pub struct Spot { pub uid: u32, pub body: u64 }
@@ -48,7 +51,7 @@ pub struct Surface {
     /// What grows on the planets that are near. It is there long before the tiles are, and
     /// stays as long after them.
     pub gardens: Vec<Garden>
-    /// The crops of each kind of world, once they are known: to work them out takes a while.
+    /// The crops of each kind of world, and each sort of bare planet, once they are known: to work them out takes a while.
     crops: Map<u64, Vec<Sown>>
     /// The blocks of the nearest place.
     blocks: Vec<Block>
@@ -126,11 +129,17 @@ pub fn Surface.garden(s: Surface, key: u64) -> Option<u64> {
 /// kept. `fresh`: all of it at once.
 pub fn Surface.sow(mut s: Surface, spot: Spot, g: Ground, fresh: bool, mut depot: Depot) -> u64 {
     if s.garden(spot.key()) is .Some(i) { return i }
-    s.learn(g.kind.to_u64())
-    let scatter = if s.crops.get_view(g.kind.to_u64()) is .Some(c) { Scatter.new(g.kind, c, fresh, mut depot) } else { Scatter.none() }
+    s.learn(g.make().to_u64())
+    let scatter = if s.crops.get_view(g.make().to_u64()) is .Some(c) { Scatter.new(g.make(), c, fresh, mut depot) } else { Scatter.none() }
     scatter.stand(g, mut depot)
     s.gardens.push(Garden { key: spot.key(), scatter: move scatter })
     s.gardens.len() - 1
+}
+
+/// Moves `q` out of what stands about on the world at hand: `Scatter.clear`.
+priv fn Surface.clear_things(s: Surface, mut q: math.DVec3, r: f64) -> bool {
+    if s.spot is .Some(spot) { if s.garden(spot.key()) is .Some(i) { return s.gardens[i].scatter.clear(mut q, r) } }
+    false
 }
 
 /// Gives back what was made for all planets but these.
@@ -156,7 +165,8 @@ pub fn Surface.grow(mut s: Surface, spot: Spot, g: Ground, lat: [f32], anchor: X
 /// The same behind the title, for the first planet the menu offers.
 pub fn Surface.prepare_launch(mut s: Surface, spot: Spot, g: Ground, lat: [f32]) {
     // one kind of crop a frame, against the first landing
-    for k in 0..9u64 { if !s.crops.contains(k) { return s.learn(k) } }
+    for k in 0..9u64 { if k != 7 && !s.crops.contains(k) { return s.learn(k) } }
+    for sort in 0..STRANGE_SORTS.to_u64() { if !s.crops.contains(7 + 16 * sort) { return s.learn(7 + 16 * sort) } }
     if s.launch_ready || s.spot.is_some() || g.sites.len() == 0 { return }
     let at = g.sites[0].planet(math.DVec3.new(0.0, ENTRY_HEIGHT, ENTRY_DISTANCE))
     let d = unit(at)
@@ -164,7 +174,8 @@ pub fn Surface.prepare_launch(mut s: Surface, spot: Spot, g: Ground, lat: [f32])
     s.launch_ready = s.tiles.update(spot.key(), g, lat, d, above, 8)
 }
 
-pub fn Surface.learn(mut s: Surface, kind: u64) { if !s.crops.contains(kind) { let _ = s.crops.insert(kind, sown_of(kind.to_u32())) } }
+/// (`make`: see `crops_of`)
+pub fn Surface.learn(mut s: Surface, make: u64) { if !s.crops.contains(make) { let _ = s.crops.insert(make, sown_of(make.to_u32())) } }
 
 /// Carries the ship, its camera and its momentum with the turning planet.
 pub fn Surface.follow(mut s: Surface, anchor: Xf, origin: math.DVec3, mut rig: Rig, mut vel: math.DVec3) {
@@ -221,7 +232,8 @@ priv fn clear_blocks(mut s: Surface, g: Ground, mut q: math.DVec3, margin: f64) 
             near = i
         }
     }
-    if near == 99 { return false }
+    let met = s.clear_things(mut q, margin)
+    if near == 99 { return met }
     if s.blocks_of != near {
         s.blocks = blocks_of(g.kind, near)
         s.blocks_of = near
@@ -230,7 +242,7 @@ priv fn clear_blocks(mut s: Surface, g: Ground, mut q: math.DVec3, margin: f64) 
     let hit = false
     for b in s.blocks { if b.clear(mut p, margin) { hit = true } }
     if hit { q = g.sites[near].planet(p) }
-    hit
+    hit || met
 }
 
 /// `stands` is whether the ship was brought to a stop, and `levels` how much of its say
@@ -334,12 +346,14 @@ pub fn Surface.step(
     }
     let q = turn(s.inverse, rig.pos.sub(s.center)).scale(k)
     let was = q
+    let about = q
+    let most = if low < 75.0 && s.clear_things(mut about, HULL_ROOM) { SOFT } else { 1.0 }
     if low < 75.0 && clear_blocks(mut s, g, mut q, HULL_ROOM) {
         let off = turn(spin, unit(q.sub(was)))
         rig.pos = s.center.add(turn(spin, q.scale(g.scale)))
         let into = -vel.dot(off)
         if into > 0.0 {
-            s.hit = std.f64.max(s.hit, clamp01((into * k - 1.5) / 7.0))
+            s.hit = std.f64.max(s.hit, std.f64.min(most, clamp01((into * k - 1.5) / 7.0)))
             vel = madd(vel, off, into * (1.0 + 0.6 * s.hit))
         }
     }
@@ -388,6 +402,7 @@ priv fn open_way(s: Surface, g: Ground, lat: [f32], to: math.DVec3) -> f64 {
             let p = g.sites[s.blocks_of].local(q)
             for b in s.blocks { if !shut && b.clear(mut p, 0.03) { shut = true } }
         }
+        if !shut && s.clear_things(mut q, 0.03) { shut = true }
         if shut { return (i.to_f64() - 1.0) / steps.to_f64() }
     }
     1.0

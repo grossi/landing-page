@@ -53,6 +53,15 @@ pub struct Crop {
     /// How far it leans the way the ground slopes: 0 stands upright, 1 lies along it, as a
     /// patch of many small things must, or half of it hangs in the air on a steep place.
     pub lies: f64 = 0.0
+    /// If there are any, what of each model a ship cannot fly through: it goes round, under or
+    /// between, where it would have to go over what is `solid`. In the model's own frame.
+    pub hulls: Vec<Vec<Block>> = []
+    /// One stands in the middle of each place the land is made round (`Seat` in 7_strange),
+    /// whose cells are as wide as `spacing`.
+    pub seated: bool = false
+    /// A bridge: its +Z is turned the way the ground falls, and it stands only where the
+    /// ground has risen again at its other end, one unit that way.
+    pub downhill: bool = false
 }
 
 /// One of them, where it stands.
@@ -69,6 +78,8 @@ pub struct Plant {
     /// An arch: solid only this far either side of its middle, in parts of
     /// `wide`, so that a ship can go under it. 0 is solid all through.
     pub legs: f64 = 0.0
+    /// Turned so that its +Z is as near as can be to this, in the planet's frame. Else it is turned at random.
+    pub faces: Option<math.DVec3> = .None
 }
 
 /// How the ship stands to the world it is over. Local km, the planet's frame.
@@ -202,7 +213,7 @@ pub fn land_of(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.DVec
         3 => choir_land(g, lat, q, n, d)
         4 => storm_land(g, lat, q, n, d)
         5 => redwater_land(g, lat, q, n, d)
-        7 => strange_land(g, lat, n)
+        7 => strange_land(g, lat, q, n)
         8 => strange_deep(lat, n)
         _ => sea_land(g, lat, q, n, d)
     }
@@ -246,7 +257,8 @@ pub fn open_at(kind: u32, home: bool, q: math.DVec3, t: f64, age: f64) -> bool {
 }
 
 /// 32 numbers for all of the world's shaders, wherever it is seen from. They
-/// come from the clocks alone, so what is seen from orbit is what is there.
+/// come from the clocks alone, or from what planet it is, so what is seen from orbit is
+/// what is there.
 pub fn signals_of(g: Ground, t: f64, age: f64) -> [f32; 32] {
     match g.kind {
         0 => cinder_signals(t, age)
@@ -255,37 +267,38 @@ pub fn signals_of(g: Ground, t: f64, age: f64) -> [f32; 32] {
         3 => choir_signals(t, age)
         4 => storm_signals(t, age)
         5 => redwater_signals(t, age)
-        7 => [0.0; 32]
+        7 => strange_signals(g)
         8 => giant_signals(g.number)
         _ => sea_signals(t, age)
     }
 }
 
-pub fn crops_of(kind: u32) -> Vec<Crop> {
-    match kind {
+/// `make` is a world's kind, and for a bare planet its sort as well (`Ground.make`).
+pub fn crops_of(make: u32) -> Vec<Crop> {
+    match make % 16 {
         0 => cinder_crops()
         1 => dial_crops()
         2 => library_crops()
         3 => choir_crops()
         4 => storm_crops()
         5 => redwater_crops()
-        7 => strange_crops()
+        7 => strange_crops(make / 16)
         8 => []
         _ => sea_crops()
     }
 }
 
 /// Whether anything of crop `c` grows here, and what. `r` is its own random
-/// stream, `flood` the level now.
-pub fn plant_of(kind: u32, c: u64, land: Land, flood: Flood, mut r: Rng) -> Option<Plant> {
-    match kind {
+/// stream, `flood` the level now, `id` the number of its seat, if the crop is `seated`.
+pub fn plant_of(g: Ground, c: u64, id: f64, land: Land, flood: Flood, mut r: Rng) -> Option<Plant> {
+    match g.kind {
         0 => cinder_plant(c, land, flood, mut r)
         1 => dial_plant(c, land, flood, mut r)
         2 => library_plant(c, land, flood, mut r)
         3 => choir_plant(c, land, flood, mut r)
         4 => storm_plant(c, land, flood, mut r)
         5 => redwater_plant(c, land, flood, mut r)
-        7 => strange_plant(c, land, mut r)
+        7 => strange_plant(g, c, id, land, mut r)
         8 => .None
         _ => sea_plant(c, land, flood, mut r)
     }

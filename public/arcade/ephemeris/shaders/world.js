@@ -12,6 +12,7 @@
 //            range, vec3 ray)`, what is seen through it; `vec3 reaching(vec3 from)`, how
 //            much of the day gets down to a point; `bool closed(float range)`, if nothing is seen. Without it: murk and murky
 //   surface  GLSL: `void surface(in Site s, inout Skin k)`: what the ground is made of
+//   steep    true if its ground has high walls: they are lit and colored by the mesh
 //   wave     GLSL: `float wave(vec3 q)`, the same sum as `*_wave` in Blood. It may
 //            read only time, tide, signals, stretch, level and grain()
 //   meshed   GLSL: `vec3 meshed(vec3 at, float range)`: moves a point of the ground's mesh,
@@ -407,16 +408,19 @@ vec3 placed_() {` : 'vec3 placed() {'}
 }`;
 
 /** Under a deep sea the bed falls away in walls, and all the height of one is a few
- *  texels of a skin that is drawn from above: there the mesh knows better. */
-const siteOf = (w) => site.replace('  // WALLS\n', w.water ? `  vec3 mesh_ = smoothed > .5 ? normalize(normal_) : facet;
-  float wall_ = 1. - smoothstep(.45, .8, dot(mesh_, s.up));
+ *  texels of a skin that is drawn from above: there the mesh knows better. So it does on
+ *  a world that says it is `steep`. */
+const siteOf = (w) => site.replace('  // WALLS\n', w.water || w.steep ? `  vec3 mesh_ = smoothed > .5 ? normalize(normal_) : facet;
+  float wall_ = 1. - smoothstep(.45, .8, dot(mesh_, s.up));${w.steep ? '\n  // (far off, and from space, it is the mesh that is too coarse)\n  wall_ *= tiled > .5 ? 1. - smoothstep(16., 45., s.range) : 0.;' : ''}
   if (wall_ > 0.) {
     s.n = normalize(mix(s.n, mesh_, wall_));
-    s.height = mix(s.height, land.x, wall_); s.matter = mix(s.matter, land.y, wall_);
+    s.height = mix(s.height, land.x, wall_);${w.water ? ' s.matter = mix(s.matter, land.y, wall_);' : ''}
   }
-` : '').replace('  s.p = local / unit - anchor;', w.water ? `  s.p = local / unit - anchor;
+` : '').replace('  s.p = local / unit - anchor;', w.water || w.steep ? `  s.p = local / unit - anchor;
   // (close by, reckoned from the eye: from the middle of the world it comes in steps of 10 cm, and relief made of it in rows of dots)
-  if (tiled > .5) s.p = eyeAt - transpose(mat3(model)) * eye / unit;` : '$&');
+  if (tiled > .5) s.p = eyeAt - transpose(mat3(model)) * eye / unit;${w.steep ? `
+  // (and the height a skin has is good to some metres, which on a slope is a step for all that is read there)
+  if (tiled > .5) s.q = s.p + anchor;` : ''}` : '$&');
 /** The flood as a surface: what is seen of it at a spot that lies `deep` under it. */
 const SPREAD = (w) => `
 vec4 spread(Site s, vec3 up, vec3 ray, float over, float deep) {

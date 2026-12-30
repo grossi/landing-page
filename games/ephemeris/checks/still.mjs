@@ -1,6 +1,7 @@
 // Nothing on a world may change its size, rise or slide to come into view: it is there from
 // far off, or it is let in, grain by grain, while it is small.
-//   node checks/still.mjs [world 0..6 ...] [--numbers | --shader] [--sudden]
+//   node checks/still.mjs [world 0..6, or sort00..sort15 ...] [--numbers | --shader] [--sudden]
+// The bare planets beyond home are looked at by their sort (1 and 3: they draw nothing by themselves).
 // --numbers does without a browser (1 to 3), --shader is only what needs one (4); --sudden
 // lists what is drawn from some height on, and how large it would have been before.
 //
@@ -15,9 +16,11 @@
 import { fileURLToPath } from 'node:url';
 import { HEAD, KIT, PLANET, PROGRAM, STRIDE } from '../web/layout.js';
 import { args, finish, flag, say } from '../tools/common.mjs';
+import { near as planets } from '../tools/planets.mjs';
 import { Game, e, numbers } from './core.mjs';
 
-const numbersOnly = flag('--numbers'), shaderOnly = flag('--shader'), sudden_ = flag('--sudden'), kinds = args.length ? args.map(Number) : [0, 1, 2, 3, 4, 5, 6];
+const numbersOnly = flag('--numbers'), shaderOnly = flag('--shader'), sudden_ = flag('--sudden'), asked = args.length ? args : [0, 1, 2, 3, 4, 5, 6, ...Array.from({ length: 16 }, (_, i) => `sort${String(i).padStart(2, '0')}`)];
+const sorts = asked.filter((a) => /^sort/.test(a)), kinds = asked.filter((a) => !/^sort/.test(a)).map(Number);
 const LENS = 841; // pixels of 1080 that a thing as large as it is far off is high
 /** The most that a plant may be high where it begins to come in, in the middle and for one in a hundred. */
 const USUAL = 8, MOST = 20;
@@ -56,11 +59,42 @@ function open() {
 const things = function* (g) { const d = g.list(); for (let i = 0; i < g.draws; i++) if (d[i * STRIDE] === PROGRAM.SCENERY) yield d.slice(i * STRIDE, i * STRIDE + STRIDE); };
 const groundOf = (g) => { const d = g.list(); for (let i = 0; i < g.draws; i++) if (d[i * STRIDE] === PROGRAM.GROUND && d[i * STRIDE + PLANET.tiled] > 0) return d.slice(i * STRIDE, i * STRIDE + STRIDE); return null; };
 
-for (const kind of shaderOnly ? [] : kinds) {
-  // ---- 1: what grows ----
-  const g = open(), grows = kitOf(kind, 0), pixels = [], thinned = [];
-  g.start(kind);
-  for (let i = 0; i < 20; i++) g.frame(1 / 60, 0, 0, false, { w: 1920, h: 1080 });
+/** 3: whether anything is handed over too late on the way down on the burn to a planet about `mid`. */
+function descends(name, f, mid, radius) {
+  const known = new Set();
+  let late = 0, came = 0;
+  // (put down there, and not flown there: what is to be seen from there comes first)
+  for (let i = 0; i < 90; i++) f.frame(0, 0, 0, false, { w: 1920, h: 1080 });
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  for (let i = 0; i < 620; i++) {
+    const s = f.debug(), v = mid.map((x, k) => x - s.p[k]), n = Math.hypot(...v), u = v.map((x) => x / n);
+    if (n < radius * 1.04) break;
+    f.frame(1 / 60, dot(u, cross(s.nose, s.crown)) * 3, dot(u, s.crown) * 3, true, { w: 1920, h: 1080 });
+    if (i % 6) continue;
+    for (const d of things(f)) {
+      const rows = f.lists.get(d[HEAD.list]);
+      // (100 is what stands about: see `Stand`)
+      if (!rows || (d[PLANET.swims] !== 0 && d[PLANET.swims] !== 100)) continue;
+      const M = d.subarray(HEAD.model, HEAD.model + 16), unit = d[PLANET.unit], ship = [0, 1, 2].map((k) => d[PLANET.shipAt + k] - M[12 + k]), q = [0, 4, 8].map((k) => ship[0] * M[k] + ship[1] * M[k + 1] + ship[2] * M[k + 2]);
+      for (let o = 0; o + ROW <= rows.length; o += ROW) {
+        const name = rows[o] * 7.1 + rows[o + 1] * 1301.7 + rows[o + 2] * 90001.3;
+        if (known.has(name)) continue;
+        known.add(name);
+        if (!i) continue;
+        // (what a flood is about to uncover was hidden until now)
+        if (d[PLANET.stuff] && Math.hypot(rows[o], rows[o + 1], rows[o + 2]) / unit < d[PLANET.stretch] + d[PLANET.level] + 0.5) continue;
+        came++;
+        // half there, or more, the first time it is there at all
+        const own = new Uint32Array(rows.buffer, rows.byteOffset + (o + 7) * 4, 1)[0] >>> 24;
+        if (d[PLANET.thins] >= 0 && comes([0, 1, 2].map((k) => rows[o + k] / unit), q.map((v) => v / unit), rows[o + 4], own / 255, d[PLANET.thins]) > 0.5) late++;
+      }
+    }
+  }
+  if (came) say(late <= came * 0.02, `${name}: on the way down on the burn ${came} plants came on the list, ${late} of them late`);
+}
+/** 1: how large what grows is where it begins to come in: all of kit `kit` that game `g` has on its lists. */
+function begins(name, g, kit) {
+  const grows = kitOf(kit, 0), pixels = [], thinned = [];
   const done = new Set();
   for (const d of things(g)) {
     const list = d[HEAD.list], rows = g.lists.get(list), mesh = d[HEAD.mesh], m = grows.get(mesh - (mesh % 4));
@@ -77,7 +111,14 @@ for (const kind of shaderOnly ? [] : kinds) {
       (rows[o + 4] > d[PLANET.thins] * 0.999 ? thinned : pixels).push((size / rows[o + 4]) * LENS);
     }
   }
-  if (pixels.length) say(at(pixels, 0.5) <= USUAL && at(pixels, 0.99) <= MOST, `world ${kind}: a plant begins to come in ${at(pixels, 0.5).toFixed(1)} pixels high, one in a hundred at ${at(pixels, 0.99).toFixed(1)} or more (${pixels.length} plants)${thinned.length ? `; ${thinned.length} thin out by how far off they are, ${at(thinned, 0.5).toFixed(0)} pixels high in the middle where they begin` : ''}`);
+  if (pixels.length) say(at(pixels, 0.5) <= USUAL && at(pixels, 0.99) <= MOST, `${name}: a plant begins to come in ${at(pixels, 0.5).toFixed(1)} pixels high, one in a hundred at ${at(pixels, 0.99).toFixed(1)} or more (${pixels.length} plants)${thinned.length ? `; ${thinned.length} thin out by how far off they are, ${at(thinned, 0.5).toFixed(0)} pixels high in the middle where they begin` : ''}`);
+}
+for (const kind of shaderOnly ? [] : kinds) {
+  // ---- 1: what grows ----
+  const g = open();
+  g.start(kind);
+  for (let i = 0; i < 20; i++) g.frame(1 / 60, 0, 0, false, { w: 1920, h: 1080 });
+  begins(`world ${kind}`, g, kind);
 
   // ---- 2: what is drawn one by one, from two heights ----
   const moves = kitOf(kind, 1), site = [[21.8, -26.9], [34.6, -21.6], [7.4, 34.3], [12, -41], [-10, -33], [-29.8, 158], [14, 112]], grown = [];
@@ -124,37 +165,24 @@ for (const kind of shaderOnly ? [] : kinds) {
   const WORLDS = ['ALKMIR-1', 'CALRHO-2', 'IMBORA-3', 'ZEPHVEL-4', 'TAUALK-5', 'MIRKHE-6', 'ORACAL-7'], f = open();
   f.start(-1);
   f.frame(0, 0, 0, false);
-  const p = f.place(kind, 0), c = f.text(2).find((q) => q.name === WORLDS[kind]), mid = [c.x, c.y, c.z], known = new Set();
+  const p = f.place(kind, 0), c = f.text(2).find((q) => q.name === WORLDS[kind]), mid = [c.x, c.y, c.z];
   e.eph_warp(f.h, ...mid.map((v, i) => v + p.up[i] * c.radius * 4.2), ...mid);
-  let late = 0, came = 0;
-  // (put down there, and not flown there: what is to be seen from there comes first)
-  for (let i = 0; i < 90; i++) f.frame(0, 0, 0, false, { w: 1920, h: 1080 });
-  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  for (let i = 0; i < 620; i++) {
-    const s = f.debug(), v = mid.map((x, k) => x - s.p[k]), n = Math.hypot(...v), u = v.map((x) => x / n);
-    if (n < c.radius * 1.04) break;
-    f.frame(1 / 60, dot(u, cross(s.nose, s.crown)) * 3, dot(u, s.crown) * 3, true, { w: 1920, h: 1080 });
-    if (i % 6) continue;
-    for (const d of things(f)) {
-      const rows = f.lists.get(d[HEAD.list]);
-      // (100 is what stands about: see `Stand`)
-      if (!rows || (d[PLANET.swims] !== 0 && d[PLANET.swims] !== 100)) continue;
-      const M = d.subarray(HEAD.model, HEAD.model + 16), unit = d[PLANET.unit], ship = [0, 1, 2].map((k) => d[PLANET.shipAt + k] - M[12 + k]), q = [0, 4, 8].map((k) => ship[0] * M[k] + ship[1] * M[k + 1] + ship[2] * M[k + 2]);
-      for (let o = 0; o + ROW <= rows.length; o += ROW) {
-        const name = rows[o] * 7.1 + rows[o + 1] * 1301.7 + rows[o + 2] * 90001.3;
-        if (known.has(name)) continue;
-        known.add(name);
-        if (!i) continue;
-        // (what a flood is about to uncover was hidden until now)
-        if (d[PLANET.stuff] && Math.hypot(rows[o], rows[o + 1], rows[o + 2]) / unit < d[PLANET.stretch] + d[PLANET.level] + 0.5) continue;
-        came++;
-        // half there, or more, the first time it is there at all
-        const own = new Uint32Array(rows.buffer, rows.byteOffset + (o + 7) * 4, 1)[0] >>> 24;
-        if (d[PLANET.thins] >= 0 && comes([0, 1, 2].map((k) => rows[o + k] / unit), q.map((v) => v / unit), rows[o + 4], own / 255, d[PLANET.thins]) > 0.5) late++;
-      }
-    }
-  }
-  if (came) say(late <= came * 0.02, `world ${kind}: on the way down on the burn ${came} plants came on the list, ${late} of them late`);
+  descends(`world ${kind}`, f, mid, c.radius);
+  e.eph_free(g.h);
+  e.eph_free(f.h);
+}
+
+for (const sort of shaderOnly ? [] : sorts) {
+  // (one that is alone, for those of a star go round it)
+  const p = planets('20261127', 5).find((q) => q.sort === sort && !q.star), mid = [p.x, p.y, p.z], way = [0.61, 0.5, 0.615], kit = 9 + Number(sort.slice(4));
+  const over = (g, radii) => { g.start(-1); e.eph_warp(g.h, ...mid.map((v, i) => v + way[i] * p.radius * radii), ...mid); };
+  const g = open(), f = open();
+  over(g, 1.004 + 3 / Math.max(620, p.radius));
+  for (let i = 0; i < 90; i++) g.frame(0, 0, 0, false, { w: 1920, h: 1080 });
+  begins(sort, g, kit);
+  over(f, 4.2);
+  f.frame(0, 0, 0, false);
+  descends(sort, f, mid, p.radius);
   e.eph_free(g.h);
   e.eph_free(f.h);
 }

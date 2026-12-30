@@ -15,11 +15,9 @@ const programs: [string, string[]][] = [
 // another number altogether: a giant changed its colors and bands while one looked at it.
 // What a thing chooses for itself is drawn in whole numbers, in Blood or by `roll`.
 it('draws no number of a planet or a star from a sine', () => {
-  // these have changes of their own under way: take them out with the last `number()`
-  const waiting = /^\w+:7$/;
   const own = String.raw`(seed|own\[|told\[|params\[|signals\[)`;
   const drawn = new RegExp(String.raw`fract\(sin\([^;]*\b${own}[^;]*43758|\bhash\([^;()]*\b${own}`);
-  expect(programs.filter(([name, texts]) => !waiting.test(name) && texts.some((text) => drawn.test(text))).map(([name]) => name)).toEqual([]);
+  expect(programs.filter(([, texts]) => texts.some((text) => drawn.test(text))).map(([name]) => name)).toEqual([]);
   // (all that a star's arches are made of hangs on uniforms, by way of other names)
   expect(SPACE.corona[1].replace(/float hash\([^\n]*/, '')).not.toMatch(/\bhash\(/);
 });

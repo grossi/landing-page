@@ -113,6 +113,7 @@ export function createSkins({ module, planets, renderer, small, flying, failed }
     again() { asked.clear(); there.clear(); queue.length = back.length = 0; for (const w of workers) w.job = null; order(); },
     /** True once these worlds, or all, are as fine as they get. */
     fine: (kinds) => planets().every((p) => !p.home || (kinds && !kinds.includes(p.kind)) || there.get(p.tag) === FINE),
+    has: (tag) => there.get(tag) === FINE,
     /** True once the ground at hand is as sharp as it gets from here, and has come in. */
     sharp() {
       turn();

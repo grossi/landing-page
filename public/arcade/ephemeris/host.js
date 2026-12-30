@@ -370,6 +370,15 @@ window.__EPHEMERIS_BLOOD = { exports: e, module, game, cost, input, step: play, 
     renderer.warm(8);
     return renderer.has(kinds) && skins.fine(kinds) && kits.has(all);
   },
+  /** True once the planet nearest on the screen has its shaders, its skin and its models, whichever it is. */
+  whole() {
+    const p = planets()[0];
+    if (!p) return true;
+    renderer.hurry([p.kind]);
+    skins.turn();
+    kits.turn(planets(), performance.now() / 1000);
+    return renderer.has([p.kind]) && kits.has([p.kit]) && skins.has(p.tag);
+  },
   /** Lets the models come and go again as they do for a player: `settled` has them all stay. */
   release: () => kits.pin(null),
   /** True once the ground under the ship is as sharp as it gets. Step while waiting. */

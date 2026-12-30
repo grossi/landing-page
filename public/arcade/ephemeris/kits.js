@@ -10,7 +10,8 @@
 import { HEAD, KIT, PLANET, PROGRAM, STRIDE } from './layout.js';
 import { apart, largest } from './vectors.js';
 
-const KINDS = 9, PLACES = 7;
+// (from FIRST_SORT on a kit is that of one sort of bare planet: `kit_of` in src/kit.blood)
+const KINDS = 25, PLACES = 7, FIRST_SORT = 9;
 const NEAR = 55, FAR = 28; // pixels of a world's radius from which its models are had, and let go
 const EASE = 0.45; // seconds for what came late, or stands there all at once, to come in
 const COARSE = 1.1; // pixels of coarseness from which the finer likeness begins to come, and by twice that is there
@@ -25,7 +26,7 @@ const kindOf = (id) => Math.floor((id - KIT.FIRST) / KIT.ROOM);
 /** 0 what grows, 1 what moves, from 2 on the places. */
 const partOf = (id) => { const at = (id - KIT.FIRST) % KIT.ROOM; return at < 512 ? 0 : at < 1024 ? 1 : 2 + Math.floor((at - 1024) / 4); };
 // (what stands where a flight begins comes first)
-const partsOf = (kind) => (kind < 7 ? [2, 0, 1].concat(Array.from({ length: PLACES - 1 }, (_, i) => i + 3)) : kind === 7 ? [0] : []);
+const partsOf = (kind) => (kind < 7 ? [2, 0, 1].concat(Array.from({ length: PLACES - 1 }, (_, i) => i + 3)) : kind >= FIRST_SORT ? [0] : []);
 
 /** `ask(kind, part, done)` has a worker make one part of a kit; `renderer()` takes the meshes. */
 export function createKits({ ask, renderer }) {
@@ -65,7 +66,7 @@ export function createKits({ ask, renderer }) {
     turn(planets, now) {
       clock = now;
       const seen = new Map();
-      for (const p of planets) seen.set(p.kind, Math.max(seen.get(p.kind) ?? 0, p.pixels));
+      for (const p of planets) seen.set(p.kit, Math.max(seen.get(p.kit) ?? 0, p.pixels));
       for (let kind = 0; kind < KINDS; kind++) {
         const k = all[kind], px = seen.get(kind) ?? 0, must = pinned?.includes(kind) || first === kind;
         if (!k.wanted && (must || px > NEAR)) {

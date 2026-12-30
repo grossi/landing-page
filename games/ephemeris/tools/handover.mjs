@@ -1,6 +1,6 @@
 // The way down to each world, watched for jumps: where the tiles take over from
 // the ball seen from space, and where one layer of the sky takes over from another.
-//   node tools/handover.mjs [OUT_DIR] [world ...]
+//   node tools/handover.mjs [OUT_DIR] [world ...]     a world is 0 to 6, or a planet beyond home: sort07, like3, giant
 // Flies straight down from 1.1 radii to 0.1 and compares each frame with the one
 // before. A frame that changes much more than those round it is something that
 // popped. With OUT_DIR it keeps the worst pair of each world, and the pair at the switch.
@@ -8,6 +8,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { launch, openGame, serve } from './browser.mjs';
 import { WORLDS, args } from './common.mjs';
+import { near } from './planets.mjs';
 import { turn } from './turn.mjs';
 
 /** The most a frame may change beyond the frames round it, of 255, in any of
@@ -15,16 +16,27 @@ import { turn } from './turn.mjs';
 export const SWITCH = 3, JUMP = 8;
 
 /** Flies down to `kind` in `page`. Says how far the worst frame stood out, where, and how far the one at the switch did. */
-export const descend = (page, kind, keep = false) => page.evaluate(([kind, name, keep]) => {
+export const descend = (page, kind, keep = false, beyond = null) => page.evaluate(async ([kind, name, keep, beyond]) => {
   const b = window.__EPHEMERIS_BLOOD, { exports: e, game } = b, gl = b.renderer.gl, view = document.getElementById('view');
   b.stop();
   // at one sharpness, however busy the machine
   b.pin(1);
+  // (beyond home the ship is lit by another star once it is near, and that is not what this is about: it is left out)
+  const draw = (b.draw ??= b.renderer.render), SHIP = [30, 31, 32], STRIDE = 112;
+  b.renderer.render = !beyond ? draw : (d, n, s) => {
+    const kept = new Float32Array(d.length);
+    let k = 0;
+    for (let i = 0; i < n * STRIDE; i += STRIDE) if (!SHIP.includes(d[i])) kept.set(d.subarray(i, i + STRIDE), k++ * STRIDE);
+    draw(kept, k, s);
+  };
   // where the sun stands on its left and the day side fills the picture
-  e.eph_start(game, -1);
+  if (!beyond) e.eph_start(game, -1);
   b.step(0);
-  const at = JSON.parse(b.text(2)).find((p) => p.name === name), n = Math.hypot(at.x, at.y, at.z);
-  const sun = [-at.x / n, -at.y / n, -at.z / n], from = [sun[0] - 0.45 * sun[2], sun[1] + 0.35, sun[2] + 0.45 * sun[0]], m = Math.hypot(...from);
+  if (beyond) { e.eph_warp(game, beyond.x + 4 * beyond.radius, beyond.y, beyond.z, beyond.x, beyond.y, beyond.z); b.fly(4); }
+  const all = JSON.parse(b.text(2)), far = (p) => (beyond ? Math.hypot(p.x - beyond.x, p.y - beyond.y, p.z - beyond.z) : 0);
+  const at = all.filter((p) => p.name === name).sort((p, q) => far(p) - far(q))[0], star = beyond && all.find((p) => p.name === beyond.star);
+  const to = star ? [star.x - at.x, star.y - at.y, star.z - at.z] : beyond ? [-0.790231, 0.597492, 0.134917] : [-at.x, -at.y, -at.z], n = Math.hypot(...to);
+  const sun = to.map((v) => v / n), from = [sun[0] - 0.45 * sun[2], sun[1] + 0.35, sun[2] + 0.45 * sun[0]], m = Math.hypot(...from);
   const way = from.map((v) => v / m), pos = (k) => [at.x, at.y, at.z].map((c, i) => c + way[i] * at.radius * k);
   const w = view.width, h = view.height, px = [new Uint8Array(w * h * 4), new Uint8Array(w * h * 4)], out = [];
   const look = (into) => gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, into);
@@ -33,9 +45,13 @@ export const descend = (page, kind, keep = false) => page.evaluate(([kind, name,
   let held = null, worst = null, swap = null, was = false;
   e.eph_warp(game, ...pos(2.1), at.x, at.y, at.z);
   for (let i = 0; i < 40; i++) b.step(0);
+  // (its fine skin may only now be coming in)
+  for (let i = 0; beyond && i < 200 && !(b.whole() && i > 15); i++) { b.step(0); await new Promise((r) => setTimeout(r, 60)); }
   for (const [i, k] of heights.entries()) {
     // the planet moves on its way too, so each step is aimed anew, with the clocks held
     e.eph_warp(game, ...pos(1 + k), at.x, at.y, at.z);
+    // (what stands there is made anew after each warp, and a ship that flies has it long before)
+    b.fly(80, [], { dt: 0, each: 80 });
     b.step(0);
     b.step(0);
     look(px[i & 1]);
@@ -62,7 +78,7 @@ export const descend = (page, kind, keep = false) => page.evaluate(([kind, name,
   });
   const said = (f) => f && { k: f.k, jump: f.jump, pair: f.pair };
   return { worst: said(worst), swap: said(swap) };
-}, [kind, WORLDS[kind], keep]);
+}, [kind, beyond?.name ?? WORLDS[kind], keep, beyond]);
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [out, ...only] = args;
@@ -71,12 +87,18 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await page.addStyleTag({ content: '.eph-flight, .eph-menu, .eph-shade { display: none !important; }' });
   if (out) mkdirSync(out, { recursive: true });
   let bad = 0;
-  for (const kind of only.length ? only.map(Number) : WORLDS.keys()) {
-    const { worst, swap } = await descend(page, kind, !!out);
+  for (const which of only.length ? only : WORLDS.keys()) {
+    const beyond = /^\d$/.test(which) ? null : near('20261127', 4).find((p) => p.sort === which), kind = beyond ? beyond.make % 16 : Number(which);
+    if (beyond) {
+      // its shaders and its things first
+      await page.evaluate((p) => { const b = window.__EPHEMERIS_BLOOD; b.release(); b.exports.eph_start(b.game, -1); b.exports.eph_warp(b.game, p.x + 2 * p.radius, p.y, p.z, p.x, p.y, p.z); b.stop(); b.fly(4); }, beyond);
+      await page.waitForFunction(() => { const b = window.__EPHEMERIS_BLOOD; b.renderer.warm(8); b.step(0); return b.whole(); }, null, { timeout: 60000, polling: 50 });
+    }
+    const { worst, swap } = await descend(page, kind, !!out, beyond);
     const over = !swap || swap.jump > SWITCH || worst.jump > JUMP;
     bad += over;
-    console.log(`world ${kind}: at the switch ${swap?.jump.toFixed(1)}, worst ${worst.jump.toFixed(1)} at ${worst.k.toFixed(2)} radii${over ? '   jumps' : ''}`);
-    for (const [f, what] of [[worst, 'worst'], [swap, 'switch']]) f?.pair?.forEach((u, i) => u && writeFileSync(`${out}/${kind}-${what}-${'ab'[i]}.png`, Buffer.from(u.split(',')[1], 'base64')));
+    console.log(`world ${which}: at the switch ${swap?.jump.toFixed(1)}, worst ${worst.jump.toFixed(1)} at ${worst.k.toFixed(2)} radii${over ? '   jumps' : ''}`);
+    for (const [f, what] of [[worst, 'worst'], [swap, 'switch']]) f?.pair?.forEach((u, i) => u && writeFileSync(`${out}/${which}-${what}-${'ab'[i]}.png`, Buffer.from(u.split(',')[1], 'base64')));
   }
   await browser.close();
   process.exit(bad ? 1 : 0);

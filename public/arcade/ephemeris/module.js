@@ -83,10 +83,10 @@ export function openModule(e) {
     },
     /** The planets in range, the largest on screen first. */
     planets(game) {
-      const n = e.eph_planets(game, room.planets, PLANETS), v = f64(room.planets, n * 10), out = [];
+      const n = e.eph_planets(game, room.planets, PLANETS), v = f64(room.planets, n * 12), out = [];
       for (let i = 0; i < n; i++) {
-        const [tag, seed, kind, home, radius, pixels, x, y, z, high] = v.subarray(i * 10, i * 10 + 10);
-        out.push({ tag, seed, kind, home, radius, pixels, way: [x, y, z], high });
+        const [tag, seed, kind, home, radius, pixels, x, y, z, high, make, kit] = v.subarray(i * 12, i * 12 + 12);
+        out.push({ tag, seed, kind, home, radius, pixels, way: [x, y, z], high, make, kit });
       }
       return out.sort((p, q) => q.pixels - p.pixels);
     },

@@ -244,7 +244,6 @@ priv fn body(mut c: Content, node: u64, seed: u32, radius: f64, move ground: Opt
     c.bodies.len() - 1
 }
 
-priv fn rogue(seed: u32, radius: f64) -> Option<Ground> { .Some(Ground.new(seed, radius, strange_kind(seed, radius), false)) }
 
 priv fn asteroid_cluster(mut r: Rng, mut c: Content, mut d: Depot) {
     let spread = (900.0 + r.next() * 600.0) * std.f64.sqrt(3.0)
@@ -286,10 +285,11 @@ priv fn nebula(mut r: Rng, mut c: Content) {
     place(mut c, "${make_name(mut r)} NEBULA", 0, reach, false, false, .None)
 }
 
-priv fn rogue_planet(mut r: Rng, mut c: Content) {
+priv fn rogue_planet(mut r: Rng, mut c: Content, day: u32) {
     let radius = (60.0 + r.next() * 100.0) * 12.0
     let seed = r.seed()
-    let planet = c.add(Node { parent: 0, rot: strange_lean(seed, radius) })
+    let make = strange_make(day, c.cell, 0, radius)
+    let planet = c.add(Node { parent: 0, rot: strange_lean(seed, make) })
     let ring: Option<f64> = .None
     if r.next() < 0.45 {
         let _ = r.next()
@@ -308,12 +308,12 @@ priv fn rogue_planet(mut r: Rng, mut c: Content) {
     c.motions.push(.Spin { node: planet, rate: math.DVec3.new(0.0, 0.0016 + r.next() * 0.005, 0.0) })
     let proper = make_name(mut r)
     let name = "$proper-${1 + (r.next() * 8.0).to_u64()}"
-    let b = body(mut c, planet, seed, radius, rogue(seed, radius), ring)
+    let b = body(mut c, planet, seed, radius, .Some(Ground.new(seed, radius, make, false)), ring)
     place(mut c, name.clone(), planet, radius, true, true, .Some(b))
     for moon in moons { place(mut c, "$name · ${c.pois.len()}", moon, radius * 0.2, true, false, .None) }
 }
 
-priv fn mini_system(mut r: Rng, mut c: Content) {
+priv fn mini_system(mut r: Rng, mut c: Content, day: u32) {
     let name = make_name(mut r)
     let star_radius = (100.0 + r.next() * 80.0) * 3.0
     let star_seed = r.seed()
@@ -327,10 +327,11 @@ priv fn mini_system(mut r: Rng, mut c: Content) {
         let orbit = star_radius * 3.0 + 900.0 * i.to_f64() + r.next() * 600.0
         let radius = (25.0 + r.next() * 65.0) * 3.0
         let seed = r.seed()
-        let planet = c.add(Node { parent: 0, rot: strange_lean(seed, radius) })
+        let make = strange_make(day, c.cell, i, radius)
+        let planet = c.add(Node { parent: 0, rot: strange_lean(seed, make) })
         let speed = 0.5 / (orbit / 1020.0).pow(1.5) * 0.025
         c.motions.push(.Orbit { node: planet, r: orbit, speed, phase: r.next() * std.f64.TAU, tilt: 0.0 })
-        let p = body(mut c, planet, seed, radius, rogue(seed, radius), .None)
+        let p = body(mut c, planet, seed, radius, .Some(Ground.new(seed, radius, make, false)), .None)
         place(mut c, "$name-$i", planet, radius, true, true, .Some(p))
     }
     let x = r.mid() * 0.5
@@ -473,8 +474,8 @@ pub fn build_sector(cell: (i64, i64, i64), seed: u32, origin: math.DVec3, uid: u
     match head.kind {
         0 => asteroid_cluster(mut r, mut c, mut d)
         1 => nebula(mut r, mut c)
-        2 => rogue_planet(mut r, mut c)
-        3 => mini_system(mut r, mut c)
+        2 => rogue_planet(mut r, mut c, seed)
+        3 => mini_system(mut r, mut c, seed)
         4 => binary_stars(mut r, mut c)
         5 => monoliths(mut r, mut c, mut d)
         6 => pulsar(mut r, mut c)
