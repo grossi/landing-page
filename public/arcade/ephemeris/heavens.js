@@ -8,6 +8,7 @@ import { MIX, UNITS, addPart, bind, blend, cull, filter } from './calls.js';
 import { EXTRA, EYELET, HEAD, PLANET, PROGRAM, STRIDE } from './layout.js';
 import { ROWS } from './table.js';
 import { cross, dot, inView, long } from './vectors.js';
+import { behind } from './wall.js';
 
 const { HOLE, SKY, STARS, STAR, GROUND } = PROGRAM;
 const SIZE = 1024; // pixels to a side
@@ -15,6 +16,11 @@ const TOLD = 24, FROM = 20; // so many numbers say what a sky is; from FROM on, 
 const SIDES = [0, 1, 2, 3, 4, 5];
 // the faces of a cube as WebGL looks at them: ahead, and up
 const FACES = [[[1, 0, 0], [0, -1, 0]], [[-1, 0, 0], [0, -1, 0]], [[0, 1, 0], [0, 0, 1]], [[0, -1, 0], [0, 0, -1]], [[0, 0, 1], [0, -1, 0]], [[0, 0, -1], [0, -1, 0]]];
+/** Whether any of the hole at `at` is on the screen, `wall` being what may hide it. Its reach goes a little past what it bends. */
+export function holeSeen(d, at, wall, s) {
+  const c = d.subarray(at + HEAD.place, at + HEAD.place + 3), reach = 1.05 * d[at + EYELET.reach] * d[at + EYELET.radius];
+  return long(c) < reach || (inView(c, reach, s) && !behind(wall, c, reach));
+}
 const alike = (a, b) => a.reduce((sum, v, k) => sum + (k < FROM ? Math.abs(v - b[k]) : 0), 0) < 0.2;
 
 /** `pen` is what gl.js draws with. */
@@ -120,7 +126,7 @@ export function createHeavens(gl, { depth, samples, choice, meshes, drawnAs, beg
   return {
     skies,
     /** Paints what the nearest hole needs: this sky at once, the other a face a frame. */
-    paint(d, count, s) {
+    paint(d, count, s, wall) {
       let hole = -1, own = null;
       for (let at = 0; at < count * STRIDE; at += STRIDE) {
         if (d[at] === SKY) own = d.slice(at + EXTRA, at + EXTRA + TOLD);
@@ -128,9 +134,9 @@ export function createHeavens(gl, { depth, samples, choice, meshes, drawnAs, beg
         if (d[at] === HOLE && (hole < 0 || d[at + EYELET.across] || d[at + EYELET.across + 3])) hole = at;
       }
       if (hole < 0 || !own) return;
-      const radius = d[hole + EYELET.radius], radii = long(d, hole + HEAD.place) / radius;
       // nothing of it on the screen, nothing to paint for it
-      if (radii > 11.4 && !inView(d.subarray(hole + HEAD.place, hole + HEAD.place + 3), 11.4 * radius, s)) return;
+      if (!holeSeen(d, hole, wall, s)) return;
+      const radius = d[hole + EYELET.radius], radii = long(d, hole + HEAD.place) / radius;
       const over = d[hole + EYELET.over] > 0.5, told = d.slice(hole + EYELET.sky, hole + EYELET.sky + TOLD), side = d.subarray(hole + EYELET.across, hole + EYELET.across + 4);
       // over the edge, what was this side a frame ago is the other now, whatever is said
       // of it from there: it is kept, and the worlds on it with it
