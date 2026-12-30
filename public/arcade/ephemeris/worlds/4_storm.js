@@ -54,18 +54,21 @@ float holeAt(vec3 d, float size) { return 1. - smoothstep(8., 14., size * distan
 float openOf(vec3 d, float size, float since, float calm) { return max(max(wellAt(d, size), holeAt(d, size)), (1. - calm) * rentOf(d * size, d, since)); }
 // how open the deck is: in the wells, and where the storm has torn it
 float openAt(vec3 d, float size) { return openOf(d, size, sinceAt(d), calmAt(d, size)); }
-float round_(float since) { return since < -3.1415927 ? since + 6.2831853 : since; }
-float wallOf(float since, float y) {
-  float x = round_(since);
-  return x < -.026 || x > .17 ? 0. : smoothstep(-.026, .004, x) * (1. - smoothstep(.02, .17, x)) * (1. - smoothstep(.75, .95, abs(y)));
+// (both ways round: the storm is bent, and a part of it is over the line where a tide turns first)
+float round_(float since) { return since < -3.1415927 ? since + 6.2831853 : since > 3.1415927 ? since - 6.2831853 : since; }
+// the storm at a place: how long it is past, now that it is bent like a bow, and winds;
+// and how much of it there is. It comes to where something is moored on time, and whole
+vec2 stormOf(float since, float y) {
+  float x = round_(since), wild = smoothstep(.07, .24, abs(y + .145)) * smoothstep(.03, .18, abs(y - .314));
+  vec4 w = sin(vec4(6.1, 15., 41., 23.) * y + vec4(1., 2., 0., .5));
+  return vec2(x + wild * (.4 * (.313 - y) * (y + .14) + dot(w.xyz, vec3(.075, .035, .014))), (1. - smoothstep(.36, .9, abs(y))) * (1. - wild * (.35 + .35 * w.w)));
 }
+float wallIn(vec2 s) { return smoothstep(-.026, .004, s.x) * (1. - smoothstep(.02, .17, s.x)) * s.y; }
+float wallOf(float since, float y) { return wallIn(stormOf(since, y)); }
 float wallAt(vec3 d) { return wallOf(sinceAt(d), d.y); }
 // the dark that comes ahead of it, and lies under it
-float gloomOf(float since, float y) {
-  float x = round_(since);
-  return smoothstep(-.13, -.02, x) * (1. - smoothstep(.06, .2, x)) * (1. - smoothstep(.75, .95, abs(y)));
-}
-float gloomAt(vec3 d) { return gloomOf(sinceAt(d), d.y); }
+float gloomIn(vec2 s) { return smoothstep(-.13, -.02, s.x) * (1. - smoothstep(.06, .2, s.x)) * s.y; }
+float gloomAt(vec3 d) { return gloomIn(stormOf(sinceAt(d), d.y)); }
 // whether the deck is surely whole here, and for ten km round
 bool wholeAt(vec3 d) { return sinceAt(d) < .1 && dot(d, EYE) < .9994 && (!anchorage(d) || clearOf(d)); }
 float wave(vec3 q) {
@@ -380,7 +383,9 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   // the far side of the world, behind all this
   if (tiled > .5 && dot(look_, s.up) > 0. && s.range > 500.) discard;
   vec3 up = turn * s.up, key_ = key(s.up), sunward = transpose(turn) * key_;
-  float since = sinceAt(s.up), open = openOf(s.up, stretch, since, calmAt(s.up, stretch)), wall = wallOf(since, s.up.y);
+  float since = sinceAt(s.up), open = openOf(s.up, stretch, since, calmAt(s.up, stretch));
+  vec2 storm = stormOf(since, s.up.y);
+  float wall = wallIn(storm);
   vec3 q = s.up * stretch, w0 = tiled > .5 ? wound(s.q) : wound(q), from_ = q;
   // the billows lose their depth first, and then the wind's combing is all there is
   float far_ = tiled < .5 ? 1. : smoothstep(70., 180., s.range), day = dayAt(up), streak, ahead;
@@ -393,7 +398,7 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
     n = normalize(turn * s.n);
   }
   // the face of the wall of storm: dark, streaked with rain, and lit from inside
-  float gloom = gloomOf(since, s.up.y), face = wall < .001 ? 0. : wall * (1. - wallAt(normalize(s.up + normalize(vec3(s.up.z, 0., -s.up.x)) * .03))) + .4 * wall;
+  float gloom = gloomIn(storm), face = wall < .001 ? 0. : wall * (1. - wallIn(storm - vec2(.03 / max(.1, sqrt(1. - s.up.y * s.up.y)), 0.))) + .4 * wall;
   // a hole has no rim to it: the deck wears thin over kilometres, its creases first,
   // and the last of it hangs on in rags
   float ragged = open, thin = 1.;
@@ -405,18 +410,34 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
     thin *= mix(1., smoothstep(.02, .3, abs(dot(look_, s.n))), smoothstep(.05, .3, open));
     if (thin < .02) discard;
   }
-  vec3 tint = mix(tintAt(from_, streak), THUNDER * .8, wall * .85), c = vec3(0.);
+  vec3 tint = tintAt(from_, streak), c = vec3(0.);
+  tint = mix(tint, THUNDER * .8, wall * .85 * (tiled < .5 ? 0. : 1. - smoothstep(120., 420., altitude / unit)));
   if (far_ > 0.) {
     // weather hundreds of km across
     ahead = combed(from_ + sunward * 11.);
     c = cloudy(tint, .4 + .6 * smoothstep(.3, .7, streak), (streak - ahead) * 1.5, normalize(mix(n, up, smoothstep(.0, .5, far_))), up, key_);
     c += BOLT * flashes(q) * (.5 + streak) * mix(1.2, .5, day);
-    c = mix(c, THUNDER * vec3(.42, .42, .5) * (.25 + .9 * day) * (.6 + .8 * streak), .85 * min(1., face));
+    // from high up the storm is a line of thunderheads in the sun, crowded and torn, with
+    // their shadow on the deck ahead of them
+    float above = tiled < .5 ? 1. : smoothstep(120., 420., altitude / unit), heap = 0., side_ = 0., lit_ = 0.;
+    if (above > 0. && storm.y > 0. && storm.x > -.2 && storm.x < .3) {
+      vec3 b = q * .034;
+      // (its smallest heads are the wind's combing, which is known already)
+      // (plain noise, here and a step toward the sun, and once finer: heads() would cost a millisecond)
+      float here_ = grain(b * 1.5 + time * .002), rise1 = grain(b * 1.5 + time * .002 + sunward * .42) - here_, big = smoothstep(.12, .82, here_), small_ = mix(.5, grain(TURN * b * 4.6 + 3.), seen(6., s.grainy)), torn = (grain(q * .021) - .5) * .16;
+      vec2 at = vec2(storm.x + torn, storm.y);
+      gloom = mix(gloom, gloomIn(at) * (.55 + .45 * smoothstep(.2, .7, streak)), above);
+      heap = above * smoothstep(.16, .42, wallIn(vec2(at.x * .8, at.y)) * (.40 + .6 * big + .35 * streak + .3 * small_));
+      side_ = .34 * big + .50 * small_ + .25 * streak - .22 - 1.5 * rise1 * seen(29., s.grainy);
+      lit_ = flicker(q.y * .02 + 4. * here_);
+    }
+    c = mix(c, THUNDER * vec3(.42, .42, .5) * (.25 + .9 * day) * (.6 + .8 * streak), .85 * min(1., face) * (1. - above));
     // the walls of a rent go down into the dark
     c = mix(c, mix(VIOLET * .5, vec3(.13, .09, .20), smoothstep(.3, .8, ragged)) * (.25 + .85 * day), smoothstep(.02, .5, ragged) * .92);
     float crowns = smoothstep(560., 760., altitude / unit);
     if (crowns > 0.) c = mix(c, crowned(c, s.up, key_, sunward, day), crowns);
-    c *= mix(vec3(1.), vec3(.4, .4, .5), gloom);
+    c *= mix(vec3(1.), vec3(.4, .4, .5), gloom * (1. - .4 * above));
+    if (heap > 0.) c = mix(c, cloudy(mix(CREAM, THUNDER, .22), .72, side_, up, up, key_) + BOLT * lit_ * .35 * (1. - .6 * day), heap);
     if (crowns > 0. && dot(s.up, HOUSE) > .985) {
       // the lightning house, for whoever is out in space: a spark that grows for nine
       // beats, and a flash on the tenth
@@ -612,7 +633,7 @@ void main() {
   // the wall of storm carries its own dark over it
   vec3 toward = normalize(anchor + eyeAt), out_ = transpose(mat3(model)) * ray / unit;
   float gloom = 0.;
-  if (abs(round_(sinceAt(toward))) < .45) for (int i = 0; i < 4; i++) gloom = max(gloom, gloomAt(normalize(toward + (out_ - toward * dot(out_, toward)) * (.02 + .05 * float(i)))) * (1. - .16 * float(i)));
+  if (abs(round_(sinceAt(toward))) < .7) for (int i = 0; i < 4; i++) gloom = max(gloom, gloomAt(normalize(toward + (out_ - toward * dot(out_, toward)) * (.02 + .05 * float(i)))) * (1. - .16 * float(i)));
   c = mix(c, mix(THUNDER * .34, NIGHT, 1. - day), gloom * .9 * exp(-up * 1.6));
   float solid = mix(.25 + .68 * day, 1., 1. - smoothstep(.015, .28, up));
   if (sunk() > 0.) {
