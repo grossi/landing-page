@@ -139,7 +139,7 @@ priv fn view_state(g: Game, width: f64, height: f64, mut out: [f64]) {
     let q = g.cam_q.conjugate()
     let title = g.phase == .Title
     let closed = g.phase == .Closed
-    let tall = width < 740.0 && width < height
+    let tall = is_upright(width, height)
     let (x, y, z) = (turn(q, math.DVec3.X), turn(q, math.DVec3.Y), turn(q, math.DVec3.Z))
     let ship = g.rig.pos.sub(g.cam)
     // of the world at hand, if there is one

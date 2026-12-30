@@ -320,6 +320,9 @@ pub fn Life.new() -> Life {
     }
 }
 
+/// The ship has left the ground. What it has sown on the Library stays until the next start.
+pub fn Life.leave(mut l: Life) { l = Life { library: std.mem.replace(mut l.library, LibraryLife {}), ..Life.new() } }
+
 /// One frame of a world's own rules, while the ship is within a few radii.
 pub fn step_world(g: Ground, lat: [f32], mut l: Life, e: Env, mut show: Show) -> Push {
     match g.kind {

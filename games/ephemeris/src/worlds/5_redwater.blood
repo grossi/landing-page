@@ -14,12 +14,15 @@ pub const REDWATER_ROUTE: Route = Route {
         Place { name: "Lantern Gallery", note: "Houses carved high above the waterline. The lit windows lead right at the exit.", lat: 19.075, lon: -53.580, turn: 63.92, level: -2.5, goal: math.DVec3 { x: 0.0, y: 1.6, z: 0.0 }, reach: 3.2 }
         Place { name: "Rain Catchers", note: "Every house has a bowl on its roof. Today one of them is full.", lat: 21.221, lon: -43.042, turn: 32.67, level: -2.5, goal: math.DVec3 { x: 0.0, y: 2.0, z: 0.0 }, reach: 3.4 }
         Place { name: "The Patient Harbour", note: "The quays stand high over dry sand, and the boats hang from their cranes. They knew the minute it would float them.", lat: 29.638, lon: -36.096, turn: 69.12, level: -2.5, goal: math.DVec3 { x: 0.0, y: 1.6, z: 0.0 }, reach: 3.4 }
-        Place { name: "The Painted Sea", note: "They painted the sea on the inside of a rock, for children who would never see it. It is at the right height.", lat: 34.689, lon: -28.737, turn: 19.20, level: -2.5, goal: math.DVec3 { x: 0.0, y: -1.5, z: 4.5 }, reach: 3.6, gate: "HOVER AT ITS DOOR · THE SEA CARRIES YOU IN", from: 192.0, until: 240.0 }
+        Place { name: "The Painted Sea", note: "They painted the sea on the inside of a rock, for children who would never see it. It is at the right height.", lat: 34.689, lon: -28.737, turn: 19.20, level: -2.5, goal: math.DVec3 { x: 0.0, y: -1.5, z: 4.5 }, reach: 3.6, gate: "HOVER AT ITS DOOR · THE SEA CARRIES YOU IN", from: 192.0, until: 240.0, wait_here: true }
     ]
     far: [
         Place { name: "The Swallow", note: "Yesterday’s sea goes down here, and today’s comes up on the other side. They hung a wheel in it, to count the days.", lat: -30.0, lon: 20.0, turn: 135.0, level: -2.5, goal: math.DVec3 { x: 0.0, y: -27.0, z: 0.0 }, reach: 4.6 }
         Place { name: "The Outrunner", note: "One boat was built with wheels, to stay ahead of the water. It did. They forgot to say how it should stop.", lat: 8.0, lon: 165.0, turn: 20.0, level: -2.5, goal: math.DVec3 { x: 0.0, y: 5.6, z: 0.0 }, reach: 3.6 }
     ]
+    // the flood takes along whatever is no higher than that, hover or not
+    wait_over: 9.3
+    wait_says: " · CLIMB OUT OF THE CANYON TO WAIT"
 }
 
 // ---- the canyons ----

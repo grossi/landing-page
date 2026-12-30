@@ -86,8 +86,7 @@ pub fn Surface.reset(mut s: Surface, mut depot: Depot) {
     if s.spot.is_some() {
         s.scatter.free(mut depot)
         s.show = Show { parts: [], movers: [] }
-        // what the ship has sown on the Library stays until the next start
-        s.life = Life { library: std.mem.replace(mut s.life.library, LibraryLife {}), ..Life.new() }
+        s.life.leave()
     }
     s.spot = .None
     s.altitude = std.f64.INFINITY

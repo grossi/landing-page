@@ -12,7 +12,7 @@ const TRAIL_REACH: f64 = 42000.0
 /// high to one side, with the Eyelet beyond the sun, going slowly round.
 pub fn overview(g: Game, width: f64, height: f64) -> (math.DVec3, math.DQuat) {
     let sun = g.places[0].nodes[0].pos
-    let tall = width < 740.0 && width < height
+    let tall = is_upright(width, height)
     let far = if tall { 30000.0 * std.f64.max(1.0, 0.62 * height / width) } else { 25500.0 }
     let a = 0.62 + 0.012 * g.ended
     let from = unit(math.DVec3.new(a.sin(), 0.62, a.cos()))

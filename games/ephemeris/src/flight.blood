@@ -33,6 +33,10 @@ pub const ENVELOPE_RADII: f64 = 4.0
 pub const ENVELOPE_REARM_RADII: f64 = 5.0
 pub const FORWARD: math.DVec3 = math.DVec3 { x: 0.0, y: 0.0, z: -1.0 }
 pub const UP: math.DVec3 = math.DVec3 { x: 0.0, y: 1.0, z: 0.0 }
+/// An upright phone, where the menu is at the foot of the screen. The same is asked
+/// by `(max-width: 739px) and (orientation: portrait)` in web/ephemeris.css.
+pub fn is_upright(width: f64, height: f64) -> bool { width < 740.0 && width < height }
+
 pub const CRUISE_FOV: f64 = 64.0
 /// How soon the law answers in open space, a second.
 pub const LAW_RATE: f64 = 2.4

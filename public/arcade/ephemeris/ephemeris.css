@@ -21,7 +21,7 @@ button { font: inherit; color: inherit; padding: 0; border: 0; background: none;
   text-transform: uppercase;
 }
 .eph-page [hidden] { display: none; }
-.eph-page button, .eph-page a {
+.eph-page button {
   cursor: pointer;
   pointer-events: auto;
   display: inline-flex;
@@ -33,9 +33,9 @@ button { font: inherit; color: inherit; padding: 0; border: 0; background: none;
   min-height: 42px;
   transition: color .2s, background .2s, border-color .2s, box-shadow .2s;
 }
-.eph-page :is(button, a):hover { color: var(--gold); }
-.eph-page :is(button, a, input):focus-visible { outline: 2px solid var(--aqua); outline-offset: 4px; }
-.eph-page svg { flex: none; font-size: 18px; }
+.eph-page button:hover { color: var(--gold); }
+.eph-page button:focus-visible { outline: 2px solid var(--aqua); outline-offset: 4px; }
+.eph-page svg { flex: none; }
 .eph-world, .eph-flight, .eph-menu, .eph-dark, .eph-shade {
   position: absolute;
   inset: 0;
@@ -70,16 +70,7 @@ button { font: inherit; color: inherit; padding: 0; border: 0; background: none;
   top: max(3.5vh,env(safe-area-inset-top));
   justify-content: flex-end;
 }
-.eph-top a svg, .eph-sound svg, .eph-coordinate svg { color: var(--gold); }
 .eph-sound { gap: 12px; pointer-events: auto; }
-.eph-sound input {
-  accent-color: var(--gold);
-  cursor: pointer;
-  background: transparent;
-  width: 65px;
-  height: 4px;
-  margin-block: 15px;
-}
 .eph-launch { position: relative; max-width: 56vw; }
 .eph-day {
   color: var(--gold);
@@ -89,7 +80,6 @@ button { font: inherit; color: inherit; padding: 0; border: 0; background: none;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.eph-day svg { font-size: 25px; stroke-width: 1.35; }
 .eph-menu h1, .eph-book h2 {
   font-family: Georgia, 'Times New Roman', serif;
   font-weight: 400;
@@ -142,12 +132,10 @@ button { font: inherit; color: inherit; padding: 0; border: 0; background: none;
   box-shadow: 0 0 35px #ffa14424;
 }
 .eph-page .eph-primary:hover { color: #0c1620; background: #ffdfaa; box-shadow: 0 0 35px #ffa1444a; }
-.eph-page .eph-primary svg { font-size: 15px; }
 .eph-page .eph-free { border: 1px solid #ffe9c775; background: #050e1f66; }
 .eph-page .eph-free:hover { background: #121b25aa; border-color: currentColor; }
 .eph-sub { gap: 24px; margin-top: 12px; font-size: 11px; color: #c1cbd3; }
 .eph-sub button { white-space: nowrap; }
-.eph-sub svg { font-size: 15px; }
 .eph-receiver span { text-wrap: balance; }
 .eph-legend, .eph-coordinate {
   bottom: max(5vh,env(safe-area-inset-bottom));
@@ -196,7 +184,6 @@ button { font: inherit; color: inherit; padding: 0; border: 0; background: none;
 .eph-flight { text-shadow: 0 1px 4px #01050a, 0 0 12px #01050a; }
 .eph-location, .eph-clock { position: absolute; top: 5vh; }
 .eph-location { display: flex; gap: 14px; left: var(--inset); max-width: 42%; }
-.eph-location svg { font-size: 32px; color: var(--gold); stroke-width: 1.3; }
 .eph-location span, .eph-clock span { display: block; color: var(--aqua); font-size: 11px; }
 .eph-location strong { font-size: 17px; font-weight: normal; line-height: 1.9; }
 .eph-location span:last-child { color: #d3dce2; }
@@ -256,7 +243,6 @@ button { font: inherit; color: inherit; padding: 0; border: 0; background: none;
 .eph-speed[data-burn=true] { color: var(--gold); }
 .eph-instruments, .eph-tools { bottom: max(4vh,env(safe-area-inset-bottom)); }
 .eph-instruments { left: var(--inset); gap: 24px; }
-.eph-instruments .eph-sound span { display: none; }
 .eph-tools { display: flex; gap: 26px; right: var(--inset); }
 .eph-radar[aria-pressed=true] { color: var(--aqua); }
 .eph-log { color: var(--gold); }
@@ -277,7 +263,7 @@ button { font: inherit; color: inherit; padding: 0; border: 0; background: none;
   .eph-launch { max-width: 60vw; }
   .eph-page .eph-primary, .eph-page .eph-free { min-width: 132px; min-height: 46px; font-size: 11px; padding-inline: 16px; }
   .eph-actions { gap: 12px; }
-  .eph-instruments .eph-sound input, .eph-coordinate { display: none; }
+  .eph-coordinate { display: none; }
 }
 @media (max-width: 739px) and (orientation: portrait) {
   .eph-menu {
@@ -290,7 +276,6 @@ button { font: inherit; color: inherit; padding: 0; border: 0; background: none;
   .eph-menu h1 { font-size: 12.7vw; margin: 8px 0; }
   .eph-page[data-phase=closed] h1 { font-size: 9vw; }
   .eph-day { font-size: 10px; letter-spacing: .15em; gap: 8px; }
-  .eph-day svg { font-size: 18px; }
   .eph-rule { margin-bottom: 10px; height: 12px; }
   .eph-menu p { font-size: clamp(15px,4.35vw,21px); }
   .eph-actions { margin-top: 3vh; }
@@ -300,11 +285,8 @@ button { font: inherit; color: inherit; padding: 0; border: 0; background: none;
   .eph-launch .eph-actions #again { flex-basis: 100%; }
   .eph-sub { gap: 18px; margin-top: .5vh; font-size: 10px; }
   .eph-legend { bottom: 3vh; gap: 8px; letter-spacing: .03em; font-size: 9px; }
-  .eph-legend kbd { padding: 1px; }
   .eph-top { top: max(2vh,env(safe-area-inset-top)); }
-  .eph-sound span { display: none; }
   .eph-clock, .eph-location { top: 4vh; }
-  .eph-location svg { display: none; }
   .eph-ping, .eph-poise { top: 19%; max-width: 88%; }
   .eph-poise span { font-size: 10px; }
   .eph-note { bottom: 27vh; width: min(24em, 74vw); }
@@ -381,7 +363,7 @@ html:has(.eph-page) { overflow: hidden; scrollbar-gutter: auto; }
 .eph-atlas section[data-world='6'] { --planet: #1abdd9; }
 .eph-atlas button span { flex: 1; }
 .eph-atlas strong { display: block; color: var(--paper); font: 22px/1.5 Georgia,serif; text-transform: none; }
-.eph-atlas button:hover strong, .eph-atlas button svg { color: var(--gold); }
+.eph-atlas button:hover strong { color: var(--gold); }
 .eph-page .eph-atlas section > p { margin: 0 0 8px 58px; font: 12px/1.5 ui-monospace,'SF Mono',Menlo,monospace; letter-spacing: .02em; color: var(--aqua); }
 .eph-page .eph-atlas .eph-gift { color: #93a4ae; margin-bottom: 14px; }
 .eph-page .eph-atlas .eph-yours { color: var(--gold); }

@@ -839,8 +839,6 @@ pub fn Game.frame(mut g: Game, real: f64, hands: Hands, width: f64, height: f64)
     step_lod(mut g.places, g.lat, g.levels, mut g.depot, g.cam, g.rig.sees(), height, dt)
 }
 
-const HOME_OUTER: f64 = 1950.0
-
 /// The speed law (see src/flight.blood), and the ship moved by it. Beside the comet
 /// everything is measured from it: off the burn, the ship rides along.
 priv fn step_speed(mut g: Game, dt: f64, flown: bool) {
@@ -959,11 +957,11 @@ priv fn step_marker(mut g: Game, readout: bool, aspect: f64) {
 /// shoulder.
 priv fn title_view(g: Game, width: f64, height: f64) -> (math.DVec3, math.DQuat) {
     let outer = g.anchor((0, 7))
-    let tall = width < 740.0 && width < height
+    let tall = is_upright(width, height)
     let away = if tall { std.f64.max(3.65, 2.45 * height / width) } else { std.f64.max(2.65, 3.72 * height / width) }
     let sun = g.sun_over(0, outer.t)
     let from = unit(madd(sun.scale(0.72).add(UP.cross(sun).scale(0.55)), UP, 0.42))
-    (madd(outer.t, from, HOME_OUTER * away), heading(from.neg(), UP))
+    (madd(outer.t, from, HOME_RADII[7] * away), heading(from.neg(), UP))
 }
 
 /// Whether the ship is near enough to the comet's passenger to go with it.

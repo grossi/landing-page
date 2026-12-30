@@ -17,8 +17,9 @@ EPHEMERIS has its rules in `games/ephemeris/` (Blood, compiled to WebAssembly)
 and its page and renderer in `public/arcade/ephemeris/` (plain WebGL2, no
 library). Read `games/ephemeris/README.md` first. Vercel cannot build Blood, so
 the module is committed: after a change to a `.blood` file run `./build.sh`
-there, and commit what it writes; `npm test` fails if you forget. A change that
-is not meant to change the game is proved with `checks/same.mjs`.
+there, and commit what it writes; `npm test` fails if you forget. CI runs only
+that and a few short tests, on purpose: the game's own checks (`./check.sh`, and
+`checks/same.mjs` for a change that must not change the game) are run by hand.
 The TypeScript version it replaced is under the git tag `ephemeris-typescript`.
 
 Imports are rooted at `src/` (for example, `components/post/Post`). Keep the

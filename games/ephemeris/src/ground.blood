@@ -40,6 +40,8 @@ pub struct Place {
     /// Seconds into a loop between which the rule lets anyone in.
     pub from: f64 = 0.0
     pub until: f64 = 240.0
+    /// It opens to a ship that waits right before it.
+    pub wait_here: bool = false
 }
 
 /// A world's places: five near each other, the first the one its glide path
@@ -51,6 +53,9 @@ pub struct Route {
     pub rule: str = ""
     pub places: [Place; 5]
     pub far: [Place; 2] = [NOWHERE, NOWHERE]
+    /// Nobody can wait lower than this, local km over the datum, and what is said to who tries.
+    pub wait_over: f64 = -1.0e6
+    pub wait_says: str = ""
 }
 
 /// Stands where a world has no far place yet.

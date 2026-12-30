@@ -228,10 +228,6 @@ priv fn bars_of(strength: f64) -> str {
     bars
 }
 
-/// How high over Redwater, local km over its datum, a ship must be for the flood
-/// not to take it along, hover or not.
-const FLOOD_TOP: f64 = 9.3
-
 /// How to let the time go by here. (On a phone the page says it another way.)
 priv fn label_wait(g: Game) -> str {
     // (near the Eyelet H holds an orbit, and no time goes by for that)
@@ -240,9 +236,10 @@ priv fn label_wait(g: Game) -> str {
     // hear, and the light no further than its gate
     let bell = g.signal.find == .Some(.Bell)
     if g.signal.dist > (if bell { 11.5 } else { 30.0 }) * body_scale(g, (g.charted_world() ?? 0) + 1) { return if g.signal.over { " · OVER THE HORIZON" } else { " · ${format_distance(g.signal.dist)}" } }
-    // (a gate whose clue is to hover is waited for where it is)
-    let there = !bell && g.guide[g.plan.light.world][g.plan.light.place].gate.contains("HOVER")
-    if !there && g.charted_world() == .Some(5) && g.surface.q.length() - 1280.0 < FLOOD_TOP { return " · CLIMB OUT OF THE CANYON TO WAIT" }
+    let there = !bell && g.guide[g.plan.light.world][g.plan.light.place].wait_here
+    if !there { if g.charted_world() is .Some(kind) { if g.places[0].bodies[kind + 1].ground is .Some(gr) {
+        if g.surface.q.length() - gr.stretch < ROUTES[kind].wait_over { return ROUTES[kind].wait_says }
+    } } }
     " · PRESS H TO WAIT"
 }
 
