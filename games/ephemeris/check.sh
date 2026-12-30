@@ -6,7 +6,8 @@ PATH="$HOME/.blood/bin:$PATH"
 logs="$(mktemp -d)"
 trap 'rm -rf "$logs"' EXIT
 jobs=
-run() { name="$1"; shift; { "$@" > "$logs/$name" 2>&1 || echo "$name" >> "$logs/failed"; } & jobs="$jobs $!"; }
+try() { name="$1"; shift; "$@" > "$logs/$name" 2>&1 || echo "$name" >> "$logs/failed"; }
+run() { try "$@" & jobs="$jobs $!"; }
 run 1-language sh -c 'blood check && blood test && blood lint'
 run 2-universe node checks/universe.mjs
 run 2-fall node checks/fall.mjs --numbers
@@ -23,10 +24,10 @@ run 7-memory-holes node checks/soak.mjs holes
 run 8-sound node tools/listen.mjs --check
 wait $jobs
 # these want the machine to themselves
-node tools/cost.mjs > "$logs/91-cost" 2>&1 || echo cost >> "$logs/failed"
-node checks/fall.mjs > "$logs/92-fall" 2>&1 || echo fall >> "$logs/failed"
-node checks/page.mjs > "$logs/92-page" 2>&1 || echo page >> "$logs/failed"
-node checks/seen.mjs > "$logs/93-seen" 2>&1 || echo seen >> "$logs/failed"
-node tools/tour.mjs > "$logs/94-tour" 2>&1 || echo tour >> "$logs/failed"
+try 91-cost node tools/cost.mjs
+try 92-fall node checks/fall.mjs
+try 92-page node checks/page.mjs
+try 93-seen node checks/seen.mjs
+try 94-tour node tools/tour.mjs
 cat "$logs"/[0-9]*
 [ ! -e "$logs/failed" ] || { echo "FAILED: $(tr '\n' ' ' < "$logs/failed")"; exit 1; }
