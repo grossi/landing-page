@@ -1,6 +1,7 @@
 // What is too bright for the screen spills over, as it does in an eye or on
 // film: the bright parts of the finished picture, blurred wide and laid back on
 // it. Only out in space. In a world's own air the haze does this already.
+import { MIX, bind, blend, canvasOf } from './calls.js';
 import { HEAD as DRAW, PLANET, PROGRAM, STRIDE } from './layout.js';
 import { HEAD, NOISE } from './shaders/common.js';
 import { long } from './vectors.js';
@@ -80,12 +81,11 @@ export function createBloom(gl, programs, drawnAs) {
   const wide = gl.getExtension('EXT_color_buffer_float') ?? gl.getExtension('EXT_color_buffer_half_float');
   function use(name) {
     const p = programs.get(`bloom${name}`);
-    drawnAs(p, name === 'Shown' ? 'screen' : 'light', name === 'Larger' ? 6 : 0);
+    drawnAs(p, name === 'Shown' ? 'screen' : 'light', name === 'Larger' ? MIX.SUM : MIX.NONE);
     gl.useProgram(p.program);
     return p.at;
   }
   const levels = Array.from({ length: LEVELS }, () => ({ paint: gl.createTexture(), into: gl.createFramebuffer(), w: 0, h: 0 }));
-  const bind = (t, unit) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); };
   let size = '';
   const draw = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
   return {
@@ -113,9 +113,8 @@ export function createBloom(gl, programs, drawnAs) {
         levels.forEach((l, i) => {
           l.w = Math.max(2, Math.ceil(width / (4 << i)));
           l.h = Math.max(2, Math.ceil(height / (4 << i)));
-          bind(l.paint, FROM);
-          gl.texImage2D(gl.TEXTURE_2D, 0, wide ? gl.RGBA16F : gl.RGBA8, l.w, l.h, 0, gl.RGBA, wide ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
-          for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+          bind(gl, FROM, gl.TEXTURE_2D, l.paint);
+          canvasOf(gl, wide ? gl.RGBA16F : gl.RGBA8, l.w, l.h, gl.LINEAR);
           gl.bindFramebuffer(gl.FRAMEBUFFER, l.into);
           gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, l.paint, 0);
         });
@@ -126,7 +125,7 @@ export function createBloom(gl, programs, drawnAs) {
       gl.bindVertexArray(null);
       const pass = (name, from, w, h, to) => {
         const u = use(name);
-        bind(from, FROM);
+        bind(gl, FROM, gl.TEXTURE_2D, from);
         gl.uniform1i(u.from, FROM);
         gl.uniform2f(u.texel, 1 / w, 1 / h);
         gl.bindFramebuffer(gl.FRAMEBUFFER, to.into);
@@ -136,8 +135,7 @@ export function createBloom(gl, programs, drawnAs) {
       pass('Bright', picture, width, height, levels[0]);
       draw();
       for (let i = 1; i < LEVELS; i++) { pass('Smaller', levels[i - 1].paint, levels[i - 1].w, levels[i - 1].h, levels[i]); draw(); }
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE);
+      blend(gl, MIX.SUM);
       for (let i = LEVELS - 1; i > 0; i--) {
         const u = pass('Larger', levels[i].paint, levels[i].w, levels[i].h, levels[i - 1]);
         gl.uniform1f(u.weight, 0.82);
@@ -145,7 +143,7 @@ export function createBloom(gl, programs, drawnAs) {
       }
       gl.disable(gl.BLEND);
       const u = pass('Shown', picture, width, height, { into: null, w: width, h: height });
-      bind(levels[0].paint, FROM + 1);
+      bind(gl, FROM + 1, gl.TEXTURE_2D, levels[0].paint);
       gl.uniform1i(u.light, FROM + 1);
       gl.uniform1i(u.atlas, 0);
       gl.uniform1f(u.strength, strength * 0.18);

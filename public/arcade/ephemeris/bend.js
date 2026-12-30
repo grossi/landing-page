@@ -7,6 +7,7 @@
 // Lengths are in radii of the hole. A path is kept as u, one over the distance
 // from the middle, against the angle gone round it: u'' = 1.5 u² - u.
 
+import { canvasOf, filter } from './calls.js';
 import { EYELET, HEAD } from './layout.js';
 import { long } from './vectors.js';
 
@@ -96,7 +97,7 @@ export function createBend(gl) {
   const [bent, turn, away] = [gl.createTexture(), gl.createTexture(), gl.createTexture()];
   const [BENT, TURN, AWAY] = [13, 14, 15], into = gl.createFramebuffer();
   const bind = (t, unit) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); };
-  const set = (filter) => { for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); };
+  const set = (how) => filter(gl, gl.TEXTURE_2D, how, how, gl.CLAMP_TO_EDGE);
   bind(bent, BENT);
   gl.texStorage2D(gl.TEXTURE_2D, 1, smooth ? gl.R32F : gl.R16F, WIDE, STEPS * 2);
   set(gl.LINEAR);
@@ -112,8 +113,7 @@ export function createBend(gl) {
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, into);
       if (size !== `${width}x${height}`) {
         size = `${width}x${height}`;
-        gl.texImage2D(gl.TEXTURE_2D, 0, format, width, height, 0, gl.DEPTH_COMPONENT, format === gl.DEPTH_COMPONENT32F ? gl.FLOAT : gl.UNSIGNED_INT, null);
-        set(gl.NEAREST);
+        canvasOf(gl, format, width, height, gl.NEAREST);
         gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, away, 0);
       }
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, picture);
