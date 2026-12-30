@@ -64,7 +64,7 @@ async function take(shot) {
       if (s.mode !== 'title' && s.mode !== 'survey' && s.route === undefined && !s.park) e.eph_start(game, 1, -1);
       if (s.eval) new Function('b', s.eval)(b);
       if (s.radar) e.eph_act(game, 1);
-      if (s.at) b.fly(s.at * 60, [0, 0.3]);
+      if (s.at) b.fly(s.at * 60, [0, 0.3], { each: 30 });
       if (s.park) e.eph_park(game, ...s.park);
       if (s.near) {
         const [name, radii, ...side] = s.near, p = JSON.parse(b.text(4)).find((q) => q.name === name);
@@ -75,14 +75,14 @@ async function take(shot) {
       if (s.warp) e.eph_warp(game, ...s.warp);
       if (s.hold) { b.fly(2); e.eph_act(game, 2); }
       // a second with the hands off lets the finest detail and the camera settle
-      b.fly(s.settle ?? 60);
+      b.fly(s.settle ?? 60, [], { each: 30 });
       b.step(0);
     }, shot);
     let n = 0;
     for (const [frames, ...hands] of shot.fly ?? []) {
       for (let left = frames; left > 0;) {
         const some = Math.min(left, shot.every ?? left);
-        await page.evaluate(([some, hands]) => { const b = window.__EPHEMERIS_BLOOD; b.fly(some, hands); b.step(0); }, [some, hands]);
+        await page.evaluate(([some, hands]) => { const b = window.__EPHEMERIS_BLOOD; b.fly(some, hands, { each: 30 }); b.step(0); }, [some, hands]);
         left -= some;
         if (shot.every) await snap(`${shot.name}-${String(n++).padStart(3, '0')}`);
       }

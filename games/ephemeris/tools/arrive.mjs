@@ -64,9 +64,9 @@ const watch = async ([name, pictures]) => {
   // (the page was asked to have everything ready: from here on it comes as it does for a player)
   b.release?.();
   gl.invalidateFramebuffer = () => {};
-  const debug = (b.debugAt ??= e.blood_alloc(768, 16) >>> 0), told = (b.toldAt ??= e.blood_alloc(192, 16) >>> 0);
-  const look = () => { e.eph_debug(game, debug, 96); const d = new Float64Array(e.memory.buffer, debug, 96); return { p: [...d.slice(0, 3)], nose: [...d.slice(57, 60)], crown: [...d.slice(60, 63)], altitude: d[20], speed: d[11] }; };
-  const place = (i) => { e.eph_place(game, kind, i, told, 24); const v = new Float64Array(e.memory.buffer, told, 24), row = (k) => [...v.slice(k * 3, k * 3 + 3)]; return { goal: row(0), foot: row(1), up: row(2), right: row(3), aft: row(4), scale: v[15], radius: v[19] }; };
+  const { take, f64 } = b.module, room = (b.room ??= take(768));
+  const look = () => { e.eph_debug(game, room, 96); const d = f64(room, 96); return { p: [...d.slice(0, 3)], nose: [...d.slice(57, 60)], crown: [...d.slice(60, 63)], altitude: d[20], speed: d[11] }; };
+  const place = (i) => { e.eph_place(game, kind, i, room, 24); const v = f64(room, 24), row = (k) => [...v.slice(k * 3, k * 3 + 3)]; return { goal: row(0), foot: row(1), up: row(2), right: row(3), aft: row(4), scale: v[15], radius: v[19] }; };
   const add = (a, c, k = 1) => a.map((v, i) => v + c[i] * k), sub = (a, c) => add(a, c, -1), dot = (a, c) => a[0] * c[0] + a[1] * c[1] + a[2] * c[2], unit = (a) => { const n = Math.hypot(...a) || 1; return a.map((v) => v / n); };
   const cross = (a, c) => [a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]];
 
