@@ -124,8 +124,24 @@ priv fn draw_places(gr: Ground, m: Xf, extra: [f32; 52], signals: [f32; 32], nea
         let e = extra
         // (what stands somewhere has its own way up: where the ground has the ship's)
         put3(mut e, 31, m.dir(gr.sites[i].up))
-        out.push(Draw { program: P_SCENERY, mesh: place_mesh(gr.kind, i), model: local.mul(gr.sites[i].frame()), size: nearer, extra: e, signals })
+        let at = gr.sites[i].frame()
+        // (what the sand leaves bare in the pits is seen as the ground is: where it stands)
+        let high = if i == 1 { -at.t.length() } else { at.t.length() }
+        if nearer > 0.0 && gr.kind == 1 { out.push(Draw { program: P_SCENERY, mesh: place_mesh(gr.kind, i), model: local.mul(at), extra: e, signals }) }
+        out.push(Draw { program: P_SCENERY, mesh: place_mesh(gr.kind, i), model: local.mul(at), size: nearer, extra: over_sand(e, nearer, high), signals })
     }
+}
+
+/// While the ball gives way to the tiles, all that stands on them is drawn nearer than it is, or
+/// the ball would cover it. On the Dial most of it goes far down into the sand, and that came out
+/// of the ground there: of what is drawn with this, only what is over the sand is to be seen.
+/// `high` is how far from the middle of the world it has its foot, local km; a list knows that.
+/// It is less than nothing for the clock: the vault of its hall is higher than the sand far round,
+/// but lies under the slopes of its pit, and is cut off as well.
+priv fn over_sand(e: [f32; 52], nearer: f64, high: f64) -> [f32; 52] {
+    let out = e
+    if nearer > 0.0 && e[0] == 1.0 { out[27] = high.to_f32() }
+    out
 }
 
 /// What grows on a world, from a few radii over it on.
@@ -148,7 +164,7 @@ priv fn draw_growth(s: Scatter, m: Xf, extra: [f32; 52], signals: [f32; 32], up:
                 e[37] = (if dim { 0.0 } else if i < bed.meshes.len() / 2 { bed.crop.swap } else { -bed.crop.swap }).to_f32()
                 e[38] = bed.crop.tall.to_f32()
             }
-            out.push(Draw { program: P_SCENERY, mesh: bed.meshes[i], cull: if bed.crop.wet { CULL_NONE } else { CULL_BACK }, model: m, list: bed.lists[i], count: bed.counts[i], size: nearer, extra: e, signals })
+            out.push(Draw { program: P_SCENERY, mesh: bed.meshes[i], cull: if bed.crop.wet { CULL_NONE } else { CULL_BACK }, model: m, list: bed.lists[i], count: bed.counts[i], size: nearer, extra: over_sand(e, nearer, 1.0), signals })
         }
     }
     for t in s.stands { for l in 0..3u64 {
@@ -162,7 +178,7 @@ priv fn draw_growth(s: Scatter, m: Xf, extra: [f32; 52], signals: [f32; 32], up:
         e[37] = 100.0
         // (less than nothing: it goes by the edge, and not by how far off it is)
         if !t.landmark() { e[39] = -e[14] }
-        out.push(Draw { program: P_SCENERY, mesh: t.meshes[l], model: m, list: t.lists[l], count: t.counts[l], size: nearer, extra: e, signals })
+        out.push(Draw { program: P_SCENERY, mesh: t.meshes[l], model: m, list: t.lists[l], count: t.counts[l], size: nearer, extra: over_sand(e, nearer, 1.0), signals })
     } }
 }
 
@@ -181,7 +197,7 @@ priv fn draw_world(g: Game, gr: Ground, m: Xf, extra: [f32; 52], signals: [f32; 
         for i in 0..16u64 { e[36 + i] = p.params[i] }
         if p.effect == 0 {
             put3(mut e, 31, if p.at.t.length_sq() > 1.0 { m.dir(unit(p.at.t)) } else { s.up })
-            out.push(Draw { program: P_SCENERY, mesh: p.mesh, model: local.mul(p.at), alpha: seen * p.seen, size: if p.buried { 0.0 } else { nearer }, buried: p.buried, extra: e, signals })
+            out.push(Draw { program: P_SCENERY, mesh: p.mesh, model: local.mul(p.at), alpha: seen * p.seen, size: if p.buried { 0.0 } else { nearer }, buried: p.buried, extra: if p.buried { e } else { over_sand(e, nearer, p.at.t.length()) }, signals })
         } else {
             // a ball about the middle of the world is a sky of its own
             let layer = if p.mesh == M_SPHERE && p.at.t == math.DVec3.ZERO { L_SKY } else { L_EFFECT }

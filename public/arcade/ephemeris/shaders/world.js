@@ -502,7 +502,7 @@ void main() {
   pixel = vec4(${drowned(w, 'f.rgb', 's.range', 'ray')}, f.a);${w.small ? '\n  pixel.rgb *= pixel.a; // so that an edge can be averaged with nothing' : ''}
 }`)],
     scenery: [`${SCENERY_VERTEX(w).replace(/^/, '#version 300 es\nprecision highp float; precision highp sampler2D;\n')}
-out float reach; out vec3 from, color, own_; out float glow, come_, lot_;
+out float reach; out vec3 from, color, own_; out float glow, come_, lot_, foot;
 void main() {
   vec3 world = placed();
   vec3 v = view * world;
@@ -513,8 +513,9 @@ void main() {
   color = listed > .5 ? tint.rgb * own_ : tint.rgb;
   come_ = come;
   lot_ = own.w;
+  foot = listed > .5 ? length(mat3(model) * root) : 0.;
 }`, fragment(`${DEPTH} ${kit} ${SHADOW} ${LIGHT(w)}
-in vec3 from, color, own_; in float glow, come_, lot_; uniform float addGlow, samples; uniform vec3 shipAt, stands;${w.grown ? '\nin vec4 leaf, mine; uniform float params[16];' : ''}
+in vec3 from, color, own_; in float glow, come_, lot_, foot; uniform float addGlow, samples, foots; uniform vec3 shipAt, stands;${w.grown ? '\nin vec4 leaf, mine; uniform float params[16];' : ''}
 // How much of it is there: it comes in over the last of the way down (\`alpha\`),
 // and lets the eye through to the ship, all of it where the hull is.
 float covered(vec3 from) {
@@ -550,6 +551,14 @@ void main() {
   writeDepth();
   vec3 n = normalize(cross(dFdx(from), dFdy(from)));
   if (dot(n, from) > 0.) n = -n;
+  // only what is over the sand: see over_sand in src/draw.blood
+  if (foots != 0.) {
+    vec3 off = from - model[3].xyz;
+    float high = foot > 0. ? length(off) : abs(foots) * unit + dot(off, stands), sand = max(foot - .3 * unit, (stretch + level + 1.) * unit);
+    // the vault: 14 km wide either way at its foot, and 23 high in the middle. What stands round it is not cut
+    if (foots < 0.) sand = max(sand, (25. - foots) * unit - .5 * length(off - stands * dot(off, stands)));
+    if (high < sand) discard;
+  }
 ${w.grown ? `  // a round thing has the slope it was given, on whichever side is seen
   if (leaf.w > -.5) { vec3 m = normalize(leaf.xyz); n = dot(m, n) < 0. ? -m : m; }
 ` : ''}  float there = covered(from)${w.grown ? ' * lacy()' : ''}, cover_ = shareOut(there);
