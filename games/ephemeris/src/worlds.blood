@@ -214,15 +214,16 @@ pub fn open_at(kind: u32, home: bool, q: math.DVec3, t: f64, age: f64) -> bool {
 
 /// 32 numbers for all of the world's shaders, wherever it is seen from. They
 /// come from the clocks alone, so what is seen from orbit is what is there.
-pub fn signals_of(kind: u32, t: f64, age: f64) -> [f32; 32] {
-    match kind {
+pub fn signals_of(g: Ground, t: f64, age: f64) -> [f32; 32] {
+    match g.kind {
         0 => cinder_signals(t, age)
         1 => dial_signals(t, age)
         2 => library_signals(t, age)
         3 => choir_signals(t, age)
         4 => storm_signals(t, age)
         5 => redwater_signals(t, age)
-        7 | 8 => [0.0; 32]
+        7 => [0.0; 32]
+        8 => giant_signals(g.number)
         _ => sea_signals(t, age)
     }
 }
@@ -385,6 +386,7 @@ test "a world's numbers are finite everywhere, at any tide" {
                 assert p.land.matter >= 0.0 && p.land.matter <= 1.0 && p.land.wear >= 0.0 && p.land.wear <= 1.0
             }
         }
-        for t in [0.0f64, 37.0, 119.9, 180.0, 239.9] { for v in signals_of(k, t, 1000.0 + t) { assert std.f64.is_finite(v.to_f64()) } }
+        let g = Ground.new(977, 500.0, k, k < 7)
+        for t in [0.0f64, 37.0, 119.9, 180.0, 239.9] { for v in signals_of(g, t, 1000.0 + t) { assert std.f64.is_finite(v.to_f64()) } }
     }
 }

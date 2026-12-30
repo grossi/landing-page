@@ -272,7 +272,7 @@ priv fn draw_bodies(g: Game, p: u64, mut out: Vec<Draw>, mut dots: Vec<f32>) {
         if b.ground is .Some(gr) {
             if b.level == 0 && !here { continue }
             let extra = ground_extra(g, p, i, gr, n.world, here)
-            let signals = signals_of(gr.kind, g.tide(), g.age())
+            let signals = signals_of(gr, g.tide(), g.age())
             if here {
                 out.push(Draw { program: P_GROUND, mesh: M_TERRAIN, cull: CULL_BACK, model: m, extra, signals })
                 let left = ball_left(g, (p, i))

@@ -181,17 +181,18 @@ void main() {
   // they are worth looking for only about the limb
   float limb = smoothstep(.80, .90, b);
   for (int i = 0; i < (limb > 0. && above < .40 ? 12 : 0); i++) {
-    float k = float(i) + own[2] * 9.;
+    uint k = uint(own[2] * 97. + .5) * 12u + uint(i);
     // one stands for a minute or so, then another somewhere else
-    float turnOf = time * .013 + hash(k), age = fract(turnOf), own_ = k * 7. + floor(turnOf);
-    float z = hash(own_ + 1.) * 1.7 - .85, a = hash(own_ + 2.) * 6.2832;
+    float turnOf = time * .013 + roll(k), age = fract(turnOf), own_ = float(i) * 7. + floor(turnOf);
+    uint one = (k * 4096u + uint(turnOf)) * 8u;
+    float z = roll(one + 1u) * 1.7 - .85, a = roll(one + 2u) * 6.2832;
     vec3 foot = vec3(cos(a) * sqrt(1. - z * z), z, sin(a) * sqrt(1. - z * z));
-    float grown = smoothstep(0., .3, age) * (1. - smoothstep(.75, 1., age)), size = (.07 + .17 * hash(own_ + 5.) * hash(own_ + 6.)) * (.55 + .45 * grown);
+    float grown = smoothstep(0., .3, age) * (1. - smoothstep(.75, 1., age)), size = (.07 + .17 * roll(one + 5u) * roll(one + 6u)) * (.55 + .45 * grown);
     vec3 c = foot * (.985 - size * .15), off_ = c - from;
     // most rays pass nowhere near it
     float past = dot(off_, dir);
     if (dot(off_, off_) - past * past > size * size * 3.) continue;
-    vec3 side = normalize(cross(foot, vec3(hash(own_ + 3.) - .5, .6, hash(own_ + 4.) - .5))), flat_ = cross(side, foot);
+    vec3 side = normalize(cross(foot, vec3(roll(one + 3u) - .5, .6, roll(one + 4u) - .5))), flat_ = cross(side, foot);
     // where the ray goes through the hoop's plane, and where it comes nearest
     // if it runs along it
     float s = dot(dir, flat_), t = dot(c - from, flat_) / (abs(s) < .04 ? (s < 0. ? -.04 : .04) : s);

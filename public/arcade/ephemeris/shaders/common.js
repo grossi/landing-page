@@ -91,5 +91,14 @@ float grain(vec3 p) {
 float mist(vec3 p) {
   return .51 * grain(p) + .26 * grain(p * 2.07 + 13.) + .14 * grain(p * 4.21) + .065 * grain(p * 8.63) + .025 * grain(p * 18.);
 }
+// A number for each spot of a surface. The last bit of the sine counts here, so chips do not
+// agree on it, and one chip not with itself where all of it hangs on uniforms: it may work
+// that out beforehand in one frame, by another sine, and not in the next. There, use roll
 float hash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
+// the same everywhere and always: for a whole number, or the bits of one that was handed over
+float roll(uint n) {
+  n = (n ^ 61u ^ (n >> 16)) * 9u;
+  n = (n ^ (n >> 4)) * 0x27d4eb2du;
+  return float((n ^ (n >> 15)) >> 8) / 16777216.;
+}
 `;

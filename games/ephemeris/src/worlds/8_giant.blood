@@ -1,0 +1,33 @@
+/// The giants beyond home. How one looks is in web/worlds/8_giant.js; the
+/// numbers it is made from are drawn here, once.
+namespace eph
+
+/// What one giant has of its own, in the order in which web/worlds/8_giant.js
+/// reads it: which of eight sets of colors, how many bands, where in the noise
+/// two kinds of them begin, and for each of four storms its latitude, its
+/// longitude, how fast that drifts, and its size.
+/// (The shader used to draw these with a sine. Its last bit made other numbers
+/// of them, and one graphics card has more than one way to take a sine: a
+/// planet changed its face between two frames.)
+pub fn giant_signals(number: u32) -> [f32; 32] {
+    let r = Rng.new(number ^ 0x61a27)
+    let out: [f32; 32] = [0.0; 32]
+    out[0] = r.below(8).to_f32()
+    out[1] = (3.5 + 7.0 * r.next()).to_f32()
+    out[2] = (90.0 * r.next()).to_f32()
+    out[3] = (90.0 * r.next()).to_f32()
+    for i in 0..4u64 {
+        out[4 + i * 4] = (1.3 * r.mid()).to_f32()
+        out[5 + i * 4] = (std.f64.TAU * r.next()).to_f32()
+        out[6 + i * 4] = (0.0015 * r.mid()).to_f32()
+        let k = r.next()
+        out[7 + i * 4] = (0.05 + 0.16 * k * k).to_f32()
+    }
+    out
+}
+
+test "giants come in all eight sets of colors" {
+    let many: [u64; 8] = [0; 8]
+    for n in 1..998u32 { many[giant_signals(n)[0].to_u64()] += 1 }
+    for m in many { assert m > 80 }
+}
