@@ -8,7 +8,7 @@
 // coarseness is under a pixel; then the finer one is laid over it, a little more of it
 // from each picture to the next, and only when all of that is there does the other go.
 import { HEAD, KIT, PLANET, PROGRAM, STRIDE } from './layout.js';
-import { apart, long } from './vectors.js';
+import { apart, largest } from './vectors.js';
 
 const KINDS = 9, PLACES = 7;
 const NEAR = 55, FAR = 28; // pixels of a world's radius from which its models are had, and let go
@@ -168,7 +168,7 @@ export function createLooks(meshes) {
           if (m?.born >= 0) put(at, mesh - (mesh % 4) + l, d[at + HEAD.alpha] * smooth(now - m.born, 0, EASE), 0);
           continue;
         }
-        const [x, y, z] = d.subarray(at + P, at + P + 3), size = Math.max(long(d, at + M), long(d, at + M + 4), long(d, at + M + 8));
+        const [x, y, z] = d.subarray(at + P, at + P + 3), size = largest(d, at + M);
         const spot = world ? [x - world[P], y - world[P + 1], z - world[P + 2]] : [x, y, z], unit = d[at + PLANET.unit];
         /** One model, in the likeness, or the two, that will do for how large it is seen. */
         const lay = (mesh, share) => {
