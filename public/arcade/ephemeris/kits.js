@@ -7,18 +7,21 @@
 // What is drawn goes by size on the screen alone. A likeness is good for as long as its
 // coarseness is under a pixel; then the finer one is laid over it, a little more of it
 // from each picture to the next, and only when all of that is there does the other go.
-const M_KIT = 2000000, ROOM = 2048, KINDS = 9, PLACES = 7;
+import { HEAD, KIT, PLANET, PROGRAM, STRIDE } from './layout.js';
+import { apart, largest } from './vectors.js';
+
+const KINDS = 9, PLACES = 7;
 const NEAR = 55, FAR = 28; // pixels of a world's radius from which its models are had, and let go
 const EASE = 0.45; // seconds for what came late, or stands there all at once, to come in
 const COARSE = 1.1; // pixels of coarseness from which the finer likeness begins to come, and by twice that is there
 const MOST = 1.2e6; // bytes handed to the GPU in a frame
 const PATIENCE = 0.25; // seconds a start waits for the models of its world: what is later than that eases in
-const STRIDE = 112, EXTRA = 28, SCENERY = 16, GROUND = 8;
+const { GROUND, SCENERY, EFFECT } = PROGRAM;
 
-export const isKit = (id) => id >= M_KIT;
-const kindOf = (id) => Math.floor((id - M_KIT) / ROOM);
+export const isKit = (id) => id >= KIT.FIRST;
+const kindOf = (id) => Math.floor((id - KIT.FIRST) / KIT.ROOM);
 /** 0 what grows, 1 what moves, from 2 on the places. */
-const partOf = (id) => { const at = (id - M_KIT) % ROOM; return at < 512 ? 0 : at < 1024 ? 1 : 2 + Math.floor((at - 1024) / 4); };
+const partOf = (id) => { const at = (id - KIT.FIRST) % KIT.ROOM; return at < 512 ? 0 : at < 1024 ? 1 : 2 + Math.floor((at - 1024) / 4); };
 // (what stands where a flight begins comes first)
 const partsOf = (kind) => (kind < 7 ? [2, 0, 1].concat(Array.from({ length: PLACES - 1 }, (_, i) => i + 3)) : kind === 7 ? [0] : []);
 
@@ -119,12 +122,12 @@ export function createLooks(meshes) {
     let best = null, off = Infinity;
     for (const it of mine) {
       if (it.last === now && it.taken) continue;
-      const far = Math.hypot(it.at[0] - at[0], it.at[1] - at[1], it.at[2] - at[2]);
+      const far = apart(it.at, at);
       if (far < off) { off = far; best = it; }
     }
     if (!best || off > size) {
       let of = null;
-      for (const all of known.values()) for (const it of all) if (it.last === before && !it.taken && isKit(it.mesh) && Math.hypot(it.at[0] - at[0], it.at[1] - at[1], it.at[2] - at[2]) < 0.02 * size) of = it.mesh;
+      for (const all of known.values()) for (const it of all) if (it.last === before && !it.taken && isKit(it.mesh) && apart(it.at, at) < 0.02 * size) of = it.mesh;
       mine.push((best = { born: now - began < 0.3 ? -9 : now, mesh, of }));
     }
     Object.assign(best, { at, last: now, taken: true });
@@ -133,15 +136,15 @@ export function createLooks(meshes) {
   return {
     /** The list as it is to be drawn, how many, and which of them no eye would see. */
     unfold(d, count, s, high) {
-      const now = s.now ?? 0, lens = (s.lens[1] * high) / 2, V = s.view, L = s.lens;
+      const now = s.now ?? 0, lens = (s.lens[1] * high) / 2, V = s.view, L = s.lens, M = HEAD.model, P = HEAD.place;
       if (out.length < (count + 160) * STRIDE) { out = new Float32Array((count + 160) * STRIDE); hidden = new Uint8Array(count + 160); }
       let world = null, n = 0;
-      for (let i = 0; i < count && !world; i++) if (d[i * STRIDE] === GROUND && d[i * STRIDE + EXTRA + 21] > 0) world = d.subarray(i * STRIDE, i * STRIDE + STRIDE);
+      for (let i = 0; i < count && !world; i++) if (d[i * STRIDE] === GROUND && d[i * STRIDE + PLANET.tiled] > 0) world = d.subarray(i * STRIDE, i * STRIDE + STRIDE);
       if (now !== last) { before = last; last = now; }
       // on another world all is new, and so it is after a jump to another part of this one:
       // then nothing has come late
-      const here = world ? world[EXTRA + 22] : null, from = world ? [0, 4, 8].map((c) => world[20] * world[8 + c] + world[21] * world[9 + c] + world[22] * world[10 + c]) : null;
-      const jumped = from && stood && Math.hypot(from[0] - stood[0], from[1] - stood[1], from[2] - stood[2]) > 0.12 * world[EXTRA + 2];
+      const here = world ? world[PLANET.tag] : null, from = world ? [M, M + 4, M + 8].map((c) => world[P] * world[c] + world[P + 1] * world[c + 1] + world[P + 2] * world[c + 2]) : null;
+      const jumped = from && stood && apart(from, stood) > 0.12 * world[PLANET.radius];
       stood = from;
       if (here !== was || jumped) { was = here; began = now; known.clear(); }
       for (const [key, mine] of known) { const left = mine.filter((it) => now - it.last < 3 && now >= it.last); for (const it of left) it.taken = false; if (left.length) known.set(key, left); else known.delete(key); }
@@ -149,24 +152,24 @@ export function createLooks(meshes) {
       const sides = [[L[0], 0, L[2] + 1], [-L[0], 0, 1 - L[2]], [0, L[1], L[3] + 1], [0, -L[1], 1 - L[3]]].map((v) => { const k = Math.hypot(...v); return v.map((x) => x / k); });
       const put = (at, id, alpha, unseen) => {
         out.set(d.subarray(at, at + STRIDE), n * STRIDE);
-        out[n * STRIDE + 1] = id;
-        out[n * STRIDE + 27] = alpha;
+        out[n * STRIDE + HEAD.mesh] = id;
+        out[n * STRIDE + HEAD.alpha] = alpha;
         hidden[n++] = unseen;
       };
       for (let i = 0; i < count; i++) {
-        const at = i * STRIDE, id = d[at], mesh = d[at + 1];
+        const at = i * STRIDE, id = d[at], mesh = d[at + HEAD.mesh];
         if (n + 4 >= hidden.length) break;
-        if (id !== SCENERY && id < 100) { put(at, mesh, d[at + 27], 0); continue; }
-        if (d[at + 6] > 0) {
+        if (id !== SCENERY && id < EFFECT) { put(at, mesh, d[at + HEAD.alpha], 0); continue; }
+        if (d[at + HEAD.list] > 0) {
           // what grows says itself how fine it is to be, but not every model has a likeness as coarse
           let l = mesh % 4;
           while (l > 0 && !(meshes.get(mesh - (mesh % 4) + l)?.born >= 0)) l--;
           const m = meshes.get(mesh - (mesh % 4) + l);
-          if (m?.born >= 0) put(at, mesh - (mesh % 4) + l, d[at + 27] * smooth(now - m.born, 0, EASE), 0);
+          if (m?.born >= 0) put(at, mesh - (mesh % 4) + l, d[at + HEAD.alpha] * smooth(now - m.born, 0, EASE), 0);
           continue;
         }
-        const [x, y, z] = d.subarray(at + 20, at + 23), size = Math.max(Math.hypot(d[at + 8], d[at + 9], d[at + 10]), Math.hypot(d[at + 12], d[at + 13], d[at + 14]), Math.hypot(d[at + 16], d[at + 17], d[at + 18]));
-        const spot = world ? [x - world[20], y - world[21], z - world[22]] : [x, y, z], unit = d[at + EXTRA + 3];
+        const [x, y, z] = d.subarray(at + P, at + P + 3), size = largest(d, at + M);
+        const spot = world ? [x - world[P], y - world[P + 1], z - world[P + 2]] : [x, y, z], unit = d[at + PLANET.unit];
         /** One model, in the likeness, or the two, that will do for how large it is seen. */
         const lay = (mesh, share) => {
           const levels = isKit(mesh) ? [0, 1, 2, 3].map((l) => meshes.get(mesh + l)).map((m) => (m?.born >= 0 ? m : null)) : [], any = levels.find(Boolean);
@@ -174,7 +177,7 @@ export function createLooks(meshes) {
           const reach = any.reach * size, v = [V[0] * x + V[3] * y + V[6] * z, V[1] * x + V[4] * y + V[7] * z, V[2] * x + V[5] * y + V[8] * z];
           const unseen = sides.some((w) => w[0] * v[0] + w[1] * v[1] + w[2] * v[2] > reach) ? 1 : 0;
           // what is a pixel or two high is as good as not there
-          const away = Math.max(Math.hypot(x, y, z) - reach, 0.05 * unit), px = (reach * lens) / away, alpha = d[at + 27] * share * smooth(px, 1.2, 3.5);
+          const away = Math.max(Math.hypot(x, y, z) - reach, 0.05 * unit), px = (reach * lens) / away, alpha = d[at + HEAD.alpha] * share * smooth(px, 1.2, 3.5);
           if (alpha <= 0) return;
           // from the coarsest on: how much of the next finer one is over it
           let l = 3;
@@ -193,9 +196,9 @@ export function createLooks(meshes) {
           }
         };
         const reach = ([0, 1, 2, 3].map((l) => meshes.get(mesh + l)).find((m) => m?.born >= 0)?.reach ?? 1) * size, { much, of } = since(`${id} ${mesh}`, mesh, spot, reach + 2 * unit, now);
-        if (id > 100) { put(at, mesh, d[at + 27] * much, 0); continue; }
+        if (id > EFFECT) { put(at, mesh, d[at + HEAD.alpha] * much, 0); continue; }
         // (what swims is not where its model stands, but where its shader has it swim)
-        if (d[at + EXTRA + 37] > 0.5) { if (meshes.get(mesh)?.born >= 0) put(at, mesh, d[at + 27] * much, 0); continue; }
+        if (d[at + PLANET.swims] > 0.5) { if (meshes.get(mesh)?.born >= 0) put(at, mesh, d[at + HEAD.alpha] * much, 0); continue; }
         if (of && much < 1) {
           lay(of, Math.min(1, 2 - 2 * much));
           lay(mesh, Math.min(1, 2 * much));

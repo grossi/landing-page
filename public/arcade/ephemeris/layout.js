@@ -11,13 +11,15 @@ export const HEAD = { program: 0, mesh: 1, mode: 2, blend: 3, cull: 4, size: 5, 
 export const EXTRA = 28;
 const told = (places) => Object.fromEntries(Object.entries(places).map(([name, at]) => [name, EXTRA + at]));
 /** What the draws of a planet are told, from its ground to what stands on it. */
-export const PLANET = told({ kind: 0, seed: 1, radius: 2, unit: 3, altitude: 4, skyUp: 5, lampPosition: 8, lampDirection: 11, stretch: 14, level: 15, stuff: 16, under: 17, anchor: 18,
-  tiled: 21, tag: 22, sunWide: 23, eyeAt: 24, sunDirection: 28, shipDir: 31, span: 34, swims: 37 });
+export const PLANET = told({ kind: 0, seed: 1, radius: 2, unit: 3, altitude: 4, skyUp: 5, lampPosition: 8, shipAt: 8, lampDirection: 11, stretch: 14, level: 15, stuff: 16, under: 17, anchor: 18,
+  tiled: 21, tag: 22, sunWide: 23, eyeAt: 24, sunDirection: 28, shipDir: 31, stands: 31, minWidth: 34, span: 34, params: 36, addGlow: 36, swims: 37 });
 /** What the draw of a black hole is told. */
-export const EYELET = told({ radius: 0, within: 6, sky: 8, across: 32, over: 45, grown: 46 });
+export const EYELET = told({ radius: 0, reach: 1, within: 6, sky: 8, across: 32, over: 45, grown: 46 });
 
 /** A tile of ground: its points, the seams to its neighbours, and how many there may be. */
 export const TILE_FLOATS = 1859, TILE_INDEX = 864, TILE_SLOTS = 900;
+/** Meshes the page has to know: the ship's hull, the ground's tiles, and those that come afresh every frame. */
+export const MESH = { HULL: 19, TERRAIN: 28, DUST: 23, DOTS: 24, WAKE: 41, FIRE: 42, MIST: 43 };
 /** Models of the worlds have ids from FIRST on, ROOM of them to a kind of world. */
 export const KIT = { FIRST: 2000000, ROOM: 2048 };
 

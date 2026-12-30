@@ -8,6 +8,8 @@
 // in on the other). So nothing is sampled twice, and there is no moment when one picture
 // gives way to another. How far each reaches from the ship grows and shrinks smoothly, and
 // never past what is there: the ground sharpens from the middle out.
+import { dot } from './vectors.js';
+
 export const LEVELS = 5, BLOCK = 64, MIPS = 4;
 const SKIN = 256; // texels of a fine skin to the half width of a face
 const AHEAD = 0.45; // seconds the ship is looked ahead for
@@ -15,7 +17,6 @@ const HAND = 4; // blocks to a job
 const MARGIN = 8; // texels at the edge that are left alone, for the likenesses run over it
 // the axes of each face as WebGL lays them out: s, t, and out; as `texel` in src/skin.blood
 const AXES = [[[0, 0, -1], [0, -1, 0], [1, 0, 0]], [[0, 0, 1], [0, -1, 0], [-1, 0, 0]], [[1, 0, 0], [0, 0, 1], [0, 1, 0]], [[1, 0, 0], [0, 0, -1], [0, -1, 0]], [[1, 0, 0], [0, -1, 0], [0, 0, 1]], [[-1, 0, 0], [0, -1, 0], [0, 0, -1]]];
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const mod = (a, n) => ((a % n) + n) % n;
 /** The name of a block: no face has as many as that to a side. */
 const name = (x, y) => x * 65536 + y;

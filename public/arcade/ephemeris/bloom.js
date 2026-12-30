@@ -1,7 +1,10 @@
 // What is too bright for the screen spills over, as it does in an eye or on
 // film: the bright parts of the finished picture, blurred wide and laid back on
 // it. Only out in space. In a world's own air the haze does this already.
+import { MIX, bind, blend, canvasOf } from './calls.js';
+import { HEAD as DRAW, PLANET, PROGRAM, STRIDE } from './layout.js';
 import { HEAD, NOISE } from './shaders/common.js';
+import { long } from './vectors.js';
 
 const WHOLE = `${HEAD}out vec2 at; void main() { at = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(at * 2. - 1., 0., 1.); }`;
 const paint = (text) => `${HEAD}in vec2 at; out vec4 pixel; uniform sampler2D from; uniform vec2 texel;\n${text}`;
@@ -67,32 +70,36 @@ void main() {
 // texture units: 13 and 14 are bend.js's too, and each binds its own when it needs them
 const LEVELS = 5, FROM = 13;
 
+/** How large the sunlit side of a planet stands in the view, about 0..1. */
+function dayside(d, at) {
+  const [x, y, z] = d.subarray(at + DRAW.place), [u, v, w] = d.subarray(at + PLANET.sunDirection), far = Math.max(1, Math.hypot(x, y, z));
+  return (d[at + PLANET.radius] / far) * Math.max(0, 0.5 - (0.5 * (x * u + y * v + z * w)) / far) ** 1.5;
+}
+
 /** `programs` has made what is in SOURCES; `drawnAs` is told how they are drawn. */
 export function createBloom(gl, programs, drawnAs) {
   const wide = gl.getExtension('EXT_color_buffer_float') ?? gl.getExtension('EXT_color_buffer_half_float');
   function use(name) {
     const p = programs.get(`bloom${name}`);
-    drawnAs(p, name === 'Shown' ? 'screen' : 'light', name === 'Larger' ? 6 : 0);
+    drawnAs(p, name === 'Shown' ? 'screen' : 'light', name === 'Larger' ? MIX.SUM : MIX.NONE);
     gl.useProgram(p.program);
     return p.at;
   }
   const levels = Array.from({ length: LEVELS }, () => ({ paint: gl.createTexture(), into: gl.createFramebuffer(), w: 0, h: 0 }));
-  const bind = (t, unit) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); };
   let size = '';
   const draw = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
   return {
     /** How strongly light spills in this frame, and how hot it is: from what is
-     *  drawn. 0 near the ground of a world. `glow` and `planet` are program ids,
-     *  `day` how much of the view the lit side of a planet takes. */
-    needs(d, count, stride, glow, planet, day, ground) {
+     *  drawn. 0 near the ground of a world. */
+    needs(d, count, ground) {
       const strength = ground ? Math.min(1, Math.max(0, (ground.altitude / ground.scale - 40) / 160)) : 1;
       let heat = 0, blind = 0, lit = 0;
-      for (let i = 0, at = 0; i < count; i++, at += stride) {
+      for (let i = 0, at = 0; i < count; i++, at += STRIDE) {
         // a world by day is bright, but no lamp: before one the eye shuts too
-        if (d[at] === planet) lit = Math.max(lit, day(d, at));
-        if (d[at] !== glow || d[at + 5] < 400) continue;
+        if (d[at] === PROGRAM.GROUND) lit = Math.max(lit, dayside(d, at));
+        if (d[at] !== PROGRAM.GLOW || d[at + DRAW.size] < 400) continue;
         // a glow is eight radii of its star wide
-        const away = Math.hypot(d[at + 20], d[at + 21], d[at + 22]) / (d[at + 5] / 8);
+        const away = long(d, at + DRAW.place) / (d[at + DRAW.size] / 8);
         heat = Math.max(heat, Math.min(1, Math.max(0, (1.4 - away) / 0.36)));
         blind = Math.max(blind, Math.min(1, 3 / (away * Math.sqrt(away))));
       }
@@ -106,9 +113,8 @@ export function createBloom(gl, programs, drawnAs) {
         levels.forEach((l, i) => {
           l.w = Math.max(2, Math.ceil(width / (4 << i)));
           l.h = Math.max(2, Math.ceil(height / (4 << i)));
-          bind(l.paint, FROM);
-          gl.texImage2D(gl.TEXTURE_2D, 0, wide ? gl.RGBA16F : gl.RGBA8, l.w, l.h, 0, gl.RGBA, wide ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
-          for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+          bind(gl, FROM, gl.TEXTURE_2D, l.paint);
+          canvasOf(gl, wide ? gl.RGBA16F : gl.RGBA8, l.w, l.h, gl.LINEAR);
           gl.bindFramebuffer(gl.FRAMEBUFFER, l.into);
           gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, l.paint, 0);
         });
@@ -119,7 +125,7 @@ export function createBloom(gl, programs, drawnAs) {
       gl.bindVertexArray(null);
       const pass = (name, from, w, h, to) => {
         const u = use(name);
-        bind(from, FROM);
+        bind(gl, FROM, gl.TEXTURE_2D, from);
         gl.uniform1i(u.from, FROM);
         gl.uniform2f(u.texel, 1 / w, 1 / h);
         gl.bindFramebuffer(gl.FRAMEBUFFER, to.into);
@@ -129,8 +135,7 @@ export function createBloom(gl, programs, drawnAs) {
       pass('Bright', picture, width, height, levels[0]);
       draw();
       for (let i = 1; i < LEVELS; i++) { pass('Smaller', levels[i - 1].paint, levels[i - 1].w, levels[i - 1].h, levels[i]); draw(); }
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE);
+      blend(gl, MIX.SUM);
       for (let i = LEVELS - 1; i > 0; i--) {
         const u = pass('Larger', levels[i].paint, levels[i].w, levels[i].h, levels[i - 1]);
         gl.uniform1f(u.weight, 0.82);
@@ -138,7 +143,7 @@ export function createBloom(gl, programs, drawnAs) {
       }
       gl.disable(gl.BLEND);
       const u = pass('Shown', picture, width, height, { into: null, w: width, h: height });
-      bind(levels[0].paint, FROM + 1);
+      bind(gl, FROM + 1, gl.TEXTURE_2D, levels[0].paint);
       gl.uniform1i(u.light, FROM + 1);
       gl.uniform1i(u.atlas, 0);
       gl.uniform1f(u.strength, strength * 0.18);
