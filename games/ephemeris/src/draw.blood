@@ -142,6 +142,8 @@ priv fn draw_growth(s: Scatter, m: Xf, extra: [f32; 52], signals: [f32; 32], up:
             let (from, until) = bed.span(i)
             e[34] = from.to_f32()
             e[35] = until.to_f32()
+            // (under a sea nothing is seen from that far)
+            if !bed.crop.wet { e[39] = (THINS * extra[14].to_f64()).to_f32() }
             if bed.crop.wet {
                 e[37] = (if dim { 0.0 } else if i < bed.meshes.len() / 2 { bed.crop.swap } else { -bed.crop.swap }).to_f32()
                 e[38] = bed.crop.tall.to_f32()
@@ -158,6 +160,8 @@ priv fn draw_growth(s: Scatter, m: Xf, extra: [f32; 52], signals: [f32; 32], up:
         e[35] = until.to_f32()
         // (by this a shader tells them from a crop: `params[1]`)
         e[37] = 100.0
+        // (less than nothing: it goes by the edge, and not by how far off it is)
+        if !t.landmark() { e[39] = -e[14] }
         out.push(Draw { program: P_SCENERY, mesh: t.meshes[l], model: m, list: t.lists[l], count: t.counts[l], size: nearer, extra: e, signals })
     } }
 }

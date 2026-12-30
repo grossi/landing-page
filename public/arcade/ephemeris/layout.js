@@ -12,7 +12,7 @@ export const EXTRA = 28;
 const told = (places) => Object.fromEntries(Object.entries(places).map(([name, at]) => [name, EXTRA + at]));
 /** What the draws of a planet are told, from its ground to what stands on it. */
 export const PLANET = told({ kind: 0, seed: 1, radius: 2, unit: 3, altitude: 4, skyUp: 5, lampPosition: 8, shipAt: 8, lampDirection: 11, stretch: 14, level: 15, stuff: 16, under: 17, anchor: 18,
-  tiled: 21, tag: 22, sunWide: 23, eyeAt: 24, sunDirection: 28, shipDir: 31, stands: 31, minWidth: 34, span: 34, params: 36, addGlow: 36, swims: 37 });
+  tiled: 21, tag: 22, sunWide: 23, eyeAt: 24, sunDirection: 28, shipDir: 31, stands: 31, minWidth: 34, span: 34, params: 36, addGlow: 36, swims: 37, thins: 39 });
 /** What the draw of a black hole is told. */
 export const EYELET = told({ radius: 0, reach: 1, within: 6, sky: 8, across: 32, over: 45, grown: 46 });
 

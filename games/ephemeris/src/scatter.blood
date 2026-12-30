@@ -5,7 +5,7 @@
 /// drawn as large as it is or not at all, and it comes in by how large it is seen: a
 /// few pixels high, over the last third of the way to it, a grain at a time (`come` in
 /// web/shaders/world.js). So it has to stand hundreds of times its size away, up to the
-/// horizon, and from space on. Out there it is a speck of a few faces. A crop is kept
+/// horizon. Out there it is a speck of a few faces. A crop is kept
 /// in two bands, a patch at a time: some of them, over a wide ground, and the rest over
 /// half of that. As the ship moves on, only the patches that come into reach are made,
 /// and well before anything in them is to be seen.
@@ -21,9 +21,23 @@ const PLANTED: u32 = 7
 /// has all of it there from 0.6 of that on. (It used to be 4 reaches of the crop at most,
 /// where most were 10 to 40 pixels high, and they grew there: everybody saw it.)
 const SIGHT: f64 = 280.0
-/// Radii over a planet from which on what grows there is drawn: the largest are three or four
+/// Radii over a planet from which on what stands there is drawn: the largest are three or four
 /// pixels high from there, and none is seen from farther off.
 pub const SOWN_FROM: f64 = 8.0
+/// So many radii off all that grows has thinned out to nothing, however large it is (`inSpace` in
+/// web/shaders/world.js). It does so over most of the way down, each plant at its own moment: a
+/// burn slows down with the height, and what comes in over a fifth of a radius is seen to come.
+/// Without it a world would have a fringe from high up, and its face be noise: from there only
+/// what is as large as a landmark is to be seen (`Stood`).
+pub const THINS: f64 = 0.95
+/// And from high up nothing of it is drawn where the ground is seen more aslant than this, the
+/// sine of it: there it would stand against the sky. Between these heights, in radii, that sets
+/// in (a little over those of the shader, which has to be done with it first).
+const ASLANT: f64 = 0.22
+const ASLANT_FROM: [f64; 2] = [0.12, 0.2]
+/// What stands about and is smaller than this, local km, is no landmark: it comes in later than
+/// those, and from high up it is not seen against the sky either, only on the face of its world.
+const LANDMARK: f64 = 50.0
 /// Those of a crop that are in the first band, and how far each band goes for a plant of
 /// the usual size: a larger one can be seen from farther than the others of its band go.
 const FEW: f64 = 0.3
@@ -208,6 +222,16 @@ priv fn past_edge(g: Ground, q: math.DVec3, high: f64) -> f64 {
     (up * (up + 2.0 * g.stretch)).sqrt() + (high * (high + 2.0 * g.stretch)).sqrt()
 }
 
+/// How far off what grows is still drawn from high up: see `ASLANT`.
+priv fn seen_edge(g: Ground, q: math.DVec3) -> f64 {
+    let up = std.f64.max(0.0, q.length() - g.stretch)
+    let lean = g.stretch * ASLANT * smoothstep(up / g.stretch, ASLANT_FROM[0], ASLANT_FROM[1])
+    (lean * lean + up * (up + 2.0 * g.stretch)).sqrt() - lean
+}
+
+/// Whether it may stand out over the edge of its world, seen from space.
+pub fn Stood.landmark(t: Stood) -> bool { t.size >= LANDMARK }
+
 /// Between which distances, local km, each is drawn: the finest where it is over 70 pixels of
 /// 1080 wide, the next down to ten.
 pub fn Stood.span(t: Stood, l: u64) -> (f64, f64) {
@@ -272,7 +296,7 @@ pub fn Scatter.stand(mut s: Scatter, g: Ground, mut depot: Depot) {
             if t.model != m { continue }
             push3(mut rows, t.at.t.scale(g.scale))
             rows.push(std.f32.from_bits(half_bits(t.at.x.length() * g.scale) | (half_bits(t.at.y.length() * g.scale) << 16)))
-            rows.push(std.f64.min(280.0 * t.size, 0.98 * SOWN_FROM * g.stretch).to_f32())
+            rows.push(std.f64.min((if t.size < LANDMARK { 130.0 } else { 280.0 }) * t.size, 0.98 * SOWN_FROM * g.stretch).to_f32())
             push_turn(mut rows, from_basis(unit(t.at.x), unit(t.at.y), unit(t.at.z)))
             // (no tint of its own: what is added to it in the shader makes 1)
             rows.push(std.f32.from_bits(0x00808080 | ((clamp01(t.own) * 253.0).to_u32() << 24)))
@@ -370,7 +394,7 @@ priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32]
                 let q = arc(UP, stands).mul(math.DQuat.from_rotation_y(own.next() * std.f64.TAU)).mul(math.DQuat.from_rotation_z(plant.lean))
                 push3(mut p.rows[plant.model], root.scale(probe.height - plant.sink * g.scale))
                 p.rows[plant.model].push(std.f32.from_bits(half_bits(plant.wide * g.scale) | (half_bits(plant.tall * g.scale) << 16)))
-                let sight = std.f64.min(std.f64.min(its.far, 0.98 * SOWN_FROM * g.stretch), c.sight * seen_size(plant, c.tops[plant.model], c.girths[plant.model]))
+                let sight = std.f64.min(std.f64.min(its.far, THINS * g.stretch), c.sight * seen_size(plant, c.tops[plant.model], c.girths[plant.model]))
                 // what is under a sea, or under the sand, is seen by nobody who is not near it
                 if flood.stuff != .None && probe.land.height - plant.sink + plant.tall * c.tops[plant.model] < flood.level - 1.0 { sight = std.f64.min(sight, c.spacing * c.reach.to_f64()) }
                 if c.wet { sight = its.far }
@@ -537,8 +561,8 @@ pub fn Scatter.step(mut s: Scatter, g: Ground, lat: [f32], flood: Flood, q: math
         let wet = s.beds[i].crop.wet
         let tallest = OVER_EDGE
         for size in s.beds[i].crop.sizes { tallest = std.f64.max(tallest, 1.6 * size) }
-        let edge = past_edge(g, q, tallest)
-        if plan(mut s.beds[i].bands[k], its.wide, g.stretch / spacing, its.far / spacing, edge / spacing, s.beds[i].eye(g, flood, q)) && wet { s.beds[i].stale = true }
+        let edge = std.f64.min(past_edge(g, q, tallest), seen_edge(g, q) + tallest)
+        if plan(mut s.beds[i].bands[k], its.wide, g.stretch / spacing, std.f64.min(its.far, THINS * g.stretch) / spacing, edge / spacing, s.beds[i].eye(g, flood, q)) && wet { s.beds[i].stale = true }
     } }
     // first whatever is the farthest within its sight, of all the crops
     while left > 0 {

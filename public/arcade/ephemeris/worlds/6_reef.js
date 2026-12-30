@@ -125,7 +125,7 @@ vec3 grown() {
   vec3 upright = turn * normalize(it), from_ = (model * vec4(it, 1.)).xyz - shipAt;
   float away = length(from_ + upright * clamp(-dot(from_, upright), 0., params[2] * unit)) / unit;
   // it comes up out of the haze, and one look of it goes over into the other
-  come = 1. - smoothstep(sight * .6, sight * .98, away);
+  come = (1. - smoothstep(sight * .6, sight * .98, away)) * inSpace(it, away);
   p *= step(1e-6, come);
   float swap = abs(params[1]);
   if (swap > 0.) {
