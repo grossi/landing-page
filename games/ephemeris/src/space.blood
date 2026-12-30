@@ -129,7 +129,6 @@ pub fn Game.warp(mut g: Game, at: math.DVec3, look: Option<math.DVec3>) {
     g.nearest = Near {}
     g.solid = Near {}
     g.drag = 1.0
-    g.announced.clear()
     // the trail stays where it was
     g.jets = Jets.new()
     if look is .Some(p) {

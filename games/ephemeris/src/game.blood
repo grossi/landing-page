@@ -31,16 +31,7 @@ pub struct Marker {
 /// Everything the page writes, as text. Rebuilt ten times a second.
 @derive(std.Json, Keep)
 pub struct Hud {
-    pub body: str = ""
-    pub dist: str = ""
     pub speed: str = ""
-    pub sector: str = ""
-    pub ping: str = ""
-    /// It is a warning, or bad news.
-    pub alarm: bool = false
-    pub label: str = ""
-    pub found: str = ""
-    pub note: str = ""
 }
 
 pub struct Game {
@@ -83,8 +74,6 @@ pub struct Game {
     nearest: Near
     solid: Near
     drag: f64
-    /// Bodies whose envelope was announced, and how far off each is, in radii.
-    announced: Vec<(u64, f64)>
 
     pub phase: Phase
     pub time: f64
@@ -101,20 +90,10 @@ pub struct Game {
     pub hurt_now: bool
     /// How near a star is to burning the ship, 0..1.
     pub heat: f64
-    /// Seconds in which the star's warning is not said again; and for how long
-    /// the ship has been on a course into one.
-    heat_told: f64
-    heat_aim: f64
-    /// How many seconds the clock has run ahead of the ship's own near the hole.
-    slipped: f64
     /// Where the nose is being turned to, and for how much longer.
     aside: math.DVec3
     aside_left: f64
 
-    /// Worlds whose rule has been said on this flight.
-    arrived: [bool; 7]
-
-    discovered: Set<str>
     /// Every home world's places.
     pub guide: Vec<Vec<Place>>
     /// By `place_index`.
@@ -122,17 +101,6 @@ pub struct Game {
     pub visits_changed: bool
     pub hud: Hud
     pub hud_changed: bool
-    pub ping_left: f64
-    /// How long the line that is up has stood, how much it weighs, and the
-    /// world whose rule it is.
-    ping_stood: f64
-    ping_weight: u64
-    ping_rule: Option<u64>
-    pings: Vec<Said>
-    /// Nothing is said this frame: the hole has the ship.
-    hushed: bool
-    /// Seconds the words of a place just found stay up.
-    pub note_left: f64
     /// For the ear: a place found this frame, and how hard the ship was thrown.
     pub found_place: Option<u64>
     pub thrown: f64
@@ -158,11 +126,11 @@ pub fn Game.new(seed: u32, visited: Vec<bool>) -> Game {
         seed, levels: move levels, lat: make_lattice(), depot: move depot, places: [move home], next_uid: 1, queue: [], held: [], cell: .None
         origin: math.DVec3.ZERO, hole: Hole.new(), jets: Jets.new(), wonder: .None, beacons: [], dust: move dust
         rig: Rig {}, vel: math.DVec3.ZERO, knock: 0.0, loose: 0.0, thrust: 0.0, effort: 0.0, swift: 0.0, stick: Stick {}, cam: math.DVec3.ZERO, cam_q: math.DQuat.IDENTITY, boost: false
-        surface: Surface.new(), nearest: Near {}, solid: Near {}, drag: 1.0, announced: []
+        surface: Surface.new(), nearest: Near {}, solid: Near {}, drag: 1.0
         phase: .Title, time: offset, title_time: 0.0, radar: false, hover: false, marker: Marker {}
-        mercy: 0.0, stun: 0.0, hurt_now: false, heat: 0.0, heat_told: 0.0, heat_aim: 0.0, slipped: 0.0
-        aside: math.DVec3.ZERO, aside_left: 0.0, arrived: [false; 7]
-        discovered: [], guide: [places_of(k) for k in 0..7u64], visited: [i < visited.len() && visited[i] for i in 0..PLACE_ROOM], visits_changed: false, hud: Hud {}, hud_changed: true, ping_left: 0.0, ping_stood: 0.0, ping_weight: 0, ping_rule: .None, pings: [], hushed: false, note_left: 0.0, found_place: .None, thrown: 0.0, hud_left: 0.0
+        mercy: 0.0, stun: 0.0, hurt_now: false, heat: 0.0
+        aside: math.DVec3.ZERO, aside_left: 0.0
+        guide: [places_of(k) for k in 0..7u64], visited: [i < visited.len() && visited[i] for i in 0..PLACE_ROOM], visits_changed: false, hud: Hud {}, hud_changed: true, found_place: .None, thrown: 0.0, hud_left: 0.0
     }
     g.depot.put(M_STARS, 5, star_field(seed), [])
     // the original's title idles from an unanchored spawn, not a cell corner
@@ -210,7 +178,6 @@ priv fn set_phase(mut g: Game, p: Phase) {
     g.hole.caught = false
     g.hole.leaving = false
     g.hole.flung = 0.0
-    g.hole.aims = 0.0
     g.loose = 0.0
     g.knock = 0.0
     g.rig.wide = 0.0
@@ -222,40 +189,26 @@ priv fn set_phase(mut g: Game, p: Phase) {
     g.radar = false
     g.hover = false
     g.hud_left = 0.0
-    g.ping_left = 0.0
-    g.pings.clear()
-    g.note_left = 0.0
     g.hud_changed = true
     g.marker = Marker {}
     g.mercy = 0.0
     g.stun = 0.0
     g.heat = 0.0
-    g.heat_told = 0.0
-    g.slipped = 0.0
     g.aside_left = 0.0
     // the title is of home, sky and all
     if p == .Title && g.beyond() { g.warp(SPAWN, .Some(SPAWN.add(spawn_heading()))) }
     show_system(mut g, p != .Title)
 }
 
-/// How many of a world's places are found.
-pub fn Game.known_of(g: Game, kind: u64) -> u64 {
-    let n: u64 = 0
-    for i in 0..g.guide[kind].len() { if g.visited[place_index(kind, i)] { n += 1 } }
-    n
-}
-
 /// Begins a flight: in the open, or, for the tools and checks, above the first place
 /// of a home world.
 pub fn Game.start(mut g: Game, route: Option<u64>) {
-    g.discovered.clear()
     g.surface.life = Life.new()
     g.hole = Hole.new()
     if g.wonder is .Some(w) { w.leave(mut g.depot) }
     g.wonder = .None
     g.rig.up = UP
     g.rig.bank = 0.0
-    g.arrived = [false; 7]
     if route.is_none() {
         g.warp(SPAWN, .Some(SPAWN.add(spawn_heading())))
         // under way already: a first burn has something to add to
@@ -318,7 +271,6 @@ pub fn Game.menu(mut g: Game) {
 pub fn Game.toggle_radar(mut g: Game) {
     if !g.flies() { return }
     g.radar = !g.radar
-    g.hud_left = 0.0
 }
 
 /// Hold still, or fly on.
@@ -339,12 +291,9 @@ pub fn Game.toggle_hover(mut g: Game) {
         g.hover = !g.hover && !g.hole.caught
         let m = g.mouth()
         g.hole.held_at = m.stops_at(m.at.sub(g.absolute()), g.vel)
-        g.tell(3, 3.0, if g.hover { "HOLDING THIS ORBIT · BURN TO LEAVE IT" } else if g.hole.caught { "NOTHING HOLDS HERE" } else { "LET GO" })
-        g.hud_left = 0.0
         return
     }
     g.hover = !g.hover
-    g.hud_left = 0.0
 }
 
 /// Whether the ship is all the hole's, or in the passage.
@@ -355,16 +304,13 @@ fn Game.hole_holds(g: Game) -> bool {
 
 /// The ship is hurt, and its hands do nothing for a moment. False if it has only
 /// just been hurt, and is let off.
-pub fn Game.hurt(mut g: Game, move why: str) -> bool {
+pub fn Game.hurt(mut g: Game) -> bool {
     if g.mercy > 0.0 || !g.flies() { return false }
     g.mercy = MERCY
     g.stun = 1.8
     g.knock = 1.0
     g.hover = false
     g.hurt_now = true
-    g.tell(3, 3.0, move why)
-    g.hud.alarm = true
-    g.hud_left = 0.0
     true
 }
 
@@ -375,7 +321,6 @@ priv fn scan(mut g: Game) {
     g.nearest = Near {}
     g.solid = Near {}
     g.drag = 1.0
-    let seen: Vec<(u64, u64)> = []
     for p in 0..g.places.len() {
         for i in 0..g.places[p].pois.len() {
             let radius = g.places[p].pois[i].radius
@@ -385,25 +330,14 @@ priv fn scan(mut g: Game) {
             let near = Near { dist: d, radius, center: at, place: p, poi: i, envelope: g.places[p].pois[i].envelope, planet: false }
             if d < g.nearest.dist { g.nearest = near }
             if solid {
-                let key = Spot { uid: g.places[p].uid, body: i }.key()
-                for a in 0..g.announced.len() { if g.announced[a].0 == key { g.announced[a].1 = d / radius } }
                 if d < g.solid.dist { g.solid = near }
             } else if d < 0.0 {
                 g.drag = std.f64.min(g.drag, diffuse_drag(d, radius))
             }
-            if g.flies() && g.hole.transit < 0.0 && d < std.f64.max(150.0, std.f64.min(radius * 1.2, 1200.0)) { seen.push((p, i)) }
         }
     }
     if g.places[g.solid.place].pois[g.solid.poi].body is .Some(b) {
         g.solid.planet = g.solid.dist < std.f64.INFINITY && g.places[g.solid.place].bodies[b].ground.is_some()
-    }
-    for (p, i) in seen {
-        let c = g.places[p].cell
-        let id = if p == 0 { "home:$i" } else { "${c.0},${c.1},${c.2}:$i" }
-        if g.discovered.contains(id) { continue }
-        let _ = g.discovered.insert(move id)
-        let name = g.places[p].pois[i].name.clone()
-        g.tell(0, 3.0, "NEW CONTACT · $name")
     }
 }
 
@@ -445,14 +379,8 @@ priv fn touch_ground(mut g: Game, place: u64, body: u64, pitch: f64, dt: f64) {
             g.thrown = clamp01(v.length() / 60.0)
         }
     }
-    if push.hurts {
-        let _ = g.hurt(push.say.clone())
-    } else if push.say != "" { g.ping(4.0, push.say.clone()) }
-    if g.surface.hit > HARD { let _ = g.hurt("HARD KNOCK") }
+    if push.hurts || g.surface.hit > HARD { let _ = g.hurt() }
 }
-
-/// Whether the world carries the ship along, whatever its engines do.
-priv fn hover_is_swept(g: Game) -> bool { g.surface.wind.length() > 0.6 }
 
 /// A blow as hard as this hurts. A ship that only skims or lands never
 /// comes near it; one that burns straight into a wall does.
@@ -495,8 +423,6 @@ pub fn Game.frame(mut g: Game, real: f64, hands: Hands, width: f64, height: f64)
     let rush = if flown && g.hole.transit < 0.0 { haste(dist(mouth.at, g.absolute()) / mouth.radius) } else { 1.0 }
     let dt = real
     g.time += dt * rush
-    g.hushed = false
-    g.slipped = if g.hole.transit >= 0.0 { g.slipped } else if rush > 1.0 { g.slipped + dt * (rush - 1.0) } else { 0.0 }
     g.mercy = std.f64.max(0.0, g.mercy - dt)
     g.stun = std.f64.max(0.0, g.stun - dt)
     let flying = g.flies()
@@ -560,11 +486,8 @@ pub fn Game.frame(mut g: Game, real: f64, hands: Hands, width: f64, height: f64)
     if g.flies() { step_heat(mut g, dt) }
 
     let down = step_ground(mut g, dt, sy)
-    announce(mut g, flying, in_band)
-    step_pings(mut g, dt)
     g.hud_left -= dt
-    let readout = g.hud_left <= 0.0
-    if readout {
+    if g.hud_left <= 0.0 {
         g.hud_left = 0.1
         write_hud(mut g, down)
     }
@@ -589,7 +512,7 @@ pub fn Game.frame(mut g: Game, real: f64, hands: Hands, width: f64, height: f64)
         }
     }
 
-    step_marker(mut g, readout, width / height)
+    step_marker(mut g, width / height)
     if g.phase == .Title {
         if g.places[0].bodies[7].ground is .Some(gr) { g.surface.prepare_launch(Spot { uid: 0, body: 7 }, gr, g.lat) }
         let (at, q) = title_view(g, width, height)
@@ -614,7 +537,7 @@ priv fn step_speed(mut g: Game, dt: f64, flown: bool) {
     // what stands at the far end of a fall is not to be flown through by whoever
     // comes to see it
     let held = std.f64.INFINITY
-    let sight: Option<math.DVec3> = if g.hole.transit < 0.0 { untold(g) } else { .None }
+    let sight: Option<math.DVec3> = if g.hole.transit < 0.0 { unseen(g) } else { .None }
     let slows = false
     if sight is .Some(at) { if nose.dot(unit(at.sub(g.rig.pos))) > 0.85 {
         slows = true
@@ -671,7 +594,6 @@ priv fn step_ground(mut g: Game, dt: f64, pitch: f64) -> bool {
     let down = inbound && solid.dist < solid.radius
     if down {
         touch_ground(mut g, solid.place, near_body, pitch, dt)
-        arrive(mut g)
         visit_places(mut g)
     } else {
         if g.surface.spot.is_some() {
@@ -690,13 +612,13 @@ priv fn step_ground(mut g: Game, dt: f64, pitch: f64) -> bool {
 }
 
 /// The reticle, and what it points at.
-priv fn step_marker(mut g: Game, readout: bool, aspect: f64) {
+priv fn step_marker(mut g: Game, aspect: f64) {
     g.marker = Marker {}
     if g.hole.transit >= 0.0 || g.hole.caught || hole_fills(g, 5.0) {
         // nothing to point at in there
     } else if g.radar && g.flies() {
         g.marker.shown = true
-        compass(mut g, readout, aspect)
+        compass(mut g, aspect)
     }
 }
 
@@ -711,51 +633,9 @@ priv fn title_view(g: Game, width: f64, height: f64) -> (math.DVec3, math.DQuat)
     (madd(outer.t, from, HOME_RADII[7] * away), heading(from.neg(), UP))
 }
 
-/// Seconds of flight ahead that a ship on the burn is warned of a star. (It is
-/// slowed on the way there, so that it has three or more before it burns.)
-const SUN_WARNING: f64 = 3.2
-
-/// The star the ship is about to fly into: its place and its number there.
-priv fn star_ahead(g: Game) -> Option<(u64, u64)> {
-    let speed = g.vel.length()
-    if speed < 1.0 || g.hole.transit >= 0.0 || g.landed().is_some() { return .None }
-    let course = unit(g.vel)
-    // off the burn it slows down by itself
-    let reach = if g.boost { std.f64.max(speed, CRUISE * 10.0) * SUN_WARNING } else { COASTING.room(speed) + CRUISE * 4.0 }
-    for p in 0..g.places.len() { for i in 0..g.places[p].pois.len() {
-        let star = match g.places[p].pois[i].body { .Some(b) => g.places[p].bodies[b].ground.is_none(), .None => false }
-        if !star { continue }
-        let r = g.places[p].pois[i].radius
-        let to = g.places[p].at(g.places[p].pois[i].node).sub(g.rig.pos)
-        let along = to.dot(course)
-        if along <= 0.0 || along - r * 1.3 > reach || madd(to, course, -along).length() > r * 1.3 { continue }
-        // not one that a world stands before
-        let hidden = false
-        for q in g.places { for w in q.pois {
-            let near = q.at(w.node).sub(g.rig.pos)
-            let on = near.dot(course)
-            if w.solid && on > 0.0 && on < along - r && madd(near, course, -on).length() < w.radius { hidden = true }
-        } }
-        if !hidden { return .Some((p, i)) }
-    } }
-    .None
-}
-
-/// A star warns whoever is about to reach it, and burns and throws off whoever
-/// does.
+/// A star burns whoever reaches it, and throws them off.
 priv fn step_heat(mut g: Game, dt: f64) {
     g.heat = std.f64.max(0.0, g.heat - dt * 1.5)
-    g.heat_told = std.f64.max(0.0, g.heat_told - dt)
-    if star_ahead(g) is .Some(f) {
-        // (a nose that only sweeps across it is no danger)
-        g.heat_aim += dt
-        if g.heat_told == 0.0 && g.heat_aim > 0.2 {
-            g.tell(3, 2.5, "${g.places[f.0].pois[f.1].name} IS RIGHT AHEAD · TURN AWAY")
-            g.hud.alarm = true
-        }
-        // said once for each time the ship turns toward it
-        if g.heat_aim > 0.2 { g.heat_told = 1.5 }
-    } else { g.heat_aim = 0.0 }
     let s = g.solid
     if s.dist == std.f64.INFINITY || s.place >= g.places.len() || s.planet { return }
     let star = match g.places[s.place].pois[s.poi].body { .Some(b) => g.places[s.place].bodies[b].ground.is_none(), .None => false }
@@ -772,7 +652,7 @@ priv fn step_heat(mut g: Game, dt: f64) {
     g.thrown = 1.0
     g.aside = unit(out.add(edge.scale(1.2)))
     g.aside_left = 1.2
-    let _ = g.hurt(if s.place == 0 { "BURNED BY THE SUN" } else { "BURNED BY A STAR" })
+    let _ = g.hurt()
 }
 
 /// How fast the worlds at hand let the ship go: the least that any of them allows,
@@ -793,15 +673,6 @@ priv fn world_limit(g: Game, nose: math.DVec3, soon: f64) -> f64 {
     least
 }
 
-/// What a world does is said on first coming down to it, and again on the next
-/// visit if there was no time to read it.
-priv fn arrive(mut g: Game) {
-    let kind = g.charted_world() ?? 99
-    if kind == 99 || g.arrived[kind] || g.surface.proximity < 0.15 || g.ping_rule == .Some(kind) && g.ping_left > 0.0 { return }
-    for s in g.pings { if s.rule == .Some(kind) { return } }
-    g.say(Said { text: "${std.text.upper(ROUTES[kind].name)} · ${ROUTES[kind].rule}", seconds: 6.0, weight: 2, rule: .Some(kind) })
-}
-
 /// Motes stay in a box round the ship, so speed shows even in empty space.
 priv fn wrap_dust(mut g: Game) {
     let c: [f64; 3] = [g.rig.pos.x, g.rig.pos.y, g.rig.pos.z]
@@ -809,18 +680,6 @@ priv fn wrap_dust(mut g: Game) {
         let d = g.dust[i].to_f64() - c[i % 3]
         if d > 500.0 || d < -500.0 { g.dust[i] = (c[i % 3] + std.f64.rem_euclid(d + 500.0, 1000.0) - 500.0).to_f32() }
     }
-}
-
-/// Entering a world's envelope is announced once an approach.
-priv fn announce(mut g: Game, flying: bool, in_band: bool) {
-    if !flying || !in_band || g.ping_left > 0.0 || g.solid.dist >= g.solid.radius { return }
-    let key = Spot { uid: g.places[g.solid.place].uid, body: g.solid.poi }.key()
-    for a in g.announced { if a.0 == key { return } }
-    g.announced.push((key, g.solid.dist / g.solid.radius))
-    // a home world has more to say for itself, a little lower
-    if g.solid.place == 0 && g.solid.planet { return }
-    let name = g.places[g.solid.place].pois[g.solid.poi].name.clone()
-    g.tell(0, 3.0, "ATMOSPHERIC ENVELOPE · $name")
 }
 
 /// Keeps the ship off whatever it is near, and returns the floor its camera
@@ -876,11 +735,6 @@ priv fn visit_places(mut g: Game) {
         if n.1 >= g.guide[kind][n.0].reach || g.visited[id] { return }
         g.visited[id] = true
         g.visits_changed = true
-        // its name, and what was written there
-        g.hud.found = g.guide[kind][n.0].name.clone()
-        g.hud.note = g.guide[kind][n.0].note.clone()
-        g.note_left = 9.0
-        g.hud_changed = true
         g.found_place = .Some(n.0)
     }
 }
@@ -940,21 +794,19 @@ priv fn test_flight() -> Game {
     g
 }
 
-test "the sun warns, burns, and throws the ship clear" {
+test "the sun burns, and throws the ship clear" {
     let g = test_flight()
     let sun = g.places[0].at(g.places[0].pois[0].node).add(g.origin)
     // from above, where no world is in the way
     g.warp(sun.add(math.DVec3.new(400.0, 16000.0, 0.0)), .Some(sun.add(math.DVec3.new(0.0, 0.0, 300.0))))
-    let warned: f64 = 0.0
     let burned = false
     let frames: f64 = 0.0
     while !burned && frames < 1800.0 {
         frames += 1.0
         g.frame(1.0 / 60.0, Hands { burn: true }, 1280.0, 720.0)
-        if (warned > 0.0 || g.hud.ping.starts_with("THE SUN IS RIGHT AHEAD")) && !burned { warned += 1.0 / 60.0 }
         burned = g.hurt_now
     }
-    assert warned > 3.0 && burned && g.hud.ping == "BURNED BY THE SUN"
+    assert burned
     for _ in 0..60 { g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0) }
     assert dist(g.absolute(), sun) > 1500.0
 }
@@ -962,9 +814,9 @@ test "the sun warns, burns, and throws the ship clear" {
 test "a hurt takes the hands off the ship, for a moment" {
     let g = test_flight()
     g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0)
-    assert g.hurt("ROLLED UNDER") && !g.hurt("AND AGAIN")
+    assert g.hurt() && !g.hurt()
     g.frame(1.0 / 60.0, Hands { burn: true }, 1280.0, 720.0)
-    assert !g.boost && g.hud.ping == "ROLLED UNDER"
+    assert !g.boost
     for _ in 0..180 { g.frame(1.0 / 60.0, Hands { burn: true }, 1280.0, 720.0) }
     assert g.boost
 }
@@ -973,7 +825,7 @@ test "a ship that holds still stays there while time goes by as ever, and flies 
     let g = test_flight()
     g.toggle_hover()
     for _ in 0..180 { g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0) }
-    assert g.hover && g.hud.speed == "HOVER" && (g.age() - 3.0).abs() < 0.01
+    assert g.hover && g.hud.speed == "0 km/s" && (g.age() - 3.0).abs() < 0.01
     for _ in 0..60 { g.frame(1.0 / 60.0, Hands { burn: true }, 1280.0, 720.0) }
     assert !g.hover && g.vel.length() > 50.0
 }
@@ -988,7 +840,7 @@ test "the tide comes in and goes out again, for as long as one flies" {
 
 test "a list of thirty-five places, as it used to be kept, still tells which are found" {
     let g = test_flight()
-    assert g.visited.len() == PLACE_ROOM && g.visited[34] && !g.visited[35] && g.known_of(6) == 5
+    assert g.visited.len() == PLACE_ROOM && g.visited[34] && !g.visited[35]
 }
 
 test "from the far side of the Eyelet the radar leads home" {
@@ -997,37 +849,7 @@ test "from the far side of the Eyelet the radar leads home" {
     g.warp(math.DVec3.new(5.0e6, 0.0, 19000.0), .None)
     g.toggle_radar()
     g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0)
-    assert g.hud.label.starts_with("THE WAY HOME") && g.marker.shown && g.marker.strength == 1.0
-}
-
-test "a message stands until it could be read, and one that must be read is never lost" {
-    let g = test_flight()
-    let still = Hands {}
-    let first = "CINDER SOUND · IT TOLLS, AND THE FIRE THROWS YOU"
-    g.ping_left = 0.0
-    g.pings.clear()
-    g.tell(2, 8.0, first.clone())
-    g.ping(4.0, "THE SEED HAS FALLEN")
-    g.tell(2, 4.0, "THE WAY HOME IS LONG")
-    for _ in 0..120 { g.frame(1.0 / 60.0, still, 1280.0, 720.0) }
-    assert g.hud.ping == first
-    // danger does not wait; what it cut off comes back, and then the rest
-    assert g.hurt("HARD KNOCK")
-    assert g.hud.ping == "HARD KNOCK" && g.warned()
-    for _ in 0..230 { g.frame(1.0 / 60.0, still, 1280.0, 720.0) }
-    assert g.hud.ping == first && !g.warned()
-    for _ in 0..240 { g.frame(1.0 / 60.0, still, 1280.0, 720.0) }
-    assert g.hud.ping == "THE WAY HOME IS LONG"
-    // and one goes through the hole with the ship
-    g.ping_left = 0.0
-    g.warp(HOLE_HOME.add(math.DVec3.new(1.92 * MOUTH_HOME, 400.0, 0.0)), .Some(HOLE_HOME))
-    g.tell(2, 8.0, first.clone())
-    for _ in 0..120 { g.frame(1.0 / 60.0, still, 1280.0, 720.0) }
-    assert g.hole.transit > 0.0 && g.ping_left == 0.0
-    // (it is the first thing said on the other side)
-    while g.hole.transit >= 0.0 { g.frame(1.0 / 60.0, still, 1280.0, 720.0) }
-    for _ in 0..30 { g.frame(1.0 / 60.0, still, 1280.0, 720.0) }
-    assert g.hole.transit < 0.0 && g.hud.ping == first && g.ping_left > 0.0
+    assert g.marker.shown && g.marker.strength == 1.0
 }
 
 /// A ship so many radii from the home mouth, its nose `off` radians from it.
@@ -1057,16 +879,16 @@ test "who does nothing near the hole falls, wherever the nose is, and is never h
     }
 }
 
-test "H holds an orbit from where the page speaks of it, however fast the ship comes" {
+test "H holds an orbit from well outside the reach of the hole, however fast the ship comes" {
     for (far, speed) in [(15.5f64, 4000.0f64), (11.5, 0.0), (10.9, 4000.0), (10.75, 0.0), (9.0, 4000.0)] {
         let g = test_beside(far, 0.0)
         g.hole.held_at = 3.6
         g.vel = unit(HOLE_HOME.sub(g.absolute())).scale(speed)
         g.toggle_hover()
-        assert g.hover && g.hud.ping.starts_with("HOLDING THIS ORBIT")
+        assert g.hover
         for _ in 0..600 { g.frame(1.0 / 30.0, Hands {}, 1280.0, 720.0) }
         let r = dist(g.absolute(), HOLE_HOME) / MOUTH_HOME
-        assert g.hover && g.hud.dist.contains("ORBIT HELD") && (r - g.hole.held_at).abs() < 0.2
+        assert g.hover && (r - g.hole.held_at).abs() < 0.2
         assert r > far - 1.6 && r < far + 0.6
     }
 }
@@ -1081,7 +903,7 @@ test "who comes out before a marvel with hands off is slow before it, not past i
     assert g.wonder.is_some()
     if g.wonder is .Some(w) {
         let to = w.at.sub(g.absolute())
-        assert w.told && g.rig.forward().dot(unit(to)) > 0.9 && to.length() < 1700.0 && g.vel.length() < 200.0
+        assert w.seen && g.rig.forward().dot(unit(to)) > 0.9 && to.length() < 1700.0 && g.vel.length() < 200.0
     }
 }
 
@@ -1098,32 +920,18 @@ test "what the hole does to a ship ends with the flight" {
     assert g.loose == 0.0 && g.hole.flung == 0.0 && g.hole_grip() == 1.0
 }
 
-test "a world's rule counts as said only once there was time to read it" {
-    let g = Game.new(seed_of("20261127"), Vec.filled<bool>(PLACE_ROOM, false))
-    g.start(.Some(0))
-    let seen = 0.0f64
-    for _ in 0..900 {
-        g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0)
-        if g.ping_left > 0.0 && g.hud.ping.contains("TOLLS EVERY") {
-            seen += 1.0 / 60.0
-            assert !g.arrived[0] || seen > 4.0
-        }
-    }
-    assert g.arrived[0] && seen > 5.0
-}
-
 test "near the hole a ship that would hold still holds an orbit, and past the edge of the disc nothing does" {
     let g = test_flight()
     g.warp(HOLE_HOME.add(math.DVec3.new(80000.0, 500.0, 0.0)), .Some(HOLE_HOME.add(math.DVec3.new(80000.0, 5000.0, 0.0))))
     g.toggle_hover()
     for _ in 0..90 { g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0) }
-    assert g.hud.speed == "HOVER"
+    assert g.hud.speed == "0 km/s"
     let far_out = 5.0 * MOUTH_HOME
     g.warp(HOLE_HOME.add(math.DVec3.new(far_out, 500.0, 0.0)), .Some(HOLE_HOME.add(math.DVec3.new(far_out, 5000.0, 0.0))))
     g.hover = false
     g.toggle_hover()
     for _ in 0..1200 { g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0) }
-    assert g.hover && g.hud.speed.ends_with("km/s") && g.hud.dist.contains("ORBIT HELD")
+    assert g.hover && g.vel.length() > 1000.0
     let r = dist(g.absolute(), HOLE_HOME) / MOUTH_HOME
     assert r > 3.0 && r < 6.0
     assert (r - 5.0).abs() < 0.2

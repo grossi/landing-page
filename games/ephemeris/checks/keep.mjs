@@ -58,7 +58,7 @@ const MOMENTS = {
 
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i] || (Number.isNaN(v) && Number.isNaN(b[i])));
 /** What must be the same in the numbers of a frame: all but how much of the ground and the models is made, and whether the page has news. */
-const seen = (v) => [...v.slice(0, 25), ...v.slice(30)];
+const seen = (v) => [...v.slice(0, 24), ...v.slice(29)];
 let most = 0, longest = 0;
 for (const [name, go] of Object.entries(MOMENTS)) {
   if (!picked(name)) continue;
@@ -78,8 +78,8 @@ for (const [name, go] of Object.entries(MOMENTS)) {
     const [x, y, burn] = hands(i);
     if (i === 400) { g.act(2); again.act(2); }
     const a = g.frame(DT, x, y, burn), b = again.frame(DT, x, y, burn);
-    if (!same(seen(a), seen(b))) { apart = i + 1; wrong.push(`apart after ${apart} frames, in number ${a.findIndex((v, k) => v !== b[k] && (k < 25 || k > 29))}`); }
-    if (i % 6 === 0 && JSON.stringify(g.text(0)) !== JSON.stringify(again.text(0))) wrong.push(`says something else after ${i} frames: ${g.text(0).ping} | ${again.text(0).ping}`);
+    if (!same(seen(a), seen(b))) { apart = i + 1; wrong.push(`apart after ${apart} frames, in number ${a.findIndex((v, k) => v !== b[k] && (k < 24 || k > 28))}`); }
+    if (i % 6 === 0 && JSON.stringify(g.text(0)) !== JSON.stringify(again.text(0))) wrong.push(`says something else after ${i} frames: ${g.text(0).speed} | ${again.text(0).speed}`);
   }
   if (!wrong.length && !same(g.putDown(), again.putDown())) wrong.push('the same to see, but something kept of it is not');
   say(!wrong.length, `${name}: ${(kept.length / 1024).toFixed(0)} KB${wrong.length ? `; ${wrong.join('; ')}` : ''}`);

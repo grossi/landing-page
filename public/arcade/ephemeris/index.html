@@ -20,11 +20,7 @@
   <div class="eph-shade"></div>
 
   <div class="eph-flight" id="flight" hidden>
-    <div class="eph-location"><div><span id="sector"></span><strong id="body"></strong><span id="dist"></span></div></div>
-    <div class="eph-ping" id="ping" role="status"></div>
-    <div class="eph-note" id="note" role="status"><strong id="found"></strong><p id="words"></p></div>
     <div class="eph-scope" id="scope">
-      <div class="eph-receiver"><span id="label"></span></div>
       <svg viewBox="0 0 132 132" aria-hidden="true"><g fill="none" stroke="currentColor">
         <circle cx="66" cy="66" r="58" stroke-dasharray="1 7.1" stroke-width="4" opacity=".55"/>
         <circle cx="66" cy="66" r="63" stroke-dasharray="80 19" stroke-dashoffset="-9" opacity=".65"/>
@@ -33,15 +29,12 @@
       <div class="eph-tick" id="tick"><i></i></div>
     </div>
     <div class="eph-marker" id="marker"><span>◇</span></div>
-    <button class="eph-speed" id="throttle" aria-label="Hold still"><span id="speed"></span> <kbd>H</kbd></button>
+    <button class="eph-speed" id="throttle" aria-label="Hold still"><span id="speed"></span></button>
     <div class="eph-burn" id="burn" hidden>Burn</div>
     <div class="eph-stick" id="stick" hidden></div>
-    <div class="eph-instruments"><button id="menuback">Pause <kbd>Esc</kbd></button><span class="eph-sound"><button data-sound></button></span></div>
-    <div class="eph-tools"><button class="eph-radar" id="radar" aria-pressed="false">Radar <kbd>R</kbd></button></div>
+    <button class="eph-stop" id="menuback">Pause</button>
   </div>
 
-  <div class="eph-poise" id="poise" role="status" hidden><strong>As you left it</strong><span id="poisehint"></span></div>
-  <div class="eph-wait" id="wait" role="status" hidden>Charting the worlds · <span id="waited">0%</span></div>
   <div class="eph-loading" id="loading" data-open="true" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
     <svg viewBox="-200 -92 400 184" aria-hidden="true">
       <circle class="sun" r="11"/>
@@ -55,7 +48,6 @@
     </svg>
     <strong>Ephemeris</strong>
     <div class="eph-loadbar"><i></i></div>
-    <p><span id="loadtext">Fetching the ship</span> <span id="loadshare">0%</span></p>
   </div>
 
   <section class="eph-menu" id="menu">
@@ -70,8 +62,14 @@
 
   <dialog class="eph-book eph-pause" id="pause" aria-labelledby="pausetitle" tabindex="-1">
     <h2 id="pausetitle">Paused</h2>
-    <p id="pausetext"></p>
     <div class="eph-actions"><button class="eph-primary" id="goon">Resume</button><button class="eph-free" id="leave">Save and leave</button></div>
+    <div class="eph-sub"><button id="controls">Controls</button><button data-sound></button></div>
+  </dialog>
+
+  <dialog class="eph-book" id="how" aria-labelledby="howtitle">
+    <h2 id="howtitle">Controls</h2>
+    <p id="hands"></p>
+    <button class="eph-primary" id="back">Back</button>
   </dialog>
 </main>
 <a class="game-return" href="/projects#ephemeris">← Projects</a>

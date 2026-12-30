@@ -108,10 +108,7 @@ pub struct Push {
     pub open: bool = false
     /// Rocks the camera, 0..1.
     pub shake: f64 = 0.0
-    /// Shown as a message once, when not empty. Say only what is so now.
-    pub say: str = ""
-    /// The ship is hurt, once: rolled under by a flood, burned by lava. What is
-    /// said with it is the reason, so give one.
+    /// The ship is hurt, once: rolled under by a flood, burned by lava.
     pub hurts: bool = false
     /// For the ear: something the ship can be in tune with, its number and,
     /// as the part after the point, how near it is; and how far off its note.
@@ -323,6 +320,17 @@ pub fn Life.new() -> Life {
 /// The ship has left the ground. What it has sown on the Library stays until the next start.
 pub fn Life.leave(mut l: Life) { l = Life { library: std.mem.replace(mut l.library, LibraryLife {}), ..Life.new() } }
 
+/// How far the ship is with the gate of world `kind`, for checks/gates.mjs.
+pub fn Life.trial(l: Life, kind: u64) -> f64 {
+    match kind {
+        1 => l.dial.trial()
+        2 => l.library.trial()
+        3 => l.choir.trial()
+        4 => l.storm.trial()
+        _ => 0.0
+    }
+}
+
 /// One frame of a world's own rules, while the ship is within a few radii.
 pub fn step_world(g: Ground, lat: [f32], mut l: Life, e: Env, mut show: Show) -> Push {
     match g.kind {
@@ -337,14 +345,14 @@ pub fn step_world(g: Ground, lat: [f32], mut l: Life, e: Env, mut show: Show) ->
     }
 }
 
-test "every world's places have something to say, and none floats or drowns" {
+test "every world's places have a name, and none floats or drowns" {
     let lat = make_lattice()
     for k in 0u32..7 {
         let g = Ground.new(1, 900.0, k, true)
         let all = places_of(k.to_u64())
         assert all.len() == g.sites.len()
         for i in 0..all.len() {
-            assert all[i].name.len() > 0 && all[i].note.len() > 0
+            assert all[i].name.len() > 0
             assert all[i].reach > 0.5 && all[i].from < all[i].until && all[i].until <= TIDE_SECONDS
             // the far ones are on other sides of the world
             if i > 4 { for j in 0..i { assert g.sites[i].up.dot(g.sites[j].up) < 0.6 } }

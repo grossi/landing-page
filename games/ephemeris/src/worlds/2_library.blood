@@ -7,17 +7,16 @@ namespace eph
 
 pub const LIBRARY_ROUTE: Route = Route {
     name: "The Seed Library"
-    rule: "TAKE SEED FROM A POD · IT GROWS WHERE YOU FLY LOW"
     places: [
-        Place { name: "Garden Canopy", note: "The trees here all lean toward the dark. Their roots wind into the cliff.", lat: 12.066, lon: -41.453, turn: -35.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 2.3, z: 0.0 }, reach: 3.0 }
-        Place { name: "The Nursery", note: "Tiny forests under glass, each with a sky of its own. The open jars face left.", lat: 15.907, lon: -39.488, turn: 35.0, level: 0.9, goal: math.DVec3 { x: 0.6, y: 3.7, z: 0.0 }, reach: 2.6 }
-        Place { name: "Wild Orchard", note: "One seed made it out. Every tree on this shore is the same age.", lat: 18.3, lon: -43.005, turn: -55.0, level: 1.0, goal: math.DVec3 { x: 0.0, y: 2.2, z: 0.0 }, reach: 3.0 }
-        Place { name: "The First Wake", note: "Only a ship could have planted this row. It circles twice, lower each time, and stops.", lat: 14.983, lon: -47.81, turn: -125.0, level: 0.8, goal: math.DVec3 { x: 0.0, y: 2.4, z: 0.0 }, reach: 2.6 }
-        Place { name: "The Fallow", note: "No tree they planted here could stand the wind. It lets in only what is still being sown.", lat: 9.807, lon: -46.34, turn: 165.0, level: 3.0, goal: math.DVec3 { x: 0.0, y: 2.2, z: 0.0 }, reach: 3.0, gate: "BEHIND THE GALE · SOW A RING ROUND THE HILL, FLYING LOW" }
+        Place { name: "Garden Canopy", lat: 12.066, lon: -41.453, turn: -35.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 2.3, z: 0.0 }, reach: 3.0 }
+        Place { name: "The Nursery", lat: 15.907, lon: -39.488, turn: 35.0, level: 0.9, goal: math.DVec3 { x: 0.6, y: 3.7, z: 0.0 }, reach: 2.6 }
+        Place { name: "Wild Orchard", lat: 18.3, lon: -43.005, turn: -55.0, level: 1.0, goal: math.DVec3 { x: 0.0, y: 2.2, z: 0.0 }, reach: 3.0 }
+        Place { name: "The First Wake", lat: 14.983, lon: -47.81, turn: -125.0, level: 0.8, goal: math.DVec3 { x: 0.0, y: 2.4, z: 0.0 }, reach: 2.6 }
+        Place { name: "The Fallow", lat: 9.807, lon: -46.34, turn: 165.0, level: 3.0, goal: math.DVec3 { x: 0.0, y: 2.2, z: 0.0 }, reach: 3.0 }
     ]
     far: [
-        Place { name: "The Drowned Crown", note: "The tallest of them came down in one night, and the land still shows it in rings. Nobody has told the flowers.", lat: -24.0, lon: 18.0, turn: -20.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: -11.0, z: -17.5 }, reach: 3.4 }
-        Place { name: "The Night Stacks", note: "Every seed they had, kept in the cold. This is what the trees lean toward. They are bred to wake when the sun goes out.", lat: 14.0, lon: 150.0, turn: 25.0, level: 3.0, goal: math.DVec3 { x: 0.0, y: 3.2, z: 0.0 }, reach: 3.0 }
+        Place { name: "The Drowned Crown", lat: -24.0, lon: 18.0, turn: -20.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: -11.0, z: -17.5 }, reach: 3.4 }
+        Place { name: "The Night Stacks", lat: 14.0, lon: 150.0, turn: 25.0, level: 3.0, goal: math.DVec3 { x: 0.0, y: 3.2, z: 0.0 }, reach: 3.0 }
     ]
 }
 
@@ -1969,26 +1968,24 @@ pub struct LibraryLife {
     /// Seconds of sowing aboard, and whether it falls now.
     seed: f64 = 0.0
     falling: bool = false
-    told: bool = false
     last: math.DVec3 = math.DVec3.ZERO
     /// How far the wind on the bare hill has dropped, 0..1, how much of it trees
-    /// take on each of its eight sides, and how many sides that is.
+    /// take on each of its eight sides.
     calm: f64 = 0.0
     lee: [f64; 8] = [0.0; 8]
-    sides: u64 = 0
     /// How far the seeds in the stacks have been fooled, 0..1.
     warm: f64 = 0.0
-    carried: bool = false
-    lifted: bool = false
     nested: bool = false
     /// Full of a nest's seed, and sinking.
     laden: bool = false
     last_age: f64 = 0.0
-    pushed: bool = false
-    drawn: bool = false
     /// Which planet the wake is on.
     world: f64 = 0.0
 }
+
+/// How far the ship is with the gate here, for checks/gates.mjs: 1 with seed
+/// aboard, 2 once the wind has dropped.
+pub fn LibraryLife.trial(l: LibraryLife) -> f64 { if l.calm > 0.0 { 2.0 } else if l.seed > 0.0 { 1.0 } else { 0.0 } }
 
 /// Seconds of seed in a pod, and in a nest.
 const LIB_SOWN: f64 = 16.0
@@ -2169,22 +2166,17 @@ pub fn library_step(g: Ground, lat: [f32], mut l: LibraryLife, e: Env, mut show:
 
     // the seed: a pod fills the hold, and it falls while the ship is low
     if lib_step_pods(g, lat, mut l, e, mut show) {
-        if l.seed <= 0.5 { out.say = "SEED ABOARD · FLY LOW TO SOW IT" }
         l.seed = std.f64.max(l.seed, LIB_SOWN)
-        l.told = false
     }
     l.falling = l.seed > 0.0 && e.deep <= 0.0 && e.alt < LIB_LOW
     if l.seed > 0.0 {
         if l.falling {
             l.seed -= e.dt
-            if !l.told { out.say = "YOUR WAKE IS SOWN" }
-            l.told = true
             if dist(l.last, e.q) >= LIB_STRIDE { lib_plant_wake(g, lat, mut l, e) }
         }
         lib_halo(mut show, e.q, v3(1.0, 0.82, 0.42), if l.falling { 3.4 } else { 1.7 }, 0.30 * smoothstep(l.seed, 0.0, 3.0))
     }
     let best: Option<(f64, math.DVec3)> = .None
-    let own = true
     for i in 0..l.wake.len() {
         let s = l.wake[i]
         let t = e.age - s.born
@@ -2206,14 +2198,9 @@ pub fn library_step(g: Ground, lat: [f32], mut l: LibraryLife, e: Env, mut show:
         if lib_carry(l.old[i - 1], l.old[i], e, 2.5) is .Some(c) {
             if best is .Some(b) { if b.0 <= c.0 { continue } }
             best = .Some(c)
-            own = false
         }
     }
-    if best is .Some(b) {
-        out.wind = out.wind.add(b.1)
-        if !l.carried { out.say = if own { "YOUR OWN WAKE CARRIES YOU" } else { "SOMEBODY ELSE'S WAKE CARRIES YOU" } }
-    }
-    l.carried = best.is_some()
+    if best is .Some(b) { out.wind = out.wind.add(b.1) }
     out
 }
 
@@ -2267,8 +2254,6 @@ priv fn lib_step_trees(g: Ground, mut l: LibraryLife, e: Env, mut show: Show, mu
     if nested && !l.nested {
         // a nest is all seed: enough to sow for longer, once down among the islands
         l.seed = LIB_LADEN
-        l.told = false
-        out.say = "HEAVY WITH SEED · FLY LOW TO SOW IT"
     }
     l.nested = nested
     // and it weighs the ship down, unless the pilot means to leave
@@ -2279,12 +2264,7 @@ priv fn lib_step_trees(g: Ground, mut l: LibraryLife, e: Env, mut show: Show, mu
     if l.laden && !lifted && !nested && !e.burn && e.vel.dot(e.up) < 0.3 * e.vel.length() {
         out.wind = madd(out.wind, e.up, -std.f64.min(16.0, 0.5 * (over - LIB_CEILING + 4.0)))
     }
-    if lifted && !l.lifted { out.say = "THE WARM AIR LIFTS YOU" }
-    l.lifted = lifted
 }
-
-/// Said as each side of the hill gets its trees.
-const LIB_TOLD: [str; 5] = ["", "TREES TAKE THE WIND · 1 SIDE OF 5", "TREES TAKE THE WIND · 2 SIDES OF 5", "TREES TAKE THE WIND · 3 SIDES OF 5", "TREES TAKE THE WIND · 4 SIDES OF 5"]
 
 /// What moves at the two far places.
 priv fn lib_step_far(g: Ground, mut l: LibraryLife, e: Env, mut show: Show, mut out: Push) {
@@ -2292,19 +2272,15 @@ priv fn lib_step_far(g: Ground, mut l: LibraryLife, e: Env, mut show: Show, mut 
     if p.length() < 200.0 {
         // the hollow still draws water down to the crown, and the ship with it
         let hoops = lib_hollow(8)
-        let inside = false
         for i in 0..8u64 {
             let along = hoops[i + 1].at.sub(hoops[i].at)
             let u = p.sub(hoops[i].at).dot(along) / along.length_sq()
             if u < 0.0 || u > 1.0 { continue }
             let to = madd(hoops[i].at, along, u).sub(p)
             if to.length() > hoops[i].wide + 0.4 { continue }
-            inside = true
             let way = madd(unit(along).scale(if e.vel.dot(g.sites[5].planet(along).sub(g.sites[5].planet(math.DVec3.ZERO))) < -2.0 { -5.0 } else { 6.5 }), to, 1.3)
             out.wind = madd(madd(madd(out.wind, g.sites[5].right, way.x), g.sites[5].up, way.y), g.sites[5].aft, way.z)
         }
-        if inside && !l.drawn { out.say = "THE HOLLOW TRUNK DRAWS YOU ALONG" }
-        l.drawn = inside
         let place = g.sites[5].frame()
         let crown = 1.0 - smoothstep(p.length(), 110.0, 200.0)
         lib_halo(mut show, place.at(madd(LIB_FELL[0], math.DVec3.Z, 2.0)), v3(1.0, 0.62, 0.42), 15.0, 0.55 * crown)
@@ -2321,7 +2297,6 @@ priv fn lib_step_far(g: Ground, mut l: LibraryLife, e: Env, mut show: Show, mut 
         let warm = 0.0
         for s in l.wake { if dist(g.near(6, s.path), math.DVec3.ZERO) < 32.0 { warm += 0.125 * smoothstep(e.age - s.born, 0.5, LIB_UNFURL) } }
         warm = clamp01(warm)
-        if warm > 0.5 && l.warm <= 0.5 { out.say = "THE SEEDS TAKE YOU FOR SPRING" }
         l.warm = warm
         // ladders run along the shelves as if somebody were still looking
         for k in 0..12u64 {
@@ -2389,13 +2364,8 @@ priv fn lib_step_places(g: Ground, lat: [f32], mut l: LibraryLife, e: Env, mut s
     }
     let sides: u64 = 0
     for v in lee { if v > 0.9 { sides += 1 } }
-    if sides > l.sides && sides < LIB_SIDES && l.calm == 0.0 { out.say = LIB_TOLD[sides] }
-    l.sides = sides
     l.lee = lee
-    if sides >= LIB_SIDES {
-        if l.calm == 0.0 { out.say = "THE WIND HAS DROPPED" }
-        l.calm = std.f64.min(1.0, l.calm + e.dt * 0.4)
-    }
+    if sides >= LIB_SIDES { l.calm = std.f64.min(1.0, l.calm + e.dt * 0.4) }
     let r = std.f64.hypot(p.x, p.z)
     let blow = (1.0 - smooth(l.calm)) * (1.0 - smoothstep(p.y, 34.0, 46.0))
     if r < LIB_GALE + 9.0 && r > 1.0e-6 && blow > 0.0 {
@@ -2411,9 +2381,6 @@ priv fn lib_step_places(g: Ground, lat: [f32], mut l: LibraryLife, e: Env, mut s
             out.throw = .Some(madd(madd(madd(e.vel, away, into + 9.0), round, 7.0), place.up, 1.5))
             out.free = 0.35
         }
-        let pushed = force > 0.25
-        if pushed && !l.pushed { out.say = "NOTHING STANDS IN THIS WIND" }
-        l.pushed = pushed
     }
     let place = g.sites[4].frame()
     let gust = 1.0 - smooth(l.calm)
@@ -2446,20 +2413,17 @@ test "a pod fills the hold, trees come up only where the ship then flies low, an
     let _ = library_step(g, make_lattice(), mut l, Env { q: spot(12.4, -41.6).scale(630.0), dt: 0.02 }, mut show)
     let pod = l.pods[0].at
     let ahead = north_of(unit(pod))
-    let said = [false, false]
     for k in 0..600u64 {
         let q = madd(pod, ahead, 0.06 * k.to_f64())
         let low = k >= 200
-        let push = library_step(g, make_lattice(), mut l, Env { q, vel: ahead.scale(3.0), up: unit(q), alt: if low { 1.0 } else { 2.5 }, dt: 0.02, age: 1.0 + 0.02 * k.to_f64() }, mut show)
-        if push.say == "SEED ABOARD · FLY LOW TO SOW IT" { said[0] = true }
-        if push.say == "YOUR WAKE IS SOWN" { said[1] = true }
+        let _ = library_step(g, make_lattice(), mut l, Env { q, vel: ahead.scale(3.0), up: unit(q), alt: if low { 1.0 } else { 2.5 }, dt: 0.02, age: 1.0 + 0.02 * k.to_f64() }, mut show)
         if k == 199 { assert l.wake.len() == 0 && l.seed == LIB_SOWN }
     }
-    assert said[0] && said[1] && l.wake.len() > 11 && l.wake.len() < 17
+    assert l.wake.len() > 11 && l.wake.len() < 17
     // the other way, once they have grown
     let back = l.wake[6].path
     let push = library_step(g, make_lattice(), mut l, Env { q: back, vel: ahead.scale(-3.0), up: unit(back), alt: 2.5, dt: 0.02, age: 60.0 }, mut show)
-    assert push.wind.dot(ahead) < -6.0 && push.say == "YOUR OWN WAKE CARRIES YOU"
+    assert push.wind.dot(ahead) < -6.0
     // and they are still there for a ship that was away, but not in another flight
     let _ = library_step(g, make_lattice(), mut l, Env { q: back, up: unit(back), alt: 2.5, dt: 0.02, age: 200.0 }, mut show)
     assert l.wake.len() > 11
@@ -2523,7 +2487,8 @@ test "a nest fills the ship with seed, and the weight brings it down to sow it" 
     let north = north_of(d)
     let nest = d.scale(g.stretch + lib_foot(g, 1) + LIB_NEST * LIB_GREAT[1][3])
     let e = Env { q: nest, vel: north.scale(9.0), up: d, alt: 40.0, dt: 0.02, age: 5.0 }
-    assert library_step(g, make_lattice(), mut l, e, mut show).say == "HEAVY WITH SEED · FLY LOW TO SOW IT" && l.seed > LIB_SOWN
+    let _ = library_step(g, make_lattice(), mut l, e, mut show)
+    assert l.seed > LIB_SOWN
     // clear of the crown it sinks, and the seed keeps until it is low enough
     let off = madd(nest, north, 40.0)
     let had = l.seed

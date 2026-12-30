@@ -28,17 +28,19 @@ const phase = (page) => page.getAttribute('#page', 'data-phase');
 const above = (page, world) => page.evaluate((world) => { const b = window.__EPHEMERIS_BLOOD; b.exports.eph_start(b.game, world); b.step(0); }, world);
 /** What the browser keeps of the game. */
 const stored = (page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('ephemeris.')).sort());
+/** Whether the flight stands still, for a hand to go on with it. */
+const poised = (page) => page.evaluate(() => window.__EPHEMERIS_BLOOD.stats().poised);
 const text = (page, id) => page.textContent(`#${id}`);
 
 async function controls() {
-  const page = await open(), pressed = (id) => page.getAttribute(`#${id}`, 'aria-pressed');
+  const page = await open(), radar = () => page.evaluate(() => Number(document.getElementById('scope').style.opacity) === 1);
   await page.screenshot({ path: `${out}/page-title.png` });
   check('the title has one button', (await page.locator('#menu .eph-launch button:visible').allTextContents()).join() === 'Play');
   await page.click('#play');
-  check('a flight starts with its radar off', (await phase(page)) === 'flight' && (await pressed('radar')) === 'false');
+  check('a flight starts with its radar off', (await phase(page)) === 'flight' && !(await radar()));
   await page.keyboard.press('KeyR');
   await page.waitForTimeout(300);
-  check('radar answers a key pressed right after the start', (await pressed('radar')) === 'true');
+  check('radar answers a key pressed right after the start', await radar());
   await page.keyboard.down('Space');
   await page.waitForTimeout(900);
   const fast = (await at(page)).speed;
@@ -47,11 +49,12 @@ async function controls() {
   const slow = (await at(page)).speed;
   // (a burn builds up: it takes ten seconds to be at its fastest)
   check('Space burns, and lets go', fast > 180 && slow < 130, `${fast.toFixed(0)} then ${slow.toFixed(0)} km/s`);
+  check('the speed is all there is to read in flight', /^[\d.]+ km\/s$/.test((await page.innerText('#flight')).replace('◇', '').trim().toLowerCase()), await page.innerText('#flight'));
   await page.keyboard.press('KeyH');
   const from = (await at(page)).age;
   await page.waitForTimeout(1800);
   const held = await at(page);
-  check('H holds still, and time goes by as ever', held.hover && held.speed < 5 && held.age - from < 2.6 && (await pressed('throttle')) === 'true', `${(held.age - from).toFixed(1)} s went by`);
+  check('H holds still, and time goes by as ever', held.hover && held.speed < 5 && held.age - from < 2.6 && (await page.getAttribute('#throttle', 'aria-pressed')) === 'true', `${(held.age - from).toFixed(1)} s went by`);
   await page.keyboard.press('Escape');
   const paused = (await at(page)).age;
   await page.waitForTimeout(600);
@@ -67,6 +70,13 @@ async function controls() {
   await page.mouse.up();
   check('a mouse on the readout still flies the ship', down < -0.7 && burns === 1 && !(await at(page)).hover, `stick ${down.toFixed(2)}`);
   await page.keyboard.press('Escape');
+  await page.click('#controls');
+  await page.screenshot({ path: `${out}/page-controls.png` });
+  const how = await page.isVisible('#hands');
+  await page.keyboard.press('Escape');
+  check('the controls can be read from the pause, and Escape leads back to it', how && !(await page.isVisible('#how')) && (await page.isVisible('#pause')));
+  await page.click('#pause [data-sound]');
+  check('and the sound turned off there', /off/i.test(await page.textContent('#pause [data-sound]')));
   await page.click('#leave');
   await page.waitForTimeout(200);
   check('leaving goes back to the title', (await phase(page)) === 'title');
@@ -103,13 +113,14 @@ async function phone() {
 /** A flight that is left waits: paused, left and kept, the page closed on it, begun afresh, of another day. */
 async function leaving(name, options, touch) {
   const press = (page, id) => (touch ? page.tap(`#${id}`) : page.click(`#${id}`)), page = await open(options);
+  const rest = (page) => (touch ? press(page, 'menuback') : page.keyboard.press('Escape'));
   const kept = async () => (await stored(page)).filter((k) => k.includes('.flight.')).join();
   check(`${name}: nothing to go on with at first`, (await text(page, 'play')) === 'Play' && !(await page.isVisible('#afresh')) && (await kept()) === '');
   await press(page, 'play');
   // some way on, over a world
   await page.evaluate(() => { const b = window.__EPHEMERIS_BLOOD; for (let i = 0; i < 1500; i++) { b.step(1 / 60); if (i === 900) { const w = JSON.parse(b.text(2)).find((p) => p.name.startsWith('TAUALK')); b.exports.eph_warp(b.game, w.x + w.radius * 1.02, w.y, w.z + 40, w.x + w.radius, w.y + 200, w.z + 200); } } });
   await page.waitForTimeout(400);
-  await press(page, 'menuback');
+  await rest(page);
   await page.waitForTimeout(150);
   const before = await at(page);
   await page.screenshot({ path: `${out}/page-${name}-pause.png` });
@@ -129,7 +140,7 @@ async function leaving(name, options, touch) {
   await page.waitForTimeout(900);
   const back = await at(page);
   await page.screenshot({ path: `${out}/page-${name}-poised.png` });
-  check(`${name}: it comes back where it was, and holds still until a hand is on it`, (await phase(page)) === 'flight' && (await page.isVisible('#poise')) && back.age === before.age && back.p.every((v, i) => v === before.p[i]) && back.speed === before.speed, `${back.age.toFixed(2)} s in, ${back.speed.toFixed(1)} km/s`);
+  check(`${name}: it comes back where it was, and holds still until a hand is on it`, (await phase(page)) === 'flight' && (await poised(page)) && back.age === before.age && back.p.every((v, i) => v === before.p[i]) && back.speed === before.speed, `${back.age.toFixed(2)} s in, ${back.speed.toFixed(1)} km/s`);
   if (touch) {
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 150, y: 500, id: 3 }] });
@@ -144,7 +155,7 @@ async function leaving(name, options, touch) {
     await page.keyboard.up('KeyD');
   }
   const on = await at(page);
-  check(`${name}: and then it goes on`, !(await page.isVisible('#poise')) && on.age > before.age && on.age < before.age + 3, `${(on.age - before.age).toFixed(2)} s gone`);
+  check(`${name}: and then it goes on`, !(await poised(page)) && on.age > before.age && on.age < before.age + 3, `${(on.age - before.age).toFixed(2)} s gone`);
   // gone without a word, in the middle of it: no more than some seconds are lost
   await page.waitForTimeout(300);
   await page.goto('about:blank');
@@ -155,13 +166,13 @@ async function leaving(name, options, touch) {
   const lost = (await at(page)).age - on.age;
   check(`${name}: a page that is closed in flight keeps it as well`, Math.abs(lost) < 1.5, `${lost.toFixed(2)} s apart`);
   // a new one takes its place
-  await press(page, 'menuback');
+  await rest(page);
   await press(page, 'leave');
   await page.waitForTimeout(250);
   await press(page, 'afresh');
   await page.waitForTimeout(400);
-  check(`${name}: whoever starts over is off at once, on a new flight`, (await phase(page)) === 'flight' && !(await page.isVisible('#poise')) && (await at(page)).age < 2);
-  await press(page, 'menuback');
+  check(`${name}: whoever starts over is off at once, on a new flight`, (await phase(page)) === 'flight' && !(await poised(page)) && (await at(page)).age < 2);
+  await rest(page);
   await press(page, 'leave');
   await page.waitForTimeout(200);
   check(`${name}: and there is that one only`, (await kept()) === 'ephemeris.flight.20261127' && (await text(page, 'play')) === 'Continue');
@@ -176,7 +187,7 @@ async function otherFlights() {
   await drawn(other);
   const offered = await text(other, 'play');
   await other.click('#play');
-  const there = await other.waitForFunction(() => document.querySelector('#poise') && !document.querySelector('#poise').hidden, null, { timeout: 15000 }).then(() => true, () => false);
+  const there = await other.waitForFunction(() => window.__EPHEMERIS_BLOOD?.stats().poised, null, { timeout: 15000 }).then(() => true, () => false);
   const address = await other.evaluate(() => location.search);
   check('a flight of another day is gone on with in its own system', offered === 'Continue' && there && !address, address);
   // from there a new one is of today, and starts without another word

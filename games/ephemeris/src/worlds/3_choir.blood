@@ -8,17 +8,16 @@ namespace eph
 
 pub const CHOIR_ROUTE: Route = Route {
     name: "The Blue Choir"
-    rule: "YOUR SPEED IS A NOTE · THE RIGHT ONE OPENS THE ICE"
     places: [
-        Place { name: "Tuning Forks", note: "When the glacier moves, the tallest spires sing first.", lat: 43.815, lon: 12.826, turn: -66.6, level: 1.338, goal: math.DVec3 { x: 0.0, y: 3.0, z: 0.0 }, reach: 3.4 }
-        Place { name: "Ice Harp", note: "There is a voice between the strings. The echo carries to the right of the far mouth.", lat: 40.985, lon: 8.508, turn: -119.6, level: 1.637, goal: math.DVec3 { x: 0.0, y: 2.6, z: 0.0 }, reach: 3.0 }
-        Place { name: "Frozen Wave", note: "A message caught in the ice, waiting for someone to thaw it out. “We made it.”", lat: 42.689, lon: 3.143, turn: -43.3, level: 1.773, goal: math.DVec3 { x: 0.0, y: 4.0, z: 0.0 }, reach: 3.2 }
-        Place { name: "Three Hundred Lamps", note: "They moved under the ice and hung a lamp for every voice. All of them are lit. One seat in the front row is empty.", lat: 45.568, lon: 6.454, turn: -71.1, level: 0.151, goal: math.DVec3 { x: 0.0, y: -9.0, z: 0.0 }, reach: 3.4, gate: "UNDER THE ICE · FLY AT THE SPIRE’S OWN SPEED", until: 230.0 }
-        Place { name: "The Held Fleet", note: "Nineteen ships, still in formation. Every clock on board stopped on the same high note.", lat: 50.003, lon: 6.255, turn: -2.2, level: 2.664, goal: math.DVec3 { x: 0.0, y: -7.0, z: 0.0 }, reach: 3.4, gate: "UNDER THE ICE · FLY AT THE SPIRE’S OWN SPEED", until: 230.0 }
+        Place { name: "Tuning Forks", lat: 43.815, lon: 12.826, turn: -66.6, level: 1.338, goal: math.DVec3 { x: 0.0, y: 3.0, z: 0.0 }, reach: 3.4 }
+        Place { name: "Ice Harp", lat: 40.985, lon: 8.508, turn: -119.6, level: 1.637, goal: math.DVec3 { x: 0.0, y: 2.6, z: 0.0 }, reach: 3.0 }
+        Place { name: "Frozen Wave", lat: 42.689, lon: 3.143, turn: -43.3, level: 1.773, goal: math.DVec3 { x: 0.0, y: 4.0, z: 0.0 }, reach: 3.2 }
+        Place { name: "Three Hundred Lamps", lat: 45.568, lon: 6.454, turn: -71.1, level: 0.151, goal: math.DVec3 { x: 0.0, y: -9.0, z: 0.0 }, reach: 3.4, until: 230.0 }
+        Place { name: "The Held Fleet", lat: 50.003, lon: 6.255, turn: -2.2, level: 2.664, goal: math.DVec3 { x: 0.0, y: -7.0, z: 0.0 }, reach: 3.4, until: 230.0 }
     ]
     far: [
-        Place { name: "The Unfallen", note: "The high note came through the world and out here. Nothing that it lifted has been told to come down.", lat: -5.38, lon: -32.44, turn: 24.0, level: -9.9, goal: math.DVec3 { x: 0.0, y: 8.0, z: 0.0 }, reach: 3.6 }
-        Place { name: "Night Organ", note: "It played the ships in out of the dark. For the last of them the organist reached for a note nobody had held before.", lat: 14.0, lon: 112.43, turn: 90.0, level: -9.9, goal: math.DVec3 { x: 0.0, y: 6.0, z: -12.0 }, reach: 3.6 }
+        Place { name: "The Unfallen", lat: -5.38, lon: -32.44, turn: 24.0, level: -9.9, goal: math.DVec3 { x: 0.0, y: 8.0, z: 0.0 }, reach: 3.6 }
+        Place { name: "Night Organ", lat: 14.0, lon: 112.43, turn: 90.0, level: -9.9, goal: math.DVec3 { x: 0.0, y: 6.0, z: -12.0 }, reach: 3.6 }
     ]
 }
 
@@ -1892,21 +1891,20 @@ pub struct ChoirLife {
     deep: bool = false
     /// The lamp on the empty seat, 0..1.
     lamp: f64 = 0.0
-    told: bool = false
-    /// Seconds beside a spire whose note is still to find.
-    by: f64 = 0.0
-    sang: bool = false
     /// At The Unfallen: how long the high note has been held, 0..1, how much
     /// of the facet is back together, and seconds it will yet stay so.
     high: f64 = 0.0
-    hinted: bool = false
     whole: f64 = 0.0
     stay: f64 = 0.0
     /// At the organ: how long the ship has been in the nave.
     played: f64 = 0.0
-    /// Said a moment after the answer, when the pilot has eyes for it.
-    news: str = ""
-    news_in: f64 = 0.0
+}
+
+/// How far the ship is with the gate here, for checks/gates.mjs: 1 while the ice
+/// is open somewhere.
+pub fn ChoirLife.trial(l: ChoirLife) -> f64 {
+    for s in l.left { if s > 0.0 { return 1.0 } }
+    0.0
 }
 
 const OPEN_FOR: f64 = 50.0
@@ -1952,7 +1950,6 @@ priv fn keep_off(g: Ground, e: Env, mut out: Push) {
 priv fn listen(mut l: ChoirLife, e: Env, chorus: bool, mut out: Push) {
     let speed = e.vel.length()
     let best = 0.0
-    let door = false
     for i in 0..7u64 {
         let v = VOICES[i]
         l.answered[i] += e.dt
@@ -1974,28 +1971,14 @@ priv fn listen(mut l: ChoirLife, e: Env, chorus: bool, mut out: Push) {
             out.song = i.to_f64() + 0.99 * heard
             out.wrong = std.f64.clamp(wrong / slack, -6.0, 6.0)
         }
-        if near && v.lid < 3 && l.answered[i] > 20.0 && l.left[v.lid] <= 0.0 && !door {
-            door = true
-            l.by += e.dt
-            if !l.told {
-                l.told = true
-                out.say = "THE SPIRE HAS A NOTE · FIND ITS SPEED"
-            } else if l.by > 5.0 && l.held[i] == 0.0 && wrong.abs() > slack {
-                l.by = -6.0
-                out.say = if wrong < 0.0 { if v.pitch > 8.0 { "TOO SLOW FOR THIS SPIRE · HOLD THE BURN" } else { "TOO SLOW FOR THIS SPIRE · FLY HIGHER BESIDE IT" } } else { "TOO FAST FOR THIS SPIRE · COME LOWER" }
-            }
-        }
         // in the chorus it needs nobody, and the tallest begin
         let asked = l.held[i] >= 1.0 && (if v.lid < 3 { l.left[v.lid] < OPEN_FOR - 8.0 } else { l.answered[i] > 8.0 })
         let sings = !asked && e.t > CHORUS_AT + 0.4 * (21.0 - v.tall) && l.answered[i] > 14.0 + 2.0 * i.to_f64()
         if asked || sings { l.answered[i] = 0.0 }
         if asked {
             if v.lid < 3 { l.left[v.lid] = OPEN_FOR }
-            l.news_in = 1.3
-            l.news = if v.lid < 3 { "IT ANSWERS · THE ICE OPENS" } else if v.place == 1 { "THE HARP TAKES IT UP" } else if v.place == 2 { "“WE MADE IT” · NINETEEN SHIPS, ALL ABOARD" } else if i == 1 { "THE LESSER SPIRE ANSWERS · THE TALLEST WANTS IT FASTER" } else { "THE LEAST SPIRE ANSWERS · THE TALLEST WANTS IT SLOWER" }
         }
     }
-    if !door { l.by = std.f64.min(l.by, 3.0) }
 }
 
 pub fn choir_step(g: Ground, mut l: ChoirLife, e: Env, mut show: Show) -> Push {
@@ -2004,21 +1987,9 @@ pub fn choir_step(g: Ground, mut l: ChoirLife, e: Env, mut show: Show) -> Push {
     keep_off(g, e, mut out)
     if !g.home { return out }
     let chorus = e.t > CHORUS_AT
-    if chorus && !l.sang {
-        l.sang = true
-        out.say = "THE GLACIER MOVES · EVERY SPIRE IS SINGING"
-    }
-    if !chorus { l.sang = false }
     listen(mut l, e, chorus, mut out)
     show_unfallen(g, mut l, e, mut show, mut out)
     show_organ(g, mut l, e, mut show, mut out)
-    if l.news != "" {
-        l.news_in -= e.dt
-        if l.news_in <= 0.0 {
-            out.say = l.news.clone()
-            l.news = ""
-        }
-    }
     let level = choir_flood(e.t).level
     let here = e.q.sub(GEM_Y.scale(CHOIR_R))
     let near_places = here.length() < 330.0
@@ -2061,7 +2032,6 @@ pub fn choir_step(g: Ground, mut l: ChoirLife, e: Env, mut show: Show) -> Push {
     if l.deep && e.deep <= 0.0 && !in_lid {
         puff(mut l, e.q, 1.0, 1.0)
         out.shake = 0.8
-        out.say = "UP THROUGH THE ICE"
     }
     if e.deep > 0.3 { l.deep = true } else if e.deep <= 0.0 { l.deep = false }
 
@@ -2144,14 +2114,7 @@ priv fn show_unfallen(g: Ground, mut l: ChoirLife, e: Env, mut show: Show, mut o
         out.song = 7.0 + 0.99 * (1.0 - smoothstep(r, 34.0, 70.0))
         out.wrong = std.f64.clamp(wrong / 1.7, -6.0, 6.0)
     }
-    if near && !l.hinted {
-        l.hinted = true
-        out.say = "THEY HANG ON THE HIGH NOTE · THE ONE THAT HELD THE FLEET"
-    }
-    if l.high >= 1.0 {
-        if l.stay <= 0.0 { out.say = "IT REMEMBERS ITS SHAPE" }
-        l.stay = 16.0
-    }
+    if l.high >= 1.0 { l.stay = 16.0 }
     l.stay = std.f64.max(0.0, l.stay - e.dt)
     l.whole += std.f64.clamp((if l.stay > 0.0 { 1.0 } else { 0.0 }) - l.whole, -e.dt * 0.12, e.dt * 0.3)
     for i in 0..PIECES {
@@ -2279,15 +2242,10 @@ test "a fork answers a ship that keeps its note, and the ice under it opens" {
     let over = s.planet(on_ice(s, 0.0, 0.5, -17.0))
     let e = Env { t: 10.0, dt: 0.1, q: beside, vel: s.aft.scale(-8.0), up: unit(beside), alt: 1.0 }
     // too fast: nothing, however long
-    for _ in 0..100 { assert choir_step(g, mut l, e, mut show).say.starts_with("IT") == false }
+    for _ in 0..100 { let _ = choir_step(g, mut l, e, mut show) }
     assert !choir_step(g, mut l, Env { q: over, ..e }, mut show).open
     // at the fork's own speed, for two seconds and a half
-    let said = ""
-    for _ in 0..40 {
-        let push = choir_step(g, mut l, Env { vel: s.aft.scale(-VOICES[0].pitch), ..e }, mut show)
-        if push.say != "" { said = push.say }
-    }
-    assert said.starts_with("IT ANSWERS")
+    for _ in 0..40 { let _ = choir_step(g, mut l, Env { vel: s.aft.scale(-VOICES[0].pitch), ..e }, mut show) }
     let open = false
     for _ in 0..10 { open = choir_step(g, mut l, Env { q: over, ..e }, mut show).open }
     assert open && !choir_step(g, mut l, e, mut show).open
@@ -2302,8 +2260,8 @@ test "a ship that comes up where there is no lid breaks the ice" {
     let show = Show { parts: [], movers: [] }
     let q = g.sites[3].planet(on_ice(g.sites[3], 0.0, 0.2, 20.0))
     let e = Env { t: 10.0, dt: 0.02, q, up: unit(q), alt: 16.0 }
-    for deep in [5.0f64, 0.4, 0.2, 0.05] { assert choir_step(g, mut l, Env { deep, ..e }, mut show).say == "" }
-    assert choir_step(g, mut l, e, mut show).say.starts_with("UP THROUGH")
+    for deep in [5.0f64, 0.4, 0.2, 0.05] { assert choir_step(g, mut l, Env { deep, ..e }, mut show).shake < 0.8 }
+    assert choir_step(g, mut l, e, mut show).shake >= 0.8
 }
 
 test "when the glacier moves, the tallest spires sing first" {

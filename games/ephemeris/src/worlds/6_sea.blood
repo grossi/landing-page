@@ -9,17 +9,16 @@ namespace eph
 
 pub const SEA_ROUTE: Route = Route {
     name: "The Listening Sea"
-    rule: "THE TIDE FALLS ALL DAY · NOSE DOWN TO DIVE"
     places: [
-        Place { name: "Twin Lights", note: "The two lamps flash in turn, then wait a beat, as if for a third. The tide flows out between them.", lat: 8.0, lon: -8.0, turn: 0.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 2.6, z: 0.0 }, reach: 3.2 }
-        Place { name: "Echo Chamber", note: "A map of the sky hums in the salt air. Every sound the ship makes comes back a little later, and a little lower.", lat: 10.0, lon: -8.6, turn: -15.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 2.4, z: 0.0 }, reach: 3.4 }
-        Place { name: "Starwell", note: "The lens is aimed down. On a still night the sea holds every star, twice.", lat: 10.4, lon: -5.8, turn: 60.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: -13.8, z: 0.0 }, reach: 3.0, gate: "UNDER WATER · COME UP INSIDE THE BELL" }
-        Place { name: "Low Town", note: "They built on the sea bed and kept a boat on every roof. At low tide the streets drain, and the bell can be heard from the air.", lat: 7.2, lon: -4.4, turn: 100.0, level: -2.2, goal: math.DVec3 { x: 0.0, y: 1.6, z: 0.0 }, reach: 3.6 }
-        Place { name: "The Highest Buoy", note: "It rode a waterspout up and never came down. The log inside says only: “Worth it.”", lat: 8.8, lon: -6.6, turn: 0.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 46.0, z: 0.0 }, reach: 5.0 }
+        Place { name: "Twin Lights", lat: 8.0, lon: -8.0, turn: 0.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 2.6, z: 0.0 }, reach: 3.2 }
+        Place { name: "Echo Chamber", lat: 10.0, lon: -8.6, turn: -15.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 2.4, z: 0.0 }, reach: 3.4 }
+        Place { name: "Starwell", lat: 10.4, lon: -5.8, turn: 60.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: -13.8, z: 0.0 }, reach: 3.0 }
+        Place { name: "Low Town", lat: 7.2, lon: -4.4, turn: 100.0, level: -2.2, goal: math.DVec3 { x: 0.0, y: 1.6, z: 0.0 }, reach: 3.6 }
+        Place { name: "The Highest Buoy", lat: 8.8, lon: -6.6, turn: 0.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 46.0, z: 0.0 }, reach: 5.0 }
     ]
     far: [
-        Place { name: "The Listener", note: "There were three lamps once. It came up to listen to the third, and has carried it ever since. The waterspouts are its breath.", lat: -14.0, lon: 152.0, turn: -84.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 2.4, z: -1.2 }, reach: 3.4 }
-        Place { name: "The Ear", note: "Cut into the reef to hear who else was out here. Each hair answers one note; one has never stopped, since a lamp went to sea.", lat: 14.0, lon: -72.0, turn: 0.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 3.6, z: 0.0 }, reach: 3.2 }
+        Place { name: "The Listener", lat: -14.0, lon: 152.0, turn: -84.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 2.4, z: -1.2 }, reach: 3.4 }
+        Place { name: "The Ear", lat: 14.0, lon: -72.0, turn: 0.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 3.6, z: 0.0 }, reach: 3.2 }
     ]
 }
 
@@ -1152,18 +1151,13 @@ priv fn sea_gulls(g: Ground, e: Env, mut show: Show) {
 
 @derive(Keep)
 pub struct SeaLife {
-    /// Whether the last frame was under water, and whether that was explained.
-    under: bool = false
-    told: bool = false
     /// Which spout has the ship, from 1, for how long, and seconds until one can
     /// take it again.
     spout: u64 = 0
     lift: f64 = 0.0
     rest: f64 = 0.0
-    /// The Listener is breathing the ship out; it was told that it breathes in.
+    /// The Listener is breathing the ship out, for so many seconds yet.
     blown: f64 = 0.0
-    drawn: bool = false
-    answered: bool = false
     swimmers: Swimmers = Swimmers {}
 }
 
@@ -1217,11 +1211,9 @@ priv fn sea_spouts(g: Ground, mut l: SeaLife, e: Env, level: f64, mut show: Show
                 l.rest = 5.0
                 out.throw = .Some(d.scale(58.0).add(round.scale(12.0)))
                 out.free = 3.2
-                out.say = "THROWN CLEAR"
                 return
             }
-            // round and up, slowly enough to look about; said once it is so
-            if l.lift > 0.3 && l.lift - e.dt <= 0.3 { out.say = "CAUGHT IN A WATERSPOUT" }
+            // round and up, slowly enough to look about
             out.throw = .Some(round.scale(5.5).add(away.scale((wide * 0.95 - r) * 3.0)).add(d.scale(5.0 + 9.0 * smoothstep(l.lift, 0.0, 1.2))))
             out.free = 0.4
             return
@@ -1276,7 +1268,6 @@ priv fn sea_listens(g: Ground, mut l: SeaLife, e: Env, mut show: Show, mut out: 
     let over = off < BLOW_WIDE + 0.8 && p.y >= 10.0 && p.y < 40.0
     if s_ < BREATH_OUT && l.blown == 0.0 && (within || over) {
         l.blown = 3.4
-        out.say = "IT BREATHES OUT"
     }
     if l.blown > 0.0 {
         l.blown = std.f64.max(0.0, l.blown - e.dt)
@@ -1301,10 +1292,6 @@ priv fn sea_listens(g: Ground, mut l: SeaLife, e: Env, mut show: Show, mut out: 
     if in_ > 0.0 && ahead {
         let to = unit(math.DVec3.new(-p.x, 0.5 - p.y, -p.z))
         out.wind = out.wind.add(s.right.scale(to.x).add(s.up.scale(to.y)).add(s.aft.scale(to.z)).scale(5.0 * in_ * (1.0 - smoothstep(p.z, 55.0, 85.0))))
-        if in_ > 0.7 && p.z < 60.0 && !l.drawn {
-            l.drawn = true
-            out.say = "IT BREATHES IN"
-        }
     }
 }
 
@@ -1328,10 +1315,6 @@ priv fn sea_hears(g: Ground, mut l: SeaLife, e: Env, mut show: Show, mut out: Pu
         let lean = 0.05 * (e.age * 0.9 + k * 0.7).sin() + 0.09 * (mine + lamp) * (e.age * (31.0 - 0.6 * k)).sin()
         let q = math.DQuat.from_euler(.Xyz, lean, k, lean * 0.7)
         show.model(0, f.mul(Xf.of(at, q, math.DVec3.new(1.0, tall, 1.0))), glow)
-    }
-    if !l.answered && p.y < 9.0 && std.f64.hypot(p.x, p.z) < 4.0 {
-        l.answered = true
-        out.say = "A HAIR FOR EVERY SPEED · ONE FINDS YOURS"
     }
 }
 
@@ -1375,18 +1358,8 @@ pub fn sea_step(g: Ground, lat: [f32], mut l: SeaLife, e: Env, mut show: Show) -
     if near > 0.0 {
         out.shake = std.f64.max(out.shake, 0.16 * near * near)
         out.song = 0.99 * near
-        if near > 0.6 && !l.swimmers.told && out.say == "" {
-            l.swimmers.told = true
-            out.say = "SOMETHING IS GOING ROUND YOU"
-        }
     }
     reef_vents(g, lat, e, mut show)
-    let under = e.deep > 0.3
-    if under && !l.under && !l.told && out.say == "" {
-        l.told = true
-        out.say = "UNDER THE SURFACE · PITCH UP TO LEAVE"
-    }
-    l.under = under
     out
 }
 
@@ -1397,7 +1370,7 @@ test "the tide goes out, and the hill of water follows the moon" {
     assert sea_wave(under.neg(), 60.0, 60.0) < 1.0
 }
 
-test "a spout takes a ship that passes close, winds it up, and only then says so" {
+test "a spout takes a ship that passes close, and winds it up" {
     let g = Ground.new(1, 1950.0, 6, true)
     let lat = make_lattice()
     for fast in [3.5f64, 13.0] { for off in [0.0f64, 1.9] {
@@ -1409,21 +1382,15 @@ test "a spout takes a ship that passes close, winds it up, and only then says so
         let level = g.stretch + sea_flood(10.0).level
         let q = d.scale(level + 3.0).add(along.scale(-9.0)).add(side.scale(off))
         let vel = along.scale(fast)
-        let said = false
         let top = 0.0
         for i in 0..480u64 {
             let up = unit(q)
             let push = sea_step(g, lat, mut l, Env { t: 10.0, age: 10.0 + i.to_f64() / 60.0, dt: 1.0 / 60.0, q, vel, up, alt: q.length() - level }, mut show)
             if push.throw is .Some(v) { vel = v }
-            if push.say == "CAUGHT IN A WATERSPOUT" {
-                said = true
-                // it is so already
-                assert vel.dot(up) > 5.0
-            }
             q = madd(q, vel.add(push.wind.scale(0.4)), 1.0 / 60.0)
             top = std.f64.max(top, q.length() - level)
         }
-        assert said && top > 60.0 && show.parts.len() > 1
+        assert top > 60.0 && show.parts.len() > 1
     } }
 }
 

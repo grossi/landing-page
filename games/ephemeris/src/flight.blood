@@ -30,7 +30,6 @@ const EASE: f64 = 450.0
 const GROUND_PACE: f64 = 6.0
 const GROUND_PACE_WIDE: f64 = 0.004
 pub const ENVELOPE_RADII: f64 = 4.0
-pub const ENVELOPE_REARM_RADII: f64 = 5.0
 pub const FORWARD: math.DVec3 = math.DVec3 { x: 0.0, y: 0.0, z: -1.0 }
 pub const UP: math.DVec3 = math.DVec3 { x: 0.0, y: 1.0, z: 0.0 }
 /// An upright phone, where the menu is at the foot of the screen. The same is asked

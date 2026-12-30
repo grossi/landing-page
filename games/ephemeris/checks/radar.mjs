@@ -21,9 +21,9 @@ function follow(g, seconds, until = () => false) {
     const now = g.found();
     if (now !== found) out.places.push({ at: i * DT, which: [...now].findIndex((c, k) => c !== found[k]) });
     found = now;
-    if (s.hurt) out.hurts.push(g.text(0).ping);
+    if (s.hurt) out.hurts.push(s.heat > 0.9 ? 'by a star' : 'by something hard');
     if (!marker.shown) out.lost += DT;
-    if (process.env.V && i % 120 === 0) console.log((i * DT).toFixed(0), g.text(0).label, '|', g.text(0).ping);
+    if (process.env.V && i % 120 === 0) console.log((i * DT).toFixed(0), marker, g.text(0).speed);
   }
   return out;
 }
@@ -33,13 +33,13 @@ if (picked('open')) for (const day of ['20261127', '20270103', '20270110', '2027
   const g = new Game(day);
   g.start();
   const { places, hurts, lost } = follow(g, 180, ({ places }) => places.length);
-  say(places[0]?.which < 35 && places[0].which % 5 === 0 && !hurts.some((why) => /SUN|STAR/.test(why)) && !lost, `${day}, from the open: ${times(places)}${hurts.length ? `; hurt: ${hurts.join(', ')}` : ''}`);
+  say(places[0]?.which < 35 && places[0].which % 5 === 0 && !hurts.includes('by a star') && !lost, `${day}, from the open: ${times(places)}${hurts.length ? `; hurt: ${hurts.join(', ')}` : ''}`);
 }
 for (const [k] of WORLDS.entries()) {
   if (!picked(String(k))) continue;
   const g = new Game('20261127');
   g.start(k);
   const { places, hurts } = follow(g, 100);
-  say(places[0]?.which === k * 5 && !hurts.some((why) => /SUN|STAR/.test(why)), `world ${k}, down its glide path: ${times(places)}${hurts.length ? `; hurt: ${hurts.join(', ')}` : ''}`);
+  say(places[0]?.which === k * 5 && !hurts.includes('by a star'), `world ${k}, down its glide path: ${times(places)}${hurts.length ? `; hurt: ${hurts.join(', ')}` : ''}`);
 }
 finish();

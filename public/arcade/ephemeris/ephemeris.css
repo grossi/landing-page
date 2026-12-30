@@ -55,16 +55,14 @@ button { font: inherit; color: inherit; padding: 0; border: 0; background: none;
   padding: 0 7.6vw;
   background: linear-gradient(90deg,#040b15bb 0%,#040b1566 32%, transparent 59%);
 }
-.eph-top, .eph-actions, .eph-sub, .eph-sound, .eph-instruments {
+.eph-top, .eph-actions, .eph-sub, .eph-sound {
   display: flex;
   align-items: center;
 }
-.eph-top, .eph-instruments, .eph-tools {
+.eph-top {
   position: absolute;
   font-size: 11px;
   letter-spacing: .15em;
-}
-.eph-top {
   left: var(--inset);
   right: var(--inset);
   top: max(3.5vh,env(safe-area-inset-top));
@@ -123,15 +121,6 @@ button { font: inherit; color: inherit; padding: 0; border: 0; background: none;
 .eph-page .eph-free:hover { background: #121b25aa; border-color: currentColor; }
 .eph-sub { gap: 24px; margin-top: 12px; font-size: 11px; color: #c1cbd3; }
 .eph-sub button { white-space: nowrap; }
-.eph-receiver span { text-wrap: balance; }
-.eph-page kbd {
-  font: inherit;
-  color: var(--paper);
-  border: 1px solid #ffeedd55;
-  padding: 4px 6px;
-  border-radius: 3px;
-  background: #050e1f55;
-}
 
 .eph-book {
   background: linear-gradient(145deg,#102436,#070d19 74%);
@@ -152,25 +141,7 @@ button { font: inherit; color: inherit; padding: 0; border: 0; background: none;
 .eph-book .eph-primary { margin-top: 20px; }
 
 .eph-flight { text-shadow: 0 1px 4px #01050a, 0 0 12px #01050a; }
-.eph-location { position: absolute; top: 5vh; display: flex; gap: 14px; left: var(--inset); max-width: 42%; }
-.eph-location span { display: block; color: var(--aqua); font-size: 11px; }
-.eph-location strong { font-size: 17px; font-weight: normal; line-height: 1.9; }
-.eph-location span:last-child { color: #d3dce2; }
-.eph-ping, .eph-speed, .eph-scope, .eph-receiver, .eph-marker { position: absolute; left: 50%; transform: translateX(-50%); text-align: center; }
-.eph-ping { top: 11%; width: max-content; max-width: min(56%, 62em); line-height: 1.8; color: var(--aqua); background: #050e1fb0; padding: 6px 16px; border-radius: 3px; text-wrap: balance; }
-.eph-ping:empty { visibility: hidden; }
-.eph-ping[data-alarm=true] { color: #ff9a6e; background: #1c0a08d0; }
-/* a flight taken up again stands still, and says so in the place of its messages: they go on with it */
-.eph-poise { position: absolute; left: 50%; top: 11%; transform: translateX(-50%); width: max-content; max-width: 88vw; padding: 8px 22px 12px; border-radius: 3px; text-align: center; pointer-events: none; background: #050e1fd9; }
-.eph-poise strong { display: block; font: 400 clamp(21px, 2.2vw, 30px)/1.4 Georgia, 'Times New Roman', serif; letter-spacing: .03em; text-transform: none; }
-.eph-poise span { color: var(--aqua); font-size: 11px; animation: eph-breathe 2.4s ease-in-out infinite; }
-.eph-page[data-poised=true] .eph-ping { visibility: hidden; }
-@keyframes eph-breathe { 50% { opacity: .6; } }
-@media (prefers-reduced-motion: reduce) { .eph-poise span { animation: none; } }
-/* to one side: the ship, and what a note is about, are in the middle */
-.eph-note { position: absolute; left: var(--inset); bottom: 13vh; width: min(25em, 29vw); opacity: 0; transition: opacity .3s; }
-.eph-note strong { font-weight: 400; letter-spacing: .24em; color: var(--gold); }
-.eph-note p { margin-top: 6px; font: italic 400 clamp(15px, 1.5vw, 20px)/1.5 Georgia, 'Times New Roman', serif; letter-spacing: .01em; text-transform: none; color: var(--paper); }
+.eph-speed, .eph-scope, .eph-marker { position: absolute; left: 50%; transform: translateX(-50%); text-align: center; }
 .eph-scope {
   z-index: 1;
   top: 50%;
@@ -178,16 +149,6 @@ button { font: inherit; color: inherit; padding: 0; border: 0; background: none;
   transform: translate(-50%,-50%);
   color: var(--paper);
   filter: drop-shadow(0 1px 3px #0009);
-}
-.eph-receiver {
-  bottom: 116%;
-  width: max-content;
-  max-width: 89vw;
-  background: #050e1fea;
-  padding: 7px 14px;
-  border-radius: 3px;
-  display: flex; align-items: center; gap: 10px;
-  color: var(--gold);
 }
 .eph-tick { position: absolute; top: 50%; left: 50%; width: 0; height: 0; }
 .eph-tick i { display: block; position: absolute; top: -7px; left: 58px; border-left: 14px solid var(--gold); border-block: 7px solid transparent; }
@@ -201,10 +162,6 @@ button { font: inherit; color: inherit; padding: 0; border: 0; background: none;
   mask-image: repeating-linear-gradient(to right, black 0 3px,transparent 3px 6px);
 }
 .eph-speed[data-burn=true] { color: var(--gold); }
-.eph-instruments, .eph-tools { bottom: max(4vh,env(safe-area-inset-bottom)); }
-.eph-instruments { left: var(--inset); gap: 24px; }
-.eph-tools { display: flex; gap: 26px; right: var(--inset); }
-.eph-radar[aria-pressed=true] { color: var(--aqua); }
 .eph-burn {
   position: absolute;
   width: 92px; height: 92px;
@@ -235,31 +192,18 @@ button { font: inherit; color: inherit; padding: 0; border: 0; background: none;
   .eph-actions button { flex: 1; }
   .eph-sub { gap: 18px; margin-top: .5vh; font-size: 10px; }
   .eph-top { top: max(2vh,env(safe-area-inset-top)); }
-  .eph-location { top: 4vh; }
-  .eph-ping, .eph-poise { top: 19%; max-width: 88%; }
-  .eph-poise span { font-size: 10px; }
-  .eph-note { bottom: 27vh; width: min(24em, 74vw); }
-  .eph-instruments { gap: 14px; }
-  .eph-instruments, .eph-tools { font-size: 10px; bottom: 2vh; }
   .eph-speed { bottom: 10vh; min-width: 92px; }
   .eph-flight { font-size: 10px; }
   .eph-burn { bottom: 14vh; }
 }
 @media (max-height: 570px) and (orientation: landscape) {
-  .eph-top, .eph-location { top: 2vh; }
+  .eph-top { top: 2vh; }
   .eph-launch { margin-top: 7vh; }
   .eph-menu h1 { margin-block: 4px; font-size: 7vw; }
   .eph-rule { display: none; }
   .eph-actions { margin-top: 12px; }
   .eph-sub { margin: 0; }
-  .eph-ping, .eph-poise { top: 3%; max-width: 42%; font-size: 10px; }
-  .eph-instruments, .eph-tools, .eph-speed { bottom: 2vh; }
   .eph-scope { transform: translate(-50%,-50%) scale(.78); }
-}
-@media (max-width: 900px) {
-  .eph-tools { gap: 14px; }
-  .eph-tools button { gap: 5px; }
-  .eph-tools kbd, .eph-instruments kbd { display: none; }
 }
 
 html:has(.eph-page) { overflow: hidden; scrollbar-gutter: auto; }
@@ -287,24 +231,18 @@ html:has(.eph-page) { overflow: hidden; scrollbar-gutter: auto; }
   pointer-events: none;
 }
 .eph-page[data-touch=true] .eph-speed { cursor: pointer; pointer-events: auto; }
-.eph-page[data-touch=true] .eph-flight kbd { display: none; }
 .eph-pause { outline: none; }
-.eph-speed kbd { margin-left: 8px; font-size: 11px; opacity: .8; }
 .eph-speed[aria-pressed=true] { color: var(--aqua); }
 .eph-page .eph-pause .eph-actions { margin-top: 26px; flex-wrap: wrap; }
 .eph-page .eph-pause .eph-primary { margin-top: 0; }
+.eph-pause .eph-sub { margin-top: 18px; }
+/* only a phone has it: a keyboard has Esc */
+.eph-page .eph-stop { position: absolute; left: var(--inset); top: max(2vh, env(safe-area-inset-top)); font-size: 11px; }
 @media (orientation: portrait) {
-  .eph-location { max-width: 86%; }
-  .eph-location strong { font-size: clamp(13px,3.95vw,17px); line-height: 1.7; }
-  .eph-location span { font-size: 10px; }
-  .eph-instruments, .eph-tools { gap: 8px; }
 }
 @media (orientation: portrait) and (max-height: 655px) {
   .eph-menu { padding-bottom: max(40px,env(safe-area-inset-bottom)); }
   .eph-burn { width: 76px; height: 76px; }
-  /* three lines of a world's rule fit between the place and the radar's label */
-  .eph-ping { top: 17%; line-height: 1.5; padding-block: 4px; }
-  .eph-receiver { bottom: 112%; padding-block: 4px; }
   .eph-actions { margin-top: 14px; }
   .eph-actions .eph-primary, .eph-actions .eph-free { padding-inline: 8px; font-size: 10px; }
   .eph-launch .eph-sub button { min-height: 34px; }
@@ -339,11 +277,6 @@ html:has(.eph-page) { overflow: hidden; scrollbar-gutter: auto; }
 .eph-loading strong { font: 400 clamp(26px, 4.4vw, 46px)/1.2 Georgia, 'Times New Roman', serif; letter-spacing: .16em; margin-right: -.16em; }
 .eph-loadbar { width: min(300px, 70vw); height: 2px; background: #ffe9c726; }
 .eph-loadbar i { display: block; height: 100%; background: var(--gold); transform-origin: left; transform: scaleX(var(--share, 0)); transition: transform .3s ease-out; }
-.eph-loading p { margin: 0; color: #c1cbd3; font-size: 11px; font-variant-numeric: tabular-nums; }
-#loadshare { color: var(--gold); margin-left: .6em; }
-/* under the way back to the site, or beside it where there is no height for that */
-.eph-wait { position: absolute; left: var(--inset); top: calc(max(16px, env(safe-area-inset-top)) + 38px); z-index: 5; line-height: 24px; color: #a9bac4; font-size: 11px; pointer-events: none; font-variant-numeric: tabular-nums; }
-@media (max-height: 570px) and (orientation: landscape) { .eph-wait { left: calc(var(--inset) + 120px); top: max(16px, env(safe-area-inset-top)); line-height: 44px; } }
 @media (max-height: 420px) { .eph-loading { gap: 6px; padding: 8px; } .eph-loading svg { width: min(88vw, 104vh); } }
 @media (prefers-reduced-motion: reduce) { .eph-loading *, .eph-loading { animation: none; transition: none; } }
 /* the way back to the site (projects.css), but not in flight */

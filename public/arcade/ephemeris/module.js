@@ -58,7 +58,7 @@ export function openModule(e) {
       const d = Array.from(f64(room.state, NUMBERS));
       return {
         p: d.slice(0, 3), fov: d[3], speed: d[4], altitude: d[5], planet: d[6], mouth: d.slice(7, 10), radius: d[10], side: d[11], transit: d[12], lasts: d[13],
-        nose: d.slice(14, 17), crown: d.slice(17, 20), deep: d[20], sunk: !!d[21], hover: !!d[22], mercy: d[23], tide: d[24], age: d[25],
+        nose: d.slice(14, 17), crown: d.slice(17, 20), deep: d[20], sunk: !!d[21], hover: !!d[22], mercy: d[23], tide: d[24], age: d[25], trial: d[26],
       };
     },
     /** The draws of the last frame. Good until the memory moves: take the meshes first. */

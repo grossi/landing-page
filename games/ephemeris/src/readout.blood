@@ -5,10 +5,10 @@ namespace eph
 
 /// Places the bracket on a point, or an arrow at the screen's edge. A target
 /// behind the ship is never mirrored onto the wrong side.
-priv fn point_at(mut g: Game, at: math.DVec3, strength: f64, lock: bool, aspect: f64) {
+priv fn point_at(mut g: Game, at: math.DVec3, aspect: f64) {
     let p = turn(g.cam_q.conjugate(), at.sub(g.cam))
     let lens = (g.rig.sees() * std.f64.PI / 360.0).tan()
-    g.marker.strength = strength
+    g.marker.strength = 1.0
     g.marker.angle = std.f64.atan2(p.y, p.x)
     if p.z < 0.0 {
         let x = p.x / (-p.z * lens * aspect)
@@ -16,18 +16,11 @@ priv fn point_at(mut g: Game, at: math.DVec3, strength: f64, lock: bool, aspect:
         if x.abs() <= 0.9 && y.abs() <= 0.9 {
             g.marker.x = x
             g.marker.y = y
-            g.marker.locked = lock
+            g.marker.locked = true
             return
         }
     }
     if p.x.abs() < 1.0e-9 && p.y.abs() < 1.0e-9 { g.marker.angle = -std.f64.HALF_PI }
-}
-
-/// How well the nose points at something, 0..1.
-pub fn signal_strength(off_nose: f64) -> f64 {
-    let cone = std.f64.PI / 3.0
-    let focus = 4.0 * std.f64.PI / 180.0
-    smooth(clamp01((cone - off_nose) / (cone - focus)))
 }
 
 /// Where place `i` of home world `kind` is now, from the render origin.
@@ -90,9 +83,6 @@ priv fn way_home(g: Game) -> Option<math.DVec3> {
     if g.hole.far is .Some(f) { .Some(way_straight(g, f.sub(g.origin), NO_BODY).at) } else { .None }
 }
 
-/// How far off that mouth is.
-priv fn way_home_gap(g: Game) -> f64 { dist(g.hole.far ?? HOLE_HOME, g.absolute()) }
-
 /// The way to a place of a home world: round the world if that is in between,
 /// and over what stands higher on the way than the straight line to it.
 priv fn way_to_place(g: Game, kind: u64, i: u64) -> Way { way_clear(g, way_over(g, kind, i), g.place_at(kind, i), kind + 1) }
@@ -117,20 +107,16 @@ priv fn way_over(g: Game, kind: u64, i: u64) -> Way {
     Way { at: goal }
 }
 
-/// The reticle leads to a world: to its first place, to those
-/// that a note has named, and, once all there is to read has been read, to
-/// what is on its other sides. The rest is in the notes; there the reticle
-/// only listens, and says when the nose is on something.
-priv fn compass(mut g: Game, readout: bool, aspect: f64) {
+/// The reticle leads to the places of the nearest world that are still to be found:
+/// the five near each other, and then those on its other sides.
+priv fn compass(mut g: Game, aspect: f64) {
     // far from home, first to what stands there, and then the way back
-    if untold(g) is .Some(at) {
-        if readout { g.hud.label = "NOT ON ANY CHART · ${format_distance(marvel_range(g, at))}" }
-        point_at(mut g, at, 1.0, true, aspect)
+    if unseen(g) is .Some(at) {
+        point_at(mut g, at, aspect)
         return
     }
     if way_home(g) is .Some(at) {
-        if readout { g.hud.label = if hole_fills(g, 15.0) { "" } else { "THE WAY HOME · ${format_distance(way_home_gap(g))}" } }
-        point_at(mut g, at, 1.0, true, aspect)
+        point_at(mut g, at, aspect)
         return
     }
     let mouth = HOLE_HOME.sub(g.origin)
@@ -138,10 +124,15 @@ priv fn compass(mut g: Game, readout: bool, aspect: f64) {
     // out in the open it is what there is; from among the worlds only for whoever looks at it
     let off = g.rig.forward().dot(unit(to_mouth))
     if off > (if to_mouth.length() < 82000.0 { 0.94 } else { 0.985 }) && g.landed().is_none() {
-        if readout { g.hud.label = if hole_fills(g, 15.0) { "" } else { "THE EYELET · ${format_distance(to_mouth.length())}" } }
-        point_at(mut g, way_straight(g, mouth, NO_BODY).at, 1.0, true, aspect)
+        point_at(mut g, way_straight(g, mouth, NO_BODY).at, aspect)
         return
     }
+    if next_place(g) is .Some(p) { point_at(mut g, way_to_place(g, p.0, p.1).at, aspect) }
+}
+
+/// The next place to be found on the nearest world: its first, which the way down
+/// leads to, and then whichever is nearest. Its world, and which it is there.
+priv fn next_place(g: Game) -> Option<(u64, u64)> {
     let kind: u64 = 0
     let least = std.f64.INFINITY
     for i in 0..7u64 {
@@ -151,64 +142,19 @@ priv fn compass(mut g: Game, readout: bool, aspect: f64) {
             kind = i
         }
     }
-    let scale = body_scale(g, kind + 1)
-    let all = g.guide[kind].len()
-    let known = g.known_of(kind)
-    let told: Option<u64> = .None
-    let quiet: Option<u64> = .None
-    let told_at = std.f64.INFINITY
-    let quiet_at = std.f64.INFINITY
-    for i in 0..all {
-        if g.visited[place_index(kind, i)] { continue }
+    if !g.visited[place_index(kind, 0)] { return .Some((kind, 0)) }
+    let next: Option<u64> = .None
+    let nearest = std.f64.INFINITY
+    for i in 1..g.guide[kind].len() {
+        // (the first five stand near each other)
+        if g.visited[place_index(kind, i)] || (i > 4 && (next ?? 99) < 5) { continue }
         let d = dist(g.place_at(kind, i), g.rig.pos)
-        if (i == 0 || is_named(g, kind, i) || (i > 4 && known >= 5)) && d < told_at {
-            told = .Some(i)
-            told_at = d
-        }
-        if d < quiet_at {
-            quiet = .Some(i)
-            quiet_at = d
+        if d < nearest {
+            nearest = d
+            next = .Some(i)
         }
     }
-    let world = std.text.upper(ROUTES[kind].name)
-    if told is .Some(i) {
-        // its name is on the chart, unless it is on a side nobody has seen
-        let name = if least > 400.0 { world } else if i > 4 && !is_named(g, kind, i) { "SOMETHING ON THE FAR SIDE" } else { std.text.upper(g.guide[kind][i].name) }
-        let way = way_to_place(g, kind, i)
-        let clue = g.guide[kind][i].gate
-        if readout { g.hud.label = "$name · ${if clue.len() > 0 && told_at < 16.0 * scale { clue.clone() } else { format_distance(told_at) }}" }
-        point_at(mut g, way.at, 1.0, true, aspect)
-        return
-    }
-    if quiet is .Some(i) {
-        if least > 400.0 {
-            if readout { g.hud.label = "$world · $known OF $all FOUND" }
-            point_at(mut g, way_straight(g, g.places[0].at(body_node(g, kind + 1)), kind + 1).at, 1.0, true, aspect)
-            return
-        }
-        // a sound with no arrow to it: turn until it is loud
-        let to = way_to_place(g, kind, i).at.sub(g.rig.pos)
-        let strength = signal_strength(std.f64.clamp(g.rig.forward().dot(unit(to)), -1.0, 1.0).acos())
-        let clue = g.guide[kind][i].gate
-        if readout { g.hud.label = if quiet_at < 16.0 * scale && clue.len() > 0 && strength > 0.5 { clue.clone() } else { "SOMETHING ${bars_of(strength)} · $known OF $all FOUND" } }
-        return
-    }
-    if readout { g.hud.label = "$world · ALL $all FOUND" }
-}
-
-/// Whether a place already found has another's name in its note.
-priv fn is_named(g: Game, kind: u64, i: u64) -> bool {
-    for j in 0..g.guide[kind].len() {
-        if j != i && g.visited[place_index(kind, j)] && g.guide[kind][j].note.contains(g.guide[kind][i].name) { return true }
-    }
-    false
-}
-
-priv fn bars_of(strength: f64) -> str {
-    let cells = std.num.max(1, (strength * 8.0).round().to_u64())
-    let bars = ""
-    for i in 0..8u64 { bars.push(if i < cells { "▮" } else { "▯" }) }
-    bars
+    next.map() { move i => (kind, i) }
 }
 
 /// Whether the hole is before the ship, nearer than so many radii.
@@ -219,48 +165,8 @@ priv fn hole_fills(g: Game, near: f64) -> bool {
 }
 
 priv fn write_hud(mut g: Game, down: bool) {
-    // drop what has been left behind; what is still scanned refreshes
-    g.announced.retain { a => a.1 <= ENVELOPE_REARM_RADII }
-    for i in 0..g.announced.len() { g.announced[i].1 = std.f64.INFINITY }
-
-    let n = g.nearest
-    let found = n.dist < std.f64.INFINITY
-    let location = if found { g.places[n.place].pois[n.poi].name.clone() } else { "DEEP SPACE" }
-    let area = ""
-    let scale = if g.landed() is .Some(at) { ground_scale(g, at) } else { 1.0 }
-    if g.charted_world() is .Some(kind) {
-        if nearest_place(g) is .Some(at) {
-            if at.1 < 60.0 {
-                area = g.places[0].pois[kind + 1].name.clone()
-                location = if at.1 < std.f64.max(9.0, g.guide[kind][at.0].reach * 2.0) { g.guide[kind][at.0].name.clone() } else { ROUTES[kind].name }
-            }
-        }
-    }
-    g.hud.body = move location
-    let height = if down { g.surface.altitude } else { n.dist }
-    let tail = if down && g.surface.proximity > 0.5 {
-        if height < 2.0 * scale { " · SKIMMING" } else { " · ALTITUDE" }
-    } else if n.dist < std.f64.max(60.0, n.radius * 0.5) { " · APPROACH" } else { "" }
-    let range = if down && height < 1.0 { "${(height * 1000.0 + 0.5).to_u64()} m" } else { format_distance(height) }
-    if down && g.surface.deep > 0.05 {
-        g.hud.dist = "${(g.surface.deep * scale * 1000.0).to_u64()} m · UNDER THE SURFACE"
-    } else {
-        g.hud.dist = "$range$tail"
-    }
-    let speed = g.vel.length_sq().sqrt()
-    // said to hold still only of a ship that does
-    g.hud.speed = if g.hover && down && hover_is_swept(g) { "SWEPT ALONG" }
-        else if g.hover && speed < 20.0 { "HOVER" }
-        else if speed < 10.0 && down { "${std.text.fmt_f64_fixed(speed, 1)} km/s" }
-        else { "${speed.to_u64()} km/s" }
-    let c = g.cell ?? (0, 0, 0)
-    g.hud.sector = if area != "" { move area } else if is_home(c) { "HOME SYSTEM" } else {
-        let name = ""
-        for p in g.places { if p.uid != 0 && p.cell == c { name = "${p.name} · " } }
-        "$name${c.0}.${c.1}.${c.2}"
-    }
-    wonder_hud(mut g, height)
-    hole_hud(mut g)
+    let speed = if g.hole.transit >= 0.0 { g.hole.dial() } else { g.vel.length() }
+    g.hud.speed = if speed < 10.0 && down { "${std.text.fmt_f64_fixed(speed, 1)} km/s" } else { "${speed.to_u64()} km/s" }
     g.hud_changed = true
 }
 
@@ -276,28 +182,17 @@ pub fn Game.throttle(g: Game) -> f64 {
     mix(part.sqrt(), part, g.surface.proximity)
 }
 
-// ---- how it is said ----
-
-/// `3:07`.
-pub fn clock_text(seconds: f64) -> str {
-    let whole = std.f64.max(0.0, seconds).to_u64()
-    let s = whole % 60
-    let pad = if s < 10 { "0" } else { "" }
-    "${whole / 60}:$pad$s"
-}
-
-/// Kilometres, whatever the distance: `142 km`, `31,010 km`, `7.6 million km`.
-pub fn format_distance(km: f64) -> str {
-    let d = std.f64.max(0.0, km)
-    if d >= 1.0e6 { return "${std.text.fmt_f64_fixed(d / 1.0e6, 1)} million km" }
-    let whole = d.to_u64()
-    if whole < 1000 { return "$whole km" }
-    let rest = whole % 1000
-    let pad = if rest < 10 { "00" } else if rest < 100 { "0" } else { "" }
-    "${whole / 1000},$pad$rest km"
-}
-
-test "time and distance are said one way" {
-    assert clock_text(187.4) == "3:07" && clock_text(0.0) == "0:00"
-    assert format_distance(142.9) == "142 km" && format_distance(12400.0) == "12,400 km" && format_distance(31010.0) == "31,010 km" && format_distance(7.61e6) == "7.6 million km"
+test "the radar leads to a world's first place, then to the near ones, and then to the far" {
+    let g = Game.new(seed_of("20261127"), Vec.filled<bool>(PLACE_ROOM, false))
+    g.start(.Some(2))
+    for n in 0..5u64 {
+        let p = next_place(g) ?? (99, 99)
+        assert p.0 == 2 && p.1 < 5 && (p.1 == 0) == (n == 0) && !g.visited[place_index(2, p.1)]
+        g.visited[place_index(2, p.1)] = true
+    }
+    let far = next_place(g) ?? (99, 99)
+    assert far.0 == 2 && far.1 > 4
+    g.visited[place_index(2, 5)] = true
+    g.visited[place_index(2, 6)] = true
+    assert next_place(g).is_none()
 }

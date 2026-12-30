@@ -27,7 +27,6 @@ pub const TIDE_SECONDS: f64 = 240.0
 /// Somewhere to find, found by flying through it.
 pub struct Place {
     pub name: str
-    pub note: str
     /// Where on the world, in degrees. Longitude 0 faces +Z, 90 faces +X.
     pub lat: f64
     pub lon: f64
@@ -38,10 +37,8 @@ pub struct Place {
     /// The point to reach, in the place's own frame, and how near counts.
     pub goal: math.DVec3
     pub reach: f64
-    /// If it takes the world's rule to get in: the rule as a clue, in a few
-    /// words a player can act on ("UNDER THE SAND · GO IN BY THE SHADE").
-    pub gate: str = ""
-    /// Between which seconds of the tide the rule lets anyone in.
+    /// If it takes the world's rule to get in: between which seconds of the tide
+    /// the rule lets anyone in.
     pub from: f64 = 0.0
     pub until: f64 = TIDE_SECONDS
 }
@@ -50,14 +47,12 @@ pub struct Place {
 /// leads to, and two far from them, on other sides of the world.
 pub struct Route {
     pub name: str
-    /// Said on arrival: what the world does, in a few words.
-    pub rule: str = ""
     pub places: [Place; 5]
     pub far: [Place; 2] = [NOWHERE, NOWHERE]
 }
 
 /// Stands where a world has no far place yet.
-pub const NOWHERE: Place = Place { name: "", note: "", lat: 0.0, lon: 0.0, turn: 0.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 0.0, z: 0.0 }, reach: 0.0 }
+pub const NOWHERE: Place = Place { name: "", lat: 0.0, lon: 0.0, turn: 0.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 0.0, z: 0.0 }, reach: 0.0 }
 
 /// All of a world's places, near ones first.
 pub fn places_of(kind: u64) -> Vec<Place> {

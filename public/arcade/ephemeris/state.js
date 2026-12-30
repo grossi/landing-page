@@ -1,20 +1,20 @@
 // The numbers that come with every frame, by name: the one place that knows their
 // order, which is that of `view_state` in src/root.blood.
-export const NUMBERS = 60;
+export const NUMBERS = 58;
 export const PHASES = ['title', 'flight'];
 
-/** `v` are the numbers as the module wrote them. (25, 29, 36 and 49 are for the checks.) */
+/** `v` are the numbers as the module wrote them. (24, 28, 35 and 48 are for the checks.) */
 export const read = (v) => ({
   phase: PHASES[v[0]], fov: v[1], aside: [v[2], v[3]], view: v.slice(4, 13), age: v[13],
   // the readouts
-  ping: v[14], marker: { shown: !!v[15], strength: v[16], angle: v[17], locked: !!v[18], x: v[19], y: v[20] },
-  throttle: v[21], burns: !!v[22], hovers: !!v[23], radar: !!v[24],
-  tiles: v[26], hudChanged: !!v[27], placesChanged: !!v[28],
+  marker: { shown: !!v[14], strength: v[15], angle: v[16], locked: !!v[17], x: v[18], y: v[19] },
+  throttle: v[20], burns: !!v[21], hovers: !!v[22], radar: !!v[23],
+  tiles: v[25], hudChanged: !!v[26], placesChanged: !!v[27],
   // the world at hand: `scale` is 0 where there is none, `kind` is -1
-  ship: v.slice(30, 33), scale: v[33], altitude: v[34], shake: v[35], slide: v.slice(37, 39), kind: v[39], deep: v[40], sun: v.slice(41, 44), low: v[47],
-  tide: v[44], hole: v[45], transit: v[46], speed: v[48], hit: v[50], note: v[51], thrown: v[52], place: v[53], night: v[54], song: v[55], wrong: v[56],
+  ship: v.slice(29, 32), scale: v[32], altitude: v[33], shake: v[34], slide: v.slice(36, 38), kind: v[38], deep: v[39], sun: v.slice(40, 43), low: v[46],
+  tide: v[43], hole: v[44], transit: v[45], speed: v[47], hit: v[49], thrown: v[50], place: v[51], night: v[52], song: v[53], wrong: v[54],
   // hurt just now, the heat, how hard the engines work
-  hurt: !!v[57], heat: v[58], effort: v[59],
+  hurt: !!v[55], heat: v[56], effort: v[57],
 });
 
 /** What the renderer wants to know of a frame that is `w` by `h`; `at` has the pixels to a point, the time and the number of the picture. */

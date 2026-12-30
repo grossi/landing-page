@@ -18,16 +18,14 @@ export function createLoading() {
   const put = (key, value, how) => { if (shown.get(key) !== value) { shown.set(key, value); how(value); } };
   return {
     get open() { return open; },
-    /** `share` of the wait is over, 0 to 1; `parts` how much of each world is there; `text` what is being done. */
-    tell(share, parts, text) {
+    /** `share` of the wait is over, 0 to 1; `parts` how much of each world is there. */
+    tell(share, parts) {
       // it never goes back: what is wanted may grow while it is made
       most = Math.max(most, Math.min(1, share));
       put('share', Math.floor(most * 100), (v) => {
-        $('loadshare').textContent = `${v}%`;
         screen.style.setProperty('--share', String(v / 100));
         screen.setAttribute('aria-valuenow', String(v));
       });
-      put('text', text, (v) => { $('loadtext').textContent = v; });
       worlds.forEach((el, i) => put(i, Math.round((parts?.[i] ?? 0) * 50) / 50, (v) => {
         el.style.setProperty('--made', String(v));
         el.dataset.whole = String(v === 1);
