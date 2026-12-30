@@ -1,0 +1,247 @@
+/// Building things out of flat-shaded solids: rocks, towers, trees, machines.
+/// A model is a list of triangles, each with a color, a glow and a sway.
+/// Units are local km. +Y is up.
+namespace eph
+
+/// Floats in one vertex: position, color, glow, sway.
+pub const MODEL_STRIDE: u32 = 8
+
+pub struct Model {
+    pub verts: Vec<f32>
+    /// Where the next part goes.
+    at: Xf
+    color: [f32; 3]
+    glow: f32
+    sway: f32
+    rng: Rng
+    /// The highest point, for what stands on it or flies over it.
+    pub top: f64
+}
+
+pub fn Model.new(seed: u32) -> Model {
+    Model { verts: [], at: XF_ID, color: [1.0, 1.0, 1.0], glow: 0.0, sway: 0.0, rng: Rng.new(seed), top: 0.0 }
+}
+
+/// A random number, 0..1, from the model's own stream.
+pub fn Model.rand(mut m: Model) -> f64 { m.rng.next() }
+/// The same, between two numbers.
+pub fn Model.span(mut m: Model, lo: f64, hi: f64) -> f64 { mix(lo, hi, m.rng.next()) }
+
+/// The color of what follows, 0xrrggbb.
+pub fn Model.paint(mut m: Model, color: u32) {
+    m.color = [((color >> 16) & 255).to_f32() / 255.0, ((color >> 8) & 255).to_f32() / 255.0, (color & 255).to_f32() / 255.0]
+    m.glow = 0.0
+}
+/// The same, lit from within: 1 is as bright as its color, more blooms.
+pub fn Model.light(mut m: Model, color: u32, glow: f64) {
+    m.paint(color)
+    m.glow = glow.to_f32()
+}
+/// How much what follows moves in the wind, in km at its top.
+pub fn Model.sways(mut m: Model, km: f64) { m.sway = km.to_f32() }
+
+/// Moves, turns (radians: X, then Y, then Z) and sizes what follows.
+pub fn Model.put(mut m: Model, pos: math.DVec3, rot: math.DVec3, size: math.DVec3) { m.at = Xf.of(pos, euler(rot), size) }
+/// Sets the whole transform.
+pub fn Model.frame(mut m: Model, at: Xf) { m.at = at }
+
+/// One triangle, seen from the side its corners run anticlockwise.
+pub fn Model.tri(mut m: Model, a: math.DVec3, b: math.DVec3, c: math.DVec3) {
+    for p in [a, b, c] {
+        let q = m.at.at(p)
+        push3(mut m.verts, q)
+        for k in m.color { m.verts.push(k) }
+        m.verts.push(m.glow)
+        m.verts.push(m.sway)
+        if q.y > m.top { m.top = q.y }
+    }
+}
+pub fn Model.quad(mut m: Model, a: math.DVec3, b: math.DVec3, c: math.DVec3, d: math.DVec3) {
+    m.tri(a, b, c)
+    m.tri(a, c, d)
+}
+
+pub fn Model.solid(mut m: Model, s: Solid) {
+    let i: u64 = 0
+    while i + 2 < s.tris.len() {
+        m.tri(s.points[s.tris[i]], s.points[s.tris[i + 1]], s.points[s.tris[i + 2]])
+        i += 3
+    }
+}
+
+/// A box one unit wide on every side, about the origin.
+pub fn Model.box(mut m: Model) { m.solid(cube()) }
+/// Eight faces round the origin, radius 1.
+pub fn Model.gem(mut m: Model) { m.solid(octahedron()) }
+/// Twenty faces, radius 1.
+pub fn Model.ball(mut m: Model) { m.solid(from_ico(icosahedron())) }
+/// Eighty faces, radius 1.
+pub fn Model.dome(mut m: Model) { m.solid(from_ico(icosahedron().split())) }
+
+/// A ball knocked out of true: boulders, foliage, cloud. `rough` 0..0.5.
+pub fn Model.rock(mut m: Model, rough: f64) {
+    let ico = icosahedron()
+    let ps: Vec<math.DVec3> = []
+    for v in 0..12u64 { ps.push(ico.dir(v).scale(1.0 - rough + 2.0 * rough * m.rng.next())) }
+    m.solid(Solid { points: move ps, tris: [t.to_u64() for t in ico.tris] })
+}
+
+/// An upright prism of `n` sides from y = 0 to 1, radius 1 at the foot and
+/// `top` at the head (0 is a spike), capped.
+pub fn Model.prism(mut m: Model, n: u64, top: f64) { m.solid(prism(n, top)) }
+
+priv fn prism(n: u64, top: f64) -> Solid {
+    let s = Solid.new()
+    let foot: Vec<math.DVec3> = []
+    let head: Vec<math.DVec3> = []
+    for i in 0..n {
+        let a = i.to_f64() / n.to_f64() * std.f64.TAU
+        foot.push(math.DVec3.new(a.sin(), 0.0, a.cos()))
+        head.push(math.DVec3.new(a.sin() * top, 1.0, a.cos() * top))
+    }
+    for i in 0..n {
+        let j = (i + 1) % n
+        if top > 0.0 { s.face([foot[i], foot[j], head[j], head[i]]) } else { s.face([foot[i], foot[j], head[i]]) }
+    }
+    if top > 0.0 { s.face(head) }
+    let under = [foot[n - 1 - i] for i in 0..n]
+    s.face(under)
+    s
+}
+
+/// A tube through `path`, `r` km thick at each point, of `n` sides. It turns
+/// with the path: roots, pipes, cables, ribs.
+pub fn Model.tube(mut m: Model, path: Vec<math.DVec3>, r: Vec<f64>, n: u64) {
+    if path.len() < 2 { return }
+    let side = math.DVec3.X
+    let before: Vec<math.DVec3> = []
+    for i in 0..path.len() {
+        let to = if i + 1 < path.len() { path[i + 1].sub(path[i]) } else { path[i].sub(path[i - 1]) }
+        let along = unit(to)
+        let flat = madd(side, along, -side.dot(along))
+        if flat.length_sq() < 1.0e-6 { flat = along.cross(math.DVec3.new(0.31, 0.83, 0.47)) }
+        side = unit(flat)
+        let other = along.cross(side)
+        let ring: Vec<math.DVec3> = []
+        for k in 0..n {
+            let a = k.to_f64() / n.to_f64() * std.f64.TAU
+            ring.push(path[i].add(side.scale(a.cos() * r[i])).add(other.scale(a.sin() * r[i])))
+        }
+        if i > 0 {
+            for k in 0..n { m.quad(before[k], before[(k + 1) % n], ring[(k + 1) % n], ring[k]) }
+        }
+        before = move ring
+    }
+}
+
+/// Part of a ring lying in XY about the origin, radius 1: from angle `a` to
+/// `b` in radians, `thick` across, in `steps` boxes. Gates, dials, arches.
+pub fn Model.arc(mut m: Model, a: f64, b: f64, thick: f64, deep: f64, steps: u64) {
+    for i in 0..steps {
+        let s = mix(a, b, i.to_f64() / steps.to_f64())
+        let e = mix(a, b, (i + 1).to_f64() / steps.to_f64())
+        let lo = 1.0 - thick * 0.5
+        let hi = 1.0 + thick * 0.5
+        let p = [math.DVec3.new(s.cos() * lo, s.sin() * lo, 0.0), math.DVec3.new(s.cos() * hi, s.sin() * hi, 0.0)
+                 math.DVec3.new(e.cos() * hi, e.sin() * hi, 0.0), math.DVec3.new(e.cos() * lo, e.sin() * lo, 0.0)]
+        let f = math.DVec3.new(0.0, 0.0, deep * 0.5)
+        m.quad(p[0].add(f), p[1].add(f), p[2].add(f), p[3].add(f))
+        m.quad(p[1].sub(f), p[0].sub(f), p[3].sub(f), p[2].sub(f))
+        m.quad(p[1].sub(f), p[2].sub(f), p[2].add(f), p[1].add(f))
+        m.quad(p[3].sub(f), p[0].sub(f), p[0].add(f), p[3].add(f))
+        if i == 0 { m.quad(p[0].sub(f), p[1].sub(f), p[1].add(f), p[0].add(f)) }
+        if i == steps - 1 { m.quad(p[2].sub(f), p[3].sub(f), p[3].add(f), p[2].add(f)) }
+    }
+}
+
+/// What the ship cannot fly through, in the frame of the place it stands in.
+@derive(Copy)
+pub enum Block {
+    Ball { at: math.DVec3, r: f64 }
+    /// A rod with round ends: towers, arches in pieces, trunks.
+    Rod { a: math.DVec3, b: math.DVec3, r: f64 }
+    /// Straight sides, turned about Y by `turn` radians. `half` is half its size.
+    Slab { at: math.DVec3, half: math.DVec3, turn: f64 }
+    /// A round hall from `a` to `b`, `r` wide outside, its wall `wall` thick,
+    /// open at both ends. It is open at the side too, where `door`, dotted with
+    /// the way out from its middle, is over 1 (a zero has no door).
+    Pipe { a: math.DVec3, b: math.DVec3, r: f64, wall: f64, door: math.DVec3 }
+}
+
+/// Moves `p`, a ball of radius `r`, out of a block. Answers whether it had to.
+pub fn Block.clear(b: Block, mut p: math.DVec3, r: f64) -> bool {
+    match b {
+        .Ball { at, r: size } => push_off(mut p, at, size + r)
+        .Rod { a, b: end, r: size } => {
+            let along = end.sub(a)
+            let t = clamp01(p.sub(a).dot(along) / std.f64.max(along.length_sq(), 1.0e-9))
+            push_off(mut p, madd(a, along, t), size + r)
+        }
+        .Slab { at, half, turn: angle } => {
+            let q = math.DQuat.from_rotation_y(-angle)
+            let l = turn(q, p.sub(at))
+            let hx = half.x + r - l.x.abs()
+            let hy = half.y + r - l.y.abs()
+            let hz = half.z + r - l.z.abs()
+            if hx <= 0.0 || hy <= 0.0 || hz <= 0.0 { return false }
+            // out by the nearest face
+            if hy <= hx && hy <= hz { l.y += if l.y < 0.0 { -hy } else { hy } }
+            else if hx <= hz { l.x += if l.x < 0.0 { -hx } else { hx } }
+            else { l.z += if l.z < 0.0 { -hz } else { hz } }
+            p = turn(q.conjugate(), l).add(at)
+            true
+        }
+        .Pipe { a, b: end, r: size, wall, door } => {
+            let along = end.sub(a)
+            let t = p.sub(a).dot(along) / std.f64.max(along.length_sq(), 1.0e-9)
+            if t < 0.0 || t > 1.0 { return false }
+            let mid = madd(a, along, t)
+            let out = p.sub(mid)
+            let d = out.length()
+            if d >= size + r || d <= size - wall - r || d < 1.0e-6 { return false }
+            let way = out.scale(1.0 / d)
+            if way.dot(door) > 1.0 { return false }
+            p = madd(mid, way, if d > size - wall * 0.5 { size + r } else { size - wall - r })
+            true
+        }
+    }
+}
+
+priv fn push_off(mut p: math.DVec3, at: math.DVec3, r: f64) -> bool {
+    let out = p.sub(at)
+    let d = out.length_sq()
+    if d >= r * r { return false }
+    p = if d < 1.0e-12 { at.add(math.DVec3.new(0.0, r, 0.0)) } else { madd(at, out, r / d.sqrt()) }
+    true
+}
+
+test "blocks push the ship to their surface and no further" {
+    let p = math.DVec3.new(0.5, 0.0, 0.0)
+    assert Block.Ball { at: math.DVec3.ZERO, r: 1.0 }.clear(mut p, 0.2) && (p.x - 1.2).abs() < 1.0e-9
+    let q = math.DVec3.new(0.1, 5.0, 0.0)
+    assert Block.Rod { a: math.DVec3.ZERO, b: math.DVec3.new(0.0, 10.0, 0.0), r: 1.0 }.clear(mut q, 0.2) && (q.x - 1.2).abs() < 1.0e-9 && q.y == 5.0
+    let s = math.DVec3.new(0.9, 0.0, 0.0)
+    let slab = Block.Slab { at: math.DVec3.ZERO, half: math.DVec3.new(1.0, 3.0, 3.0), turn: 0.0 }
+    assert slab.clear(mut s, 0.2) && (s.x - 1.2).abs() < 1.0e-9
+    assert !slab.clear(mut s, 0.2)
+    // a hall holds what is in it, and lets it out by its door
+    let hall = Block.Pipe { a: math.DVec3.ZERO, b: math.DVec3.new(0.0, 0.0, 9.0), r: 5.0, wall: 1.0, door: UP.scale(1.05) }
+    let h = math.DVec3.new(3.9, 0.0, 4.0)
+    assert hall.clear(mut h, 0.2) && (h.x - 3.8).abs() < 1.0e-9
+    let above = math.DVec3.new(0.0, 4.5, 4.0)
+    assert !hall.clear(mut above, 0.2)
+    let before = math.DVec3.new(4.5, 0.0, -1.0)
+    assert !hall.clear(mut before, 0.2)
+}
+
+test "a prism's faces look out" {
+    for s in [prism(6, 0.6), prism(5, 0.0), prism(8, 1.0)] {
+        let mid = math.DVec3.new(0.0, 0.4, 0.0)
+        assert s.tris.len() > 12
+        for i in 0..s.tris.len() / 3 {
+            let a = s.points[s.tris[i * 3]]
+            let n = s.points[s.tris[i * 3 + 1]].sub(a).cross(s.points[s.tris[i * 3 + 2]].sub(a))
+            assert n.dot(a.sub(mid)) > 0.0
+        }
+    }
+}

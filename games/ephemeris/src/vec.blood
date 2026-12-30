@@ -1,0 +1,150 @@
+/// Vectors come from Blood's `math` package. What is here follows three.js
+/// where the two differ, because the flight was tuned on three's versions.
+namespace eph
+
+pub fn v3(x: f64, y: f64, z: f64) -> math.DVec3 { math.DVec3.new(x, y, z) }
+
+/// `a + b * k`.
+@inline
+pub fn madd(a: math.DVec3, b: math.DVec3, k: f64) -> math.DVec3 { v3(a.x + b.x * k, a.y + b.y * k, a.z + b.z * k) }
+
+@inline
+pub fn dist(a: math.DVec3, b: math.DVec3) -> f64 { a.sub(b).length_sq().sqrt() }
+
+@inline
+pub fn unit(a: math.DVec3) -> math.DVec3 {
+    let n = a.length_sq().sqrt()
+    if n > 0.0 { a.scale(1.0 / n) } else { a }
+}
+
+@inline
+pub fn mix(a: f64, b: f64, t: f64) -> f64 { (1.0 - t) * a + t * b }
+
+@inline
+pub fn clamp01(t: f64) -> f64 { if t <= 0.0 { 0.0 } else if t >= 1.0 { 1.0 } else { t } }
+
+/// `3t² - 2t³`.
+@inline
+pub fn smooth(t: f64) -> f64 { t * t * (3.0 - 2.0 * t) }
+
+/// three's argument order: value first.
+@inline
+pub fn smoothstep(x: f64, lo: f64, hi: f64) -> f64 { smooth(clamp01((x - lo) / (hi - lo))) }
+
+/// Rotates by a unit quaternion.
+@inline
+pub fn turn(q: math.DQuat, v: math.DVec3) -> math.DVec3 {
+    let tx = 2.0 * (q.y * v.z - q.z * v.y)
+    let ty = 2.0 * (q.z * v.x - q.x * v.z)
+    let tz = 2.0 * (q.x * v.y - q.y * v.x)
+    v3(
+        v.x + q.w * tx + q.y * tz - q.z * ty,
+        v.y + q.w * ty + q.z * tx - q.x * tz,
+        v.z + q.w * tz + q.x * ty - q.y * tx,
+    )
+}
+
+pub fn qnorm(q: math.DQuat) -> math.DQuat {
+    let n = q.length_sq().sqrt()
+    if n == 0.0 { return math.DQuat.IDENTITY }
+    let k = 1.0 / n
+    math.DQuat.from_xyzw(q.x * k, q.y * k, q.z * k, q.w * k)
+}
+
+pub fn slerp(a: math.DQuat, b0: math.DQuat, t0: f64) -> math.DQuat {
+    let d = a.dot(b0)
+    let b = b0
+    if d < 0.0 {
+        b = math.DQuat.from_xyzw(-b.x, -b.y, -b.z, -b.w)
+        d = -d
+    }
+    let s = 1.0 - t0
+    let t = t0
+    let near = d >= 0.9995
+    if !near {
+        let theta = d.acos()
+        let sin = theta.sin()
+        s = (s * theta).sin() / sin
+        t = (t * theta).sin() / sin
+    }
+    let q = math.DQuat.from_xyzw(a.x * s + b.x * t, a.y * s + b.y * t, a.z * s + b.z * t, a.w * s + b.w * t)
+    if near { qnorm(q) } else { q }
+}
+
+/// The turn that takes one unit vector onto another.
+pub fn arc(a: math.DVec3, b: math.DVec3) -> math.DQuat {
+    let r = a.dot(b) + 1.0
+    let q = if r < 1.0e-8 {
+        if a.x.abs() > a.z.abs() {
+            math.DQuat.from_xyzw(-a.y, a.x, 0.0, 0.0)
+        } else {
+            math.DQuat.from_xyzw(0.0, -a.z, a.y, 0.0)
+        }
+    } else {
+        let c = a.cross(b)
+        math.DQuat.from_xyzw(c.x, c.y, c.z, r)
+    }
+    qnorm(q)
+}
+
+pub fn from_basis(x: math.DVec3, y: math.DVec3, z: math.DVec3) -> math.DQuat { math.DQuat.from_mat3(math.DMat3.from_cols(x, y, z)) }
+
+/// The attitude whose nose (-Z) is `dir`, rolled level to `up`.
+pub fn heading(dir: math.DVec3, up: math.DVec3) -> math.DQuat {
+    let z = if dir.length_sq() == 0.0 { v3(0.0, 0.0, 1.0) } else { unit(dir.neg()) }
+    let x = up.cross(z)
+    if x.length_sq() == 0.0 {
+        z = unit(if up.z.abs() == 1.0 { v3(z.x + 0.0001, z.y, z.z) } else { v3(z.x, z.y, z.z + 0.0001) })
+        x = up.cross(z)
+    }
+    x = unit(x)
+    from_basis(x, z.cross(x), z)
+}
+
+pub fn euler(r: math.DVec3) -> math.DQuat { math.DQuat.from_euler(.Xyz, r.x, r.y, r.z) }
+
+/// An affine transform: three columns and a translation.
+@derive(Copy, Keep)
+pub struct Xf { pub x: math.DVec3, pub y: math.DVec3, pub z: math.DVec3, pub t: math.DVec3 }
+
+pub const XF_ID: Xf = Xf {
+    x: math.DVec3 { x: 1.0, y: 0.0, z: 0.0 }
+    y: math.DVec3 { x: 0.0, y: 1.0, z: 0.0 }
+    z: math.DVec3 { x: 0.0, y: 0.0, z: 1.0 }
+    t: math.DVec3 { x: 0.0, y: 0.0, z: 0.0 }
+}
+
+pub fn Xf.of(t: math.DVec3, q: math.DQuat, s: math.DVec3) -> Xf {
+    Xf {
+        x: turn(q, v3(s.x, 0.0, 0.0))
+        y: turn(q, v3(0.0, s.y, 0.0))
+        z: turn(q, v3(0.0, 0.0, s.z))
+        t
+    }
+}
+
+@inline
+pub fn Xf.dir(m: Xf, v: math.DVec3) -> math.DVec3 {
+    v3(
+        m.x.x * v.x + m.y.x * v.y + m.z.x * v.z,
+        m.x.y * v.x + m.y.y * v.y + m.z.y * v.z,
+        m.x.z * v.x + m.y.z * v.y + m.z.z * v.z,
+    )
+}
+
+@inline
+pub fn Xf.at(m: Xf, v: math.DVec3) -> math.DVec3 { m.dir(v).add(m.t) }
+
+pub fn Xf.mul(a: Xf, b: Xf) -> Xf { Xf { x: a.dir(b.x), y: a.dir(b.y), z: a.dir(b.z), t: a.at(b.t) } }
+
+test "arc turns one direction onto another" {
+    let a = unit(v3(1.0, 2.0, -0.5))
+    let b = unit(v3(-0.3, 0.1, 0.9))
+    assert dist(turn(arc(a, b), a), b) < 1.0e-12
+}
+
+test "heading points the nose and keeps level" {
+    let q = heading(unit(v3(0.3, 0.2, -1.0)), v3(0.0, 1.0, 0.0))
+    assert dist(turn(q, v3(0.0, 0.0, -1.0)), unit(v3(0.3, 0.2, -1.0))) < 1.0e-12
+    assert turn(q, v3(1.0, 0.0, 0.0)).y.abs() < 1.0e-12
+}

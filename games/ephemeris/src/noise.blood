@@ -1,0 +1,183 @@
+/// The shapes worlds are made of. Every function reads one shared lattice and
+/// takes a point in local km, so a world looks the same however it is sampled.
+namespace eph
+
+/// Random values every noise here reads: one table for all planets.
+/// Behind it, the table the shaders read their noise from, in its 256 steps.
+pub fn make_lattice() -> Vec<f32> {
+    let r = Rng.new(0x92bd5)
+    let out = [(r.next() * 2.0 - 1.0).to_f32() for _ in 0..65536]
+    let s = Rng.new(0x17ea)
+    for _ in 0..65536 { out.push(((s.next() * 256.0).floor() / 127.5 - 1.0).to_f32()) }
+    out
+}
+
+@inline
+priv fn grid(lat: [f32], i: i64) -> f64 { lat[(i & 65535).to_u64()].to_f64() }
+
+/// Smooth noise in -1..1, one lump per `1 / f` km.
+pub fn noise(lat: [f32], p: math.DVec3, f: f64) -> f64 {
+    let x = p.x * f
+    let y = p.y * f
+    let z = p.z * f
+    let fx = x.floor()
+    let fy = y.floor()
+    let fz = z.floor()
+    let tx = smooth(x - fx)
+    let ty = smooth(y - fy)
+    let tz = smooth(z - fz)
+    let a = fx.to_i64() + fy.to_i64() * 271 + fz.to_i64() * 10937
+    let b = a + 10937
+    mix(
+        mix(mix(grid(lat, a), grid(lat, a + 1), tx), mix(grid(lat, a + 271), grid(lat, a + 272), tx), ty),
+        mix(mix(grid(lat, b), grid(lat, b + 1), tx), mix(grid(lat, b + 271), grid(lat, b + 272), tx), ty),
+        tz,
+    )
+}
+
+@inline
+pub fn shader_cell(lat: [f32], x: i64, y: i64) -> f64 { lat[(65536 + ((y & 255) << 8) + (x & 255)).to_u64()].to_f64() }
+
+/// The same noise as `grain` in the shaders, but -1..1: a world whose shader
+/// has to know its ground more finely than the mesh does adds up its land from
+/// this, and does the sum again there.
+pub fn shader_noise(lat: [f32], p: math.DVec3, f: f64) -> f64 {
+    let x = p.x * f
+    let y = p.y * f
+    let z = p.z * f
+    let fx = x.floor()
+    let fy = y.floor()
+    let fz = z.floor()
+    let tx = smooth(x - fx)
+    let ty = smooth(y - fy)
+    let tz = smooth(z - fz)
+    let k = fz.to_i64()
+    let i = fx.to_i64() + 37 * k
+    let j = fy.to_i64() + 17 * k
+    mix(
+        mix(mix(shader_cell(lat, i, j), shader_cell(lat, i + 1, j), tx), mix(shader_cell(lat, i, j + 1), shader_cell(lat, i + 1, j + 1), tx), ty),
+        mix(mix(shader_cell(lat, i + 37, j + 17), shader_cell(lat, i + 38, j + 17), tx), mix(shader_cell(lat, i + 37, j + 18), shader_cell(lat, i + 38, j + 18), tx), ty),
+        tz,
+    )
+}
+
+/// Octaves of `noise`, each twice as fine and half as tall, in about -1..1.
+pub fn fbm(lat: [f32], p: math.DVec3, f: f64, octaves: u64) -> f64 {
+    let sum = 0.0
+    let amp = 0.5
+    let k = f
+    for _ in 0..octaves {
+        sum += amp * noise(lat, p, k)
+        amp *= 0.5
+        k *= 2.03
+    }
+    sum * 1.15
+}
+
+/// Sharp crests, 0..1: mountain ranges, dunes, cracked rock.
+pub fn ridges(lat: [f32], p: math.DVec3, f: f64, octaves: u64) -> f64 {
+    let sum = 0.0
+    let amp = 0.5
+    let k = f
+    let last = 1.0
+    for _ in 0..octaves {
+        let r = 1.0 - noise(lat, p, k).abs()
+        r = r * r * last
+        sum += amp * r
+        last = clamp01(r * 1.6)
+        amp *= 0.5
+        k *= 2.07
+    }
+    clamp01(sum * 1.1)
+}
+
+/// `p`, pushed about by noise of size `f`, up to `far` km.
+pub fn warp(lat: [f32], p: math.DVec3, f: f64, far: f64) -> math.DVec3 {
+    let q = math.DVec3.new(p.x + 131.7, p.y - 57.3, p.z + 19.1)
+    let r = math.DVec3.new(p.x - 88.1, p.y + 203.9, p.z - 61.7)
+    math.DVec3.new(p.x + far * noise(lat, p, f), p.y + far * noise(lat, q, f), p.z + far * noise(lat, r, f))
+}
+
+/// The nearest of a scatter of points, one to a cube `1 / f` km wide.
+@derive(Copy)
+pub struct Cell {
+    /// Distance to it and to the runner-up, in cube widths. `next - near` is 0
+    /// on the border between two cells: cracks, plates, columns.
+    pub near: f64
+    pub next: f64
+    /// Its own random number, 0..1.
+    pub id: f64
+    /// Where it is, in km.
+    pub at: math.DVec3
+}
+
+const NEIGHBOURS: [f64; 3] = [0.0, -1.0, 1.0]
+/// The square of the least way along one axis from `x`, 0..1 across its cell,
+/// to a point in the cell `side` of it.
+priv fn beyond(x: f64, side: f64) -> f64 {
+    let d = if side < 0.0 { x + 0.05 } else if side > 0.0 { 1.05 - x } else { 0.0 }
+    d * d
+}
+
+pub fn cell(lat: [f32], p: math.DVec3, f: f64) -> Cell {
+    let x = p.x * f
+    let y = p.y * f
+    let z = p.z * f
+    let ix = x.floor()
+    let iy = y.floor()
+    let iz = z.floor()
+    let out = Cell { near: 9.0, next: 9.0, id: 0.0, at: p }
+    // its own cell first; then only those whose nearest corner could still matter
+    // (a point keeps 0.05 inside its cell)
+    for a in NEIGHBOURS { let far_x = beyond(x - ix, a); for b in NEIGHBOURS { let far_xy = far_x + beyond(y - iy, b); for c in NEIGHBOURS {
+        if far_xy + beyond(z - iz, c) >= out.next { continue }
+        let cx = ix + a
+        let cy = iy + b
+        let cz = iz + c
+        let h = cx.to_i64() * 31 + cy.to_i64() * 7919 + cz.to_i64() * 24593
+        let qx = cx + 0.5 + 0.45 * grid(lat, h)
+        let qy = cy + 0.5 + 0.45 * grid(lat, h + 17011)
+        let qz = cz + 0.5 + 0.45 * grid(lat, h + 40127)
+        let dx = qx - x
+        let dy = qy - y
+        let dz = qz - z
+        let d = dx * dx + dy * dy + dz * dz
+        if d < out.near {
+            out.next = out.near
+            out.near = d
+            out.id = grid(lat, h + 52021) * 0.5 + 0.5
+            out.at = math.DVec3.new(qx / f, qy / f, qz / f)
+        } else if d < out.next { out.next = d }
+    } } }
+    out.near = out.near.sqrt()
+    out.next = out.next.sqrt()
+    out
+}
+
+/// A height cut into flat treads `step` km apart with risers between them.
+/// `edge` is how much of each step the riser takes, 0..1.
+pub fn terrace(h: f64, step: f64, edge: f64) -> f64 {
+    let s = h / step
+    let k = s.floor()
+    (k + smoothstep(s - k, 1.0 - edge, 1.0)) * step
+}
+
+/// 1 inside `r` km of a centre, 0 outside `r + soft`.
+pub fn disc(d: f64, r: f64, soft: f64) -> f64 { 1.0 - smoothstep(d, r, r + soft) }
+
+test "noise stays in its bounds, and cells know their neighbours" {
+    let lat = make_lattice()
+    let r = Rng.new(3)
+    for _ in 0..300 {
+        let p = math.DVec3.new(r.mid() * 900.0, r.mid() * 900.0, r.mid() * 900.0)
+        assert noise(lat, p, 0.3).abs() <= 1.0 && fbm(lat, p, 0.1, 5).abs() < 1.2
+        let v = ridges(lat, p, 0.05, 4)
+        assert v >= 0.0 && v <= 1.0
+        let c = cell(lat, p, 0.1)
+        assert c.near <= c.next && c.near < 1.8 && c.id >= 0.0 && c.id <= 1.0
+    }
+}
+
+test "a terrace is flat on its treads" {
+    assert terrace(2.2, 1.0, 0.3) == 2.0 && terrace(2.4, 1.0, 0.3) == 2.0 && terrace(2.999999, 1.0, 0.3) > 2.99
+}

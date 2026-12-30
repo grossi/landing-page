@@ -1,0 +1,251 @@
+/// What people built out here, in planet km about its own middle: the parts
+/// it is all made of, and the derelict station. The finds are in finds.blood.
+///
+/// Out here nothing sways, so a vertex's sway is what it is made of instead.
+namespace eph
+
+const METAL: f64 = 0.0
+/// Hull with rows of windows, a few still lit.
+const DECKS: f64 = 1.0
+const CELLS: f64 = 2.0
+/// Thin, torn, and the light comes through.
+const CLOTH: f64 = 3.0
+/// Bands of writing, faintly lit.
+const SCRIPT: f64 = 4.0
+const GLASS: f64 = 5.0
+
+const HULL: u32 = 0xb9a894
+const DARK_HULL: u32 = 0x6d6a6c
+const IRON: u32 = 0x3b3a40
+const BRASS: u32 = 0xd09a56
+const LIVERY: u32 = 0xa04a30
+const LAMP: u32 = 0xffe2a4
+
+priv fn whole(mut m: Model) { m.frame(XF_ID) }
+
+/// A square girder from `a` to `b`, `w` wide: four rods, and lattice between.
+pub fn Model.truss(mut m: Model, a: math.DVec3, b: math.DVec3, w: f64, bays: u64, thick: f64) {
+    let along = unit(b.sub(a))
+    let side = unit(along.cross(if along.y.abs() < 0.9 { UP } else { math.DVec3.X })).scale(w * 0.5)
+    let other = along.cross(side)
+    let post = [side.add(other), other.sub(side), side.neg().sub(other), side.sub(other)]
+    for p in post { m.tube([a.add(p), b.add(p)], [thick, thick], 4) }
+    for i in 0..bays + 1 {
+        let here = a.lerp(b, i.to_f64() / bays.to_f64())
+        let next = a.lerp(b, (i + 1).to_f64() / bays.to_f64())
+        for k in 0..4u64 {
+            let p = post[(k + i % 2) % 4]
+            let q = post[(k + 1 - i % 2) % 4]
+            m.tube([here.add(p), here.add(q)], [thick * 0.6, thick * 0.6], 3)
+            if i < bays { m.tube([here.add(p), next.add(q)], [thick * 0.6, thick * 0.6], 3) }
+        }
+    }
+}
+
+/// A point `r` km out from the Y axis, at angle `a` round it.
+priv fn polar(a: f64, r: f64, y: f64) -> math.DVec3 { v3(a.sin() * r, y, a.cos() * r) }
+
+/// A shape turned on a lathe about Y: (radius, height) from one end to the
+/// other. Of its panels only those `keep` answers for are there.
+pub fn Model.lathe(mut m: Model, line: [(f64, f64)], n: u64, keep: (u64, u64) -> bool) {
+    for i in 0..line.len() - 1 {
+        for k in 0..n {
+            if !keep(i, k) { continue }
+            let a = k.to_f64() / n.to_f64() * std.f64.TAU
+            let b = (k + 1).to_f64() / n.to_f64() * std.f64.TAU
+            let (r, y) = line[i]
+            let (s, z) = line[i + 1]
+            m.quad(polar(a, r, y), polar(b, r, y), polar(b, s, z), polar(a, s, z))
+        }
+    }
+}
+
+/// Everything of it, whatever is asked.
+priv fn all(i: u64, k: u64) -> bool { i + k < std.u64.MAX }
+
+/// A bulb with a cage of three hoops.
+pub fn Model.lantern(mut m: Model, at: math.DVec3, r: f64, color: u32, glow: f64) {
+    m.sways(METAL)
+    m.light(color, glow)
+    m.put(at, math.DVec3.ZERO, math.DVec3.splat(r * 0.6))
+    m.dome()
+    m.paint(IRON)
+    for k in 0..3u64 {
+        m.put(at, v3(0.0, k.to_f64() * 1.047, 0.0), math.DVec3.splat(r))
+        m.arc(0.0, std.f64.TAU, 0.07, 0.07, 14)
+    }
+    whole(mut m)
+}
+
+// ---- the station ----
+
+const WHEEL: f64 = 204.0
+/// Where the wheel is torn open, radians round it.
+const TORN_FROM: f64 = 0.5
+const TORN_TO: f64 = 1.45
+
+/// Corner `k` of the wheel's six-sided rim, `a` round it.
+priv fn tyre(a: f64, k: u64, grow: f64) -> math.DVec3 {
+    let e = k.to_f64() * std.f64.PI / 3.0 + std.f64.PI / 6.0
+    polar(a, (WHEEL + e.cos() * 19.0) * grow, e.sin() * 24.0 * grow)
+}
+
+/// A wheel on a long spine, with a wound in its rim. What it sheds drifts
+/// out of the wound, and one lamp still calls ships in.
+pub fn station(mut c: Content, mut d: Depot) {
+    let m = Model.new(c.salt ^ 0x57a7)
+
+    // the spine: a girder from end to end, with drums threaded on it
+    m.sways(METAL)
+    m.paint(DARK_HULL)
+    m.truss(v3(0.0, -236.0, 0.0), v3(0.0, 236.0, 0.0), 17.0, 22, 1.5)
+    let drums: [(f64, f64, f64, u32); 5] = [(-168.0, 30.0, 44.0, HULL), (-96.0, 25.0, 34.0, DARK_HULL), (0.0, 37.0, 40.0, HULL), (92.0, 24.0, 52.0, HULL), (168.0, 31.0, 22.0, LIVERY)]
+    for (y, r, tall, color) in drums {
+        m.paint(color)
+        m.sways(DECKS)
+        let h = tall * 0.5
+        m.put(v3(0.0, y, 0.0), v3(0.0, y, 0.0), math.DVec3.ONE)
+        m.lathe([(r, -h), (r, h)], 16, all)
+        m.sways(METAL)
+        m.lathe([(9.0, -h - 7.0), (r * 0.86, -h - 3.0), (r, -h)], 16, all)
+        m.lathe([(r, h), (r * 0.86, h + 3.0), (9.0, h + 7.0)], 16, all)
+        m.paint(IRON)
+        for k in 0..2u64 { m.lathe([(r + 1.6, -h * 0.55 + k.to_f64() * h * 1.1 - 1.4), (r + 1.6, -h * 0.55 + k.to_f64() * h * 1.1 + 1.4)], 16, all) }
+    }
+
+    // the wheel: a six-sided tube, plated where the plates have held
+    let count: u64 = 72
+    for i in 0..count {
+        let a = i.to_f64() / count.to_f64() * std.f64.TAU
+        let b = (i + 1).to_f64() / count.to_f64() * std.f64.TAU
+        let torn = a > TORN_FROM && a < TORN_TO
+        // near the wound more plates are gone
+        let near = std.f64.min((a - TORN_FROM).abs(), (a - TORN_TO).abs())
+        let bent = if torn { 1.0 + 0.05 * m.rand() } else { 1.0 }
+        for k in 0..6u64 {
+            let gone = if torn { 0.93 } else { 0.05 + 0.5 * (1.0 - smoothstep(near, 0.0, 0.5)) }
+            if m.rand() < gone { continue }
+            m.sways(if k == 1 || k == 4 || i % 6 == 0 { METAL } else { DECKS })
+            m.paint(if i % 6 == 0 { LIVERY } else if m.rand() < 0.2 { DARK_HULL } else { HULL })
+            m.quad(tyre(a, k, bent), tyre(b, k, bent), tyre(b, k + 1, bent), tyre(a, k + 1, bent))
+        }
+        // ribs, bare in the wound and hooping the rest
+        if torn || i % 3 == 0 {
+            m.sways(METAL)
+            m.paint(IRON)
+            let grow = if torn { 0.99 } else { 1.006 }
+            let hoop: Vec<math.DVec3> = []
+            let gap = if torn { 1 + m.rng.below(3) } else { 0 }
+            for u in 0..7 - gap { hoop.push(tyre(a, u, bent * grow)) }
+            let wide = [1.3f64 for _ in hoop]
+            m.tube(hoop, wide, 4)
+        }
+    }
+    // spokes: four girders, and the one behind the wound has snapped
+    for k in 0..4u64 {
+        let a = k.to_f64() * std.f64.HALF_PI + 0.95
+        m.sways(METAL)
+        m.paint(DARK_HULL)
+        if k == 0 {
+            m.truss(polar(a, 30.0, 0.0), polar(a + 0.05, 96.0, 9.0), 11.0, 6, 1.0)
+            m.truss(polar(a - 0.02, 186.0, -4.0), polar(a - 0.16, 128.0, -34.0), 11.0, 5, 1.0)
+        } else {
+            m.truss(polar(a, 30.0, 0.0), polar(a, 186.0, 0.0), 11.0, 12, 1.0)
+            m.paint(HULL)
+            m.sways(DECKS)
+            m.tube([polar(a, 34.0, 0.0), polar(a, 184.0, 0.0)], [3.6, 3.6], 8)
+        }
+    }
+
+    // wings of cells at the head of the spine, half their panes knocked out
+    for side in [-1.0f64, 1.0] {
+        for row in 0..2u64 {
+            let y = 128.0 + row.to_f64() * 84.0
+            let droop: f64 = if side > 0.0 && row == 1 { -0.42 } else { 0.0 }
+            // along the wing, and out from it as its panes are
+            let root = v3(side * 24.0, y, 0.0)
+            let far = v3(side * droop.cos(), droop.sin(), 0.0)
+            m.sways(METAL)
+            m.paint(IRON)
+            m.tube([v3(0.0, 0.0, 0.0).add(madd(root, far, 0.0)), v3(0.0, 0.0, 0.0).add(madd(root, far, 152.0))], [1.5, 1.0], 5)
+            for i in 0..11u64 {
+                for z in [-1.0f64, 1.0] {
+                    let x = 8.0 + i.to_f64() * 13.0
+                    m.sways(METAL)
+                    m.paint(IRON)
+                    m.tube([v3(0.0, 0.0, 0.0).add(madd(root, far, x)), v3(0.0, 0.0, z * 34.0).add(madd(root, far, x))], [0.6, 0.5], 3)
+                    if m.rand() < 0.22 + 0.4 * (i.to_f64() / 11.0) * m.rand() { continue }
+                    let bent = if m.rand() < 0.15 { m.span(-7.0, 7.0) } else { 0.0 }
+                    m.sways(CELLS)
+                    m.paint(0x2a3f66)
+                    let lift = v3(0.0, bent, 0.0)
+                    m.quad(v3(0.0, 0.0, z * 2.5).add(madd(root, far, x + 0.8)), v3(0.0, 0.0, z * 2.5).add(madd(root, far, x + 12.2)), v3(0.0, 0.0, z * 33.0).add(madd(root, far, x + 12.2)).add(lift), v3(0.0, 0.0, z * 33.0).add(madd(root, far, x + 0.8)).add(lift))
+                }
+            }
+        }
+    }
+
+    // a dish that still looks where its people went
+    m.sways(METAL)
+    m.paint(HULL)
+    m.put(v3(0.0, -214.0, 0.0), v3(2.2, 0.0, 0.5), math.DVec3.ONE)
+    m.lathe([(4.0, 10.0), (20.0, 13.0), (36.0, 22.0), (48.0, 36.0)], 20) { i, k => !(i == 2 && k > 12 && k < 17) && !(i == 1 && k == 14) }
+    m.paint(IRON)
+    for k in 0..3u64 {
+        let a = k.to_f64() * 2.094
+        m.tube([v3(a.sin() * 40.0, 27.0, a.cos() * 40.0), v3(0.0, 62.0, 0.0)], [0.8, 0.8], 3)
+    }
+    m.light(0xff5a3a, 2.0)
+    m.tube([v3(0.0, 60.0, 0.0), v3(0.0, 66.0, 0.0)], [2.4, 0.4], 5)
+    // the pier, and the lamp at the end of it
+    whole(mut m)
+    m.paint(DARK_HULL)
+    m.truss(v3(0.0, 0.0, -36.0), v3(0.0, 0.0, -262.0), 9.0, 18, 0.8)
+    m.light(0xffb45a, 1.4)
+    for k in 0..9u64 {
+        for x in [-6.0f64, 6.0] {
+            m.put(v3(x, 6.0, -60.0 - k.to_f64() * 22.0), math.DVec3.ZERO, math.DVec3.splat(1.3))
+            m.gem()
+        }
+    }
+    whole(mut m)
+
+    let mesh = d.add(MODEL_STRIDE, m.verts.clone(), 0)
+    c.owned.push(mesh)
+    let told: [f32; 28] = [0.0; 28]
+    told[0] = 9.0
+    told[1] = 1.0
+    let _ = c.add(Node { parent: 0, paint: Paint { program: P_CRAFT, mesh, told } })
+
+    // what it sheds: plates and struts, out of the wound and away
+    let bits = Model.new(5)
+    bits.paint(HULL)
+    bits.put(math.DVec3.ZERO, v3(0.3, 0.2, 0.1), v3(1.0, 0.07, 0.62))
+    bits.box()
+    bits.paint(IRON)
+    bits.put(v3(0.2, 0.1, 0.2), v3(0.1, 0.7, 0.4), v3(1.3, 0.06, 0.06))
+    bits.box()
+    bits.put(v3(-0.2, -0.1, 0.1), v3(0.5, 0.1, 1.2), v3(0.8, 0.05, 0.05))
+    bits.box()
+    let scrap = d.add(MODEL_STRIDE, bits.verts.clone(), 0)
+    c.owned.push(scrap)
+    let r = Rng.new(c.salt ^ 0xde81)
+    let out: Vec<f32> = []
+    for i in 0..220u64 {
+        let a = mix(TORN_FROM, TORN_TO, r.next())
+        let u = r.next()
+        let at = polar(a, WHEEL + r.mid() * 30.0, r.mid() * 40.0)
+        let size = if i % 12 == 0 { 9.0 + 8.0 * u } else { 1.0 + 6.0 * u * u }
+        list(mut out, Xf.of(at, anywhere(mut r), math.DVec3.splat(size)), r.next(), r.mid(), r.next(), r.next())
+    }
+    told[4] = 420.0
+    listed(mut c, mut d, scrap, move out, Paint { program: P_CRAFT, told })
+
+    let lamp: [f32; 28] = [0.0; 28]
+    tell(mut lamp, 0, 0xffb45a, 0.03)
+    lamp[4] = 0.5
+    lamp[5] = 1.0
+    let _ = c.add(Node { parent: 0, pos: v3(0.0, 0.0, -266.0), paint: Paint { program: P_FLARE, mesh: M_QUAD, additive: true, size: 90.0, told: lamp } })
+    let pier = c.add(Node { parent: 0, pos: v3(0.0, 0.0, -266.0), rot: v3(-std.f64.HALF_PI, 0.0, 0.0) })
+    beam(mut c, pier, math.DVec3.ZERO, Beam { long: 1700.0, wide: 130.0, root: 7.0, shove: -140.0, color: 0xffb45a, bright: 0.22, single: true })
+}

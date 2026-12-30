@@ -1,0 +1,2366 @@
+/// The Blue Choir: a planet cut like a gem out of singing ice. Every facet is
+/// a real plane, the deep cracks between them glow, and fans of ice blades
+/// stand up off the edges. A sheet of ice as hard as ground lies in the low
+/// parts, and there are halls under it. The rule: speed is a note. A great
+/// fork of ice answers a ship that flies beside it at its own speed, and
+/// then the ice opens for a while.
+namespace eph
+
+pub const CHOIR_ROUTE: Route = Route {
+    name: "The Blue Choir"
+    biome: "Singing ice · halls under a frozen sea"
+    rule: "YOUR SPEED IS A NOTE · THE RIGHT ONE OPENS THE ICE"
+    places: [
+        Place { name: "Tuning Forks", note: "When the glacier moves, the tallest spires sing first.", lat: 43.815, lon: 12.826, turn: -66.6, level: 1.338, goal: math.DVec3 { x: 0.0, y: 3.0, z: 0.0 }, reach: 3.4 }
+        Place { name: "Ice Harp", note: "There is a voice between the strings. The echo carries to the right of the far mouth.", lat: 40.985, lon: 8.508, turn: -119.6, level: 1.637, goal: math.DVec3 { x: 0.0, y: 2.6, z: 0.0 }, reach: 3.0 }
+        Place { name: "Frozen Wave", note: "A message caught in the ice, waiting for someone to thaw it out. “We made it.”", lat: 42.689, lon: 3.143, turn: -43.3, level: 1.773, goal: math.DVec3 { x: 0.0, y: 4.0, z: 0.0 }, reach: 3.2 }
+        Place { name: "Three Hundred Lamps", note: "They moved under the ice and hung a lamp for every voice. All of them are lit. One seat in the front row is empty.", lat: 45.568, lon: 6.454, turn: -71.1, level: 0.151, goal: math.DVec3 { x: 0.0, y: -9.0, z: 0.0 }, reach: 3.4, gate: "UNDER THE ICE · FLY AT THE SPIRE’S OWN SPEED", until: 230.0 }
+        Place { name: "The Held Fleet", note: "Nineteen ships, still in formation. Every clock on board stopped on the same high note.", lat: 50.003, lon: 6.255, turn: -2.2, level: 2.664, goal: math.DVec3 { x: 0.0, y: -7.0, z: 0.0 }, reach: 3.4, gate: "UNDER THE ICE · FLY AT THE SPIRE’S OWN SPEED", until: 230.0 }
+    ]
+    far: [
+        Place { name: "The Unfallen", note: "The high note came through the world and out here. Nothing that it lifted has been told to come down.", lat: -5.38, lon: -32.44, turn: 24.0, level: -9.9, goal: math.DVec3 { x: 0.0, y: 8.0, z: 0.0 }, reach: 3.6 }
+        Place { name: "Night Organ", note: "It played the ships in out of the dark. For the last of them the organist reached for a note nobody had held before.", lat: 14.0, lon: 112.43, turn: 90.0, level: -9.9, goal: math.DVec3 { x: 0.0, y: 6.0, z: -12.0 }, reach: 3.6 }
+    ]
+}
+
+/// The gem's own axes. It is the same in all eight corners, so its 54 facets
+/// are eleven, mirrored. The places stand on the one that faces `GEM_Y`.
+const GEM_X: math.DVec3 = math.DVec3 { x: 0.32932, y: 0.64086, z: -0.69344 }
+const GEM_Y: math.DVec3 = math.DVec3 { x: 0.09841, y: 0.70711, z: 0.70023 }
+const GEM_Z: math.DVec3 = math.DVec3 { x: 0.93908, y: -0.29884, z: 0.16979 }
+/// Which way each facet looks, over how far out it is cut, in radii. The same
+/// numbers are in web/worlds/3_choir.js.
+const FACETS: [math.DVec3; 12] = [
+    math.DVec3 { x: 0.0, y: 1.0, z: 0.0 }
+    math.DVec3 { x: 0.55293, y: 0.85144, z: 0.0 }
+    math.DVec3 { x: 0.0, y: 0.84166, z: 0.56771 }
+    math.DVec3 { x: 0.42555, y: 0.79864, z: 0.42555 }
+    math.DVec3 { x: 0.83112, y: 0.47662, z: 0.33579 }
+    math.DVec3 { x: 0.35525, y: 0.46326, z: 0.83691 }
+    math.DVec3 { x: 0.70079, y: 0.64828, z: 0.25507 }
+    math.DVec3 { x: 1.01523, y: 0.0, z: 0.0 }
+    math.DVec3 { x: 0.71787, y: 0.0, z: 0.71787 }
+    math.DVec3 { x: 0.0, y: 0.0, z: 1.01523 }
+    math.DVec3 { x: 0.87821, y: 0.0, z: 0.36377 }
+    math.DVec3 { x: 0.36446, y: 0.0, z: 0.87989 }
+]
+const CHOIR_R: f64 = 660.0
+
+/// Where a direction meets the gem.
+@derive(Copy)
+struct Facet {
+    /// Its plane, local km over the datum.
+    high: f64
+    /// Km to the nearest edge.
+    edge: f64
+    /// Its number, 0..96, and which way it looks.
+    id: f64
+    face: math.DVec3
+}
+
+priv fn facet_at(d: math.DVec3) -> Facet {
+    let x = d.dot(GEM_X)
+    let y = d.dot(GEM_Y)
+    let z = d.dot(GEM_Z)
+    let f = math.DVec3.new(x.abs(), y.abs(), z.abs())
+    let best = -1.0
+    let next = -1.0
+    let id: u64 = 0
+    let other: u64 = 0
+    for i in 0..12u64 {
+        let v = f.x * FACETS[i].x + f.y * FACETS[i].y + f.z * FACETS[i].z
+        if v > best {
+            next = best
+            other = id
+            best = v
+            id = i
+        } else if v > next {
+            next = v
+            other = i
+        }
+    }
+    let edge = (best - next) * CHOIR_R / dist(FACETS[id], FACETS[other])
+    // its own mirror images count too, and are facets with a number of their own
+    let own = id.to_f64()
+    if FACETS[id].x > 0.0 {
+        edge = std.f64.min(edge, f.x * CHOIR_R)
+        if x < 0.0 { own += 12.0 }
+    }
+    if FACETS[id].y > 0.0 {
+        edge = std.f64.min(edge, f.y * CHOIR_R)
+        if y < 0.0 { own += 24.0 }
+    }
+    if FACETS[id].z > 0.0 {
+        edge = std.f64.min(edge, f.z * CHOIR_R)
+        if z < 0.0 { own += 48.0 }
+    }
+    let m = FACETS[id]
+    let face = GEM_X.scale(if x < 0.0 { -m.x } else { m.x }).add(GEM_Y.scale(if y < 0.0 { -m.y } else { m.y })).add(GEM_Z.scale(if z < 0.0 { -m.z } else { m.z }))
+    Facet { high: CHOIR_R * (1.0 / best - 1.0), edge, id: own, face }
+}
+
+/// Half the width of the crack along the nearest edge, km: it opens and
+/// closes along the way. The same sum is in the shader.
+priv fn crack_at(d: math.DVec3) -> f64 {
+    let a = (d.x * 7.1 + d.y * 3.7 - d.z * 5.3).sin() + (d.y * 11.3 - d.x * 6.1 + d.z * 2.9).sin()
+    5.0 * smoothstep(a, -0.5, 1.4)
+}
+
+/// Where the gem is broken open: a pit with an iris of blades round a light.
+const PIT: math.DVec3 = math.DVec3 { x: -0.14158, y: 0.75475, z: 0.64055 }
+const PIT_WIDE: f64 = 58.0
+const PIT_BLADES: u64 = 17
+/// The blades of the iris turn as they come in, radians a km.
+const PIT_TWIST: f64 = 0.012
+
+/// Where the fans of ice blades stand: the root of each, and the way it opens.
+const FANS: [[math.DVec3; 2]; 15] = [
+    [math.DVec3 { x: -0.03659, y: 0.70593, z: 0.70733 }, math.DVec3 { x: -0.99440, y: -0.09595, z: 0.04432 }]
+    [math.DVec3 { x: 0.00682, y: 0.79489, z: 0.60672 }, math.DVec3 { x: -0.72164, y: 0.42392, z: -0.54729 }]
+    [math.DVec3 { x: 0.01921, y: 0.60693, z: 0.79452 }, math.DVec3 { x: -0.49668, y: -0.68389, z: 0.53443 }]
+    [math.DVec3 { x: -0.57929, y: 0.78571, z: -0.21697 }, math.DVec3 { x: -0.73333, y: -0.38615, z: 0.55956 }]
+    [math.DVec3 { x: 0.71041, y: 0.64286, z: -0.28644 }, math.DVec3 { x: -0.68647, y: 0.54323, z: -0.48338 }]
+    [math.DVec3 { x: -0.27221, y: 0.35714, z: -0.89350 }, math.DVec3 { x: 0.60693, y: 0.78429, z: 0.12858 }]
+    [math.DVec3 { x: 0.84106, y: 0.21429, z: 0.49669 }, math.DVec3 { x: 0.51616, y: -0.59265, z: -0.61834 }]
+    [math.DVec3 { x: -0.97591, y: 0.07143, z: 0.20616 }, math.DVec3 { x: 0.20375, y: 0.63628, z: 0.74406 }]
+    [math.DVec3 { x: 0.58035, y: -0.07143, z: -0.81123 }, math.DVec3 { x: -0.56650, y: -0.75104, z: -0.33914 }]
+    [math.DVec3 { x: 0.11756, y: -0.21429, z: 0.96967 }, math.DVec3 { x: 0.71193, y: 0.69894, z: 0.06815 }]
+    [math.DVec3 { x: -0.70925, y: -0.35714, z: -0.60780 }, math.DVec3 { x: 0.10387, y: -0.90570, z: 0.41099 }]
+    [math.DVec3 { x: 0.86555, y: -0.50000, z: -0.02867 }, math.DVec3 { x: 0.43431, y: 0.72087, z: 0.54011 }]
+    [math.DVec3 { x: -0.54738, y: -0.64286, z: 0.53583 }, math.DVec3 { x: -0.73398, y: 0.06117, z: -0.67641 }]
+    [math.DVec3 { x: 0.03365, y: -0.78571, z: -0.61767 }, math.DVec3 { x: -0.66303, y: -0.47999, z: 0.57446 }]
+    [math.DVec3 { x: 0.23545, y: -0.92857, z: 0.28691 }, math.DVec3 { x: -0.96484, y: -0.18786, z: 0.18381 }]
+]
+const FAN_LONG: f64 = 104.0
+/// Between one blade of a fan and the next, radians.
+const FAN_STEP: f64 = 0.24
+
+/// How far blade `k` (-3 to 3) of a fan reaches from its root, how high its
+/// end is, and half its width `r` km out.
+priv fn blade_long(k: f64) -> f64 { FAN_LONG - 11.0 * k.abs() - 12.0 * (k * 2.3).sin().abs() }
+priv fn blade_tall(k: f64) -> f64 { 34.0 - 4.4 * k.abs() }
+/// Where the middle of the pit is to the two fans beside it, km. Their blades
+/// end at its lip, or they would hang over it.
+const PIT_BESIDE: [[f64; 2]; 2] = [[-60.6, 63.8], [92.0, 47.0]]
+priv fn blade_reach(fan: u64, k: f64) -> f64 {
+    let long = blade_long(k)
+    if fan > 1 { return long }
+    let x = PIT_BESIDE[fan][0]
+    let y = PIT_BESIDE[fan][1]
+    let on = x * (k * FAN_STEP).sin() + y * (k * FAN_STEP).cos()
+    let half = 64.0 * 64.0 - (x * x + y * y - on * on)
+    if on > 0.0 && half > 0.0 { std.f64.min(long, on - half.sqrt()) } else { long }
+}
+/// A short blade is a low one.
+priv fn blade_high(fan: u64, k: f64) -> f64 { blade_tall(k) * std.f64.min(1.0, 0.25 + blade_reach(fan, k) / 90.0) }
+priv fn blade_wide(r: f64) -> f64 { 1.2 + 0.036 * r }
+/// The same of a blade of the pit, `r` km from the light.
+priv fn iris_tall(r: f64) -> f64 { 29.0 * clamp01((r - 9.0) / 36.0) }
+priv fn iris_wide(r: f64) -> f64 { 0.5 + 0.036 * r }
+
+/// How much of its width a blade has left at `v` of its height: steep sides,
+/// a shoulder, and an edge. The models, the hull and the view from space agree
+/// on it (`bladeRise` in web/worlds/3_choir.js is the other way round).
+priv fn blade_cut(v: f64) -> f64 {
+    if v < 0.55 { 1.0 - 0.36 * v } else if v < 0.92 { 0.802 - 1.25 * (v - 0.55) } else { std.f64.max(0.0, 0.34 - 3.6 * (v - 0.92)) }
+}
+
+/// The nearest blade, of a fan or of the pit, to a ship `h` km over the
+/// facet's plane: how far it is off the ice, which way is away from it, and
+/// how high it stands here.
+@derive(Copy)
+struct Blade { off: f64 = 999.0, out: math.DVec3 = math.DVec3.ZERO, tall: f64 = 0.0 }
+
+priv fn blade_near(d: math.DVec3, h: f64) -> Blade {
+    for i in 0..15u64 {
+        if d.dot(FANS[i][0]) < 0.984 { continue }
+        let open = FANS[i][1]
+        let side = FANS[i][0].cross(open)
+        let y = d.dot(open) * CHOIR_R
+        let x = d.dot(side) * CHOIR_R
+        let a = std.f64.atan2(x, y)
+        let k = std.f64.clamp((a / FAN_STEP).round(), -3.0, 3.0)
+        let turned = k * FAN_STEP
+        let along = x * turned.sin() + y * turned.cos()
+        let aside = x * turned.cos() - y * turned.sin()
+        let long = blade_reach(i, k)
+        if along < 5.0 || along > long + 4.0 { return Blade {} }
+        let tall = blade_high(i, k) * clamp01(along / long)
+        // the ends lean out over the ice
+        let end = long + 0.2 * std.f64.max(0.0, h) - along
+        if h > tall || end < 0.0 { return Blade { tall, ..Blade {} } }
+        let off = aside.abs() - blade_wide(along) * blade_cut(clamp01(h / tall))
+        let way = side.scale(turned.cos()).sub(open.scale(turned.sin()))
+        // out by the end, if that is nearer
+        if end < -off { return Blade { off: -end, out: side.scale(turned.sin()).add(open.scale(turned.cos())), tall } }
+        return Blade { off, out: if aside < 0.0 { way.neg() } else { way }, tall }
+    }
+    if d.dot(PIT) > 0.996 {
+        let r = dist(d, PIT) * CHOIR_R
+        if r > 10.0 && r < PIT_WIDE {
+            let east = unit(UP.cross(PIT))
+            let north = east.cross(PIT)
+            let at = std.f64.atan2(d.dot(east), d.dot(north))
+            let u = (at + r * PIT_TWIST) * PIT_BLADES.to_f64() / std.f64.TAU
+            let aside = (u - u.round()) * std.f64.TAU / PIT_BLADES.to_f64() * r
+            let tall = iris_tall(r)
+            let over = h - pit_floor(r)
+            if over < tall {
+                let way = east.scale(at.cos()).sub(north.scale(at.sin()))
+                return Blade { off: aside.abs() - iris_wide(r) * blade_cut(clamp01(over / tall)), out: if aside < 0.0 { way.neg() } else { way }, tall: pit_floor(r) + tall }
+            }
+        }
+    }
+    Blade {}
+}
+
+/// How much the ice is broken up here by a blade of a fan that came through
+/// it, 0..1.
+priv fn fan_apron(d: math.DVec3) -> f64 {
+    for i in 0..15u64 {
+        if d.dot(FANS[i][0]) < 0.984 { continue }
+        let y = d.dot(FANS[i][1]) * CHOIR_R
+        let x = d.dot(FANS[i][0].cross(FANS[i][1])) * CHOIR_R
+        let a = std.f64.atan2(x, y)
+        let k = std.f64.clamp((a / FAN_STEP).round(), -3.0, 3.0)
+        let along = x * (k * FAN_STEP).sin() + y * (k * FAN_STEP).cos()
+        let aside = (x * (k * FAN_STEP).cos() - y * (k * FAN_STEP).sin()).abs()
+        let long = blade_reach(i, k)
+        let past = std.f64.max(0.0, std.f64.max(4.0 - along, along - long))
+        return 1.0 - smoothstep(std.f64.hypot(std.f64.max(0.0, aside - blade_wide(std.f64.clamp(along, 0.0, long))), past), 0.8, 4.0)
+    }
+    0.0
+}
+
+/// The floor of the pit `r` km from its middle, over the facet's plane. It
+/// comes up to a lip over the sheet, so that the sheet ends against ground.
+priv fn pit_floor(r: f64) -> f64 { mix(-31.0 + 9.0 * clamp01((r - 9.0) / 40.0), 2.6, smoothstep(r, PIT_WIDE - 10.0, PIT_WIDE - 3.0)) }
+
+/// A plate of the frozen sheet: its own number, 0..1, how far off its border
+/// is, km, and a number for that border. As `cell`, but it looks at the eight
+/// nearest only: a third of the cost, and now and then a plate with a chip off it.
+@derive(Copy)
+struct Plate { id: f64, edge: f64, seam: f64 }
+const PLATE: f64 = 0.05
+
+priv fn plate_at(lat: [f32], n: math.DVec3) -> Plate {
+    let p = n.scale(PLATE)
+    let x = (p.x - 0.5).floor()
+    let y = (p.y - 0.5).floor()
+    let z = (p.z - 0.5).floor()
+    let best = 9.0
+    let next = 9.0
+    let id: u64 = 0
+    let other: u64 = 0
+    for k in 0..8u64 {
+        let cx = x + (k & 1).to_f64()
+        let cy = y + ((k >> 1) & 1).to_f64()
+        let cz = z + (k >> 2).to_f64()
+        let h = ((cx.to_i64() * 31 + cy.to_i64() * 7919 + cz.to_i64() * 24593) & 65535).to_u64()
+        let dx = cx + 0.5 + 0.36 * lat[h].to_f64() - p.x
+        let dy = cy + 0.5 + 0.36 * lat[(h + 17011) & 65535].to_f64() - p.y
+        let dz = cz + 0.5 + 0.36 * lat[(h + 40127) & 65535].to_f64() - p.z
+        let d = dx * dx + dy * dy + dz * dz
+        if d < best {
+            next = best
+            other = id
+            best = d
+            id = h
+        } else if d < next {
+            next = d
+            other = h
+        }
+    }
+    Plate { id: lat[(id + 52021) & 65535].to_f64() * 0.5 + 0.5, edge: (next.sqrt() - best.sqrt()) * 0.5 / PLATE, seam: lat[(id + other) & 65535].to_f64() * 0.5 + 0.5 }
+}
+
+/// Levels and hollows the ground for what stands at place `i`. `h` is over the
+/// facet's plane, and `rough`, about 1, keeps the edges from being round.
+priv fn choir_place(i: u64, p: math.DVec3, rough: f64, mut h: f64, mut matter: f64, mut wear: f64) {
+    let r = std.f64.hypot(p.x, p.z)
+    if r > 60.0 && i < 5 { return }
+    // every fork stands on ground, whatever the sheet does
+    for v in VOICES {
+        if v.place != i { continue }
+        let pad = disc(std.f64.hypot(p.x - v.x, p.z - v.z) * rough, v.gap * 0.5 + 2.4, 2.4)
+        h = mix(h, std.f64.max(h, 0.35), pad)
+        matter = mix(matter, 0.41, pad)
+    }
+    match i {
+        0 => {
+            let pad = disc(r * rough, 10.0, 4.0)
+            h = mix(h, 0.35, pad)
+            matter = mix(matter, 0.41, pad)
+            // a trace under the lid, so that the shader knows the ground there can be seen
+            if std.f64.hypot(p.x - LIDS[0].x, p.z - LIDS[0].z) < 9.0 { wear = std.f64.max(wear, 0.02) }
+        }
+        1 => {
+            let pad = disc(r * rough, 14.0, 3.0)
+            h = mix(h, 0.35, pad)
+            matter = mix(matter, 0.41, pad)
+        }
+        // the wave stands in a sheet as clear as the day it froze
+        2 => {
+            let bay = disc(std.f64.hypot(p.x * 0.8, p.z * 0.6) * rough, 14.0, 5.0)
+            h = mix(h, -4.0, bay)
+            matter = mix(matter, 0.1, bay)
+            // and has a bank of ground inside its long back
+            let size = wave_size(p.z)
+            let back = p.x / size
+            if back > -28.0 && back < -6.0 { h = std.f64.max(h, -4.0 + 9.6 * size * smoothstep(back, -27.0, -11.0) * smoothstep(-back, 6.0, 8.0)) }
+        }
+        // a long hall under the sheet, scalloped between its piers, that ends in a round
+        3 => {
+            let off = std.f64.hypot(p.x, p.z - std.f64.clamp(p.z, -4.0, 39.0))
+            let wide = 8.6 + 0.8 * ((p.z + 5.6) * std.f64.TAU / 7.4 + std.f64.PI).cos()
+            if off < wide + 2.4 {
+                let inside = 1.0 - smoothstep(off, wide, wide + 2.4)
+                let floor = -16.0 + 1.6 * clamp01((off - 4.4) / 4.0)
+                h = mix(h, floor, inside)
+                matter = mix(matter, 0.1, inside)
+                wear = std.f64.max(wear, inside * (0.35 + 0.65 * (1.0 - smoothstep(off, 2.4, 4.0))))
+            }
+        }
+        4 => {
+            let bowl = disc(r * (0.8 + 0.2 * rough), 12.4, 3.0)
+            h = mix(h, -16.0 + 0.03 * r * r, bowl)
+            matter = mix(matter, 0.1, bowl)
+            wear = std.f64.max(wear, 0.45 * bowl)
+        }
+        5 => star_land(p, r, rough, mut h, mut matter, mut wear)
+        _ => organ_land(p, rough, mut h, mut matter, mut wear)
+    }
+}
+
+// ---- the far places: how the land is shaped for them ----
+
+/// Where the facet was struck from below: a hole through the sheet with a
+/// lip bent up all round, and the splits that run out from it.
+const STAR_UP: math.DVec3 = math.DVec3 { x: -0.534053, y: -0.093761, z: 0.840236 }
+const ORGAN_UP: math.DVec3 = math.DVec3 { x: 0.896889, y: 0.241922, z: -0.370221 }
+const STAR_HOLE: f64 = 13.0
+const STAR_LIP: f64 = 18.0
+const STAR_RAYS: u64 = 11
+
+/// How far aside of the nearest split a point is, km, and that split's number.
+/// The same sum is in the shader, which draws them on to 90 km.
+priv fn star_ray(x: f64, z: f64, r: f64) -> (f64, f64) {
+    let u = std.f64.atan2(x, z) / std.f64.TAU * STAR_RAYS.to_f64()
+    let k = u.round()
+    let own = std.f64.rem_euclid(k, STAR_RAYS.to_f64())
+    // none of them is quite where it should be, and they jog a little on the way
+    let at = k + 0.26 * (own * 4.7).sin() + 0.05 * (r * 0.21 + own * 2.0).sin()
+    ((u - at).abs() * std.f64.TAU / STAR_RAYS.to_f64() * r, own)
+}
+
+priv fn star_land(p: math.DVec3, r: f64, rough: f64, mut h: f64, mut matter: f64, mut wear: f64) {
+    let bent = r * (0.9 + 0.1 * rough)
+    // the ground is lifted all round the hole
+    let lift = 1.0 - smoothstep(bent, 20.0, 44.0)
+    if lift > 0.0 {
+        h = mix(h, std.f64.max(h, 0.5), lift) + 3.4 * lift * lift
+        matter = mix(matter, 0.5, smoothstep(lift, 0.55, 0.9))
+        let (aside, own) = star_ray(p.x, p.z, r)
+        let wide = 1.5 - 0.02 * r
+        let down = (1.0 - smoothstep(aside, wide * 0.4, wide)) * smoothstep(lift, 0.05, 0.3)
+        h = mix(h, 0.25, down)
+        wear = std.f64.max(wear, down * (0.55 + 0.35 * (own * 2.3).sin().abs()))
+        matter = mix(matter, 0.2, down)
+    }
+    let inside = 1.0 - smoothstep(bent, STAR_HOLE - 1.5, STAR_LIP - 1.0)
+    h = mix(h, -15.0 + 0.045 * r * r, inside)
+    matter = mix(matter, 0.24, inside)
+    wear = std.f64.max(wear, inside * (1.0 - smoothstep(r, 2.0, 11.0)))
+}
+
+/// The nave of the organ runs along Z, from where it opens to the great pipes,
+/// and behind them there is a round loft.
+const NAVE_LONG: f64 = 36.0
+const NAVE_HALF: f64 = 4.0
+const LOFT_Z: f64 = -12.0
+const LOFT_R: f64 = 8.6
+
+/// How high the ranks of pipes stand along the nave: they swell toward the end,
+/// in towers and dips.
+priv fn rank_tall(z: f64) -> f64 {
+    let near = 1.0 - clamp01(z / NAVE_LONG)
+    (2.6 + 12.4 * near * near) * (1.0 + 0.24 * (z * 0.62).cos())
+}
+
+/// How far the clear ice runs out from where the nave opens, for the ships to
+/// come in along: the shader has its lights.
+const LANE_LONG: f64 = 108.0
+
+priv fn organ_land(p: math.DVec3, rough: f64, mut h: f64, mut matter: f64, mut wear: f64) {
+    if p.z > LANE_LONG || p.z < -46.0 || p.x.abs() > 40.0 { return }
+    // the lane, wider the further out
+    let lane = (1.0 - smoothstep(p.x.abs() * rough, 7.0 + 0.05 * p.z, 9.5 + 0.06 * p.z)) * smoothstep(p.z, NAVE_LONG - 4.0, NAVE_LONG + 4.0) * (1.0 - smoothstep(p.z, LANE_LONG - 14.0, LANE_LONG))
+    if lane > 0.0 {
+        h = mix(h, std.f64.min(h, -5.0), lane)
+        matter = mix(matter, 0.1, lane)
+    }
+    // off the nave's floor, and off the loft's
+    let nave = if p.z > -4.0 { p.x.abs() - NAVE_HALF } else { 99.0 }
+    let loft = std.f64.hypot(p.x, p.z - LOFT_Z) - LOFT_R
+    let off = std.f64.min(nave, loft)
+    // a bank of ice behind the pipes, that falls away outside in steps
+    let tall = if p.z > 0.0 { 0.72 * rank_tall(p.z) * (1.0 - smoothstep(p.z, NAVE_LONG - 3.0, NAVE_LONG + 5.0)) } else { 11.0 }
+    let out = std.f64.max(0.0, off * (0.86 + 0.14 * rough) - 2.2) / (6.0 + 0.55 * tall)
+    let bank = tall * (1.0 - smoothstep(out, 0.0, 0.4) * 0.45 - smoothstep(out, 0.5, 1.0) * 0.55)
+    if bank > 0.05 {
+        h = std.f64.max(h, bank)
+        matter = mix(matter, 0.5, clamp01(bank))
+    }
+    // the floor is the sheet, and there is light a long way under it
+    let floor = (1.0 - smoothstep(off, 0.0, 1.1)) * (1.0 - smoothstep(p.z, NAVE_LONG - 2.0, NAVE_LONG + 8.0))
+    if floor > 0.0 {
+        h = mix(h, -9.0, floor)
+        matter = mix(matter, 0.08, floor)
+        wear = std.f64.max(wear, 0.8 * floor)
+    }
+}
+
+/// The wind blows this way, to the east, over the places. On every facet it
+/// goes round the world's axis, and lays the drifts along its way.
+const WIND: math.DVec3 = math.DVec3 { x: 0.990269, y: 0.0, z: -0.139169 }
+
+pub fn choir_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.DVec3) -> Land {
+    let f = facet_at(d)
+    let high = f.high * g.stretch / CHOIR_R
+    // the pit is cut round, across whatever facets it meets
+    let pit = if d.dot(PIT) > 0.99 { dist(d, PIT) * CHOIR_R } else { 999.0 }
+    if pit < PIT_WIDE - 2.0 {
+        let heart = clamp01(1.0 - pit / 30.0)
+        let wall = smoothstep(pit, PIT_WIDE - 10.0, PIT_WIDE - 3.0)
+        return Land { height: high + pit_floor(pit), matter: 0.22 + 0.28 * wall, wear: 0.9 * heart * heart }
+    }
+    // the sheet froze in plates, each a little different, and rime lies over it in drifts
+    let plate = plate_at(lat, n)
+    let blown = unit(UP.cross(f.face))
+    let along = madd(n, blown, -0.84 * n.dot(blown))
+    let kind = std.f64.rem_euclid(f.id * 0.618, 1.0)
+    let drift = fbm(lat, along, 0.022, 3) + (if kind < 0.2 { 0.2 } else { -0.2 })
+    let h = if drift > 0.0 { 0.3 + 2.4 * drift } else { 0.3 + 30.0 * std.f64.max(-0.5, drift) }
+    let matter = mix(0.02 + 0.2 * plate.id, 0.74 + 0.22 * plate.id, smoothstep(drift, -0.035, 0.005))
+    let wear = 0.0
+    // where two plates were pushed together a ridge of broken ice stands up between them
+    if plate.edge < 2.2 && plate.seam > 0.45 && h < 0.3 {
+        let press = clamp01(2.0 * (plate.seam - 0.45)) * smoothstep(noise(lat, n, 0.011), 0.02, 0.3)
+        let ridge = (1.2 + 1.6 * press + 0.8 * noise(lat, n, 0.3)) * (1.0 - plate.edge / 2.2) * smoothstep(press, 0.02, 0.2) - 0.5
+        if ridge > h {
+            h = ridge
+            matter = mix(matter, 0.62, smoothstep(ridge, -0.2, 0.15))
+        }
+    }
+    // the cut is stepped at its edges, like an emerald's
+    let step = 13.0 + 7.0 * kind
+    let rim = 1.0 - smoothstep(f.edge, step, step + 1.5)
+    if rim > 0.0 {
+        h = mix(h, 1.4 + 0.5 * plate.id, rim) + 1.4 * (1.0 - smoothstep(f.edge, step * 0.5, step * 0.5 + 1.5))
+        matter = mix(matter, 0.5 + 0.2 * plate.id, rim)
+    }
+    if g.sites.len() > 0 {
+        if d.dot(GEM_Y) > 0.985 {
+            // (no crowds of spires here: there are enough things to see)
+            matter = std.f64.min(matter, 0.88)
+            let rough = 1.0 + 0.3 * noise(lat, n, 0.16)
+            for i in 0..5u64 { choir_place(i, g.near(i, q), rough, mut h, mut matter, mut wear) }
+        } else if d.dot(STAR_UP) > 0.984 || d.dot(ORGAN_UP) > 0.984 {
+            let rough = 1.0 + 0.3 * noise(lat, n, 0.16)
+            for i in 5..g.sites.len() { choir_place(i, g.near(i, q), rough, mut h, mut matter, mut wear) }
+        }
+    }
+    // the sheet is broken round whatever came up through it
+    if pit < PIT_WIDE + 12.0 {
+        let lip = 1.0 - smoothstep(pit, PIT_WIDE + 3.0, PIT_WIDE + 12.0)
+        h = std.f64.max(h, mix(-3.0, 2.6, lip))
+        matter = mix(matter, 0.5, smoothstep(lip, 0.3, 0.6))
+    }
+    let apron = fan_apron(d)
+    if apron > 0.0 {
+        h = std.f64.max(h, mix(-3.0, 0.8, apron))
+        matter = mix(matter, 0.46, smoothstep(apron, 0.5, 0.9))
+    }
+    // cracks down into the light
+    if f.edge < 8.5 {
+        let half = crack_at(d)
+        if half > 0.5 && f.edge < half + 3.0 {
+            h = std.f64.max(h, 1.8)
+            let down = smoothstep(half - f.edge, 0.0, 1.8)
+            h = mix(h, -8.0 - 3.0 * half + 5.5 * std.f64.max(0.0, f.edge - 1.1), down)
+            matter = mix(matter, 0.2, down)
+            wear = 1.0 - smoothstep(f.edge, 0.7, half * 0.8)
+        }
+    }
+    Land { height: high + h, matter: clamp01(matter), wear: clamp01(wear) }
+}
+
+/// The sheet sinks two km while the loop lasts, and leaves shelves behind.
+pub fn choir_flood(t: f64) -> Flood { Flood { stuff: .Solid, level: -2.0 * smooth(clamp01(t / LOOP_SECONDS)) } }
+
+/// The ice lies flat on every facet, and falls away into the cracks and the
+/// holes. The same sum is in web/worlds/3_choir.js.
+pub fn choir_wave(q: math.DVec3, t: f64, age: f64) -> f64 {
+    let d = unit(q)
+    let f = facet_at(d)
+    let gone = if d.dot(PIT) > 0.99 { 1.0 - smoothstep(dist(d, PIT) * CHOIR_R, PIT_WIDE - 2.0, PIT_WIDE - 1.0) } else { 0.0 }
+    if d.dot(STAR_UP) > 0.999 { gone = std.f64.max(gone, 1.0 - smoothstep(dist(d, STAR_UP) * CHOIR_R, STAR_LIP - 2.0, STAR_LIP - 1.0)) }
+    if f.edge < 6.0 {
+        let half = crack_at(d)
+        if half > 0.5 { gone = std.f64.max(gone, 1.0 - smoothstep(f.edge, half, half + 0.9)) }
+    }
+    f.high * q.length() / CHOIR_R - 60.0 * gone
+}
+
+// ---- what is known of the places ----
+
+/// East and south on the facet of the places, for what lies flat on the ice.
+const SHEET_E: math.DVec3 = WIND
+const SHEET_S: math.DVec3 = math.DVec3 { x: -0.098409, y: 0.713984, z: -0.700231 }
+
+priv fn choir_site(i: u64) -> Site {
+    let p = if i < 5 { CHOIR_ROUTE.places[i] } else { CHOIR_ROUTE.far[i - 5] }
+    Site.at(p.lat, p.lon, p.turn, CHOIR_R + p.level)
+}
+
+/// The point `y` km over the ice sheet above (`x`, `z`), in a place's frame.
+/// The facet is flat and the world is not, so level ground tips a little.
+priv fn on_ice(s: Site, x: f64, y: f64, z: f64) -> math.DVec3 {
+    // the far places stand in the middle of facets of their own, where up is out
+    if s.up.dot(GEM_Y) < 0.9 { return math.DVec3.new(x, y, z) }
+    let h = (CHOIR_R + y - x * s.right.dot(GEM_Y) - z * s.aft.dot(GEM_Y)) / s.up.dot(GEM_Y) - s.level
+    math.DVec3.new(x, h, z)
+}
+
+/// A place the ice opens: over which hall, and how wide, km.
+@derive(Copy)
+struct Lid { place: u64, x: f64, z: f64, wide: f64 }
+const LIDS: [Lid; 3] = [
+    Lid { place: 0, x: 0.0, z: -17.0, wide: 6.0 }
+    Lid { place: 3, x: 0.0, z: 0.0, wide: 5.6 }
+    Lid { place: 4, x: 0.0, z: 0.0, wide: 10.5 }
+]
+
+priv fn lid_at(k: u64) -> math.DVec3 {
+    let s = choir_site(LIDS[k].place)
+    s.planet(on_ice(s, LIDS[k].x, 0.0, LIDS[k].z))
+}
+
+/// Km inside the lid's seven sides, negative outside. As `lidEdge` in the shader.
+priv fn lid_edge(rel: math.DVec3, wide: f64) -> f64 {
+    let x = rel.dot(SHEET_E)
+    let y = rel.dot(SHEET_S)
+    let least = 1.0e6
+    for i in 0..7u64 {
+        let k = i.to_f64()
+        let a = k * 0.8976 + 0.3 * (k * 2.1).sin()
+        least = std.f64.min(least, wide * (0.88 + 0.14 * (k * 3.7 + 1.0).sin()) - x * a.cos() - y * a.sin())
+    }
+    least
+}
+
+/// A fork of ice with a note of its own: the speed, km/s, that makes it answer.
+/// A ship goes faster the higher it is, 2.3 km/s along the ground and 0.43
+/// more for each km up, so a note is a height as well, and the highest is a
+/// held burn. No door is on the note of a ship left to itself near the ground.
+struct Voice {
+    place: u64
+    /// Where it stands in the place's frame, and which way its gap looks.
+    x: f64
+    z: f64
+    turn: f64
+    /// Between the tines, middle to middle, and how tall they are and thick.
+    gap: f64
+    tall: f64
+    thick: f64
+    pitch: f64
+    /// Which lid it opens, 9 for none.
+    lid: u64
+}
+const VOICES: [Voice; 7] = [
+    Voice { place: 0, x: 0.0, z: 0.0, turn: 0.0, gap: 9.0, tall: 21.0, thick: 1.15, pitch: 6.0, lid: 0 }
+    Voice { place: 0, x: -14.0, z: -10.0, turn: 0.5, gap: 5.4, tall: 15.0, thick: 0.8, pitch: 4.3, lid: 9 }
+    Voice { place: 0, x: 13.0, z: -14.0, turn: -0.4, gap: 3.4, tall: 11.0, thick: 0.5, pitch: 11.0, lid: 9 }
+    Voice { place: 1, x: 0.0, z: 9.0, turn: 0.0, gap: 7.4, tall: 18.0, thick: 0.95, pitch: 3.3, lid: 9 }
+    Voice { place: 2, x: 0.0, z: 17.0, turn: 0.0, gap: 6.4, tall: 12.5, thick: 0.75, pitch: 4.2, lid: 9 }
+    Voice { place: 3, x: 0.0, z: -20.0, turn: 0.0, gap: 7.2, tall: 17.0, thick: 0.95, pitch: 8.0, lid: 1 }
+    Voice { place: 4, x: 0.0, z: 20.0, turn: 0.0, gap: 3.4, tall: 14.0, thick: 0.6, pitch: 11.0, lid: 2 }
+]
+
+/// How near counts as beside it, km: some four seconds of flight.
+priv fn Voice.reach(v: Voice) -> f64 { std.f64.max(11.0, v.pitch * 2.1) }
+/// How far off its speed a ship may be.
+/// (A held burn near the ground is not quite steady.)
+priv fn Voice.slack(v: Voice) -> f64 { if v.pitch > 10.0 { 1.3 } else { 0.2 + 0.055 * v.pitch } }
+
+/// For the last half minute the glacier moves, and everything sings unasked.
+/// The ice still opens only to a ship that keeps a note, but sooner.
+const CHORUS_AT: f64 = 206.0
+
+/// The clocks open nothing here: a lid gives way to a note (`choir_step`).
+/// But whoever is well under the sheet already is under it.
+pub fn choir_open(q: math.DVec3, t: f64, age: f64) -> bool {
+    let high = q.dot(GEM_Y) - CHOIR_R
+    high < -3.5 && high > -18.0 && (q.sub(choir_site(3).planet(math.DVec3.new(0.0, 0.0, 17.0))).length() < 32.0 || q.sub(choir_site(4).planet(math.DVec3.ZERO)).length() < 24.0)
+}
+
+pub fn choir_signals(t: f64, age: f64) -> [f32; 32] {
+    let out: [f32; 32] = [0.0; 32]
+    // the light starts in the pit and has gone all the way round by the end
+    out[0] = (60.0 + 1300.0 * t / LOOP_SECONDS).to_f32()
+    out[1] = smoothstep(t, CHORUS_AT, CHORUS_AT + 3.0).to_f32()
+    for k in 0..3u64 {
+        let c = lid_at(k)
+        out[4 + k * 4] = c.x.to_f32()
+        out[5 + k * 4] = c.y.to_f32()
+        out[6 + k * 4] = c.z.to_f32()
+        out[7 + k * 4] = LIDS[k].wide.to_f32()
+    }
+    // the frame of the hall, for the light of its lamps
+    let s = choir_site(3)
+    for k in 0..3u64 {
+        let v = [s.up, s.right, s.aft][k]
+        out[16 + k * 3] = v.x.to_f32()
+        out[17 + k * 3] = v.y.to_f32()
+        out[18 + k * 3] = v.z.to_f32()
+    }
+    out[25] = s.level.to_f32()
+    out
+}
+
+// ---- crystals ----
+
+const DEEP: u32 = 0x0d3563
+const CHOIR_GLASS: u32 = 0x2b7fb4
+const PALE: u32 = 0x9fdcf0
+const RIME: u32 = 0xdfe9f0
+const GOLD: u32 = 0xffc874
+const CHOIR_IRON: u32 = 0x453f3b
+const WOOD: u32 = 0x6d4c39
+
+priv fn hexagon(y: f64, r: f64, tilt: f64) -> Vec<math.DVec3> {
+    let out: Vec<math.DVec3> = []
+    for k in 0..6u64 {
+        let a = k.to_f64() * 1.0472
+        out.push(math.DVec3.new(a.sin() * r, y + tilt * a.cos(), a.cos() * r))
+    }
+    out
+}
+
+/// A color, and how much light it has of its own.
+@derive(Copy)
+struct Tint { color: u32, glow: f64 }
+
+/// Four corners that shade into each other: the first two one tint, the rest another.
+priv fn shaded(mut m: Model, a: math.DVec3, b: math.DVec3, c: math.DVec3, d: math.DVec3, low: Tint, high: Tint) {
+    let from = m.verts.len()
+    m.quad(a, b, c, d)
+    for i in 0..6u64 {
+        // the corners of a quad's two triangles: a b c, a c d
+        let t = if i == 0 || i == 1 || i == 3 { low } else { high }
+        let at = from + i * MODEL_STRIDE.to_u64()
+        for k in 0..3u64 { m.verts[at + 3 + k] = ((t.color >> (16 - 8 * k.to_u32())) & 255).to_f32() / 255.0 }
+        m.verts[at + 6] = t.glow.to_f32()
+    }
+}
+
+/// A crystal one unit tall and wide: six sides, deep at the foot and pale at
+/// the head, cut off aslant. `m.put` says where.
+priv fn crystal(mut m: Model, slant: f64, low: u32, high: u32, glow: f64) {
+    let a = hexagon(0.0, 1.0, 0.0)
+    let b = hexagon(0.45, 0.95, 0.0)
+    let c = hexagon(0.88, 0.84, slant)
+    let tip = math.DVec3.new(0.12, 1.0, slant * 3.0)
+    let foot = Tint { color: low, glow: glow * 0.4 }
+    let waist = Tint { color: CHOIR_GLASS, glow: glow * 0.7 }
+    let head = Tint { color: high, glow }
+    for k in 0..6u64 {
+        let j = (k + 1) % 6
+        shaded(mut m, a[k], a[j], b[j], b[k], foot, waist)
+        shaded(mut m, b[k], b[j], c[j], c[k], waist, head)
+        m.light(high, glow)
+        m.tri(c[k], c[j], tip)
+    }
+}
+
+/// A few of them, leaning out from one foot.
+priv fn cluster(mut m: Model, at: math.DVec3, wide: f64, tall: f64, count: u64, glow: f64) {
+    for k in 0..count {
+        let a = (k.to_f64() + 0.6 * m.rand()) / count.to_f64() * std.f64.TAU
+        let u = m.span(0.45, 1.0)
+        let lean = m.span(0.15, 0.62)
+        m.put(at.add(math.DVec3.new(a.sin() * wide * 0.5, -0.3, a.cos() * wide * 0.5)), math.DVec3.new(lean * a.cos(), m.rand(), -lean * a.sin()), math.DVec3.new(wide * 0.16 * (0.6 + u), tall * u, wide * 0.16 * (0.6 + u)))
+        crystal(mut m, 0.05, DEEP, PALE, glow)
+    }
+}
+
+/// The ground under the great blades: flat on the sheet of paper, bent over the
+/// facets when it is laid out. In the frame of its middle, at the datum.
+@derive(Copy)
+struct GemLay { up: math.DVec3, x: math.DVec3, z: math.DVec3 }
+
+/// `h` km over the facet's plane, `x` and `z` km from the middle.
+priv fn GemLay.at(l: GemLay, x: f64, h: f64, z: f64) -> math.DVec3 {
+    let far = std.f64.min(0.5, (x * x + z * z) / (CHOIR_R * CHOIR_R))
+    let d = l.up.scale((1.0 - far).sqrt()).add(l.x.scale(x / CHOIR_R)).add(l.z.scale(z / CHOIR_R))
+    let p = d.scale(CHOIR_R + facet_at(d).high + h)
+    math.DVec3.new(p.dot(l.x), p.dot(l.up) - CHOIR_R, p.dot(l.z))
+}
+/// Its frame on a world of radius `stretch`.
+priv fn GemLay.frame(l: GemLay, stretch: f64) -> Xf {
+    let k = stretch / CHOIR_R
+    Xf { x: l.x.scale(k), y: l.up.scale(k), z: l.z.scale(k), t: l.up.scale(stretch) }
+}
+priv fn fan_lay(i: u64) -> GemLay { GemLay { up: FANS[i][0], x: FANS[i][0].cross(FANS[i][1]), z: FANS[i][1] } }
+priv fn pit_lay() -> GemLay {
+    let east = unit(UP.cross(PIT))
+    GemLay { up: PIT, x: east, z: east.cross(PIT) }
+}
+
+/// One station of a blade: where its middle line stands on the ground, half
+/// its width, its height, and how far its edge hangs ahead of its foot and aside.
+@derive(Copy)
+struct Rib { x: f64, z: f64, y: f64 = 0.0, wide: f64, tall: f64, ahead: f64 = 0.0, aside: f64 = 0.0 }
+
+/// Half a blade's outline from the foot up: share of its width, share of its height.
+const RIB_CUT: [[f64; 2]; 4] = [[1.0, 0.0], [0.8, 0.55], [0.34, 0.92], [0.05, 1.0]]
+
+/// A great blade of ice: long flat faces from station to station, a shoulder,
+/// a cut edge, and an end as sharp as it broke.
+priv fn blade(mut m: Model, l: GemLay, ribs: [Rib], light: f64) {
+    m.frame(XF_ID)
+    // its faces are not quite what the next one's are
+    let bent: Vec<f64> = [m.span(0.93, 1.06) for _ in 0..8u64]
+    let last: Vec<math.DVec3> = []
+    let n = ribs.len()
+    for j in 0..n {
+        let r = ribs[j]
+        let a = ribs[if j > 0 { j - 1 } else { 0 }]
+        let b = ribs[if j + 1 < n { j + 1 } else { j }]
+        let run = std.f64.max(0.01, std.f64.hypot(b.x - a.x, b.z - a.z))
+        let ax = (b.x - a.x) / run
+        let az = (b.z - a.z) / run
+        let ring: Vec<math.DVec3> = []
+        for i in 0..8u64 {
+            let side = if i < 4 { -1.0 } else { 1.0 }
+            let cut = RIB_CUT[if i < 4 { i } else { 7 - i }]
+            let v = cut[1] * (if cut[1] > 0.5 && cut[1] < 1.0 { bent[i] } else { 1.0 })
+            let off = side * r.wide * cut[0] * bent[i] + r.aside * v * v
+            let on = r.ahead * v * v
+            // the foot goes down out of sight
+            let h = r.y + (if cut[1] == 0.0 { -3.0 } else { r.tall * v })
+            ring.push(l.at(r.x + az * off + ax * on, h, r.z - ax * off + az * on))
+        }
+        if j > 0 {
+            for i in 0..7u64 {
+                let v = [0.0f64, 0.55, 0.92, 1.0, 1.0, 0.92, 0.55, 0.0]
+                let lit = 0.05 + 0.1 * light
+                shaded(mut m, last[i], ring[i], ring[i + 1], last[i + 1], blade_tint(v[i], light, lit), blade_tint(v[i + 1], light, lit))
+            }
+        }
+        if j == 0 || j == n - 1 {
+            // broken off: faces to a point some way up
+            let mid = ring[2].add(ring[5]).scale(0.5)
+            let point = mid.add(math.DVec3.new(ax, 0.0, az).scale((if j == 0 { -0.5 } else { 0.7 }) * r.wide))
+            for i in 0..7u64 {
+                m.light([0x2f86bfu32, 0x5fb4d8, 0x9fdcf0, 0xc9f0f8][(i * 5 + j) % 4], 0.08 + 0.1 * light)
+                m.tri(ring[i], ring[i + 1], point)
+            }
+        }
+        last = move ring
+    }
+}
+
+/// Deep at the foot and pale at the edge, where the light comes through.
+priv fn blade_tint(v: f64, light: f64, glow: f64) -> Tint {
+    let k = clamp01(v * (0.8 + 0.4 * light))
+    let r = mix(0.05, 0.72, k * k)
+    let g = mix(0.2, 0.92, k)
+    let b = mix(0.38, 0.97, k)
+    Tint { color: ((r * 255.0).to_u32() << 16) | ((g * 255.0).to_u32() << 8) | (b * 255.0).to_u32(), glow }
+}
+
+/// Slabs of the sheet that something pushed up on its way through.
+priv fn upthrust(mut m: Model, at: math.DVec3, size: f64, away: f64) {
+    for k in 0..2u64 {
+        let u = size * m.span(0.55, 1.0)
+        m.light([0x3f93c4u32, 0x7cc4de, 0xbfe6f2][(m.rand() * 2.99).to_u64()], 0.08)
+        m.put(at.add(math.DVec3.new(m.span(-0.5, 0.5) * size, -0.35 * u, m.span(-0.5, 0.5) * size)), math.DVec3.new(m.span(-0.5, 0.5), away + m.span(-0.5, 0.5), m.span(0.5, 1.15)), math.DVec3.new(0.95 * u, 1.5 * u, 0.42 * u))
+        m.prism(4 + (k + (size * 10.0).to_u64()) % 3, 0.8)
+    }
+}
+
+/// A fan: seven blades from one root, each with others grown against it.
+priv fn fan_model(i: u64) -> Model {
+    let m = Model.new(330 + i.to_u32())
+    let l = fan_lay(i)
+    for b in 0..7u64 {
+        let k = b.to_f64() - 3.0
+        let a = k * FAN_STEP
+        let c = a.cos()
+        let s = a.sin()
+        let long = blade_reach(i, k)
+        let tall = blade_high(i, k)
+        let light = 0.35 + 0.65 * m.rand()
+        let ribs: Vec<Rib> = []
+        for u in [0.05f64, 0.34, 0.66, 0.93, 1.0] {
+            let r = u * long
+            // the edge goes up in long steps, each broken off a little
+            ribs.push(Rib { x: s * r, z: c * r, wide: blade_wide(r), tall: tall * u, ahead: if u == 1.0 { 0.2 * tall } else { 0.0 } })
+        }
+        blade(mut m, l, ribs, light)
+        // two against its sides, that stop short, and one that goes past its end
+        for side in [-1.0f64, 1.0] {
+            let from = m.span(0.3, 0.55)
+            let to = from + m.span(0.24, 0.4)
+            let up = m.span(0.5, 0.78)
+            let out: Vec<Rib> = []
+            for q in [0.0f64, 0.5, 1.0] {
+                let r = mix(from, to, q) * long
+                let off = side * blade_wide(r) * m.span(0.7, 0.8)
+                out.push(Rib { x: s * r + c * off, z: c * r - s * off, wide: 0.55 * blade_wide(r) * (0.7 + 0.3 * q), tall: tall * r / long * up * (0.75 + 0.35 * q), ahead: 2.2 * q, aside: side * 0.9 })
+            }
+            blade(mut m, l, out, light * 0.8)
+        }
+        let past = m.span(-0.4, 0.4)
+        let spur: Vec<Rib> = []
+        for q in [0.0f64, 1.0] {
+            let r = long * (0.84 + 0.2 * q)
+            let off = past * blade_wide(r)
+            spur.push(Rib { x: s * r + c * off, z: c * r - s * off, wide: 1.9 - 0.7 * q, tall: tall * (0.93 + 0.2 * q), ahead: 0.24 * tall * q })
+        }
+        blade(mut m, l, spur, 1.0)
+        // and what it broke on the way up
+        for j in 0..12u64 {
+            let r = long * (0.1 + 0.92 * (j / 2).to_f64() / 5.0 + 0.05 * m.rand())
+            let side = if j % 2 == 0 { -1.0 } else { 1.0 }
+            let off = side * (blade_wide(r) + m.span(0.2, 1.4))
+            upthrust(mut m, l.at(s * r + c * off, 0.6, c * r - s * off), m.span(0.9, 2.6), a + (if side > 0.0 { 0.0 } else { std.f64.PI }))
+        }
+    }
+    m
+}
+
+/// The iris of the pit: blades that turn as they come in to the light, the
+/// broken lip of the sheet all round, and what the light is.
+priv fn pit_model() -> Model {
+    let m = Model.new(350)
+    let l = pit_lay()
+    for b in 0..PIT_BLADES {
+        let ribs: Vec<Rib> = []
+        let light = 0.3 + 0.7 * m.rand()
+        for r in [PIT_WIDE - 4.0, 45.0, 33.0, 22.0, 13.0] {
+            let a = b.to_f64() * std.f64.TAU / PIT_BLADES.to_f64() - r * PIT_TWIST
+            ribs.push(Rib { x: a.sin() * r, z: a.cos() * r, y: pit_floor(r), wide: iris_wide(r), tall: iris_tall(r) * (if r < 50.0 { 1.0 } else { 0.8 }), ahead: 3.0 })
+        }
+        blade(mut m, l, ribs, light)
+        // a lesser one between each two
+        let short: Vec<Rib> = []
+        for r in [PIT_WIDE - 4.0, 42.0, 34.0] {
+            let a = (b.to_f64() + 0.46 + 0.1 * m.rand()) * std.f64.TAU / PIT_BLADES.to_f64() - r * PIT_TWIST
+            short.push(Rib { x: a.sin() * r, z: a.cos() * r, y: pit_floor(r), wide: 1.5, tall: iris_tall(r) * m.span(0.45, 0.62), ahead: 2.0 })
+        }
+        blade(mut m, l, short, light)
+    }
+    for j in 0..84u64 {
+        let a = (j.to_f64() + 0.7 * m.rand()) / 84.0 * std.f64.TAU
+        let r = PIT_WIDE + m.span(-3.4, 1.6)
+        upthrust(mut m, l.at(a.sin() * r, 2.0, a.cos() * r), m.span(1.2, 3.4), a - std.f64.HALF_PI)
+    }
+    // the light is a crystal like any other, older, and lit
+    for k in 0..15u64 {
+        let a = k.to_f64() * 2.399
+        let r = 0.42 * k.to_f64()
+        m.put(l.at(a.sin() * r, pit_floor(3.0) - 1.0, a.cos() * r), math.DVec3.new(0.06 * r * a.cos(), a, -0.06 * r * a.sin()), math.DVec3.new(1.5 - 0.05 * r, 13.0 - 1.35 * r, 1.5 - 0.05 * r))
+        crystal(mut m, 0.05, 0xff5f9e, 0xffe9f2, 1.6)
+    }
+    m
+}
+
+/// A tuning fork: two tines on a bow that dips under the ice.
+priv fn fork(mut m: Model, at: math.DVec3, v: Voice) {
+    let c = v.turn.cos()
+    let s = v.turn.sin()
+    let half = v.gap * 0.5
+    let rise = half - v.thick * 0.6
+    let path: Vec<math.DVec3> = []
+    let thick: Vec<f64> = []
+    for i in 0..19u64 {
+        let a = std.f64.PI * (1.0 + i.to_f64() / 18.0)
+        path.push(at.add(math.DVec3.new(a.cos() * half * c, rise + a.sin() * half, -a.cos() * half * s)))
+        thick.push(v.thick * 0.86)
+    }
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    m.light(0x1c5f97, 0.12)
+    m.tube(path, thick, 6)
+    for side in [-1.0f64, 1.0] {
+        let foot = at.add(math.DVec3.new(side * half * c, 0.0, -side * half * s))
+        m.put(math.DVec3.new(foot.x, foot.y + rise - 0.9, foot.z), math.DVec3.new(0.0, v.turn, 0.0), math.DVec3.new(v.thick * 1.06, v.tall - rise, v.thick * 1.06))
+        crystal(mut m, side * 0.03, 0x1c5f97, 0xd6f3fb, 0.16)
+        // broken ice where it comes through
+        cluster(mut m, foot, v.thick * 2.6, v.tall * 0.24, 6, 0.12)
+        cluster(mut m, foot.add(math.DVec3.new(side * v.thick * 1.8, 0.0, m.span(-1.0, 1.0))), v.thick * 1.7, v.tall * 0.13, 5, 0.2)
+    }
+}
+
+// ---- what people left ----
+
+/// The ground as it is, for standing things on: made afresh for each place.
+struct Lay { g: Ground, lat: Vec<f32>, s: Site }
+
+priv fn Lay.at(i: u64) -> Lay { Lay { g: Ground.new(1, CHOIR_R, 3, true), lat: make_lattice(), s: choir_site(i) } }
+/// The point `y` km over the land, or over the sheet where that is higher.
+priv fn Lay.on(l: Lay, x: f64, y: f64, z: f64) -> math.DVec3 {
+    let ice = on_ice(l.s, x, y, z)
+    let d = unit(l.s.planet(ice))
+    let land = l.s.local(d.scale(l.g.probe(l.lat, d).height))
+    if land.y + y > ice.y { math.DVec3.new(x, land.y + y, z) } else { ice }
+}
+/// The same over the land alone: the floor of a hall.
+priv fn Lay.under(l: Lay, x: f64, y: f64, z: f64) -> math.DVec3 {
+    let d = unit(l.s.planet(on_ice(l.s, x, -10.0, z)))
+    let land = l.s.local(d.scale(l.g.probe(l.lat, d).height))
+    math.DVec3.new(x, land.y + y, z)
+}
+
+/// A line of lamps on poles, with a cable from each to the next.
+priv fn lamp_line(mut m: Model, l: Lay, ax: f64, az: f64, bx: f64, bz: f64) {
+    let count = (std.f64.hypot(bx - ax, bz - az) / 2.7).to_u64() + 1
+    let before = math.DVec3.ZERO
+    for i in 0..count {
+        let u = i.to_f64() / (count - 1).to_f64()
+        let x = mix(ax, bx, u) + 0.5 * (u * 11.0).sin()
+        let z = mix(az, bz, u) + 0.5 * (u * 17.0).cos()
+        let foot = l.on(x, 0.0, z)
+        let bed = l.under(x, 0.0, z)
+        let tall = 1.0 + 0.25 * m.rand()
+        // the pole goes down to the bed, for when the sheet has sunk
+        m.paint(CHOIR_IRON)
+        m.put(bed.add(math.DVec3.new(0.0, -0.3, 0.0)), math.DVec3.new(0.0, m.rand(), 0.0), math.DVec3.new(0.055, foot.y - bed.y + tall + 0.3, 0.055))
+        m.prism(4, 0.7)
+        m.paint(RIME)
+        m.put(bed, math.DVec3.ZERO, math.DVec3.new(0.24, 0.16, 0.24))
+        m.rock(0.2)
+        let top = foot.add(math.DVec3.new(0.0, tall + 0.06, 0.0))
+        m.light(GOLD, 2.6)
+        m.put(top, math.DVec3.ZERO, math.DVec3.new(0.12, 0.16, 0.12))
+        m.gem()
+        if i > 0 {
+            m.paint(CHOIR_IRON)
+            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            let mid = before.lerp(top, 0.5)
+            m.tube([before, before.lerp(top, 0.25).add(math.DVec3.new(0.0, -0.24, 0.0)), mid.add(math.DVec3.new(0.0, -0.32, 0.0)), before.lerp(top, 0.75).add(math.DVec3.new(0.0, -0.24, 0.0)), top], [0.018, 0.018, 0.018, 0.018, 0.018], 3)
+        }
+        before = top
+    }
+}
+
+/// A point beside something `size` big at `at`, turned by `a`.
+priv fn beside(at: math.DVec3, a: f64, size: f64, x: f64, y: f64, z: f64) -> math.DVec3 {
+    at.add(math.DVec3.new(x * a.cos() + z * a.sin(), y, z * a.cos() - x * a.sin()).scale(size))
+}
+
+/// A cabin on legs, with a horn as big as itself turned to what it listens to.
+priv fn listening_post(mut m: Model, at: math.DVec3, a: f64, size: f64) {
+    let c = a.cos()
+    let s = a.sin()
+    for x in [-0.35f64, 0.35] { for z in [-0.28f64, 0.28] {
+        m.paint(CHOIR_IRON)
+        m.put(beside(at, a, size, x, -0.4, z), math.DVec3.ZERO, math.DVec3.new(0.05, 1.0, 0.05).scale(size))
+        m.prism(4, 1.0)
+    } }
+    m.paint(WOOD)
+    m.put(beside(at, a, size, 0.0, 0.82, 0.0), math.DVec3.new(0.0, a, 0.0), math.DVec3.new(1.0, 0.55, 0.8).scale(size))
+    m.box()
+    m.paint(RIME)
+    m.put(beside(at, a, size, 0.0, 1.08, 0.0), math.DVec3.new(0.0, a + 0.7854, 0.0), math.DVec3.new(0.78, 0.34, 0.72).scale(size))
+    m.prism(4, 0.0)
+    m.light(GOLD, 1.9)
+    for x in [-0.25f64, 0.25] {
+        m.put(beside(at, a, size, x, 0.84, 0.41), math.DVec3.new(0.0, a, 0.0), math.DVec3.new(0.2, 0.2, 0.02).scale(size))
+        m.box()
+        m.put(beside(at, a, size, x, 0.84, -0.41), math.DVec3.new(0.0, a, 0.0), math.DVec3.new(0.2, 0.2, 0.02).scale(size))
+        m.box()
+    }
+    // the horn, on the roof, aimed ahead and up
+    m.paint(0xb98a4e)
+    let ahead = unit(math.DVec3.new(-s, 0.45, -c))
+    let from = beside(at, a, size, 0.0, 1.3, 0.1)
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    m.tube([from, from.add(ahead.scale(0.5 * size)), from.add(ahead.scale(0.95 * size)), from.add(ahead.scale(1.2 * size))], [0.05 * size, 0.1 * size, 0.24 * size, 0.55 * size], 10)
+}
+
+/// Stations of a hull from bow to stern, and how full it is there.
+const HULL_Z: [f64; 11] = [-1.0, -0.86, -0.68, -0.48, -0.27, -0.05, 0.18, 0.42, 0.66, 0.86, 1.0]
+const HULL_R: [f64; 11] = [0.012, 0.08, 0.142, 0.185, 0.213, 0.225, 0.222, 0.208, 0.176, 0.138, 0.112]
+const HULL_SIDES: u64 = 10
+
+/// A point of the hull: station `i`, `k` tenths round from the right side,
+/// `fat` 1 on the plates and less inside them.
+priv fn hull_point(i: u64, k: f64, fat: f64) -> math.DVec3 {
+    let a = k * std.f64.TAU / HULL_SIDES.to_f64()
+    // flat on deck, deep at the keel
+    let y = a.sin() * (if a.sin() > 0.0 { 0.62 } else { 0.9 })
+    math.DVec3.new(a.cos() * HULL_R[i] * fat, y * HULL_R[i] * fat, HULL_Z[i])
+}
+
+/// One plate, sail or fin panel. What faces the sky has frost on it, and the
+/// colder the ship the further down its sides that goes.
+priv fn plate(mut m: Model, at: Xf, a: math.DVec3, b: math.DVec3, c: math.DVec3, d: math.DVec3, out: math.DVec3, base: u32, cold: f64) {
+    let up = unit(at.dir(out)).y
+    let k = clamp01(smoothstep(up + 0.35 * cold + 0.3 * (m.rand() - 0.5), 0.15, 0.75))
+    m.paint(if k > 0.66 { RIME } else if k > 0.3 { 0xb4c9d6 } else { base })
+    m.quad(a, b, c, d)
+}
+
+/// A fin: ribs from its root to its edge with panels between, some gone.
+priv fn hull_fin(mut m: Model, at: Xf, tip: math.DVec3, out: math.DVec3, torn: f64, cold: f64) {
+    let root = tip.scale(0.26)
+    for i in 0..6u64 {
+        let u = i.to_f64() / 5.0
+        // swept back, and shorter toward the stern
+        let reach = 1.0 - 0.34 * u * u
+        let foot = root.add(math.DVec3.new(0.0, 0.0, mix(0.22, 0.93, u)))
+        let end = root.lerp(tip, reach).add(math.DVec3.new(0.0, 0.0, mix(0.74, 1.16, u)))
+        m.paint(0x3a2f2a)
+        m.tube([foot, foot.lerp(end, 0.5).add(out.scale(0.012)), end], [0.014, 0.011, 0.006], 4)
+        if i == 5 { continue }
+        let v = (i + 1).to_f64() / 5.0
+        let next = root.add(math.DVec3.new(0.0, 0.0, mix(0.22, 0.93, v)))
+        let last = root.lerp(tip, 1.0 - 0.34 * v * v).add(math.DVec3.new(0.0, 0.0, mix(0.74, 1.16, v)))
+        for j in 0..4u64 {
+            if m.rand() < torn * (0.3 + 0.3 * j.to_f64()) { continue }
+            let lo = j.to_f64() * 0.25 + 0.012
+            let hi = (j + 1).to_f64() * 0.25 - 0.012
+            let sag = out.scale(-0.01 + 0.02 * (j % 2).to_f64())
+            plate(mut m, at, foot.lerp(end, lo).add(sag), next.lerp(last, lo).add(sag), next.lerp(last, hi).add(sag), foot.lerp(end, hi).add(sag), out, [0x8c5a3fu32, 0x7a4c36, 0x6a4636][(i + j) % 3], cold)
+        }
+    }
+}
+
+/// One of the ships they came in, as the note left it: `at` is its frame, a
+/// unit to half its length; `k` is which of them, for no two were hurt alike;
+/// `lit` is for the lamps still on aboard, and `cold` how deep in frost it is.
+priv fn old_ship(mut m: Model, at: Xf, k: u64, lit: f64, cold: f64) {
+    m.frame(at)
+    // the dark inside, and then plates with a gap between each two
+    for i in 0..10u64 { for j in 0..HULL_SIDES {
+        let a = j.to_f64()
+        m.paint(0x15110f)
+        m.quad(hull_point(i, a + 1.0, 0.93), hull_point(i, a, 0.93), hull_point(i + 1, a, 0.93), hull_point(i + 1, a + 1.0, 0.93))
+        // where this one was stove in
+        let hole = (i == 3 + k % 5 && (j + 2 * k) % HULL_SIDES < 3) || (i == 4 + k % 5 && (j + 2 * k) % HULL_SIDES < 2)
+        if hole || m.rand() < 0.03 { continue }
+        let out = hull_point(i, a + 0.5, 1.0).add(hull_point(i + 1, a + 0.5, 1.0))
+        let sprung = if m.rand() < 0.07 { 1.1 } else { 1.0 }
+        let g = 0.05
+        let from = if HULL_Z[i] < 0.9 { 0.03 } else { 0.0 }
+        let p = [hull_point(i, a + 1.0 - g, 1.0), hull_point(i, a + g, 1.0), hull_point(i + 1, a + g, sprung), hull_point(i + 1, a + 1.0 - g, sprung)]
+        // copper below the water line, dark plate over it
+        let base = if j >= 5 { [0x7c4a35u32, 0x6d4332, 0x865640][(i + j) % 3] } else { [0x5a5049u32, 0x4c443f, 0x6b625a][(i * 3 + j) % 3] }
+        plate(mut m, at, p[0].lerp(p[3], from), p[1].lerp(p[2], from), p[2].lerp(p[1], from), p[3].lerp(p[0], from), math.DVec3.new(out.x, out.y, 0.0), base, cold)
+    } }
+    // hoops round it where the frames are
+    for i in [2u64, 5, 8] {
+        m.paint(0x3a2f2a)
+        let hoop: Vec<math.DVec3> = [hull_point(i, j.to_f64(), 1.03) for j in 0..HULL_SIDES + 1]
+        m.tube(hoop, Vec.filled<f64>(11, 0.012), 4)
+    }
+    // the engine at the stern, cold but for the first of them
+    m.light(if lit > 0.8 { 0xffb668 } else { 0x35485a }, 0.3 + 0.9 * lit)
+    let stern = hull_point(10, 0.0, 0.86)
+    let bell: Vec<math.DVec3> = [hull_point(10, j.to_f64(), 0.86).sub(math.DVec3.new(0.0, 0.0, 0.05)) for j in 0..HULL_SIDES]
+    for j in 1..HULL_SIDES - 1 { m.tri(bell[0], bell[j], bell[j + 1]) }
+    m.paint(0x3a2f2a)
+    m.tube([hull_point(10, j.to_f64(), 1.0).add(math.DVec3.new(0.0, 0.0, 0.03)) for j in 0..HULL_SIDES + 1], Vec.filled<f64>(11, 0.018), 4)
+    let _ = stern
+    // three fins, of which this one may have lost one
+    let tips = [math.DVec3.new(0.0, 0.62, 0.0), math.DVec3.new(-0.55, -0.2, 0.0), math.DVec3.new(0.55, -0.2, 0.0)]
+    let outs = [math.DVec3.new(1.0, 0.0, 0.0), math.DVec3.new(-0.3, 1.0, 0.0), math.DVec3.new(0.3, 1.0, 0.0)]
+    for f in 0..3u64 {
+        let torn = if (k + f) % 4 == 1 { 0.9 } else { 0.1 + 0.12 * (k % 3).to_f64() }
+        hull_fin(mut m, at, tips[f], outs[f], torn, cold)
+    }
+    // a mast with its yards, for sails nobody has seen; some are snapped
+    let whole = k % 3 != 2
+    m.paint(0x8a7d6a)
+    if whole {
+        m.tube([math.DVec3.new(0.0, 0.1, -0.25), math.DVec3.new(0.0, 0.85, -0.2)], [0.02, 0.008], 5)
+        for y in [0.6f64, 0.4] {
+            let half = 0.9 - 1.0 * y
+            m.paint(RIME)
+            m.tube([math.DVec3.new(-half, y, -0.21), math.DVec3.new(half, y, -0.21)], [0.013, 0.013], 4)
+            // ice hangs from them in a row
+            for i in 0..7u64 {
+                m.light(0xa9e2f2, 0.2)
+                m.frame(at.mul(Xf.of(math.DVec3.new(mix(-half, half, (i.to_f64() + m.rand()) / 7.0), y - 0.008, -0.21), euler(math.DVec3.new(std.f64.PI, 0.0, 0.0)), math.DVec3.new(0.011, 0.05 + 0.13 * m.rand(), 0.011))))
+                m.prism(4, 0.0)
+            }
+            m.frame(at)
+        }
+    } else {
+        m.tube([math.DVec3.new(0.0, 0.1, -0.25), math.DVec3.new(0.02, 0.34, -0.23)], [0.02, 0.016], 5)
+        m.tube([math.DVec3.new(0.02, 0.34, -0.23), math.DVec3.new(0.3, 0.2, 0.1), math.DVec3.new(0.44, 0.02, 0.3)], [0.014, 0.012, 0.007], 4)
+    }
+    // ports along both sides: lit where somebody left a lamp on, blind with frost elsewhere
+    for j in 0..9u64 {
+        let w = -0.6 + j.to_f64() * 0.15
+        for side in [-1.0f64, 1.0] {
+            let out = 0.222 - 0.09 * (w + 0.05) * (w + 0.05)
+            let on = lit > 0.3 && m.rand() < 0.4 + 0.6 * lit
+            m.light(if on { GOLD } else { 0x58808f }, if on { 1.2 + 1.2 * lit } else { 0.1 })
+            m.quad(math.DVec3.new(side * out, 0.026, w), math.DVec3.new(side * out, 0.026, w + 0.05), math.DVec3.new(side * out * 0.97, 0.062, w + 0.05), math.DVec3.new(side * out * 0.97, 0.062, w))
+        }
+    }
+}
+
+// ---- the five places ----
+
+/// The curl of the frozen wave where the ship flies through it: the middle of
+/// the barrel over the ice, and its radius.
+const CURL_Y: f64 = 4.7
+const CURL_R: f64 = 4.6
+
+/// How far the wave stands up, `z` along its crest: it breaks in the middle.
+priv fn wave_size(z: f64) -> f64 { 0.14 + 0.86 * smoothstep(21.0 - (z + 1.0).abs(), 0.0, 14.0) }
+
+/// Deep at the back, and thin enough at the lip (`u` 0.5) to let the light
+/// through. Ice with no red in it at all is under a roof: no rime falls there.
+priv fn wave_tint(u: f64) -> Tint {
+    let lip = (u - 0.5).abs()
+    if u > 0.56 { return Tint { color: if u < 0.7 { 0x0090b8 } else { 0x006a9c }, glow: 0.16 } }
+    if lip < 0.05 { Tint { color: 0xd2fbf5, glow: 0.4 } }
+    else if lip < 0.12 { Tint { color: 0x7fdfe0, glow: 0.3 } }
+    else if lip < 0.24 { Tint { color: 0x38a3c4, glow: 0.18 } }
+    else { Tint { color: 0x174f86, glow: 0.06 } }
+}
+
+priv fn frozen_wave(mut m: Model, l: Lay) {
+    let across: u64 = 40
+    let along: u64 = 56
+    let last: Vec<math.DVec3> = []
+    for j in 0..along + 1 {
+        let z = -21.0 + 42.0 * j.to_f64() / along.to_f64()
+        let size = wave_size(z)
+        // the lip has come further down in the middle
+        let lip = mix(1.5, -0.15, smoothstep(size, 0.5, 1.0)) + 0.16 * (z * 1.3).sin()
+        let now: Vec<math.DVec3> = []
+        for i in 0..across + 1 {
+            let u = i.to_f64() / across.to_f64()
+            let x = 0.0
+            let y = 0.0
+            if u < 0.5 {
+                // up the back and over, to the lip
+                let v = u * 2.0
+                let a = mix(3.75, lip, v)
+                let thick = 9.5 * (1.0 - v).pow(1.5) + 0.9 * (1.0 - v) + 0.12
+                x = a.cos() * (CURL_R + thick) - 13.0 * (1.0 - v).pow(2.6)
+                y = CURL_Y + a.sin() * (CURL_R + thick * 0.62)
+            } else {
+                // and down the inside to the trough in front
+                let v = (u - 0.5) * 2.0
+                let a = mix(lip, 5.1, v)
+                x = a.cos() * CURL_R
+                y = CURL_Y + a.sin() * CURL_R
+            }
+            let ripple = 0.16 * (z * 0.9 + u * 14.0).sin() * (z * 0.37 - u * 9.0).cos()
+            // both feet go down to the bed
+            let foot = i == 0 || i == across
+            now.push(on_ice(l.s, x * size, if foot { -4.6 } else { std.f64.max(-1.0, y * size + ripple) }, z + 0.5 * (u * 9.0).sin()))
+        }
+        if j > 0 {
+            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            for i in 0..across { shaded(mut m, last[i], now[i], now[i + 1], last[i + 1], wave_tint(i.to_f64() / across.to_f64()), wave_tint((i + 1).to_f64() / across.to_f64())) }
+            // icicles off the lip
+            let tip = now[across / 2]
+            m.put(tip.add(math.DVec3.new(-0.05, 0.1, 0.0)), math.DVec3.new(std.f64.PI, 0.0, 0.1), math.DVec3.new(0.16, 0.7 + 1.5 * m.rand() * size, 0.16))
+            m.light(0xc9f6f4, 0.3)
+            m.prism(5, 0.0)
+        }
+        last = move now
+    }
+}
+
+pub fn choir_build(i: u64, mut m: Model) {
+    let l = Lay.at(i)
+    for v in VOICES { if v.place == i && i != 1 { fork(mut m, l.on(v.x, 0.0, v.z), v) } }
+    match i {
+        0 => {
+            listening_post(mut m, l.on(6.9, 0.0, 6.4), 0.75, 0.8)
+            listening_post(mut m, l.on(-8.4, 0.0, 5.0), -0.8, 0.62)
+            listening_post(mut m, l.on(9.0, 0.0, -11.0), -0.6, 0.55)
+            lamp_line(mut m, l, 7.0, 40.0, 6.2, 8.0)
+            lamp_line(mut m, l, -7.2, 1.0, -39.0, -19.5)
+            cluster(mut m, l.on(11.5, 0.0, 2.0), 3.6, 5.0, 8, 0.15)
+            cluster(mut m, l.on(-12.0, 0.0, -1.5), 3.0, 4.2, 7, 0.15)
+        }
+        1 => ice_harp(mut m, l)
+        2 => {
+            frozen_wave(mut m, l)
+            // three of the ships it caught, bows out of its back
+            for k in 0..3u64 {
+                let z = [-9.5f64, 0.5, 9.0][k]
+                let size = wave_size(z)
+                let at = on_ice(l.s, [-8.4f64, -10.6, -7.6][k] * size, [10.2f64, 7.2, 10.4][k] * size, z)
+                old_ship(mut m, Xf.of(at, euler(math.DVec3.new([0.5f64, 0.35, 0.75][k], [1.2f64, 1.75, 1.0][k], [0.35f64, -0.3, 0.2][k])), math.DVec3.splat(2.6)), k + 1, if k == 1 { 0.5 } else { 0.0 }, 0.5)
+            }
+            lamp_line(mut m, l, 9.0, 12.0, 34.0, 26.0)
+        }
+        3 => lamp_hall(mut m, l)
+        4 => held_fleet(mut m, l)
+        5 => unfallen(mut m, l)
+        _ => night_organ(mut m, l)
+    }
+}
+
+/// Two harps side by side, near enough to fly between.
+const HARP_X: f64 = 3.7
+const HARP_STRINGS: u64 = 20
+
+/// The neck of the harp over `z`, and its sounding board, km over the ice.
+priv fn harp_neck(z: f64) -> f64 { 12.0 + 5.4 * (z / 9.0) + 1.5 * (z * 0.42 + 0.3).sin() }
+priv fn harp_board(z: f64) -> f64 { 5.6 * clamp01((8.0 - z) / 18.0) + 0.7 }
+priv fn harp_string(k: u64) -> f64 { 7.2 - 0.82 * k.to_f64() }
+
+priv fn ice_harp(mut m: Model, l: Lay) {
+    for side in [-1.0f64, 1.0] {
+        let x = side * HARP_X
+        m.put(l.on(x, -0.8, 9.0), math.DVec3.ZERO, math.DVec3.new(0.95, 19.4, 0.95))
+        crystal(mut m, side * 0.03, 0x1c5f97, 0xd6f3fb, 0.18)
+        cluster(mut m, l.on(x * 1.3, 0.0, 9.6), 2.6, 4.6, 7, 0.14)
+        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        let neck: Vec<math.DVec3> = []
+        let board: Vec<math.DVec3> = []
+        let thin: Vec<f64> = []
+        let deep: Vec<f64> = []
+        for k in 0..13u64 {
+            let z = 9.4 - 1.62 * k.to_f64()
+            neck.push(l.on(x, harp_neck(z), z))
+            board.push(l.on(x, harp_board(z) - 0.5, z))
+            thin.push(0.62 - 0.02 * k.to_f64())
+            deep.push(0.95 - 0.045 * k.to_f64())
+        }
+        m.light(0x8fd3ea, 0.12)
+        m.tube(neck, thin, 6)
+        m.light(0x2a76ad, 0.1)
+        m.tube(board, deep, 5)
+        for k in 0..HARP_STRINGS {
+            let z = harp_string(k)
+            m.light(if k % 7 == 0 { GOLD } else { 0xcdf4ff }, 0.9)
+            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            m.tube([l.on(x, harp_board(z), z), l.on(x, harp_neck(z), z)], [0.035, 0.035], 4)
+            m.light(GOLD, 1.4)
+            m.put(l.on(x - side * 0.2, harp_neck(z) - 0.1, z), math.DVec3.ZERO, math.DVec3.splat(0.09))
+            m.gem()
+        }
+        // the far mouth
+        m.put(l.on(x, -0.6, -10.4), math.DVec3.new(0.0, 0.4, 0.0), math.DVec3.new(0.8, 10.2, 0.8))
+        crystal(mut m, 0.04, 0x1c5f97, 0xd6f3fb, 0.18)
+        cluster(mut m, l.on(x * 1.35, 0.0, -10.8), 2.2, 3.4, 6, 0.14)
+    }
+    let arch: Vec<math.DVec3> = []
+    let thick: Vec<f64> = []
+    for k in 0..11u64 {
+        let a = k.to_f64() / 10.0 * std.f64.PI
+        arch.push(l.on(a.cos() * HARP_X, 6.2 + 3.4 * a.sin(), -10.4))
+        thick.push(0.5)
+    }
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    m.light(0x8fd3ea, 0.12)
+    m.tube(arch, thick, 6)
+    listening_post(mut m, l.on(-9.0, 0.0, 6.0), -1.2, 0.7)
+    // the echo goes to the right
+    lamp_line(mut m, l, 5.6, -13.5, 39.0, -29.0)
+}
+
+/// Where the lamps of the choir stand: three rows to a side.
+const ROWS: u64 = 3
+const SEATS: u64 = 52
+/// The seat nobody has: the front row, on the right, by the light.
+const EMPTY_SEAT: u64 = 9
+
+priv fn seat(s: Site, side: f64, row: u64, k: u64) -> math.DVec3 { on_ice(s, side * (4.7 + 1.2 * row.to_f64()), -15.3 + 0.75 * row.to_f64(), -1.4 + 0.79 * k.to_f64()) }
+
+priv fn lamp_hall(mut m: Model, l: Lay) {
+    // the ribs: a pier on each side every so often, and a bow from each to the ridge
+    for k in 0..7u64 {
+        let z = -5.6 + 7.4 * k.to_f64()
+        for side in [-1.0f64, 1.0] {
+            let foot = l.under(side * 7.7, -0.5, z)
+            let head = on_ice(l.s, side * 7.7, -8.2, z)
+            m.put(foot, math.DVec3.new(0.0, 0.5, 0.0), math.DVec3.new(0.85, head.y - foot.y + 2.4, 0.85))
+            crystal(mut m, 0.03, 0x11406f, 0x9fe4f4, 0.3)
+            for w in [-1.0f64, 1.0] {
+                m.put(foot.add(math.DVec3.new(side * 0.3, 0.0, w * 0.9)), math.DVec3.new(0.0, 0.2, 0.0), math.DVec3.new(0.45, (head.y - foot.y) * m.span(0.5, 0.8), 0.45))
+                crystal(mut m, 0.05, 0x11406f, 0x9fe4f4, 0.24)
+            }
+            let bow: Vec<math.DVec3> = []
+            let thick: Vec<f64> = []
+            for i in 0..8u64 {
+                let u = i.to_f64() / 7.0
+                bow.push(on_ice(l.s, side * 7.7 * (1.0 - u.pow(1.7)), -8.6 + 5.4 * u.pow(0.62), z))
+                thick.push(0.42 - 0.16 * u)
+            }
+            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            m.light(0x4aa7cf, 0.34)
+            m.tube(bow, thick, 5)
+        }
+        // a keystone, and a lantern on a chain to either side of the way through
+        let top = on_ice(l.s, 0.0, -3.3, z)
+        m.light(PALE, 0.4)
+        m.put(top, math.DVec3.ZERO, math.DVec3.new(0.5, 0.6, 0.45))
+        m.gem()
+        for side in [-1.0f64, 1.0] {
+            let hook = on_ice(l.s, side * 3.3, -4.3, z)
+            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            m.paint(CHOIR_IRON)
+            m.tube([hook, hook.add(math.DVec3.new(0.0, -1.7, 0.0))], [0.03, 0.03], 3)
+            m.light(GOLD, 2.2)
+            m.put(hook.add(math.DVec3.new(0.0, -2.0, 0.0)), math.DVec3.ZERO, math.DVec3.new(0.24, 0.38, 0.24))
+            m.gem()
+            m.paint(CHOIR_IRON)
+            m.put(hook.add(math.DVec3.new(0.0, -1.85, 0.0)), math.DVec3.new(std.f64.HALF_PI, 0.0, 0.0), math.DVec3.splat(0.46))
+            m.arc(0.0, std.f64.TAU, 0.12, 0.12, 10)
+        }
+    }
+    // benches in three steps, from pier to pier
+    for side in [-1.0f64, 1.0] { for row in 0..ROWS { for k in 0..11u64 {
+        let z = -2.0 + 3.8 * k.to_f64()
+        let out = on_ice(l.s, side * (4.7 + 1.2 * row.to_f64()), -16.05 + 0.75 * row.to_f64(), z + 1.9)
+        m.light(0x24628e, 0.1)
+        m.put(out, math.DVec3.ZERO, math.DVec3.new(1.24, 1.5, 3.76))
+        m.box()
+        // the lamps light the top of it, warmest down the middle
+        let cold = Tint { color: 0x2d5f7c, glow: 0.2 }
+        let warm = Tint { color: 0xf09a45, glow: 0.62 }
+        m.put(out.add(math.DVec3.new(0.0, 0.76, 0.0)), math.DVec3.ZERO, math.DVec3.new(0.62, 1.0, 1.88))
+        let at = [math.DVec3.new(-1.0, 0.0, -1.0), math.DVec3.new(-1.0, 0.0, 1.0), math.DVec3.new(0.1, 0.0, -1.0), math.DVec3.new(0.1, 0.0, 1.0), math.DVec3.new(1.0, 0.0, -1.0), math.DVec3.new(1.0, 0.0, 1.0)]
+        shaded(mut m, at[0], at[1], at[3], at[2], cold, warm)
+        shaded(mut m, at[4], at[5], at[3], at[2], cold, warm)
+        // worn pale along the front edge
+        m.light(0xa9dcea, 0.35)
+        m.put(out.add(math.DVec3.new(side * -0.6, 0.72, 0.0)), math.DVec3.ZERO, math.DVec3.new(0.07, 0.09, 3.76))
+        m.box()
+    } } }
+    // three hundred and twelve seats, and a lamp on every one but one
+    for side in [-1.0f64, 1.0] { for row in 0..ROWS { for k in 0..SEATS {
+        let at = seat(l.s, side, row, k)
+        m.paint(WOOD)
+        m.put(at.add(math.DVec3.new(0.0, 0.12, 0.0)), math.DVec3.ZERO, math.DVec3.new(0.3, 0.3, 0.34))
+        m.box()
+        if side > 0.0 && row == 0 && k == EMPTY_SEAT { continue }
+        m.light(GOLD, 2.2 + 0.8 * m.rand())
+        m.put(at.add(math.DVec3.new(0.0, 0.42, 0.0)), math.DVec3.ZERO, math.DVec3.new(0.1, 0.14, 0.1))
+        m.gem()
+    } } }
+    // at the far end a wall of pipes, tallest in the middle, round a star
+    for k in 0..15u64 {
+        let a = (k.to_f64() - 7.0) / 7.0
+        let foot = l.under((a * 1.35).sin() * 8.0, -0.6, -4.0 - (a * 1.35).cos() * 7.4)
+        m.put(foot, math.DVec3.new(0.12, 0.0, -a * 0.1), math.DVec3.new(0.62, 12.4 - 5.6 * a * a + 0.6 * (k % 2).to_f64(), 0.62))
+        crystal(mut m, 0.06, 0x174f86, 0xc6f2fb, 0.42)
+    }
+    let mid = on_ice(l.s, 0.0, -8.4, -9.6)
+    for k in 0..32u64 {
+        // a star of ice, warm at the heart
+        let a = k.to_f64() / 32.0 * std.f64.TAU
+        let long = [4.9f64, 2.1, 3.3, 2.1][k % 4]
+        m.put(mid.add(math.DVec3.new(a.cos() * 0.4, a.sin() * 0.4, 0.0)), math.DVec3.new(0.0, 0.0, a - std.f64.HALF_PI), math.DVec3.new(0.26, long, 0.26))
+        m.light([0xffc070u32, 0xff8a5c][k % 2], 1.2)
+        m.prism(4, 0.0)
+    }
+    m.light(0xffe0a0, 1.5)
+    m.put(mid, math.DVec3.ZERO, math.DVec3.new(1.1, 1.1, 0.7))
+    m.ball()
+    m.light(0x9fe4f4, 0.4)
+    m.put(mid, math.DVec3.ZERO, math.DVec3.splat(5.0))
+    m.arc(0.0, std.f64.TAU, 0.07, 0.1, 40)
+    lamp_line(mut m, l, 7.0, -13.0, 44.0, -25.0)
+}
+
+/// Where ship `k` of nineteen hangs: a wedge, the first in front.
+priv fn berth(k: u64) -> math.DVec3 {
+    if k == 0 { return math.DVec3.new(0.0, -10.4, -1.5) }
+    let row = ((k + 1) / 2).to_f64()
+    let side = if k % 2 == 0 { 1.0 } else { -1.0 }
+    // four ranks deep: rows past the fourth start again, lower and further back
+    let rank = if row > 5.0 { row - 5.0 } else { row }
+    let back = if row > 5.0 { 3.6 } else { 0.0 }
+    math.DVec3.new(side * 2.35 * rank, -9.6 + 1.15 * (k.to_f64() * 2.1).sin() - 0.55 * back, -4.5 + 2.35 * rank + back)
+}
+priv fn berth_turn(k: u64) -> math.DVec3 {
+    let a = k.to_f64()
+    math.DVec3.new(0.16 * (a * 1.7).sin(), 0.13 * (a * 2.9).sin(), 0.22 * (a * 4.3).cos())
+}
+
+priv fn berth_size(k: u64) -> f64 { if k == 0 { 3.1 } else { 1.75 + 0.35 * (k.to_f64() * 1.3).sin() } }
+
+priv fn held_fleet(mut m: Model, l: Lay) {
+    for k in 0..19u64 {
+        let p = berth(k)
+        let at = on_ice(l.s, p.x, p.y, p.z)
+        let size = berth_size(k)
+        let frame = Xf.of(at, euler(berth_turn(k)), math.DVec3.splat(size))
+        // the lamps are still on in the first, and in three more
+        old_ship(mut m, frame, k, if k == 0 { 1.0 } else if k % 5 == 3 { 0.6 } else { 0.0 }, 0.25 + 0.75 * (k.to_f64() * 0.71).sin().abs())
+        // the clock on its deck, stopped with all the others
+        let q = euler(berth_turn(k))
+        let deck = at.add(turn(q, math.DVec3.new(0.0, 0.16, 0.42).scale(size)))
+        m.light(0xfff0d0, 1.5)
+        m.put(deck, math.DVec3.new(-std.f64.HALF_PI, 0.0, 0.0), math.DVec3.splat(0.13 * size))
+        m.arc(0.0, std.f64.TAU, 0.16, 0.1, 14)
+        for h in [0.5f64, 2.4] {
+            m.put(deck.add(math.DVec3.new(h.cos(), 0.02, -h.sin()).scale(0.05 * size)), math.DVec3.new(0.0, h, 0.0), math.DVec3.new(0.1, 0.02, 0.018).scale(size))
+            m.box()
+        }
+        // the ice came up under each and has its keel, and has begun on its sides
+        let grip = [[0.0f64, -0.1, 0.62], [-0.2, 0.34, 0.34], [0.21, 0.1, 0.36], [0.17, -0.5, 0.3], [-0.19, -0.34, 0.27], [0.02, 0.8, 0.44]]
+        for j in 0..6u64 {
+            let g = grip[(j + k) % 6]
+            let foot = at.add(turn(q, math.DVec3.new(g[0] * (0.8 + 0.4 * m.rand()), 0.0, g[1]).scale(size)))
+            let bed = l.under(foot.x, -0.6, foot.z)
+            // no higher than its deck, so that the way over them stays open
+            let top = foot.y + size * (if j == 0 { -0.02 } else { m.span(0.02, 0.2) })
+            let wide = g[2] * size * (if j == 0 { 0.36 } else { 0.2 })
+            m.put(bed, math.DVec3.new(m.span(-0.05, 0.05), m.rand() * 2.0, m.span(-0.05, 0.05)), math.DVec3.new(wide, top - bed.y, wide))
+            crystal(mut m, m.span(0.03, 0.08), 0x0f3f70, 0xb9ecf7, 0.26)
+        }
+    }
+    // spears of ice grown up from the bed round them
+    for k in 0..16u64 {
+        let a = k.to_f64() / 16.0 * std.f64.TAU
+        let r = 10.6 + 1.6 * m.rand()
+        cluster(mut m, l.under(a.cos() * r, 0.0, a.sin() * r), 2.0, 5.0 + 4.0 * m.rand(), 5, 0.3)
+    }
+    listening_post(mut m, l.on(5.5, 0.0, 18.0), 0.9, 0.6)
+}
+
+// ---- the far places ----
+
+/// The piece the note struck out of the facet is in nineteen: one from the
+/// middle, seven round it, and eleven round those.
+const PIECES: u64 = 19
+
+/// Where the breaks between the rounds run, km from the middle.
+priv fn break_at(ring: u64, a: f64) -> f64 {
+    if ring == 0 { 4.4 * (1.0 + 0.14 * (a * 3.0 + 1.0).sin()) }
+    else if ring == 1 { 9.6 * (1.0 + 0.09 * (a * 4.0).sin() + 0.06 * (a * 7.0 + 2.0).sin()) }
+    else { 16.4 * (1.0 + 0.1 * (a * 5.0 + 0.6).sin() + 0.08 * (a * 11.0).sin()) }
+}
+
+priv fn break_point(ring: u64, a: f64) -> math.DVec3 { math.DVec3.new(a.sin() * break_at(ring, a), 0.0, a.cos() * break_at(ring, a)) }
+
+/// The corners of piece `i` as it lay in the facet, anticlockwise from above.
+priv fn piece_outline(i: u64) -> Vec<math.DVec3> {
+    let out: Vec<math.DVec3> = []
+    if i == 0 {
+        for k in 0..7u64 { out.push(break_point(0, k.to_f64() * 0.8976)) }
+        return out
+    }
+    let ring: u64 = if i < 8 { 1 } else { 2 }
+    let n = if ring == 1 { 7.0 } else { 11.0 }
+    let k = (i - (if ring == 1 { 1 } else { 8 })).to_f64()
+    let a = (k + 0.12 * (k * 2.7).sin()) * std.f64.TAU / n
+    let b = (k + 1.0 + 0.12 * ((k + 1.0) * 2.7).sin()) * std.f64.TAU / n
+    for u in [0.0f64, 0.5, 1.0] { out.push(break_point(ring, mix(a, b, u))) }
+    for u in [1.0f64, 0.5, 0.0] { out.push(break_point(ring - 1, mix(a, b, u))) }
+    out
+}
+priv fn middle_of(ps: [math.DVec3]) -> math.DVec3 {
+    let sum = math.DVec3.ZERO
+    for p in ps { sum = sum.add(p) }
+    sum.scale(1.0 / ps.len().to_f64())
+}
+
+/// One piece about its own middle: the old surface on top, and under it the
+/// break, that comes to a keel.
+priv fn piece_model(i: u64) -> Model {
+    let m = Model.new(360 + i.to_u32())
+    let line = piece_outline(i)
+    let mid = middle_of(line)
+    let n = line.len()
+    let deep = 1.3 + 1.1 * m.rand()
+    let top: Vec<math.DVec3> = []
+    let waist: Vec<math.DVec3> = []
+    let low: Vec<math.DVec3> = []
+    for p in line {
+        let q = p.sub(mid).scale(0.965)
+        top.push(q.add(math.DVec3.new(0.0, 0.55, 0.0)))
+        waist.push(q.scale(m.span(0.93, 1.03)).add(math.DVec3.new(0.0, -0.4 * deep, 0.0)))
+        low.push(q.scale(m.span(0.45, 0.68)).add(math.DVec3.new(0.0, -deep * m.span(0.9, 1.3), 0.0)))
+    }
+    let keel = math.DVec3.new(m.span(-0.8, 0.8), -2.1 * deep, m.span(-0.8, 0.8))
+    let pale = Tint { color: 0xc9f1f8, glow: 0.3 }
+    let mild = Tint { color: 0x5fb6d8, glow: 0.2 }
+    let dark = Tint { color: 0x1c5f97, glow: 0.12 }
+    for k in 0..n {
+        let j = (k + 1) % n
+        shaded(mut m, waist[k], waist[j], top[j], top[k], mild, pale)
+        shaded(mut m, low[k], low[j], waist[j], waist[k], dark, mild)
+        m.light(0x2f86bf, 0.16)
+        m.tri(keel, low[j], low[k])
+        m.light(0xc4dfea, 0.1)
+        m.tri(math.DVec3.new(0.0, 0.62, 0.0), top[k], top[j])
+    }
+    m
+}
+
+/// Where piece `i` hangs, in the place's frame, and as it is turned there; at
+/// `whole` 1 it is back beside the others, over the hole it came from.
+const PIECE_HIGH: f64 = 25.0
+priv fn piece_at(i: u64, age: f64, whole: f64) -> Xf {
+    let home = middle_of(piece_outline(i))
+    let k = i.to_f64()
+    let a = std.f64.atan2(home.x, home.z)
+    let r = home.length()
+    // stopped on the way out: the outer ones went first, and lowest
+    let far = if i == 0 { 0.0 } else { r * 1.55 + 3.0 + 3.0 * (k * 1.9).sin() }
+    let high = if i == 0 { 34.0 } else if i < 8 { 21.0 + 4.5 * (k * 2.3).sin() } else { 11.5 + 5.0 * (k * 1.7).sin() }
+    let tremble = 0.22 * (age * (0.5 + 0.05 * k) + k * 2.0).sin()
+    let hung = math.DVec3.new(a.sin() * far, high + tremble, a.cos() * far)
+    let lean = if i == 0 { 0.25 } else { 0.5 + 0.35 * (k * 3.1).sin() + 0.012 * r }
+    let turned = math.DQuat.from_axis_angle(math.DVec3.new(a.cos(), 0.0, -a.sin()), lean + 0.03 * (age * 0.4 + k).sin()).mul(math.DQuat.from_rotation_y(0.5 * (k * 5.3).sin()))
+    let u = smooth(whole)
+    Xf.of(hung.lerp(home.add(math.DVec3.new(0.0, PIECE_HIGH, 0.0)), u), slerp(turned, math.DQuat.IDENTITY, u), math.DVec3.ONE)
+}
+
+priv fn unfallen(mut m: Model, l: Lay) {
+    // the lip of the hole, in slabs, as it was bent up
+    for k in 0..34u64 {
+        let a = (k.to_f64() + 0.5 * m.rand()) / 34.0 * std.f64.TAU
+        let r = STAR_LIP + m.span(-1.0, 3.6)
+        let size = m.span(1.0, 3.0)
+        let foot = l.on(a.sin() * r, 0.0, a.cos() * r)
+        upthrust(mut m, foot, size, a + std.f64.HALF_PI)
+    }
+    // the small stuff, that hangs where it was too
+    for k in 0..150u64 {
+        let a = k.to_f64() * 2.399 + m.rand()
+        let u = m.rand()
+        let r = 6.5 + 31.0 * u
+        let high = mix(27.0, 3.5, u) + m.span(-3.0, 9.0)
+        // the way through the middle is clear
+        let size = 0.12 + 0.95 * m.rand().pow(3.0)
+        m.light([0x8fd0e6u32, 0xc4ecf6, 0x4d9ecb][k % 3], 0.3)
+        m.put(math.DVec3.new(a.sin() * r, high, a.cos() * r), math.DVec3.new(m.rand() * 3.0, a, m.rand() * 3.0), math.DVec3.new(size, size * m.span(0.35, 0.7), size * m.span(0.6, 1.0)))
+        if k % 2 == 0 { m.rock(0.3) } else { m.prism(5, 0.6) }
+    }
+    // someone came to wait under it
+    listening_post(mut m, l.on(24.0, 0.0, 17.0), 0.95, 0.9)
+    listening_post(mut m, l.on(-28.0, 0.0, 9.0), -1.3, 0.7)
+    lamp_line(mut m, l, 25.0, 19.0, 40.0, 58.0)
+}
+
+priv fn octagon(y: f64, r: f64, tilt: f64) -> Vec<math.DVec3> {
+    [math.DVec3.new((k.to_f64() * 0.7854).sin() * r, y + tilt * (k.to_f64() * 0.7854).cos(), (k.to_f64() * 0.7854).cos() * r) for k in 0..8u64]
+}
+
+/// An organ pipe of ice, from its foot at `at`: a cone, a mouth with a lip that
+/// looks along `face`, and an open top cut aslant.
+priv fn pipe(mut m: Model, at: math.DVec3, r: f64, tall: f64, face: f64, pale: f64) {
+    let foot = std.f64.min(2.6 * r, 0.3 * tall)
+    m.put(at, math.DVec3.new(0.0, face, 0.0), math.DVec3.ONE)
+    let a = octagon(-1.2, 0.42 * r, 0.0)
+    let b = octagon(foot, r, 0.0)
+    let c = octagon(mix(foot, tall, 0.5), 0.97 * r, 0.0)
+    let d = octagon(tall, 0.94 * r, -0.5 * r)
+    let e = octagon(tall - 0.8 * r, 0.72 * r, -0.4 * r)
+    let low = Tint { color: 0x123f72, glow: 0.1 }
+    let mid = Tint { color: 0x2f7fb4, glow: 0.14 }
+    let high = Tint { color: if pale > 0.5 { 0xd6f3fb } else { 0x9fdcf0 }, glow: 0.24 }
+    for k in 0..8u64 {
+        let j = (k + 1) % 8
+        shaded(mut m, a[k], a[j], b[j], b[k], low, low)
+        shaded(mut m, b[k], b[j], c[j], c[k], low, mid)
+        shaded(mut m, c[k], c[j], d[j], d[k], mid, high)
+        shaded(mut m, d[k], d[j], e[j], e[k], high, low)
+    }
+    // the mouth: a dark cut under a lip pressed into the ice
+    m.paint(0x04101c)
+    m.quad(math.DVec3.new(-0.5 * r, foot + 0.1 * r, 1.0 * r), math.DVec3.new(0.5 * r, foot + 0.1 * r, 1.0 * r), math.DVec3.new(0.42 * r, foot + 0.75 * r, 0.985 * r), math.DVec3.new(-0.42 * r, foot + 0.75 * r, 0.985 * r))
+    m.light(0x3d93c2, 0.2)
+    m.quad(math.DVec3.new(-0.5 * r, foot + 0.72 * r, 1.03 * r), math.DVec3.new(0.5 * r, foot + 0.72 * r, 1.03 * r), math.DVec3.new(0.12 * r, foot + 1.7 * r, 0.97 * r), math.DVec3.new(-0.12 * r, foot + 1.7 * r, 0.97 * r))
+}
+
+/// The great pipes round the loft: the angle of each, 0 at the back, and its height.
+const GREATS: u64 = 17
+priv fn great_turn(k: u64) -> f64 { (k.to_f64() - 8.0) * 0.305 }
+priv fn great_tall(k: u64) -> f64 {
+    let u = (k.to_f64() - 8.0).abs()
+    34.0 - 2.7 * u + (if k % 2 == 1 { -4.5 } else { 0.0 })
+}
+
+/// All the pipes, in the place's frame: they light as they sound (the shader
+/// knows a note by how far along the nave it stands).
+priv fn pipes_model() -> Model {
+    let m = Model.new(385)
+    for side in [-1.0f64, 1.0] {
+        let z = 1.4
+        let k: u64 = 0
+        while z < NAVE_LONG - 0.6 {
+            let tall = rank_tall(z)
+            let r = 0.32 + 0.022 * tall
+            pipe(mut m, math.DVec3.new(side * (NAVE_HALF + 0.75), -0.4, z), r, tall, -side * std.f64.HALF_PI, (k % 2).to_f64())
+            // a taller rank behind stands in the gaps
+            pipe(mut m, math.DVec3.new(side * (NAVE_HALF + 1.75), -0.2, z + 0.9 * r), 0.9 * r, 1.22 * tall + 0.7, -side * std.f64.HALF_PI, 0.0)
+            z += 2.06 * r
+            k += 1
+        }
+    }
+    for k in 0..GREATS {
+        let a = great_turn(k)
+        pipe(mut m, math.DVec3.new(a.sin() * LOFT_R, -0.6, LOFT_Z - a.cos() * LOFT_R), 1.12, great_tall(k), a, (k % 2).to_f64())
+        // and lesser ones between, inside
+        if k > 0 {
+            let b = 0.5 * (a + great_turn(k - 1))
+            pipe(mut m, math.DVec3.new(b.sin() * (LOFT_R - 0.9), -0.6, LOFT_Z - b.cos() * (LOFT_R - 0.9)), 0.5, 0.46 * great_tall(k), b, 1.0)
+        }
+    }
+    m
+}
+
+priv fn night_organ(mut m: Model, l: Lay) {
+    // beams of ice that tie the ranks together over the nave, high enough to go under
+    for k in 0..5u64 {
+        let z = 4.5 + 6.6 * k.to_f64()
+        let high = rank_tall(z) * 0.9 + 2.0
+        let bow: Vec<math.DVec3> = []
+        for i in 0..9u64 {
+            let a = i.to_f64() / 8.0 * std.f64.PI
+            bow.push(math.DVec3.new(a.cos() * (NAVE_HALF + 1.6), high + 2.4 * a.sin(), z))
+        }
+        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        m.light(0x4aa7cf, 0.2)
+        m.tube(bow, Vec.filled<f64>(9, 0.26), 6)
+        m.light(GOLD, 2.4)
+        m.put(math.DVec3.new(0.0, high + 2.0, z), math.DVec3.ZERO, math.DVec3.new(0.16, 0.24, 0.16))
+        m.gem()
+    }
+    // where it opens, a crystal to each side
+    for side in [-1.0f64, 1.0] {
+        cluster(mut m, l.on(side * (NAVE_HALF + 2.6), 0.0, NAVE_LONG + 1.6), 3.4, 6.4, 8, 0.24)
+        cluster(mut m, l.on(side * (NAVE_HALF + 5.0), 0.0, NAVE_LONG - 1.0), 2.6, 4.2, 6, 0.2)
+        lamp_line(mut m, l, side * 6.4, NAVE_LONG + 4.0, side * 9.5, NAVE_LONG + 34.0)
+    }
+    // the desk, on three steps, and nobody at it
+    for k in 0..3u64 {
+        let r = 3.4 - 0.7 * k.to_f64()
+        m.light([0x24628eu32, 0x2d75a4, 0x3a8cbd][k], 0.14)
+        m.put(math.DVec3.new(0.0, -0.3 + 0.42 * k.to_f64(), LOFT_Z - 1.0), math.DVec3.new(0.0, 0.3927, 0.0), math.DVec3.new(r, 0.44, r))
+        m.prism(8, 0.96)
+    }
+    let desk = math.DVec3.new(0.0, 0.98, LOFT_Z - 1.4)
+    m.paint(WOOD)
+    m.put(desk.add(math.DVec3.new(0.0, 0.5, -0.5)), math.DVec3.ZERO, math.DVec3.new(2.3, 1.1, 0.5))
+    m.box()
+    for row in 0..3u64 {
+        let y = 0.62 + 0.2 * row.to_f64()
+        let z = 0.28 - 0.2 * row.to_f64()
+        m.paint(0x3a2f2a)
+        m.put(desk.add(math.DVec3.new(0.0, y - 0.07, z - 0.05)), math.DVec3.ZERO, math.DVec3.new(2.1, 0.08, 0.3))
+        m.box()
+        for k in 0..19u64 {
+            // one key is still down
+            let held = row == 2 && k == 18
+            m.light(if held { 0xff8a5c } else { 0xe8f4f6 }, if held { 2.2 } else { 0.5 })
+            m.put(desk.add(math.DVec3.new(-0.96 + 0.107 * k.to_f64(), y - (if held { 0.03 } else { 0.0 }), z)), math.DVec3.ZERO, math.DVec3.new(0.085, 0.05, 0.22))
+            m.box()
+        }
+    }
+    m.paint(WOOD)
+    m.put(desk.add(math.DVec3.new(0.35, 0.28, 1.1)), math.DVec3.new(0.0, 0.35, 0.0), math.DVec3.new(1.3, 0.1, 0.42))
+    m.box()
+    for x in [-1.05f64, 1.05] {
+        m.light(GOLD, 2.6)
+        m.put(desk.add(math.DVec3.new(x, 1.35, -0.4)), math.DVec3.ZERO, math.DVec3.new(0.1, 0.17, 0.1))
+        m.gem()
+    }
+}
+
+pub fn choir_blocks(i: u64) -> Vec<Block> {
+    let s = choir_site(i)
+    let out: Vec<Block> = []
+    for v in VOICES {
+        if v.place != i { continue }
+        let half = v.gap * 0.5
+        for side in [-1.0f64, 1.0] {
+            let foot = on_ice(s, v.x + side * half * v.turn.cos(), 0.0, v.z - side * half * v.turn.sin())
+            out.push(Block.Rod { a: foot, b: foot.add(math.DVec3.new(0.0, v.tall * 0.94, 0.0)), r: v.thick * 0.95 })
+        }
+    }
+    match i {
+        1 => {
+            for side in [-1.0f64, 1.0] {
+                for k in 0..6u64 {
+                    let z = 9.4 - 3.24 * k.to_f64()
+                    out.push(Block.Rod { a: on_ice(s, side * HARP_X, harp_neck(z), z), b: on_ice(s, side * HARP_X, harp_neck(z - 3.24), z - 3.24), r: 0.6 })
+                    out.push(Block.Rod { a: on_ice(s, side * HARP_X, harp_board(z) - 0.5, z), b: on_ice(s, side * HARP_X, harp_board(z - 3.24) - 0.5, z - 3.24), r: 0.8 })
+                }
+                out.push(Block.Rod { a: on_ice(s, side * HARP_X, 0.0, -10.4), b: on_ice(s, side * HARP_X, 9.0, -10.4), r: 0.7 })
+            }
+        }
+        2 => {
+            // the wave in balls, up its back and over
+            for k in 0..15u64 {
+                let z = -20.0 + 2.8 * k.to_f64()
+                let size = wave_size(z)
+                for a in [3.5f64, 3.0, 2.5, 2.0, 1.5] {
+                    let thick = 1.5 + 4.0 * clamp01((a - 2.0) / 1.5)
+                    let r = CURL_R + thick * 0.75 + 0.1
+                    out.push(Block.Ball { at: on_ice(s, a.cos() * r * size, (CURL_Y + a.sin() * r) * size, z), r: thick * 0.75 * size })
+                }
+            }
+        }
+        3 => {
+            for k in 0..7u64 {
+                let z = -5.6 + 7.4 * k.to_f64()
+                for side in [-1.0f64, 1.0] { out.push(Block.Rod { a: on_ice(s, side * 7.7, -16.0, z), b: on_ice(s, side * 7.7, -5.0, z), r: 0.9 }) }
+            }
+            for k in 0..8u64 {
+                let a = (k.to_f64() - 3.5) / 3.5 * 1.35
+                out.push(Block.Rod { a: on_ice(s, a.sin() * 8.0, -16.0, -4.0 - a.cos() * 7.4), b: on_ice(s, a.sin() * 8.0, -3.0, -4.0 - a.cos() * 7.4), r: 0.9 })
+            }
+        }
+        4 => {
+            for k in 0..19u64 {
+                let p = berth(k)
+                let size = berth_size(k)
+                let along = turn(euler(berth_turn(k)), math.DVec3.new(0.0, 0.0, size * 0.8))
+                let at = on_ice(s, p.x, p.y, p.z)
+                out.push(Block.Rod { a: at.sub(along), b: at.add(along), r: 0.2 * size })
+                out.push(Block.Rod { a: at, b: at.sub(math.DVec3.new(0.0, 6.0, 0.0)), r: 0.24 * size })
+            }
+        }
+        5 => {}
+        6 => {
+            for side in [-1.0f64, 1.0] { for k in 0..9u64 {
+                let z = 3.2 + 3.8 * k.to_f64()
+                let tall = 0.6 * rank_tall(z)
+                out.push(Block.Slab { at: math.DVec3.new(side * (NAVE_HALF + 2.0), tall, z), half: math.DVec3.new(1.7, tall, 1.95), turn: 0.0 })
+            } }
+            for k in 0..GREATS {
+                let a = great_turn(k)
+                let foot = math.DVec3.new(a.sin() * LOFT_R, 0.0, LOFT_Z - a.cos() * LOFT_R)
+                out.push(Block.Rod { a: foot, b: foot.add(math.DVec3.new(0.0, great_tall(k) - 1.0, 0.0)), r: 1.25 })
+            }
+            for k in 0..5u64 {
+                let z = 4.5 + 6.6 * k.to_f64()
+                let high = rank_tall(z) * 0.9 + 2.0
+                out.push(Block.Rod { a: math.DVec3.new(-3.0, high + 1.9, z), b: math.DVec3.new(3.0, high + 1.9, z), r: 0.7 })
+            }
+            out.push(Block.Rod { a: math.DVec3.new(0.0, -1.0, LOFT_Z - 1.0), b: math.DVec3.new(0.0, 0.9, LOFT_Z - 1.0), r: 2.0 })
+        }
+        _ => {}
+    }
+    out
+}
+
+/// 0: the lamp for the empty seat. 1: the message in the wave. 2 to 16: the
+/// fans. 17: the iris of the pit. 18 to 36: the pieces of The Unfallen. 37:
+/// the pipes of the organ.
+const MOVER_FAN: u64 = 2
+const MOVER_PIT: u64 = 17
+const MOVER_PIECE: u64 = 18
+const MOVER_PIPES: u64 = 37
+pub fn choir_movers() -> Vec<Model> {
+    let lamp = Model.new(301)
+    lamp.light(GOLD, 2.6)
+    lamp.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.new(0.12, 0.17, 0.12))
+    lamp.gem()
+    // a glass, a roll of paper in it, and brass at both ends
+    let note = Model.new(302)
+    note.light(0xffe2b0, 0.9)
+    note.tube([math.DVec3.new(0.0, 0.0, -0.42), math.DVec3.new(0.0, 0.0, 0.42)], [0.13, 0.13], 7)
+    for z in [-0.42f64, 0.42] {
+        note.paint(0xb98a4e)
+        note.put(math.DVec3.new(0.0, 0.0, z), math.DVec3.new(std.f64.HALF_PI, 0.0, 0.0), math.DVec3.new(0.24, 0.16, 0.24))
+        note.prism(8, 0.8)
+        note.put(math.DVec3.new(0.0, 0.0, z * 0.45), math.DVec3.ZERO, math.DVec3.splat(0.17))
+        note.arc(0.0, std.f64.TAU, 0.2, 0.3, 12)
+    }
+    let out: Vec<Model> = [move lamp, move note]
+    for i in 0..15u64 { out.push(fan_model(i)) }
+    out.push(pit_model())
+    for i in 0..PIECES { out.push(piece_model(i)) }
+    out.push(pipes_model())
+    out
+}
+
+/// What is too large for a place, and is there on wild worlds of this kind too.
+priv fn show_great(g: Ground, e: Env, mut show: Show) {
+    let d = unit(e.q)
+    // as far as the horizon, and a blade's height past it
+    let sight = std.f64.acos(clamp01(g.stretch / std.f64.max(g.stretch, e.q.length()))) + 0.42
+    let least = std.f64.min(sight, std.f64.PI).cos()
+    for i in 0..15u64 { if d.dot(FANS[i][0]) > least { show.model(MOVER_FAN + i, fan_lay(i).frame(g.stretch), 0.0) } }
+    if d.dot(PIT) > least { show.model(MOVER_PIT, pit_lay().frame(g.stretch), 0.0) }
+}
+
+// ---- what grows ----
+
+pub fn choir_crops() -> Vec<Crop> {
+    let tall = Model.new(311)
+    cluster(mut tall, math.DVec3.ZERO, 1.0, 1.0, 7, 0.16)
+    let squat = Model.new(312)
+    cluster(mut squat, math.DVec3.ZERO, 1.6, 0.6, 9, 0.12)
+    // a blade that froze in the wind
+    let blade = Model.new(313)
+    for k in 0..4u64 {
+        blade.put(math.DVec3.new(-0.42 + 0.28 * k.to_f64(), -0.1, 0.1 * (k.to_f64() * 2.0).sin()), math.DVec3.new(0.0, 0.0, -0.22), math.DVec3.new(0.07, 0.55 + 0.15 * k.to_f64(), 0.4))
+        crystal(mut blade, 0.08, DEEP, PALE, 0.14)
+    }
+    // broken pieces lie as they fell: no two heaps in sight are the same one
+    let heaps: Vec<Model> = []
+    for h in 0..5u64 {
+        let shard = Model.new(320 + h.to_u32())
+        let turned = if h % 2 == 0 { 1.0 } else { -1.0 }
+        for k in 0..3 + (h * 2) % 5 {
+            let a = turned * (k.to_f64() * 1.3 + 0.7 * shard.rand())
+            let r = 0.2 + 0.5 * shard.rand()
+            shard.paint([0x7fbcd6u32, 0xc4dfea, 0x4d93bb][(k + h) % 3])
+            shard.put(math.DVec3.new(a.cos() * r, 0.05, a.sin() * r), math.DVec3.new(shard.rand(), a, 1.5 * shard.rand()), math.DVec3.new(0.16 + 0.22 * shard.rand(), 0.1 + 0.26 * shard.rand(), 0.13 + 0.14 * shard.rand()))
+            if k % 3 == 2 { shard.prism(5, 0.7) } else { shard.rock(0.28) }
+        }
+        heaps.push(move shard)
+    }
+    let post = Model.new(315)
+    post.paint(CHOIR_IRON)
+    post.put(math.DVec3.new(0.0, -0.2, 0.0), math.DVec3.new(0.08, 0.0, 0.1), math.DVec3.new(0.035, 1.2, 0.035))
+    post.prism(4, 0.7)
+    post.paint(0xb5483f)
+    post.sways(0.5)
+    post.put(math.DVec3.new(-0.08, 0.82, 0.0), math.DVec3.ZERO, math.DVec3.ONE)
+    post.quad(math.DVec3.ZERO, math.DVec3.new(-0.5, -0.05, 0.05), math.DVec3.new(-0.45, 0.16, 0.0), math.DVec3.new(0.0, 0.2, 0.0))
+    heaps.push(move post)
+    // spires that stand in crowds, each a crystal with lesser ones at its foot
+    let crowds: Vec<Model> = []
+    for h in 0..3u64 {
+        let spire = Model.new(340 + h.to_u32())
+        for k in 0..6 + h {
+            let a = k.to_f64() * 2.399 + spire.rand()
+            let r = if k == 0 { 0.0 } else { 0.22 + 0.1 * k.to_f64() }
+            let u = if k == 0 { 1.0 } else { spire.span(0.25, 0.75) - 0.04 * k.to_f64() }
+            let lean = 0.1 + 0.4 * r
+            spire.put(math.DVec3.new(a.sin() * r, -0.08, a.cos() * r), math.DVec3.new(lean * a.cos(), a, -lean * a.sin()), math.DVec3.new(0.1 + 0.16 * u, u, 0.1 + 0.16 * u))
+            crystal(mut spire, 0.05 * (1.0 - h.to_f64()), DEEP, PALE, 0.12)
+        }
+        crowds.push(move spire)
+    }
+    [
+        Crop { models: [move tall, move squat, move blade], spacing: 3.1, reach: 10, cluster: 3, solid: false }
+        Crop { models: move heaps, spacing: 1.2, reach: 11, cluster: 3, solid: false }
+        Crop { models: move crowds, spacing: 15.0, reach: 9, cluster: 6, solid: true }
+    ]
+}
+
+pub fn choir_plant(c: u64, land: Land, flood: Flood, mut r: Rng) -> Option<Plant> {
+    // rime over 0.55, bare ice under: crystals stand where the two meet, and on the rims
+    let u = r.next()
+    if c == 2 {
+        // only on some plates, and there in numbers
+        if land.matter < 0.89 || land.wear > 0.0 || u > 0.7 { return .None }
+        let size = r.next()
+        let kind = (r.next() * 2.99).to_u64()
+        return .Some(Plant { model: kind, wide: 2.6 + 3.0 * size, tall: 3.4 + 7.0 * size * size, lean: r.mid() * 0.12, sink: 0.2 })
+    }
+    if c == 0 {
+        let rim = land.matter > 0.42 && land.matter < 0.72
+        if u > (if rim { 0.5 } else if land.matter > 0.72 { 0.05 } else { 0.0 }) || land.wear > 0.05 { return .None }
+        let size = r.next()
+        let big = 0.35 + 2.1 * size * size * size
+        let kind = (r.next() * 2.99).to_u64()
+        return .Some(Plant { model: kind, wide: big * 0.8, tall: big * (if kind == 0 { 1.5 } else { 1.0 }), lean: r.mid() * 0.2, sink: 0.05 })
+    }
+    if land.matter < 0.3 || u > 0.55 { return .None }
+    let size = r.next()
+    if r.next() < 0.03 { return .Some(Plant { model: 5, wide: 0.5, tall: 0.6, lean: r.mid() * 0.2, sink: 0.02 }) }
+    .Some(Plant { model: (r.next() * 4.99).to_u64(), wide: 0.08 + 0.4 * size * size * size, tall: 0.08 + 0.3 * size * size * size, lean: r.mid() * 0.3, sink: 0.02 })
+}
+
+// ---- the rule, and what moves ----
+
+/// A cloud of powder on its way down, `tall` km to the foot of its wall.
+@derive(Copy, Keep)
+struct ChoirPuff { at: math.DVec3 = math.DVec3.ZERO, age: f64 = 99.0, kind: f64 = 0.0, tall: f64 = 1.0 }
+
+@derive(Keep)
+pub struct ChoirLife {
+    /// For each voice: how far its bands have slid, how long the ship has held
+    /// its note (0..1), and seconds since it answered.
+    slid: [f64; 7] = [0.0; 7]
+    held: [f64; 7] = [0.0; 7]
+    answered: [f64; 7] = [999.0; 7]
+    /// Seconds each lid stays open yet, and how far open it is, 0..1.
+    left: [f64; 3] = [0.0; 3]
+    open: [f64; 3] = [0.0; 3]
+    /// How hard each string of the harp was plucked.
+    pluck: [f64; 20] = [0.0; 20]
+    puffs: [ChoirPuff; 12] = [ChoirPuff {}; 12]
+    next_puff: u64 = 0
+    since_puff: f64 = 0.0
+    deep: bool = false
+    /// The lamp on the empty seat, 0..1.
+    lamp: f64 = 0.0
+    told: bool = false
+    /// Seconds beside a spire whose note is still to find.
+    by: f64 = 0.0
+    sang: bool = false
+    /// At The Unfallen: how long the high note has been held, 0..1, how much
+    /// of the facet is back together, and seconds it will yet stay so.
+    high: f64 = 0.0
+    hinted: bool = false
+    whole: f64 = 0.0
+    stay: f64 = 0.0
+    /// At the organ: how long the ship has been in the nave.
+    played: f64 = 0.0
+    /// Said a moment after the answer, when the pilot has eyes for it.
+    news: str = ""
+    news_in: f64 = 0.0
+}
+
+const OPEN_FOR: f64 = 50.0
+const PUFFS: u64 = 12
+
+priv fn to_params(v: [f64; 8]) -> [f32; 16] {
+    let out: [f32; 16] = [0.0; 16]
+    for i in 0..8u64 { out[i] = v[i].to_f32() }
+    out
+}
+
+/// A frame lying on the sheet of the places' facet.
+priv fn sheet_frame(at: math.DVec3) -> Xf { Xf { x: SHEET_E, y: GEM_Y, z: SHEET_S, t: at } }
+
+/// The height a wall reaches beside the ship, km over the datum: blades, the
+/// edges of the cracks and of the pit. No noise in it, so no lattice needed.
+priv fn wall_at(q: math.DVec3) -> f64 {
+    let d = unit(q)
+    let f = facet_at(d)
+    let blade = blade_near(d, 2.0)
+    if blade.off < 0.0 { return f.high + blade.tall }
+    let half = crack_at(d)
+    if half > 0.5 && f.edge < half { return -1000.0 }
+    f.high + (if f.edge < 14.0 { 1.4 } else { 0.0 })
+}
+
+/// Turns the ship aside from something solid that is no part of the ground and
+/// no place's own: it is `off` km away, and `way` leads away from it.
+priv fn part_from(e: Env, off: f64, way: math.DVec3, mut out: Push) {
+    // faster the deeper it is in, but never like a shot
+    let least = std.f64.clamp((0.45 - off) * 7.0, -e.vel.length(), 12.0)
+    let away = e.vel.dot(way)
+    if away >= least { return }
+    out.throw = .Some(madd(e.vel, way, least - away))
+    if away < -2.0 { out.shake = clamp01(-away / 10.0) }
+}
+
+/// What comes too near one of the great blades slides along its face.
+priv fn keep_off(g: Ground, e: Env, mut out: Push) {
+    let d = unit(e.q)
+    let k = CHOIR_R / g.stretch
+    let b = blade_near(d, (e.q.length() - g.stretch) * k - facet_at(d).high)
+    let room = 0.45 + 2.0 * e.dt * e.vel.length()
+    if b.off > room { return }
+    part_from(e, b.off, b.out, mut out)
+}
+
+/// Brings the voices of the world nearer to an answer, or further.
+priv fn listen(mut l: ChoirLife, e: Env, chorus: bool, mut out: Push) {
+    let speed = e.vel.length()
+    let best = 0.0
+    let door = false
+    for i in 0..7u64 {
+        let v = VOICES[i]
+        l.answered[i] += e.dt
+        let s = choir_site(v.place)
+        let foot = s.planet(on_ice(s, v.x, 0.0, v.z))
+        let rel = e.q.sub(foot)
+        let high = rel.dot(GEM_Y)
+        let off = madd(rel, GEM_Y, -high).length()
+        let near = off < v.reach() && high > -1.0 && high < v.tall * 0.95
+        let wrong = speed - v.pitch
+        let slack = v.slack() * (if chorus { 1.6 } else { 1.0 })
+        l.slid[i] += e.dt * (if chorus { 0.0 } else { std.f64.clamp(wrong * (if v.pitch > 8.0 { 0.12 } else { 0.4 }), -1.6, 1.6) })
+        if near && wrong.abs() < slack { l.held[i] += e.dt * (if chorus { 1.0 } else { 0.4 }) } else { l.held[i] -= e.dt * 0.35 }
+        l.held[i] = clamp01(l.held[i])
+        // what the ear is told: the nearest fork, and how far off its note the ship is
+        let heard = (1.0 - smoothstep(off, v.reach() * 0.7, v.reach() * 2.6)) * (1.0 - smoothstep(high, v.tall, v.tall * 1.8))
+        if heard > best {
+            best = heard
+            out.song = i.to_f64() + 0.99 * heard
+            out.wrong = std.f64.clamp(wrong / slack, -6.0, 6.0)
+        }
+        if near && v.lid < 3 && l.answered[i] > 20.0 && l.left[v.lid] <= 0.0 && !door {
+            door = true
+            l.by += e.dt
+            if !l.told {
+                l.told = true
+                out.say = "THE SPIRE HAS A NOTE · FIND ITS SPEED"
+            } else if l.by > 5.0 && l.held[i] == 0.0 && wrong.abs() > slack {
+                l.by = -6.0
+                out.say = if wrong < 0.0 { if v.pitch > 8.0 { "TOO SLOW FOR THIS SPIRE · HOLD THE BURN" } else { "TOO SLOW FOR THIS SPIRE · FLY HIGHER BESIDE IT" } } else { "TOO FAST FOR THIS SPIRE · COME LOWER" }
+            }
+        }
+        // in the chorus it needs nobody, and the tallest begin
+        let asked = l.held[i] >= 1.0 && (if v.lid < 3 { l.left[v.lid] < OPEN_FOR - 8.0 } else { l.answered[i] > 8.0 })
+        let sings = !asked && e.t > CHORUS_AT + 0.4 * (21.0 - v.tall) && l.answered[i] > 14.0 + 2.0 * i.to_f64()
+        if asked || sings { l.answered[i] = 0.0 }
+        if asked {
+            if v.lid < 3 { l.left[v.lid] = OPEN_FOR }
+            l.news_in = 1.3
+            l.news = if v.lid < 3 { "IT ANSWERS · THE ICE OPENS" } else if v.place == 1 { "THE HARP TAKES IT UP" } else if v.place == 2 { "“WE MADE IT” · NINETEEN SHIPS, ALL ABOARD" } else if i == 1 { "THE LESSER SPIRE ANSWERS · THE TALLEST WANTS IT FASTER" } else { "THE LEAST SPIRE ANSWERS · THE TALLEST WANTS IT SLOWER" }
+        }
+    }
+    if !door { l.by = std.f64.min(l.by, 3.0) }
+}
+
+pub fn choir_step(g: Ground, mut l: ChoirLife, e: Env, mut show: Show) -> Push {
+    let out = Push {}
+    show_great(g, e, mut show)
+    keep_off(g, e, mut out)
+    if !g.home { return out }
+    let chorus = e.t > CHORUS_AT
+    if chorus && !l.sang {
+        l.sang = true
+        out.say = "THE GLACIER MOVES · EVERY SPIRE IS SINGING"
+    }
+    if !chorus { l.sang = false }
+    listen(mut l, e, chorus, mut out)
+    show_unfallen(g, mut l, e, mut show, mut out)
+    show_organ(g, mut l, e, mut show, mut out)
+    if l.news != "" {
+        l.news_in -= e.dt
+        if l.news_in <= 0.0 {
+            out.say = l.news.clone()
+            l.news = ""
+        }
+    }
+    let level = choir_flood(e.t).level
+    let here = e.q.sub(GEM_Y.scale(CHOIR_R))
+    let near_places = here.length() < 330.0
+
+    if near_places {
+        for i in 0..7u64 { show_voice(l, e, VOICES[i], i, mut show) }
+        show_harp(mut l, e, mut show)
+    }
+    // the lids
+    let in_lid = false
+    for k in 0..3u64 {
+        l.left[k] = std.f64.max(0.0, l.left[k] - e.dt)
+        let goal = if l.left[k] > 0.0 { 1.0 } else { 0.0 }
+        l.open[k] += std.f64.clamp(goal - l.open[k], -e.dt * 0.25, e.dt * 0.8)
+        let c = lid_at(k)
+        let inside = lid_edge(e.q.sub(c), LIDS[k].wide)
+        if inside > 0.0 && e.q.dot(GEM_Y) > 0.0 { in_lid = true }
+        if l.open[k] > 0.55 && inside > 0.25 {
+            out.open = true
+            // over the hole there is far to fall, which is no reason to go faster
+            out.grip = 0.45
+            // the hall draws breath, and takes a low ship down with it
+            if e.q.dot(GEM_Y) - CHOIR_R < 5.0 && e.vel.dot(e.up) < 1.0 {
+                out.wind = GEM_Y.scale(-3.4 * l.open[k] * (1.0 - smoothstep(e.deep, 4.0, 8.0)))
+                out.grip = 0.4
+            }
+        }
+        if near_places {
+            let p = to_params([LIDS[k].wide, l.open[k], e.age, 0.0, 0.0, 0.0, 0.0, 0.0])
+            show.effect(2, M_SHEET, sheet_frame(madd(c, GEM_Y, level + 0.02)), p)
+            // and the day falls in through it
+            if l.open[k] > 0.02 { show.effect(6, M_SHEET, sheet_frame(madd(c, GEM_Y, level)), p) }
+        }
+    }
+
+    // it is quiet down there, and nothing hurries
+    if e.deep > 0.3 && near_places { out.grip = 0.55 }
+
+    // out through the ice where there is no lid: it breaks, and heals behind
+    if l.deep && e.deep <= 0.0 && !in_lid {
+        puff(mut l, e.q, 1.0, 1.0)
+        out.shake = 0.8
+        out.say = "UP THROUGH THE ICE"
+    }
+    if e.deep > 0.3 { l.deep = true } else if e.deep <= 0.0 { l.deep = false }
+
+    // a burn beside a wall shakes the powder off it, a little way ahead
+    l.since_puff += e.dt
+    if e.burn && l.since_puff > 0.22 && e.vel.length() > 6.0 {
+        let ahead = madd(e.q, e.vel, 0.95)
+        let right = unit(e.vel.cross(e.up))
+        // one side, then the other
+        let side = if l.next_puff % 2 == 0 { 1.0 } else { -1.0 }
+        let foot: f64 = 0.0
+        let top: f64 = 0.0
+        for off in [1.4f64, 2.4, 3.4, 4.4, 5.6, 7.0] {
+            let high = wall_at(madd(ahead, right, side * off)) - e.q.length() + g.stretch
+            if high > 0.6 && foot == 0.0 { foot = off }
+            if foot > 0.0 && off < foot + 2.5 { top = std.f64.max(top, high) }
+        }
+        if foot > 0.0 {
+            // it hangs in front of the face, not inside it
+            let tall = std.f64.min(top, 7.0)
+            l.since_puff = 0.0
+            puff(mut l, unit(madd(ahead, right, side * (foot - 0.6))).scale(e.q.length() + tall), 0.0, tall)
+            out.shake = 0.35
+        }
+        if l.since_puff > 0.5 { l.next_puff = (l.next_puff + 1) % PUFFS }
+    }
+    for i in 0..PUFFS {
+        if l.puffs[i].age > 7.0 { continue }
+        l.puffs[i].age += e.dt
+        let at = l.puffs[i].at
+        let up = unit(at)
+        // it faces whoever looks
+        let look = madd(e.q.sub(at), up, -e.q.sub(at).dot(up))
+        let to = if look.length() > 0.01 { unit(look) } else { north_of(up) }
+        show.effect(4, M_SHEET, Xf { x: up.cross(to), y: up, z: to, t: at }, to_params([l.puffs[i].age, l.puffs[i].kind, i.to_f64(), l.puffs[i].tall, 0.0, 0.0, 0.0, 0.0]))
+    }
+    plumes(e, mut show)
+
+    // the seat that was kept
+    if near_places {
+        let s = g.sites[3]
+        let p = s.local(e.q)
+        let under = e.deep > 1.0 && p.x.abs() < 9.0 && p.z < 30.0 && p.z > -12.0
+        l.lamp += std.f64.clamp((if under { 1.0 } else { 0.0 }) - l.lamp, -e.dt * 0.05, e.dt * 0.4)
+        if l.lamp > 0.02 {
+            let at = seat(s, 1.0, 0, EMPTY_SEAT).add(math.DVec3.new(0.0, 0.42, 0.0))
+            show.model(0, Xf.of(s.planet(at), from_basis(s.right, s.up, s.aft), math.DVec3.splat(0.4 + 0.9 * l.lamp)), 2.0 * l.lamp)
+        }
+        // and the message, turning over in the curl of the wave
+        let w = g.sites[2]
+        let thaw = 1.0 - smoothstep(l.answered[4], 20.0, 50.0)
+        let at = on_ice(w, mix(-4.3, 0.6 * (e.age * 0.4).sin(), thaw), mix(3.5, 4.0, thaw), -3.0)
+        show.model(1, Xf.of(w.planet(at), from_basis(w.right, w.up, w.aft).mul(euler(math.DVec3.new(0.5, 0.6 + e.age * 0.5 * thaw, 0.3))), math.DVec3.splat(1.1)), 0.15 + 0.9 * thaw)
+    }
+    out
+}
+
+priv fn puff(mut l: ChoirLife, at: math.DVec3, kind: f64, tall: f64) {
+    l.puffs[l.next_puff] = ChoirPuff { at, age: 0.0, kind, tall }
+    l.next_puff = (l.next_puff + 1) % PUFFS
+}
+
+/// The high note: the one that stopped the fleet, and holds up the pieces.
+const HIGH_NOTE: f64 = 11.0
+
+/// The Unfallen: the pieces hang, and come together for the note they hang on.
+priv fn show_unfallen(g: Ground, mut l: ChoirLife, e: Env, mut show: Show, mut out: Push) {
+    let s = g.sites[5]
+    let p = s.local(e.q)
+    let r = std.f64.hypot(p.x, p.z)
+    if e.q.dot(s.up) < 0.0 || r > 420.0 { return }
+    let frame = s.frame()
+    // the light that came up with the note stands over the hole, and can be seen from space
+    show.effect(7, M_SHEET, frame, to_params([STAR_HOLE * 0.8, 120.0, 0.5 + 0.5 * l.whole, 0.0, 19.0, 0.0, 0.0, 0.0]))
+    let near = r < 36.0 && p.y > -14.0 && p.y < 46.0
+    let wrong = e.vel.length() - HIGH_NOTE
+    if near && wrong.abs() < 1.7 { l.high += e.dt * 0.55 } else { l.high -= e.dt * 0.25 }
+    l.high = clamp01(l.high)
+    if r < 70.0 && p.y < 60.0 {
+        out.song = 7.0 + 0.99 * (1.0 - smoothstep(r, 34.0, 70.0))
+        out.wrong = std.f64.clamp(wrong / 1.7, -6.0, 6.0)
+    }
+    if near && !l.hinted {
+        l.hinted = true
+        out.say = "THEY HANG ON THE HIGH NOTE · THE ONE THAT HELD THE FLEET"
+    }
+    if l.high >= 1.0 {
+        if l.stay <= 0.0 { out.say = "IT REMEMBERS ITS SHAPE" }
+        l.stay = 16.0
+    }
+    l.stay = std.f64.max(0.0, l.stay - e.dt)
+    l.whole += std.f64.clamp((if l.stay > 0.0 { 1.0 } else { 0.0 }) - l.whole, -e.dt * 0.12, e.dt * 0.3)
+    for i in 0..PIECES {
+        let at = piece_at(i, e.age, l.whole)
+        // each rings as the ship goes by it
+        let to = p.sub(at.t)
+        let by = 1.0 - smoothstep(to.length(), 5.0, 14.0)
+        let sweep = 0.5 + 0.5 * (e.age * 1.3 - i.to_f64() * 0.9).sin()
+        show.model(MOVER_PIECE + i, frame.mul(at), 0.1 * sweep + 0.5 * by * (0.6 + 0.4 * (e.age * 9.0).sin()) + 0.6 * l.whole * (1.0 - l.whole) * 4.0 * 0.4 + 0.25 * l.high)
+        // and is as hard as it looks
+        let half = 0.72 * piece_size(i)
+        let up = to.dot(at.y)
+        let flat = madd(to, at.y, -up)
+        let aside = flat.length()
+        let above = if up > 0.0 { up - 0.8 } else { -up - 2.4 * (1.0 - clamp01(aside / half)) - 0.6 }
+        let off = std.f64.max(above, aside - half)
+        if off < 0.45 {
+            let way = if above > aside - half { at.y.scale(if up > 0.0 { 1.0 } else { -1.0 }) } else { flat.scale(1.0 / std.f64.max(aside, 0.01)) }
+            part_from(e, off, frame.dir(way), mut out)
+        }
+    }
+}
+priv fn piece_size(i: u64) -> f64 { if i == 0 { 4.4 } else if i < 8 { 4.0 } else { 4.6 } }
+
+/// The Night Organ: it sounds whatever speed goes by, and plays to itself when none does.
+priv fn show_organ(g: Ground, mut l: ChoirLife, e: Env, mut show: Show, mut out: Push) {
+    let s = g.sites[6]
+    let p = s.local(e.q)
+    if e.q.dot(s.up) < 0.0 || std.f64.hypot(p.x, p.z) > 420.0 { return }
+    let frame = s.frame()
+    let inside = p.x.abs() < 9.0 && p.z > -22.0 && p.z < NAVE_LONG + 6.0 && p.y < 26.0
+    let speed = e.vel.length()
+    l.played += std.f64.clamp((if inside { 1.0 } else { 0.0 }) - l.played, -e.dt * 0.3, e.dt * 1.2)
+    if inside {
+        out.song = 8.99
+        out.wrong = 0.0
+        // one is glad to go slowly here
+        out.grip = 0.75
+    }
+    if show.movers.len() > MOVER_PIPES {
+        let part = Part { mesh: show.movers[MOVER_PIPES], at: frame }
+        part.params[1] = 1.0
+        part.params[2] = organ_z(speed).to_f32()
+        part.params[3] = l.played.to_f32()
+        part.params[4] = p.z.to_f32()
+        show.parts.push(part)
+    }
+    // a light goes up from the tallest, for ships a long way out
+    for k in 0..5u64 {
+        let a = great_turn(4 + 2 * k)
+        let top = math.DVec3.new(a.sin() * LOFT_R, great_tall(4 + 2 * k) - 0.8, LOFT_Z - a.cos() * LOFT_R)
+        let beat = 0.5 + 0.5 * (e.age * 0.9 - (k.to_f64() - 2.0).abs() * 0.8).sin()
+        show.effect(7, M_SHEET, Xf { t: s.planet(top), ..frame }, to_params([0.8, 90.0, 0.25 + 0.6 * beat, 1.0, k.to_f64(), 0.0, 0.0, 0.0]))
+    }
+}
+/// Which pipe a speed sounds: km along the nave. The deep ones are the tall ones.
+priv fn organ_z(speed: f64) -> f64 { std.f64.clamp((speed - 1.8) * 4.0, -2.0, NAVE_LONG) }
+
+/// The bands on a fork's tines, and the ring that runs out when it answers.
+priv fn show_voice(l: ChoirLife, e: Env, v: Voice, i: u64, mut show: Show) {
+    let s = choir_site(v.place)
+    let foot = s.planet(on_ice(s, v.x, 0.0, v.z))
+    let far = dist(e.q, foot)
+    if far > 90.0 { return }
+    let half = v.gap * 0.5
+    let rise = half - v.thick * 0.6
+    let wrong = (e.vel.length() - v.pitch) / v.slack()
+    let lit = std.f64.max(0.0, 1.0 - l.answered[i] / 12.0)
+    let near = 1.0 - smoothstep(far, v.reach(), v.reach() * 2.6)
+    for side in [-1.0f64, 1.0] {
+        let at = on_ice(s, v.x + side * half * v.turn.cos(), 0.0, v.z - side * half * v.turn.sin())
+        let q = from_basis(s.right, s.up, s.aft).mul(math.DQuat.from_rotation_y(v.turn))
+        let p = to_params([v.thick * 1.1, (v.tall - rise) * 0.86, l.slid[i], wrong, l.held[i], lit, near, rise])
+        show.effect(1, M_SHEET, Xf.of(s.planet(at.add(math.DVec3.new(0.0, rise - 0.9, 0.0))), q, math.DVec3.ONE), p)
+    }
+    if l.answered[i] < 5.0 {
+        show.effect(3, M_SHEET, sheet_frame(foot), to_params([1.0 + l.answered[i] * 19.0, l.answered[i] / 5.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]))
+    }
+}
+
+/// The strings: each sounds as the ship goes by it, and all when it answers.
+priv fn show_harp(mut l: ChoirLife, e: Env, mut show: Show) {
+    let s = choir_site(1)
+    let p = s.local(e.q)
+    if p.length() > 60.0 { return }
+    for k in 0..HARP_STRINGS {
+        let z = harp_string(k)
+        l.pluck[k] *= (-e.dt * 0.9).exp()
+        if p.x.abs() < 6.0 && p.y > 0.0 && p.y < harp_neck(z) + 1.0 && (p.z - z).abs() < 0.6 { l.pluck[k] = 1.0 }
+        // the answer runs down the strings and back
+        let wave = l.answered[3] * 9.0 - k.to_f64()
+        if wave > 0.0 && wave < 1.5 || (wave > 44.0 && wave - 44.0 < 1.5) { l.pluck[k] = 1.0 }
+        if l.pluck[k] < 0.03 { continue }
+        for side in [-1.0f64, 1.0] {
+            let low = on_ice(s, side * HARP_X, harp_board(z), z)
+            let frame = Xf { x: s.right, y: s.up, z: s.aft, t: s.planet(low) }
+            show.effect(5, M_SHEET, frame, to_params([l.pluck[k], harp_neck(z) - harp_board(z), k.to_f64(), side, 0.0, 0.0, 0.0, 0.0]))
+        }
+    }
+}
+
+/// Snow blown off the ends of the blades of the fans in sight.
+priv fn plumes(e: Env, mut show: Show) {
+    let d = unit(e.q)
+    for n in 0..15u64 {
+        let f = FANS[n]
+        if dist(d, f[0]) * CHOIR_R > 150.0 { continue }
+        for i in 0..3u64 {
+            let k = 2.0 * i.to_f64() - 2.0
+            let r = blade_reach(n, k) + 0.12 * blade_high(n, k)
+            let at = unit(f[0].add(f[1].scale((k * 0.24).cos() * r / CHOIR_R)).add(f[0].cross(f[1]).scale((k * 0.24).sin() * r / CHOIR_R)))
+            let high = facet_at(at).high + 0.96 * blade_high(n, k)
+            let down = unit(madd(WIND, at, -WIND.dot(at)))
+            show.effect(4, M_SHEET, Xf { x: down, y: at, z: down.cross(at), t: at.scale(CHOIR_R + high) }, to_params([3.0, 2.0, k, 0.0, 0.0, 0.0, 0.0, 0.0]))
+        }
+    }
+}
+
+test "a fork answers a ship that keeps its note, and the ice under it opens" {
+    let g = Ground.new(1, CHOIR_R, 3, true)
+    let l = ChoirLife {}
+    let show = Show { parts: [], movers: [] }
+    let s = g.sites[0]
+    let beside = s.planet(on_ice(s, 0.0, 1.0, 2.0))
+    let over = s.planet(on_ice(s, 0.0, 0.5, -17.0))
+    let e = Env { t: 10.0, dt: 0.1, q: beside, vel: s.aft.scale(-8.0), up: unit(beside), alt: 1.0 }
+    // too fast: nothing, however long
+    for _ in 0..100 { assert choir_step(g, mut l, e, mut show).say.starts_with("IT") == false }
+    assert !choir_step(g, mut l, Env { q: over, ..e }, mut show).open
+    // at the fork's own speed, for two seconds and a half
+    let said = ""
+    for _ in 0..40 {
+        let push = choir_step(g, mut l, Env { vel: s.aft.scale(-VOICES[0].pitch), ..e }, mut show)
+        if push.say != "" { said = push.say }
+    }
+    assert said.starts_with("IT ANSWERS")
+    let open = false
+    for _ in 0..10 { open = choir_step(g, mut l, Env { q: over, ..e }, mut show).open }
+    assert open && !choir_step(g, mut l, e, mut show).open
+    // and it freezes over again
+    for _ in 0..700 { open = choir_step(g, mut l, Env { q: over, ..e }, mut show).open }
+    assert !open
+}
+
+test "a ship that comes up where there is no lid breaks the ice" {
+    let g = Ground.new(1, CHOIR_R, 3, true)
+    let l = ChoirLife {}
+    let show = Show { parts: [], movers: [] }
+    let q = g.sites[3].planet(on_ice(g.sites[3], 0.0, 0.2, 20.0))
+    let e = Env { t: 10.0, dt: 0.02, q, up: unit(q), alt: 16.0 }
+    for deep in [5.0f64, 0.4, 0.2, 0.05] { assert choir_step(g, mut l, Env { deep, ..e }, mut show).say == "" }
+    assert choir_step(g, mut l, e, mut show).say.starts_with("UP THROUGH")
+}
+
+test "when the glacier moves, the tallest spires sing first" {
+    let g = Ground.new(1, CHOIR_R, 3, true)
+    let l = ChoirLife {}
+    let show = Show { parts: [], movers: [] }
+    let q = g.sites[1].planet(math.DVec3.new(0.0, 90.0, 0.0))
+    let last = 0.0
+    for k in 0..60u64 {
+        let _ = choir_step(g, mut l, Env { t: CHORUS_AT + 0.1 * k.to_f64(), dt: 0.1, q, up: unit(q) }, mut show)
+        if k == 5 { assert l.answered[0] < 1.0 && l.answered[2] > 100.0 }
+        last = l.answered[2]
+    }
+    assert last < 5.0
+}
+
+test "the ice opens to a note and to nothing else, even when everything sings" {
+    let g = Ground.new(1, CHOIR_R, 3, true)
+    let show = Show { parts: [], movers: [] }
+    for k in 0..3u64 {
+        let v = VOICES[[0u64, 5, 6][k]]
+        let s = g.sites[v.place]
+        let beside = s.planet(on_ice(s, v.x, 2.0, v.z))
+        let over = lid_at(k).add(GEM_Y.scale(0.5))
+        let quiet = ChoirLife {}
+        let kept = ChoirLife {}
+        for i in 0..70u64 {
+            let e = Env { t: 215.0, dt: 0.1, q: beside, up: unit(beside) }
+            let _ = choir_step(g, mut quiet, e, mut show)
+            let _ = choir_step(g, mut kept, Env { vel: s.aft.scale(-v.pitch), ..e }, mut show)
+        }
+        let e = Env { t: 222.0, dt: 0.1, q: over, up: unit(over) }
+        assert quiet.answered[[0u64, 5, 6][k]] < 60.0 && !choir_step(g, mut quiet, e, mut show).open
+        assert choir_step(g, mut kept, e, mut show).open
+    }
+}
+
+test "a facet is flat, and its edges are where two of them meet" {
+    let s = choir_site(0)
+    for x in [-30.0f64, 0.0, 25.0] {
+        let q = s.planet(on_ice(s, x, 0.0, 10.0))
+        assert (q.dot(GEM_Y) - CHOIR_R).abs() < 1.0e-9
+        assert (facet_at(unit(q)).high - (q.length() - CHOIR_R)).abs() < 1.0e-6
+    }
+}

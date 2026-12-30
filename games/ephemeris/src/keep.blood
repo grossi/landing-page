@@ -1,0 +1,632 @@
+/// A flight, written down so that it can be taken up again exactly: whoever
+/// leaves in the middle of a loop finds it where it was, to the last bit, and
+/// with the same hands it goes on as it would have.
+///
+/// What is kept is what cannot be worked out again. A mesh, a tile, the ground:
+/// those come from the seed and the place, and are made anew. So are the lists
+/// that a world looks up round the ship.
+///
+/// To keep one thing more: a field of `Hole`, `Loop`, `Rig`, a world's `XLife` or of
+/// anything else that says `@derive(Keep)` is kept without a word (`@Keep(skip)`
+/// says that it is made again; it needs a default). A field of `Game` or `Surface`
+/// wants a line in `Game.pages` or `Surface.pages`. checks/keep.mjs flies on from
+/// what was written beside the flight itself, and finds what was forgotten.
+///
+/// What is kept has a shape: the names and the kinds of all of it, in order. A
+/// flight of another shape is from another version of the game and is refused, and
+/// so is one that was cut short or changed. `KEEP_VERSION` is for a change that
+/// the shape does not show, such as ground that lies elsewhere.
+namespace eph
+
+const KEEP_VERSION: u64 = 3
+
+pub struct Pages {
+    bytes: Vec<u8>
+    at: u64
+    reading: bool
+    /// It ran out, or says something that cannot be.
+    bad: bool
+    look: u64
+}
+
+pub fn Pages.new() -> Pages { Pages { bytes: [], at: 0, reading: false, bad: false, look: HASH_FROM } }
+
+const HASH_FROM: u64 = 0xcbf29ce484222325
+
+@overflow(wrap)
+priv fn hash_on(h: u64, c: u8) -> u64 { (h ^ c.to_u64()) * 0x100000001b3 }
+
+/// One more name in the shape of it all.
+pub fn Pages.name(mut b: Pages, s: str) {
+    let text: [u8] = s
+    for c in text { b.look = hash_on(b.look, c) }
+    b.look = hash_on(b.look, 0)
+}
+
+priv fn Pages.put(mut b: Pages, x: u64, size: u64) { for i in 0..size { b.bytes.push(((x >> (i * 8)) & 255).to_u8()) } }
+
+priv fn Pages.get(mut b: Pages, size: u64) -> u64 {
+    if b.at + size > b.bytes.len() {
+        b.bad = true
+        return 0
+    }
+    let out: u64 = 0
+    for i in 0..size { out = out | b.bytes[b.at + i].to_u64() << (i * 8) }
+    b.at += size
+    out
+}
+
+/// Writes `x`, or reads it: one list of what is kept does for both.
+pub fn Pages.both<T: Keep>(mut b: Pages, mut x: T) {
+    Keep.shape<T>(mut b)
+    if b.reading { x = Keep.read<T>(mut b) } else { Keep.write(x, mut b) }
+}
+
+pub struct KeepAttrs { pub skip: bool = false }
+
+@deriver(derive_keep, attrs: KeepAttrs, uses: [Pages.name])
+pub trait Keep {
+    fn write(x: Self, mut b: Pages)
+    fn read(mut b: Pages) -> Self from {}
+    fn shape(mut b: Pages)
+}
+
+/// For a struct: each field in turn, but for those that say `@Keep(skip)`.
+pub fn derive_keep(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try { keep_plan(s)? } catch { std.meta.Refused { field, reason } => .Refuse { field, reason } }
+}
+
+priv fn keep_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let b = std.meta.builder(s)
+    let writes: Vec<std.meta.Expr> = []
+    let reads: Vec<std.meta.FieldInit> = []
+    let shapes: Vec<std.meta.Expr> = []
+    for f in s.fields() {
+        if std.meta.attr_bool(f.attrs, "skip")? { continue }
+        let whole = std.meta.param(mut b, 0)
+        let part = std.meta.field_expr(mut b, whole, f.name)
+        let into = std.meta.param(mut b, 1)
+        writes.push(std.meta.trait_call(mut b, s.trait_def, "write", [std.meta.read_arg(part), std.meta.inout_arg(into)]))
+        let from = std.meta.param(mut b, 0)
+        reads.push(std.meta.FieldInit { name: f.name.clone(), value: std.meta.trait_call(mut b, s.trait_def, "read", [std.meta.inout_arg(from)]) })
+        let book = std.meta.param(mut b, 0)
+        let word = std.meta.str_lit(mut b, f.name)
+        shapes.push(std.meta.fn_call(mut b, s.uses[0], [std.meta.inout_arg(book), std.meta.read_arg(word)]))
+        let again = std.meta.param(mut b, 0)
+        shapes.push(std.meta.trait_call_typed(mut b, s.trait_def, "shape", [f.ty], [std.meta.inout_arg(again)]))
+    }
+    let write = std.meta.block_stmts(mut b, writes)
+    let read = std.meta.quote_record(mut b, s.target, reads)
+    let shape = std.meta.block_stmts(mut b, shapes)
+    std.meta.emit(b, [
+        std.meta.ImplFn { name: "write", overflow: .Default, body: write }
+        std.meta.ImplFn { name: "read", overflow: .Default, body: read }
+        std.meta.ImplFn { name: "shape", overflow: .Default, body: shape }
+    ])
+}
+
+// ---- plain things ----
+
+impl Keep for f64 {
+    fn write(x: f64, mut b: Pages) { b.put(x.to_bits(), 8) }
+    fn read(mut b: Pages) -> f64 { std.f64.from_bits(b.get(8)) }
+    fn shape(mut b: Pages) { b.name("f64") }
+}
+impl Keep for u64 {
+    fn write(x: u64, mut b: Pages) { b.put(x, 8) }
+    fn read(mut b: Pages) -> u64 { b.get(8) }
+    fn shape(mut b: Pages) { b.name("u64") }
+}
+impl Keep for i64 {
+    fn write(x: i64, mut b: Pages) { b.put((x + 4611686018427387904).to_u64(), 8) }
+    fn read(mut b: Pages) -> i64 { (b.get(8) & 0x7fffffffffffffff).to_i64() - 4611686018427387904 }
+    fn shape(mut b: Pages) { b.name("i64") }
+}
+impl Keep for u32 {
+    fn write(x: u32, mut b: Pages) { b.put(x.to_u64(), 4) }
+    fn read(mut b: Pages) -> u32 { b.get(4).to_u32() }
+    fn shape(mut b: Pages) { b.name("u32") }
+}
+impl Keep for bool {
+    fn write(x: bool, mut b: Pages) { b.put(if x { 1 } else { 0 }, 1) }
+    fn read(mut b: Pages) -> bool { b.get(1) != 0 }
+    fn shape(mut b: Pages) { b.name("bool") }
+}
+impl Keep for str {
+    fn write(x: str, mut b: Pages) {
+        let text: [u8] = x
+        b.put(text.len(), 4)
+        for c in text { b.bytes.push(c) }
+    }
+    fn read(mut b: Pages) -> str {
+        let n = b.get(4)
+        if b.at + n > b.bytes.len() {
+            b.bad = true
+            return ""
+        }
+        b.at += n
+        std.text.from_utf8_slice(b.bytes[b.at - n..b.at]) ?? ""
+    }
+    fn shape(mut b: Pages) { b.name("str") }
+}
+impl Keep for math.DVec3 {
+    fn write(x: math.DVec3, mut b: Pages) { for v in [x.x, x.y, x.z] { Keep.write(v, mut b) } }
+    fn read(mut b: Pages) -> math.DVec3 {
+        let v: [f64; 3] = Keep.read(mut b)
+        math.DVec3.new(v[0], v[1], v[2])
+    }
+    fn shape(mut b: Pages) { b.name("vec") }
+}
+impl Keep for math.DQuat {
+    fn write(x: math.DQuat, mut b: Pages) { for v in [x.x, x.y, x.z, x.w] { Keep.write(v, mut b) } }
+    fn read(mut b: Pages) -> math.DQuat {
+        let v: math.DVec3 = Keep.read(mut b)
+        math.DQuat.from_xyzw(v.x, v.y, v.z, Keep.read(mut b))
+    }
+    fn shape(mut b: Pages) { b.name("quat") }
+}
+
+impl<T: Keep> Keep for Option<T> {
+    fn write(x: Option<T>, mut b: Pages) {
+        Keep.write(x.is_some(), mut b)
+        if x is .Some(v) { Keep.write(v, mut b) }
+    }
+    fn read(mut b: Pages) -> Option<T> { if Keep.read<bool>(mut b) { .Some(Keep.read<T>(mut b)) } else { .None } }
+    fn shape(mut b: Pages) {
+        b.name("maybe")
+        Keep.shape<T>(mut b)
+    }
+}
+impl<T: Keep> Keep for Vec<T> {
+    fn write(x: Vec<T>, mut b: Pages) {
+        b.put(x.len(), 4)
+        for v in x { Keep.write(v, mut b) }
+    }
+    fn read(mut b: Pages) -> Vec<T> {
+        let out: Vec<T> = []
+        for _ in 0..b.get(4) {
+            if b.bad { break }
+            out.push(Keep.read<T>(mut b))
+        }
+        out
+    }
+    fn shape(mut b: Pages) {
+        b.name("list")
+        Keep.shape<T>(mut b)
+    }
+}
+impl<A: Keep, B: Keep> Keep for (A, B) {
+    fn write(x: (A, B), mut b: Pages) {
+        Keep.write(x.0, mut b)
+        Keep.write(x.1, mut b)
+    }
+    fn read(mut b: Pages) -> (A, B) {
+        let first = Keep.read<A>(mut b)
+        (move first, Keep.read<B>(mut b))
+    }
+    fn shape(mut b: Pages) {
+        b.name("two")
+        Keep.shape<A>(mut b)
+        Keep.shape<B>(mut b)
+    }
+}
+impl Keep for (i64, i64, i64) {
+    fn write(x: (i64, i64, i64), mut b: Pages) { for v in [x.0, x.1, x.2] { Keep.write(v, mut b) } }
+    fn read(mut b: Pages) -> (i64, i64, i64) {
+        let v = [Keep.read<i64>(mut b), Keep.read<i64>(mut b), Keep.read<i64>(mut b)]
+        (v[0], v[1], v[2])
+    }
+    fn shape(mut b: Pages) { b.name("cell") }
+}
+
+// A row of so many: each length wants its own (an `impl` cannot count).
+
+priv fn write_row<T: Keep>(x: [T], mut b: Pages) { for v in x { Keep.write(v, mut b) } }
+priv fn shape_row<T: Keep>(mut b: Pages, length: str) {
+    b.name(length)
+    Keep.shape<T>(mut b)
+}
+impl<T: Keep + Copy> Keep for [T; 3] {
+    fn write(x: [T; 3], mut b: Pages) { write_row(x, mut b) }
+    fn read(mut b: Pages) -> [T; 3] {
+        let out = [Keep.read<T>(mut b); 3]
+        for i in 1..3u64 { out[i] = Keep.read<T>(mut b) }
+        out
+    }
+    fn shape(mut b: Pages) { shape_row<T>(mut b, "3 of") }
+}
+impl<T: Keep + Copy> Keep for [T; 5] {
+    fn write(x: [T; 5], mut b: Pages) { write_row(x, mut b) }
+    fn read(mut b: Pages) -> [T; 5] {
+        let out = [Keep.read<T>(mut b); 5]
+        for i in 1..5u64 { out[i] = Keep.read<T>(mut b) }
+        out
+    }
+    fn shape(mut b: Pages) { shape_row<T>(mut b, "5 of") }
+}
+impl<T: Keep + Copy> Keep for [T; 7] {
+    fn write(x: [T; 7], mut b: Pages) { write_row(x, mut b) }
+    fn read(mut b: Pages) -> [T; 7] {
+        let out = [Keep.read<T>(mut b); 7]
+        for i in 1..7u64 { out[i] = Keep.read<T>(mut b) }
+        out
+    }
+    fn shape(mut b: Pages) { shape_row<T>(mut b, "7 of") }
+}
+impl<T: Keep + Copy> Keep for [T; 8] {
+    fn write(x: [T; 8], mut b: Pages) { write_row(x, mut b) }
+    fn read(mut b: Pages) -> [T; 8] {
+        let out = [Keep.read<T>(mut b); 8]
+        for i in 1..8u64 { out[i] = Keep.read<T>(mut b) }
+        out
+    }
+    fn shape(mut b: Pages) { shape_row<T>(mut b, "8 of") }
+}
+impl<T: Keep + Copy> Keep for [T; 12] {
+    fn write(x: [T; 12], mut b: Pages) { write_row(x, mut b) }
+    fn read(mut b: Pages) -> [T; 12] {
+        let out = [Keep.read<T>(mut b); 12]
+        for i in 1..12u64 { out[i] = Keep.read<T>(mut b) }
+        out
+    }
+    fn shape(mut b: Pages) { shape_row<T>(mut b, "12 of") }
+}
+impl<T: Keep + Copy> Keep for [T; 20] {
+    fn write(x: [T; 20], mut b: Pages) { write_row(x, mut b) }
+    fn read(mut b: Pages) -> [T; 20] {
+        let out = [Keep.read<T>(mut b); 20]
+        for i in 1..20u64 { out[i] = Keep.read<T>(mut b) }
+        out
+    }
+    fn shape(mut b: Pages) { shape_row<T>(mut b, "20 of") }
+}
+
+// One of several, by its number.
+
+impl Keep for Find {
+    fn write(x: Find, mut b: Pages) { b.put(x.index(), 1) }
+    fn read(mut b: Pages) -> Find { FINDS[b.pick(5)] }
+    fn shape(mut b: Pages) { b.name("find") }
+}
+const KEPT_PHASES: [Phase; 4] = [.Title, .Survey, .Closed, .Drift]
+impl Keep for Phase {
+    fn write(x: Phase, mut b: Pages) { for i in 0..4u64 { if KEPT_PHASES[i] == x { b.put(i, 1) } } }
+    fn read(mut b: Pages) -> Phase { KEPT_PHASES[b.pick(4)] }
+    fn shape(mut b: Pages) { b.name("phase") }
+}
+const KEPT_STUFFS: [Stuff; 5] = [.None, .Liquid, .Solid, .Vapor, .Fire]
+impl Keep for Stuff {
+    fn write(x: Stuff, mut b: Pages) { for i in 0..5u64 { if KEPT_STUFFS[i] == x { b.put(i, 1) } } }
+    fn read(mut b: Pages) -> Stuff { KEPT_STUFFS[b.pick(5)] }
+    fn shape(mut b: Pages) { b.name("stuff") }
+}
+priv fn Pages.pick(mut b: Pages, of: u64) -> u64 {
+    let i = b.get(1)
+    if i >= of { b.bad = true }
+    i % of
+}
+
+// ---- what is made anew from a few numbers ----
+
+/// A sector as it streamed in: where it is comes from the seed, how far it has
+/// turned since does not.
+@derive(Keep)
+struct KeptSector { uid: u32, cell: (i64, i64, i64), root: math.DVec3, age: f64, turned: Vec<math.DVec3> }
+
+@derive(Keep)
+struct KeptMarvel { kind: u64, at: math.DVec3, told: bool, ways: Vec<math.DVec3>, was: Option<math.DVec3> }
+
+priv fn sector_kept(c: Content) -> KeptSector {
+    let turned: Vec<math.DVec3> = []
+    for m in c.motions { if m is .Spin { node, .. } { turned.push(c.nodes[node].rot) } }
+    KeptSector { uid: c.uid, cell: c.cell, root: c.nodes[0].pos, age: c.age, turned: move turned }
+}
+
+/// Puts a sector that was just made back to where and how it was.
+priv fn sector_again(mut c: Content, k: KeptSector, time: f64, epoch: f64) {
+    c.nodes[0].pos = k.root
+    let i: u64 = 0
+    for m in c.motions { if m is .Spin { node, .. } {
+        if i < k.turned.len() { c.nodes[node].rot = k.turned[i] }
+        i += 1
+    } }
+    c.step(0.0, time, epoch)
+    c.age = k.age
+}
+
+/// Drops what is streamed in, and has the kept sectors built in their order.
+priv fn sectors_again(mut g: Game, kept: Vec<KeptSector>) {
+    while g.places.len() > 1 {
+        let gone = g.places.remove(1) ?? return
+        for m in gone.owned { g.depot.free(m) }
+        for b in gone.bodies { if b.mesh != 0 { g.depot.free(b.mesh) } }
+    }
+    let epoch = clock_offset(g.seed)
+    for i in 0..kept.len() {
+        if i > 0 {
+            let made = build_sector(kept[i].cell, g.seed, g.origin, kept[i].uid, mut g.depot)
+            g.places.push(move made)
+        }
+        sector_again(mut g.places[i], kept[i], g.time, epoch)
+    }
+}
+
+/// A list of points that only ever are drawn: half as long this way.
+priv fn Pages.trail(mut b: Pages, mut points: Vec<math.DVec3>) {
+    b.name("trail")
+    if !b.reading {
+        b.put(points.len(), 4)
+        for p in points { for v in [p.x, p.y, p.z] { b.put(v.to_f32().to_bits().to_u64(), 4) } }
+        return
+    }
+    points = []
+    for _ in 0..b.get(4) {
+        if b.bad { break }
+        let v = [b.get(4), b.get(4), b.get(4)]
+        points.push(v3(std.f32.from_bits(v[0].to_u32()).to_f64(), std.f32.from_bits(v[1].to_u32()).to_f64(), std.f32.from_bits(v[2].to_u32()).to_f64()))
+    }
+}
+
+/// What the ground under the ship remembers. The ground itself, what stands on
+/// it and its moving models are made again by `ground_again`.
+priv fn Surface.pages(mut s: Surface, mut b: Pages) {
+    b.both(mut s.spot)
+    b.both(mut s.center)
+    b.both(mut s.was)
+    b.both(mut s.inverse)
+    b.both(mut s.up)
+    b.both(mut s.dir)
+    b.both(mut s.q)
+    b.both(mut s.altitude)
+    b.both(mut s.proximity)
+    b.both(mut s.flood)
+    b.both(mut s.deep)
+    b.both(mut s.cam_deep)
+    b.both(mut s.sunk)
+    b.both(mut s.blocks_of)
+    b.both(mut s.life)
+    b.both(mut s.wind)
+    b.both(mut s.grip)
+    b.both(mut s.shake)
+    b.both(mut s.song)
+    b.both(mut s.wrong)
+    b.both(mut s.hit)
+    b.both(mut s.over_sea)
+    b.both(mut s.arm)
+    b.both(mut s.was_deep)
+}
+
+/// (What grows there the next step makes again, all at once: it is the same wherever it is made.)
+priv fn ground_again(mut g: Game) {
+    let .Some(at) = g.landed() else { return }
+    if at.1 >= g.places[at.0].bodies.len() { return }
+    if g.places[at.0].bodies[at.1].ground is .Some(gr) {
+        g.surface.learn(gr.kind.to_u64())
+        if g.surface.crops.get_view(gr.kind.to_u64()) is .Some(c) { g.surface.scatter = Scatter.new(gr.kind, c, mut g.depot) }
+        g.surface.show.movers = [mover_mesh(gr.kind, i) for i in 0..MOVERS]
+        g.surface.blocks = if g.surface.blocks_of < gr.sites.len() { blocks_of(gr.kind, g.surface.blocks_of) } else { [] }
+    }
+}
+
+// ---- all of it ----
+
+/// All that a flight is, in one order, for writing and for reading.
+priv fn Game.pages(mut g: Game, mut b: Pages) {
+    b.both(mut g.phase)
+    b.both(mut g.time)
+    b.both(mut g.title_time)
+    b.both(mut g.origin)
+    // space, as it has streamed in
+    let sectors: Vec<KeptSector> = if b.reading { [] } else { [sector_kept(c) for c in g.places] }
+    b.both(mut sectors)
+    if b.reading && !b.bad { sectors_again(mut g, sectors) }
+    b.both(mut g.next_uid)
+    b.both(mut g.queue)
+    b.both(mut g.held)
+    b.both(mut g.cell)
+    b.both(mut g.hole)
+    let marvel: Option<KeptMarvel> = .None
+    if !b.reading { if g.wonder is .Some(w) { marvel = .Some(KeptMarvel { kind: w.kind, at: w.at, told: w.told, ways: w.ways.clone(), was: w.was }) } }
+    b.both(mut marvel)
+    // the ship
+    b.both(mut g.rig)
+    b.both(mut g.vel)
+    b.both(mut g.knock)
+    b.both(mut g.loose)
+    b.both(mut g.thrust)
+    b.both(mut g.effort)
+    b.both(mut g.swift)
+    b.both(mut g.stick)
+    b.both(mut g.cam)
+    b.both(mut g.cam_q)
+    b.both(mut g.boost)
+    b.both(mut g.jets.fire)
+    g.surface.pages(mut b)
+    b.both(mut g.nearest)
+    b.both(mut g.solid)
+    b.both(mut g.drag)
+    b.both(mut g.announced)
+    // the loop, and what is looked for
+    b.both(mut g.loop_now)
+    b.both(mut g.radar)
+    b.both(mut g.hover)
+    b.both(mut g.signal)
+    b.both(mut g.heard)
+    b.both(mut g.scan_was)
+    b.both(mut g.scan_id)
+    b.both(mut g.body_vel)
+    b.both(mut g.rider_was)
+    b.both(mut g.rider_vel)
+    b.both(mut g.ease)
+    b.both(mut g.ease_age)
+    b.both(mut g.ease_for)
+    b.both(mut g.was_open)
+    b.both(mut g.dark_told)
+    b.both(mut g.dark)
+    b.both(mut g.freed)
+    // time, light and hurts
+    b.both(mut g.waiting)
+    b.both(mut g.hurry)
+    b.both(mut g.owed)
+    b.both(mut g.lost)
+    b.both(mut g.lost_left)
+    b.both(mut g.mercy)
+    b.both(mut g.stun)
+    b.both(mut g.pulse)
+    b.both(mut g.heat)
+    b.both(mut g.heat_told)
+    b.both(mut g.heat_aim)
+    b.both(mut g.slipped)
+    b.both(mut g.aside)
+    b.both(mut g.aside_left)
+    // what was seen and said
+    b.both(mut g.arrived)
+    b.trail(mut g.path)
+    b.both(mut g.marks)
+    b.both(mut g.path_left)
+    let seen: Vec<str> = if b.reading { [] } else { [s.clone() for s in g.discovered.items_view()] }
+    b.both(mut seen)
+    b.both(mut g.hud)
+    b.both(mut g.hud_left)
+    b.both(mut g.ping_left)
+    b.both(mut g.ping_stood)
+    b.both(mut g.ping_weight)
+    b.both(mut g.ping_rule)
+    b.both(mut g.pings)
+    b.both(mut g.hushed)
+    b.both(mut g.note_left)
+    let beat = g.relics.beat()
+    b.both(mut beat)
+    if !b.reading || b.bad { return }
+
+    g.discovered.clear()
+    for s in seen { let _ = g.discovered.insert(s.clone()) }
+    if marvel is .Some(m) {
+        let w = Wonder.new(m.kind, g.seed, m.at, mut g.depot)
+        w.told = m.told
+        if m.ways.len() == w.ways.len() { w.ways = m.ways.clone() }
+        let _ = w.step(0.0, g.time, w.at.sub(g.origin), g.rig.pos)
+        w.was = m.was
+        g.wonder = .Some(move w)
+    }
+    ground_again(mut g)
+    let here = g.cell ?? (0, 0, 0)
+    find_beacons(mut g, here)
+    // a long step brings the lamps and the petals to where they were going
+    let survey = g.phase == .Survey
+    let bell = if survey && g.loop_now.listening(.Bell) { 1.0 } else { 0.0 }
+    let light = if survey && g.loop_now.listening(.Light) { 1.0 } else { 0.0 }
+    step_relics(mut g, 10.0, bell, light)
+    g.relics.set_beat(beat)
+    step_relics(mut g, 0.0, bell, light)
+}
+
+/// The shape of what is kept now.
+priv fn Game.shape(mut g: Game) -> u64 {
+    let b = Pages.new()
+    g.pages(mut b)
+    b.look
+}
+
+priv fn sum_of(bytes: [u8]) -> u64 {
+    let h = HASH_FROM
+    for c in bytes { h = hash_on(h, c) }
+    h
+}
+
+/// Bytes before the first page: version, shape, seed, and the sum of the rest.
+const KEPT_HEAD: u64 = 32
+
+/// This flight, written down; nothing if there is none.
+pub fn Game.put_down(mut g: Game) -> Vec<u8> {
+    if g.phase != .Survey && g.phase != .Drift { return [] }
+    let b = Pages.new()
+    g.pages(mut b)
+    let head = Pages.new()
+    for x in [KEEP_VERSION, b.look, g.seed.to_u64(), sum_of(b.bytes)] { head.put(x, 8) }
+    head.bytes.append_cloned(b.bytes)
+    move head.bytes
+}
+
+/// Whether this is a flight that this version of the game can take up, whatever its
+/// day: whole, and of the shape that is kept now.
+pub fn Game.knows(mut g: Game, kept: [u8]) -> bool {
+    if kept.len() < KEPT_HEAD { return false }
+    let head = Pages { reading: true, bytes: kept[0..KEPT_HEAD].to_vec(), ..Pages.new() }
+    if head.get(8) != KEEP_VERSION { return false }
+    let look = head.get(8)
+    let _ = head.get(8)
+    head.get(8) == sum_of(kept[KEPT_HEAD..kept.len()]) && look == g.shape()
+}
+
+/// Takes a flight up again where it was put down. False, and no harm done, if it
+/// is not whole, is of another day, or was written by another version.
+pub fn Game.take_up(mut g: Game, kept: [u8]) -> bool {
+    if !g.knows(kept) { return false }
+    let b = Pages { reading: true, bytes: kept.to_vec(), ..Pages.new() }
+    let head = [b.get(8), b.get(8), b.get(8), b.get(8)]
+    if head[2] != g.seed.to_u64() { return false }
+    g.start(false, .None)
+    g.pages(mut b)
+    if b.bad || b.at != kept.len() || (g.phase != .Survey && g.phase != .Drift) || g.solid.place >= g.places.len() || g.nearest.place >= g.places.len() {
+        g.start(false, .None)
+        g.menu()
+        return false
+    }
+    g.hud_changed = true
+    true
+}
+
+/// For whoever comes back to a flight: nothing hurts the ship for a moment, and
+/// its hands are its own at once.
+pub fn Game.bearings(mut g: Game) {
+    g.mercy = std.f64.max(g.mercy, MERCY)
+    g.stun = 0.0
+}
+
+/// Where the ship is, for whoever is to choose whether to go back there.
+pub fn Game.whereabouts(g: Game) -> str {
+    if g.hole.transit >= 0.0 { return "in the Eyelet" }
+    let mouth = g.hole.nearest(g.absolute())
+    if mouth.home && dist(mouth.at, g.absolute()) < HOLE_REACH * mouth.radius { return "at the Eyelet" }
+    if g.absolute().length() > 1.0e6 { return "beyond the Eyelet" }
+    if g.landed() is .Some(at) {
+        let near = g.surface.altitude < 120.0 * ground_scale(g, at)
+        if g.charted_world() is .Some(kind) { return "${if near { "on" } else { "over" }} ${ROUTES[kind].name.replace("The ", "the ")}" }
+        return "${if near { "on" } else { "over" }} ${g.places[at.0].pois[at.1].name}"
+    }
+    if is_home(g.cell ?? (0, 0, 0)) { "among the worlds" } else { "out in the open" }
+}
+
+test "a flight is put down and taken up again to the last bit, and flies on the same" {
+    let g = Game.new(seed_of("20261127"), DayLog.parse(""), Vec.filled<bool>(ATLAS_ROOM, false))
+    g.start(true, .None)
+    for i in 0..400u64 { g.frame(1.0 / 60.0, Hands { px: 0.2, py: -0.1, burn: i % 90 < 60 }, 1280.0, 720.0) }
+    let kept = g.put_down()
+    let h = Game.new(seed_of("20261127"), DayLog.parse(""), Vec.filled<bool>(ATLAS_ROOM, false))
+    assert h.take_up(kept) && h.put_down() == kept
+    for _ in 0..300 {
+        g.frame(1.0 / 60.0, Hands { px: -0.3, burn: true }, 1280.0, 720.0)
+        h.frame(1.0 / 60.0, Hands { px: -0.3, burn: true }, 1280.0, 720.0)
+    }
+    assert h.absolute() == g.absolute() && h.vel == g.vel && h.put_down() == g.put_down()
+}
+
+test "what is not a flight, or not of this day, is refused, and nothing comes of it" {
+    let g = Game.new(seed_of("20261127"), DayLog.parse(""), Vec.filled<bool>(ATLAS_ROOM, false))
+    assert g.put_down().len() == 0 && !g.take_up([]) && !g.take_up([1, 2, 3])
+    g.start(true, .None)
+    for _ in 0..30 { g.frame(1.0 / 60.0, Hands { burn: true }, 1280.0, 720.0) }
+    let kept = g.put_down()
+    let was = g.absolute()
+    // cut short; one bit wrong; another version; another shape
+    assert !g.take_up(kept[0..kept.len() - 9])
+    for at in [0u64, 9, 17, 25, 40, kept.len() - 1] {
+        let wrong = kept.clone()
+        wrong[at] = wrong[at] ^ 4
+        assert !g.take_up(wrong)
+    }
+    assert g.absolute() == was && g.phase == .Survey && g.take_up(kept)
+    let other = Game.new(seed_of("20261128"), DayLog.parse(""), Vec.filled<bool>(ATLAS_ROOM, false))
+    assert !other.take_up(kept) && other.phase == .Title
+}

@@ -1,0 +1,1444 @@
+/// The Listening Sea: a world of water, with a hill of it that follows the
+/// moon. The ship can dive. Waterspouts walk the swell and throw what they
+/// catch to the edge of the sky. The tide goes out all loop long, and what
+/// it leaves bare was a town. On the day side a reef is cut in the shape of an
+/// ear. On the night side something has come up to listen. Under it all the bed goes
+/// down in steps, from a shelf in the sun to trenches where nothing is lit but what
+/// lights itself; what lives on the way is in 6_reef.blood.
+namespace eph
+
+pub const SEA_ROUTE: Route = Route {
+    name: "The Listening Sea"
+    biome: "One ocean · waterspouts · a tide that walks"
+    rule: "THE TIDE FALLS ALL DAY · NOSE DOWN TO DIVE"
+    places: [
+        Place { name: "Twin Lights", note: "The two lamps flash in turn, then wait a beat, as if for a third. The tide flows out between them.", lat: 8.0, lon: -8.0, turn: 0.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 2.6, z: 0.0 }, reach: 3.2 }
+        Place { name: "Echo Chamber", note: "A map of the sky hums in the salt air. Every sound the ship makes comes back a little later, and a little lower.", lat: 10.0, lon: -8.6, turn: -15.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 2.4, z: 0.0 }, reach: 3.4 }
+        Place { name: "Starwell", note: "The lens is aimed down. On a still night the sea holds every star, twice.", lat: 10.4, lon: -5.8, turn: 60.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: -13.8, z: 0.0 }, reach: 3.0, gate: "UNDER WATER · COME UP INSIDE THE BELL" }
+        Place { name: "Low Town", note: "They built on the sea bed and kept a boat on every roof. At low tide the streets drain, and the bell can be heard from the air.", lat: 7.2, lon: -4.4, turn: 100.0, level: -2.2, goal: math.DVec3 { x: 0.0, y: 1.6, z: 0.0 }, reach: 3.6 }
+        Place { name: "The Highest Buoy", note: "It rode a waterspout up and never came down. The log inside says only: “Worth it.”", lat: 8.8, lon: -6.6, turn: 0.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 46.0, z: 0.0 }, reach: 5.0 }
+    ]
+    far: [
+        Place { name: "The Listener", note: "There were three lamps once. It came up to listen to the third, and has carried it ever since. The waterspouts are its breath.", lat: -14.0, lon: 152.0, turn: -84.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 2.4, z: -1.2 }, reach: 3.4 }
+        Place { name: "The Ear", note: "Cut into the reef to hear who else was out here. Each hair answers one note; one has never stopped, since a lamp went to sea.", lat: 14.0, lon: -72.0, turn: 0.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 3.6, z: 0.0 }, reach: 3.2 }
+    ]
+}
+
+/// The moon over this world, in its own turning frame.
+priv fn sea_moon(age: f64) -> math.DVec3 {
+    // the outer world's place in the sky is fixed: see `build_home`
+    let turned = std.f64.atan2(-std.f64.sin(0.302), -std.f64.cos(0.302)) + age * HOME_SPIN
+    let a = age * WATCH_RATE * 1.8 + 2.48
+    let at = unit(math.DVec3.new(1.56 * a.cos(), 1.46 * a.sin(), 0.42 * a.sin()))
+    turn(math.DQuat.from_rotation_y(-turned), at)
+}
+
+const SPOUTS: u64 = 6
+
+/// Where waterspout `i` stands: they wander in slow rings over the water
+/// between the places. Two of them turn the other way.
+priv fn sea_spout(i: u64, age: f64) -> math.DVec3 {
+    let k = i.to_f64()
+    let a = k * 2.4 + age * (0.011 + 0.003 * k) * (if i % 2 == 0 { 1.0 } else { -1.0 })
+    spot(9.1 + 0.55 * a.sin() * (1.0 + 0.2 * k), -6.5 + 0.7 * a.cos() * (1.0 + 0.2 * k))
+}
+
+/// The reef round the Ear: a wall that winds in, each turn as much nearer the
+/// middle as the last, with a channel all the way. `p` is in the Ear's frame.
+const EAR_TURN: f64 = 0.5596
+/// ln of how much wider each turn is. The shell in the middle goes on from it.
+priv fn sea_whorl(lat: [f32], n: math.DVec3, p: math.DVec3, r: f64, h: f64) -> f64 {
+    let turns = (r / 20.0).ln() / EAR_TURN - std.f64.atan2(p.z, p.x) / std.f64.TAU + 0.5
+    let off = ((turns - turns.floor()) - 0.5).abs() * EAR_TURN * r
+    let bed = mix(-4.6, -7.5, smoothstep(r, 20.0, 90.0))
+    let wall = 1.0 - smoothstep(off, 0.012 * r + 0.3, 0.13 * r + 2.6)
+    let crest = 2.7 + 0.8 * noise(lat, n, 0.31) + 0.6 * smoothstep(r, 90.0, 24.0)
+    let shaped = mix(bed, crest, wall * smoothstep(r, 15.0, 19.0))
+    if r < 17.0 {
+        // the shell lies on a ramp that climbs under it, round the room
+        let t = 0.25 - std.f64.atan2(p.z, p.x) / std.f64.TAU
+        let (c, wide) = sea_shell(t - t.floor())
+        let mid = std.f64.hypot(c.x, c.z)
+        let ramp = c.y - 0.84 * wide - 1.5 * std.f64.max(0.0, (r - mid).abs() - 0.7 * wide)
+        shaped = if r < mid { std.f64.max(-3.4, ramp) } else { std.f64.max(shaped, ramp) }
+    }
+    mix(h, shaped, 1.0 - smoothstep(r, 84.0, 122.0))
+}
+
+/// How the bed goes down, by its `rise`: over SHELF it is a shelf in the sun, over
+/// LEDGE a terrace that no noon gets to, and below that the plain at the bottom.
+/// Between them it falls away in walls. 0.0045 of it is about a km of ground.
+const SHELF: (f64, f64) = (0.066, 0.1)
+const LEDGE: (f64, f64) = (-0.02, 0.018)
+const LEDGE_DEEP: f64 = -43.0
+const FLOOR_DEEP: f64 = -78.0
+
+/// The rise round the five near places, which stand on one shelf: `p` is in the
+/// frame of the Highest Buoy, x east and z south, `r` km from it. To the south the
+/// shelf breaks off, thirty km from the Twin Lights, and whoever comes down the glide
+/// path crosses the edge; and from there a canyon runs up under the buoy.
+priv fn sea_shelf(lat: [f32], n: math.DVec3, p: math.DVec3, r: f64, rise: f64) -> f64 {
+    let bent = 14.0 * noise(lat, n, 0.021)
+    let out = 0.1 + 0.0045 * std.f64.clamp(std.f64.min(66.0 + 0.2 * p.x - p.z + 0.6 * bent, 130.0 - r + bent), -44.0, 44.0)
+    if p.z > -14.0 {
+        let on = std.f64.max(0.0, p.z)
+        let off = std.f64.hypot(p.x - 4.0 - 11.0 * (0.05 * on).sin() - 0.3 * bent, std.f64.min(p.z, 0.0)) - 3.4 - 0.12 * on
+        out = std.f64.min(out, std.f64.max(mix(0.06, -0.09, smoothstep(on, 0.0, 66.0)), 0.1 + 0.0062 * off))
+    }
+    mix(out, rise, smoothstep(r, 135.0, 185.0))
+}
+
+/// Where hot water comes up out of the plain, if it does in this patch of it: one to
+/// a patch 58 km across, in the middle of it, so that only one need be looked at.
+const VENTS: f64 = 58.0
+/// And one below the Twin Lights, for whoever goes down there: 6 north, 7 west.
+const VENT_HOME: math.DVec3 = math.DVec3 { x: -236.3433, y: 203.8305, z: 1924.8625 }
+priv fn sea_vent(lat: [f32], home: bool, n: math.DVec3) -> Option<math.DVec3> {
+    if home && VENT_HOME.sub(n).length_sq() < 900.0 { return .Some(VENT_HOME) }
+    let cx = (n.x / VENTS).floor()
+    let cy = (n.y / VENTS).floor()
+    let cz = (n.z / VENTS).floor()
+    let k = cx.to_i64() * 37 + cy.to_i64() * 6353 + cz.to_i64() * 20011
+    if grid(lat, k + 31337) < -0.1 { return .None }
+    .Some(math.DVec3.new(cx + 0.5 + 0.2 * grid(lat, k), cy + 0.5 + 0.2 * grid(lat, k + 9001), cz + 0.5 + 0.2 * grid(lat, k + 27011)).scale(VENTS))
+}
+
+pub fn sea_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.DVec3) -> Land {
+    let deep = fbm(lat, n, 0.0045, 3)
+    // buttresses and gullies all along the walls
+    let rise = deep - 0.02 + 0.028 * noise(lat, n, 0.037)
+    let home = g.sites.len() == 7
+    if home {
+        if d.dot(g.sites[4].up) > 0.995 {
+            let p = g.near(4, q)
+            let r = std.f64.hypot(p.x, p.z)
+            if r < 185.0 { rise = sea_shelf(lat, n, p, r, rise) }
+        } else if d.dot(g.sites[5].up) > 0.9975 {
+            // nothing but deep water under the Listener
+            let p = g.near(5, q)
+            rise = mix(rise, std.f64.min(rise, -0.09), disc(std.f64.hypot(p.x, p.z), 52.0, 70.0))
+        }
+    }
+    let shelf = smoothstep(rise, SHELF.0, SHELF.1)
+    let ledge = smoothstep(rise, LEDGE.0, LEDGE.1)
+    let rough = fbm(lat, n, 0.11, 2) + 0.05 * noise(lat, n, 0.83)
+    let h = LEDGE_DEEP + 2.4 * rough
+    let matter = 0.3
+    // the sea floor glows where it is cracked, and where hot water comes up
+    let wear = 0.0
+    if ledge < 1.0 {
+        // plains far down, with ranges of their own, and trenches that go down as far again
+        // as a mountain. They are turned off the lattice's axes, and bent by the plains, or
+        // they run square
+        let bent = math.DVec3.new(0.8 * n.y + 0.6 * n.z + 70.0 * deep, -0.8 * n.x + 0.36 * n.y - 0.48 * n.z, -0.6 * n.x - 0.48 * n.y + 0.64 * n.z - 50.0 * deep)
+        let trench = (noise(lat, bent, 0.0062) + 0.12 * noise(lat, n, 0.023)).abs()
+        let cut = (1.0 - smoothstep(trench, 0.008, 0.075)) * (1.0 - ledge)
+        let floor = FLOOR_DEEP + 13.0 * ridges(lat, n, 0.016, 2) + 2.2 * rough - 38.0 * cut
+        wear = clamp01(1.0 - trench * 26.0) * 0.8 * (1.0 - ledge)
+        if sea_vent(lat, home, n) is .Some(mid) {
+            // a low mound, cracked and warm
+            let r = dist(mid, n) + 1.2 * rough
+            floor += 3.2 * (1.0 - smoothstep(r, 1.0, 9.0)) * (1.0 - ledge)
+            wear = std.f64.max(wear, 0.95 * (1.0 - smoothstep(r, 3.0, 7.5)) * (1.0 - ledge))
+        }
+        h = mix(floor, h, ledge)
+    }
+    let grove = 0.0
+    if shelf > 0.0 {
+        // flats of reef and sand in the sun, and between them hollows where the kelp stands
+        let flat_ = smoothstep(noise(lat, n, 0.026) + 0.35 * rough, 0.0, 0.3)
+        grove = noise(lat, n, 0.075)
+        h = mix(h, mix(-15.2, -5.0, flat_) + (1.7 - 0.9 * flat_) * rough, shelf)
+        // `matter` tells sand from where kelp takes hold, up to 0.5, and reef over that
+        matter = mix(matter, mix(0.36 + 0.13 * smoothstep(grove, -0.28, 0.16), 0.36 + 0.3 * smoothstep(grove + 0.5 * rough, 0.0, 0.28), flat_), shelf)
+    }
+    // a wall is bare rock, and has treads to it
+    let wall = 4.0 * std.f64.max(shelf * (1.0 - shelf), ledge * (1.0 - ledge))
+    if wall > 0.02 {
+        h = mix(h, terrace(h + 2.6 * grove, 4.6, 0.5) - 2.6 * grove, 0.75 * wall)
+        matter = mix(matter, 0.05, smoothstep(wall, 0.05, 0.5))
+    }
+    // atolls: a ring of reef round a lagoon, one to a patch 70 km across, in
+    // chains where the sea bed is high. They keep to the middle of their patch,
+    // so that only one patch need be looked at
+    if rise > 0.03 {
+        let size = 69.0
+        let cx = (n.x / size).floor()
+        let cy = (n.y / size).floor()
+        let cz = (n.z / size).floor()
+        let k = cx.to_i64() * 31 + cy.to_i64() * 7919 + cz.to_i64() * 24593
+        let id = grid(lat, k + 52021) * 0.5 + 0.5
+        if id > 0.5 - 0.5 * clamp01(rise) {
+            let mid = math.DVec3.new(cx + 0.5 + 0.2 * grid(lat, k), cy + 0.5 + 0.2 * grid(lat, k + 17011), cz + 0.5 + 0.2 * grid(lat, k + 40127)).scale(size)
+            let wide = 5.0 + 9.0 * (id - 0.4)
+            let r = dist(mid, n)
+            if r < wide + 14.0 {
+                // no two the same shape
+                r += 2.6 * noise(lat, n, 0.052) + 1.1 * noise(lat, n, 0.17)
+                let rim = 1.0 - smoothstep((r - wide).abs(), 0.4, 3.2)
+                let gap = smoothstep(noise(lat, n, 0.09), -0.25, 0.05)
+                // (its foot goes under the terrace before its patch ends)
+                let mound = -2.2 - 6.0 * smoothstep(r, wide, wide + 7.0) - 40.0 * smoothstep(r, wide + 2.0, wide + 11.0) - 50.0 * (1.0 - smoothstep(rise, 0.03, 0.065))
+                h = std.f64.max(h, mound)
+                h = std.f64.max(h, mix(mound, 1.1 + 0.9 * noise(lat, n, 0.4), rim * gap))
+                matter = mix(matter, 0.75, (1.0 - smoothstep(r, wide + 1.0, wide + 6.0)) * smoothstep(rise, 0.045, 0.065))
+            }
+        }
+    }
+    // stacks of black basalt, standing in crowds
+    if shelf > 0.6 {
+        let crowd = smoothstep(noise(lat, n, 0.021), 0.12, 0.42) * smoothstep(shelf, 0.6, 0.9)
+        if crowd > 0.0 {
+            let s = cell(lat, n, 0.19)
+            if s.id > 0.6 {
+                let r = s.near / 0.19 * (1.0 + 0.16 * noise(lat, n, 1.3))
+                let wide = 0.35 + 1.0 * (s.id - 0.6)
+                let up = 1.0 - smoothstep(r, wide * 0.8, wide * 1.5)
+                if up > 0.0 {
+                    let tall = 1.4 + 9.0 * (s.id - 0.6) + 1.2 * noise(lat, s.at, 0.7)
+                    h = mix(h, std.f64.max(h, terrace(tall * (1.0 - 0.18 * (r / wide)), 0.42, 0.3)), up * crowd)
+                    matter = mix(matter, 0.02, up)
+                }
+            }
+        }
+    }
+    if !home { return Land { height: h, matter: clamp01(matter), wear } }
+    // the reef round the Ear
+    if d.dot(g.sites[6].up) > 0.998 {
+        let p = g.near(6, q)
+        let r = std.f64.max(2.0, std.f64.hypot(p.x, p.z))
+        h = sea_whorl(lat, n, p, r, h)
+        return Land { height: h, matter: mix(clamp01(matter), 0.74, 1.0 - smoothstep(r, 84.0, 116.0)), wear: wear * smoothstep(r, 60.0, 100.0) }
+    }
+    if d.dot(g.sites[4].up) < 0.997 { return Land { height: h, matter: clamp01(matter), wear } }
+    for i in 0..4u64 {
+        let p = g.near(i, q)
+        let r = std.f64.hypot(p.x, p.z)
+        if r > 40.0 { continue }
+        match i {
+            // the lights stand on two rocks; the channel between is clear
+            0 => {
+                let rock = std.f64.min(std.f64.hypot(p.x - 4.6, p.z), std.f64.hypot(p.x + 4.6, p.z))
+                h = mix(h, -4.0, disc(r, 9.0, 9.0))
+                // round them a broken ring of shoals and green islets, open where the
+                // chain hangs and the ships go in and out
+                let wide = 17.0 + 7.0 * noise(lat, n, 0.045)
+                let bank = (1.0 - smoothstep((r - wide).abs(), 1.0, 6.5)) * smoothstep(p.x.abs(), 5.0, 10.0) * smoothstep(noise(lat, n, 0.07), -0.3, 0.1)
+                h = mix(h, std.f64.max(h, 1.9 + 1.7 * noise(lat, n, 0.21)), bank)
+                matter = mix(matter, 0.76, smoothstep(bank, 0.05, 0.4))
+                h = mix(h, 0.9 - 0.5 * rock, disc(rock, 1.5 + 0.4 * noise(lat, n, 0.9), 1.6))
+                matter = mix(matter, 0.02, disc(rock, 2.2, 1.5))
+            }
+            1 => {
+                h = mix(h, -4.0, disc(r, 13.0, 8.0))
+                matter = mix(matter, 0.02, disc(r, 12.0, 6.0))
+            }
+            // a round shaft in the sea bed, lit from below, with room to go down
+            // beside the bell that hangs in it, and to come up under that
+            2 => {
+                h = mix(h, -6.0, disc(r, 15.0, 12.0))
+                h = mix(h, -27.0, disc(r, WELL_WIDE, 0.8))
+                // it glows at the bottom and round the brim; its walls are dark, for the stars
+                wear = std.f64.max(wear, 0.9 * std.f64.max(disc(r, 6.0, 2.4), disc((r - WELL_WIDE - 1.6).abs(), 0.3, 1.0)))
+            }
+            3 => {
+                h = mix(h, -2.6 + 0.25 * noise(lat, n, 0.6), disc(r, 7.5, 6.0))
+                matter = mix(matter, 0.6, disc(r, 7.0, 5.0))
+            }
+            _ => {}
+        }
+    }
+    Land { height: h, matter: clamp01(matter), wear: clamp01(wear) }
+}
+
+/// High water as the loop begins, and four km lower as it ends.
+pub fn sea_flood(t: f64) -> Flood { Flood { stuff: .Liquid, level: 1.0 - 4.0 * smooth(clamp01(t / LOOP_SECONDS)), close: 6.0 } }
+
+/// The hill of water under the moon.
+const SEA_HILL: f64 = 34.0
+
+/// Swell, and the hill. The same numbers are in web/worlds/6_sea.js.
+pub fn sea_wave(q: math.DVec3, t: f64, age: f64) -> f64 {
+    // slow waves a hundred km long bend the quick ones, and say where each runs high
+    let c = (0.017 * q.x + 0.029 * q.y - 0.023 * q.z + 0.02 * age).sin()
+    let a = (0.043 * q.x - 0.051 * q.y + 0.033 * q.z + 1.9 * c + 0.05 * age).sin()
+    let b = (-0.031 * q.x + 0.037 * q.y + 0.055 * q.z - 1.7 * c - 0.04 * age).sin()
+    let h = 0.0
+    h += 0.21 * (0.5 + 0.5 * b) * (0.52 * q.x + 0.31 * q.y - 0.35 * q.z + 0.62 * age + 2.4 * a + 1.1 * c).sin()
+    h += 0.17 * (0.5 - 0.5 * b) * (0.35 * q.x - 0.28 * q.y + 0.62 * q.z + 0.66 * age + 0.9 * c - 2.2 * b).sin()
+    h += 0.1 * (0.5 + 0.5 * a) * (-0.44 * q.x + 0.71 * q.y + 0.83 * q.z + 0.88 * age + 2.1 * b).sin()
+    h += 0.055 * (0.6 - 0.4 * a) * (1.71 * q.x - 1.13 * q.y + 1.02 * q.z + 1.31 * age + 1.7 * a - 1.2 * b).sin()
+    h += 0.024 * (0.6 + 0.4 * a) * (-2.6 * q.x + 2.2 * q.y + 3.1 * q.z + 1.9 * age + 1.9 * b).sin()
+    let up = std.f64.max(0.0, unit(q).dot(sea_moon(age)))
+    let p = up * up
+    p = p * p
+    p = p * p
+    h + SEA_HILL * p * p
+}
+
+pub fn sea_signals(t: f64, age: f64) -> [f32; 32] {
+    let out: [f32; 32] = [0.0; 32]
+    let m = sea_moon(age)
+    out[0] = m.x.to_f32()
+    out[1] = m.y.to_f32()
+    out[2] = m.z.to_f32()
+    let well = spot(10.4, -5.8)
+    out[3] = well.x.to_f32()
+    out[4] = well.y.to_f32()
+    out[5] = well.z.to_f32()
+    for i in 0..SPOUTS {
+        let s = sea_spout(i, age)
+        out[8 + i * 3] = s.x.to_f32()
+        out[9 + i * 3] = s.y.to_f32()
+        out[10 + i * 3] = s.z.to_f32()
+    }
+    out
+}
+
+/// What stands on the reefs and islets, over the water; what grows under it is in
+/// 6_reef.blood.
+pub fn sea_crops() -> Vec<Crop> {
+    let rock = Model.new(63)
+    rock.paint(0x39464c)
+    rock.put(math.DVec3.new(0.0, 0.2, 0.0), math.DVec3.ZERO, math.DVec3.new(0.9, 0.6, 0.8))
+    rock.rock(0.25)
+    rock.paint(0x5b7f5c)
+    rock.put(math.DVec3.new(0.1, 0.55, 0.0), math.DVec3.new(0.0, 1.0, 0.2), math.DVec3.new(0.55, 0.25, 0.5))
+    rock.rock(0.3)
+    let palm = Model.new(64)
+    palm.paint(0x6b5a45)
+    palm.sways(0.35)
+    palm.tube([math.DVec3.ZERO, math.DVec3.new(0.08, 0.45, 0.0), math.DVec3.new(0.24, 0.9, 0.0)], [0.05, 0.04, 0.03], 5)
+    for k in 0..7u64 {
+        let a = k.to_f64() * 0.9
+        palm.paint(if k % 2 == 0 { 0x3f8a56 } else { 0x67ad5a })
+        palm.put(math.DVec3.new(0.24 + a.cos() * 0.24, 0.86, a.sin() * 0.24), math.DVec3.new(0.0, -a, -0.4), math.DVec3.new(0.32, 0.03, 0.09))
+        palm.gem()
+    }
+    let out: Vec<Crop> = [Crop { models: [move rock, move palm], spacing: 1.5, reach: 11, cluster: 2, solid: false }]
+    for c in move reef_crops() { out.push(move c) }
+    out
+}
+
+pub fn sea_plant(c: u64, land: Land, flood: Flood, mut r: Rng) -> Option<Plant> {
+    if c > 0 { return reef_plant(c, land, mut r) }
+    // on the reefs, and on what the tide has left
+    let dry = land.height - 0.2
+    if land.matter < 0.55 || dry < -3.0 || r.next() < 0.35 { return .None }
+    let size = r.next()
+    if dry > 0.3 && r.next() < 0.6 { return .Some(Plant { model: 1, wide: 0.5 + size * 0.3, tall: 0.55 + size * 0.5, lean: r.mid() * 0.3, sink: 0.02 }) }
+    .Some(Plant { model: 0, wide: 0.15 + size * size * 0.7, tall: 0.12 + size * 0.5, sink: 0.05 })
+}
+
+/// The shaft of the Starwell; and the bell in it, from its crown down to its open
+/// mouth, and how wide it is there. Whoever flies straight at the lens meets its side.
+const WELL_WIDE: f64 = 9.6
+const BELL: (f64, f64) = (-5.2, -17.0)
+const BELL_WIDE: f64 = 4.5
+/// Where the derrick's three legs stand, km from the middle, and how high they meet.
+const DERRICK: (f64, f64) = (14.0, 15.0)
+priv fn sea_leg(k: u64) -> math.DVec3 {
+    let a = 0.5 + k.to_f64() * 2.0944
+    math.DVec3.new(DERRICK.0 * a.cos(), -6.5, DERRICK.0 * a.sin())
+}
+
+const SLATE: u32 = 0x33424b
+const CHALK: u32 = 0xe6dcc6
+const RUST: u32 = 0xa8583d
+const BRONZE: u32 = 0x9a7647
+
+/// A lighthouse, its foot in the sea at `y`. `beat` is which of the three lamps
+/// it is: the shader flashes them in turn.
+priv fn sea_tower(mut m: Model, x: f64, base: f64, z: f64, lamp: u32, beat: u64) {
+    m.paint(SLATE)
+    m.put(math.DVec3.new(x, base - 4.0, z), math.DVec3.ZERO, math.DVec3.new(2.0, 4.9, 2.0))
+    m.prism(9, 0.62)
+    for i in 0..5u64 {
+        let y = base + 0.8 + i.to_f64() * 0.82
+        m.paint(if i % 2 == 0 { 0xf6f0e2 } else { 0xc9391f })
+        m.put(math.DVec3.new(x, y, z), math.DVec3.new(0.0, i.to_f64() * 0.2, 0.0), math.DVec3.new(0.78 - 0.09 * i.to_f64(), 0.82, 0.78 - 0.09 * i.to_f64()))
+        m.prism(10, 0.9)
+    }
+    m.paint(SLATE)
+    m.put(math.DVec3.new(x, base + 4.9, z), math.DVec3.ZERO, math.DVec3.new(0.62, 0.12, 0.62))
+    m.prism(10, 1.0)
+    m.light(lamp, 4.0 + 0.25 * beat.to_f64())
+    m.put(math.DVec3.new(x, base + 5.0, z), math.DVec3.ZERO, math.DVec3.new(0.3, 0.55, 0.3))
+    m.prism(8, 1.0)
+    m.paint(RUST)
+    m.put(math.DVec3.new(x, base + 5.55, z), math.DVec3.ZERO, math.DVec3.new(0.5, 0.5, 0.5))
+    m.prism(10, 0.0)
+    // windows up the stair
+    for i in 0..5u64 {
+        let a = i.to_f64() * 1.3
+        let y = base + 1.2 + i.to_f64() * 0.75
+        let r = 0.74 - 0.085 * i.to_f64()
+        m.light(0xffd28a, 1.6)
+        m.put(math.DVec3.new(x + a.sin() * r, y, z + a.cos() * r), math.DVec3.new(0.0, a, 0.0), math.DVec3.new(0.1, 0.2, 0.05))
+        m.box()
+    }
+}
+
+/// A house of the drowned town, standing at `y`, with its boat on the roof.
+priv fn sea_house(mut m: Model, x: f64, y: f64, z: f64, a: f64, wide: f64, tall: f64) {
+    let c = a.cos()
+    let s = a.sin()
+    m.paint(if tall > 0.9 { 0xc9bda2 } else { 0x9fa79b })
+    m.put(math.DVec3.new(x, y + tall * 0.5 - 0.3, z), math.DVec3.new(0.0, a, 0.0), math.DVec3.new(wide, tall + 0.6, wide * 0.8))
+    m.box()
+    m.paint(0xb8472e)
+    m.put(math.DVec3.new(x, y + tall, z), math.DVec3.new(0.0, a + 0.785, 0.0), math.DVec3.new(wide * 0.82, wide * 0.5, wide * 0.7))
+    m.prism(4, 0.0)
+    for k in 0..2u64 {
+        m.light(0xffc36e, 1.5)
+        let side = if k == 0 { 1.0 } else { -1.0 }
+        let out = wide * 0.405
+        m.put(math.DVec3.new(x + s * out * side, y + tall * 0.6, z + c * out * side), math.DVec3.new(0.0, a, 0.0), math.DVec3.new(wide * 0.22, tall * 0.2, 0.03))
+        m.box()
+    }
+    // the boat on the roof
+    m.paint(RUST)
+    m.put(math.DVec3.new(x, y + tall + wide * 0.36, z), math.DVec3.new(0.0, a + 0.5, 0.0), math.DVec3.new(wide * 0.13, wide * 0.09, wide * 0.38))
+    m.gem()
+}
+
+/// The Listener's body, tail to jaw: how far along, how high its middle is, and
+/// how wide it is there. It is round. The sea stands about its middle.
+const LISTENER: [(f64, f64, f64); 11] = [
+    (-46.0, 1.2, 1.1), (-40.0, 1.0, 1.9), (-32.0, 0.8, 3.4), (-24.0, 0.4, 5.6), (-16.0, 0.0, 7.9), (-8.0, 0.0, 9.6)
+    (0.0, 0.0, 10.7), (8.0, 0.0, 11.3), (16.0, 0.0, 11.4), (22.0, 0.0, 11.0), (27.0, 0.2, 10.3)
+]
+/// Where it breathes, along its back, and how wide the hole is.
+const BLOW_AT: f64 = 7.0
+const BLOW_WIDE: f64 = 2.5
+/// Seconds from breath to breath, and when in them it breathes out, and in.
+const BREATH: f64 = 26.0
+const BREATH_OUT: f64 = 4.2
+/// The hall inside goes back to here.
+const LISTENER_END: f64 = -15.0
+
+/// The middle and the width of its body `z` km along.
+priv fn sea_body(z: f64) -> (f64, f64) {
+    for i in 1..LISTENER.len() {
+        if z <= LISTENER[i].0 || i == LISTENER.len() - 1 {
+            let t = clamp01((z - LISTENER[i - 1].0) / (LISTENER[i].0 - LISTENER[i - 1].0))
+            return (mix(LISTENER[i - 1].1, LISTENER[i].1, t), mix(LISTENER[i - 1].2, LISTENER[i].2, t))
+        }
+    }
+    (0.0, 1.0)
+}
+
+/// A point of its hide, `inside` km under the skin. `a` runs round it from +X
+/// over the back.
+priv fn sea_hide(z: f64, a: f64, inside: f64) -> math.DVec3 {
+    let (y, r) = sea_body(z)
+    math.DVec3.new((r - inside) * a.cos(), y + (r - inside) * a.sin(), z)
+}
+
+/// The same for a jaw, `t` of the way from its root to its tip.
+priv fn sea_jaw(upper: bool, t: f64, a: f64, inside: f64) -> math.DVec3 {
+    let s = if upper { 1.0 } else { -1.0 }
+    let wide = 10.5 * (1.0 - 0.93 * t * t).sqrt() - inside
+    let tall = (if upper { 8.7 } else { 8.9 }) * (1.0 - 0.62 * t * t) - inside
+    math.DVec3.new(wide * a.cos(), s * ((if upper { 1.7 + 3.4 * t * t } else { 1.7 + 2.2 * t * t }) + tall * a.sin()), 25.0 + (if upper { 17.0 } else { 15.0 }) * t)
+}
+
+/// The color of its hide: dark over the back, pale and pleated under the belly.
+priv fn sea_shade(mut m: Model, k: u64, i: u64) {
+    if k < 17 { m.paint([0x22303bu32, 0x293a45, 0x1e2b36][(k * 5 + i * 3 + (i * k) % 4) % 3]) }
+    else if k > 17 && k < 31 { m.paint(if k % 2 == 0 { 0x8b9c98 } else { 0x4b5f66 }) }
+    else { m.paint(0x3a4d57) }
+}
+
+priv fn sea_listener(mut m: Model) {
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    let round: u64 = 32
+    let z: f64 = -46.0
+    let i: u64 = 0
+    while z < 26.9 {
+        let to = std.f64.min(27.0, z + 1.9)
+        for k in 0..round {
+            let a = k.to_f64() / 32.0 * std.f64.TAU
+            let b = (k + 1).to_f64() / 32.0 * std.f64.TAU
+            let mid = sea_hide((z + to) * 0.5, (a + b) * 0.5, 0.0)
+            if mid.y > 0.0 && std.f64.hypot(mid.x, mid.z - BLOW_AT) < BLOW_WIDE { continue }
+            sea_shade(mut m, k, i)
+            m.quad(sea_hide(z, b, 0.0), sea_hide(z, a, 0.0), sea_hide(to, a, 0.0), sea_hide(to, b, 0.0))
+            // the hall within
+            if z < LISTENER_END { continue }
+            m.light(if i % 2 == 0 { 0x3b2733 } else { 0x33212e }, 0.32)
+            m.quad(sea_hide(z, a, 1.5), sea_hide(z, b, 1.5), sea_hide(to, b, 1.5), sea_hide(to, a, 1.5))
+        }
+        z = to
+        i += 1
+    }
+    for upper in [true, false] {
+        for j in 0..9u64 {
+            let t = j.to_f64() / 9.0
+            let u = (j + 1).to_f64() / 9.0
+            for k in 0..16u64 {
+                let a = k.to_f64() / 16.0 * std.f64.PI
+                let b = (k + 1).to_f64() / 16.0 * std.f64.PI
+                if upper { sea_shade(mut m, k, j + 60) } else { m.paint(if k % 2 == 0 { 0x8b9c98 } else { 0x4b5f66 }) }
+                m.quad(sea_jaw(upper, t, a, 0.0), sea_jaw(upper, u, a, 0.0), sea_jaw(upper, u, b, 0.0), sea_jaw(upper, t, b, 0.0))
+                m.light(if k % 2 == 0 { 0x4a2d3a } else { 0x3d2631 }, 0.32)
+                m.quad(sea_jaw(upper, t, a, 1.2), sea_jaw(upper, u, a, 1.2), sea_jaw(upper, u, b, 1.2), sea_jaw(upper, t, b, 1.2))
+            }
+        }
+        // the end of its snout
+        let tip = math.DVec3.new(0.0, sea_jaw(upper, 1.0, 0.0, 0.0).y + (if upper { 1.0 } else { -1.0 }), sea_jaw(upper, 1.0, 0.0, 0.0).z + 1.3)
+        for k in 0..16u64 {
+            if upper { m.paint(0x293a45) } else { m.paint(0x8b9c98) }
+            m.tri(sea_jaw(upper, 1.0, k.to_f64() / 16.0 * std.f64.PI, 0.0), sea_jaw(upper, 1.0, (k + 1).to_f64() / 16.0 * std.f64.PI, 0.0), tip)
+        }
+        m.tri(sea_jaw(upper, 1.0, 0.0, 0.0), tip, sea_jaw(upper, 1.0, std.f64.PI, 0.0))
+        // the lip, and the lights it wears along it
+        for side in [0.0f64, std.f64.PI] {
+            let lip = [sea_jaw(upper, k.to_f64() / 14.0, side, 0.6) for k in 0..15u64]
+            m.paint(if upper { 0x46606a } else { 0x9fb0aa })
+            m.tube(lip, [0.85 - 0.02 * k.to_f64() for k in 0..15u64], 6)
+            for k in 0..14u64 {
+                m.light(0x7ff5e2, 3.2)
+                m.put(sea_jaw(upper, (k.to_f64() + 0.5) / 14.0, side, -0.35), math.DVec3.ZERO, math.DVec3.splat(0.3))
+                m.gem()
+            }
+            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        }
+    }
+    // what it strains the sea with: a curtain of thin plates, hung from the upper
+    // jaw along both sides, shorter toward the snout
+    for k in 0..54u64 {
+        let t = 0.02 + k.to_f64() * 0.0172
+        for side in [0.0f64, std.f64.PI] {
+            let p = sea_jaw(true, t, side, 1.0)
+            m.paint(if k % 2 == 0 { 0xcdbf97 } else { 0xa99b7a })
+            m.put(math.DVec3.new(p.x, p.y + 0.2, p.z), math.DVec3.new(std.f64.PI, 0.0, 0.12 * p.x.signum()), math.DVec3.new(0.05, 3.5 - 1.7 * t + m.span(0.0, 0.35), 0.24))
+            m.prism(4, 0.7)
+        }
+    }
+    // its ribs, with light running back between them
+    for k in 0..13u64 {
+        let z = LISTENER_END + 1.5 + k.to_f64() * 3.2
+        if (z - BLOW_AT).abs() > BLOW_WIDE + 0.4 {
+            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            m.light(0xb8ad92, 0.3)
+            m.tube([sea_hide(z - 1.2 * (j.to_f64() / 18.0 - 0.5).abs(), mix(-0.9, std.f64.PI + 0.9, j.to_f64() / 18.0), 1.5) for j in 0..19u64], [0.5 - 0.35 * (j.to_f64() / 9.0 - 1.0).abs() for j in 0..19u64], 5)
+        }
+        for j in 0..9u64 {
+            let a = mix(0.1, std.f64.PI - 0.1, j.to_f64() / 8.0)
+            let p = sea_hide(z + 1.6, a, 1.7)
+            if p.y > 5.0 && std.f64.hypot(p.x, p.z - BLOW_AT) < BLOW_WIDE + 0.5 { continue }
+            m.light(if j % 2 == 0 { 0x5fe6d2 } else { 0x4fa8ff }, 3.2)
+            m.put(p, math.DVec3.ZERO, math.DVec3.new(0.2, 0.2, 0.34))
+            m.gem()
+        }
+    }
+    // the back of the hall draws shut
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    let (_, wide) = sea_body(LISTENER_END)
+    for ring in 0..5u64 {
+        let r = (wide - 1.4) * (1.0 - ring.to_f64() / 5.0)
+        let s = (wide - 1.4) * (1.0 - (ring + 1).to_f64() / 5.0)
+        for k in 0..20u64 {
+            let a = k.to_f64() / 20.0 * std.f64.TAU
+            let b = (k + 1).to_f64() / 20.0 * std.f64.TAU
+            let at = LISTENER_END - 0.9 * ring.to_f64()
+            m.light([0x3b2733u32, 0x4a2b3c, 0x55304a, 0x2f5f6a, 0x57d8cf][ring], 0.32 + 0.25 * ring.to_f64())
+            m.quad(math.DVec3.new(r * a.cos(), r * a.sin(), at), math.DVec3.new(r * b.cos(), r * b.sin(), at), math.DVec3.new(s * b.cos(), s * b.sin(), at - 0.9), math.DVec3.new(s * a.cos(), s * a.sin(), at - 0.9))
+        }
+    }
+    // the hole it breathes through
+    m.paint(0x3a4d57)
+    m.put(math.DVec3.new(0.0, 10.6, BLOW_AT), math.DVec3.new(std.f64.HALF_PI, 0.0, 0.0), math.DVec3.new(BLOW_WIDE + 0.25, BLOW_WIDE + 0.25, 1.0))
+    m.arc(0.0, std.f64.TAU, 0.24, 2.6, 24)
+    for k in 0..12u64 {
+        let a = k.to_f64() / 12.0 * std.f64.TAU
+        m.light(0x9ff8ea, 3.2)
+        m.put(math.DVec3.new((BLOW_WIDE + 0.5) * a.cos(), 12.0, BLOW_AT + (BLOW_WIDE + 0.5) * a.sin()), math.DVec3.ZERO, math.DVec3.splat(0.24))
+        m.gem()
+    }
+    // lights along its flanks, in rows, closer toward the tail
+    for row in [(0.16f64, 0x7ff5e2u32, 0.3f64), (0.36, 0x5fc8ff, 0.24), (0.7, 0x7ff5e2, 0.2), (1.2, 0x5fc8ff, 0.17)] {
+        let z: f64 = 25.0
+        while z > -45.0 {
+            let (_, r) = sea_body(z)
+            for side in [0u64, 1] {
+                let a = if side == 0 { row.0 } else { std.f64.PI - row.0 }
+                if row.0 < 0.3 && (z - 19.0).abs() < 2.4 { continue }
+                m.light(row.1, 3.2)
+                m.put(sea_hide(z, a, -0.05), math.DVec3.ZERO, math.DVec3.new(row.2, row.2, row.2 * 1.9))
+                m.gem()
+            }
+            z -= 0.7 + 0.16 * r
+        }
+    }
+    // shells and weed, on what the sea never quite covers
+    for k in 0..34u64 {
+        let z = m.span(-26.0, 24.0)
+        let a = std.f64.HALF_PI + m.span(-0.95, 0.95)
+        let p = sea_hide(z, a, 0.1)
+        if std.f64.hypot(p.x, p.z - BLOW_AT) < 4.5 { continue }
+        let size = m.span(0.3, 1.0)
+        m.paint([0x5b7f5cu32, 0x8c8a78, 0x6f8f86][k % 3])
+        m.put(p, math.DVec3.new(0.0, m.span(0.0, 3.0), std.f64.HALF_PI - a), math.DVec3.new(size, size * 0.6, size))
+        if k % 3 == 1 { m.prism(6, 0.5) } else { m.rock(0.25) }
+    }
+    // some of the town went with it
+    for k in 0..6u64 {
+        let z = -14.0 + 2.9 * k.to_f64() - (if k > 3 { 0.0 } else { 1.0 })
+        let a = std.f64.HALF_PI + (if k % 2 == 0 { 0.2 } else { -0.22 })
+        let p = sea_hide(z, a, 0.0)
+        sea_house(mut m, p.x, p.y - 0.15, p.z, 0.4 * k.to_f64(), m.span(0.9, 1.3), m.span(0.9, 1.5))
+    }
+    // and the third lamp, on the rock it was built on
+    m.paint(SLATE)
+    m.put(math.DVec3.new(0.0, -7.6, -5.2), math.DVec3.new(0.0, 0.4, 0.0), math.DVec3.new(4.4, 3.6, 4.0))
+    m.rock(0.16)
+    sea_tower(mut m, 0.0, -3.4, -5.2, 0xc8ffb4, 2)
+}
+
+/// The shell in the middle of the Ear. It winds up and in; `t` counts turns from
+/// its mouth. Answers the middle of the winding there, and how wide it is.
+priv fn sea_shell(t: f64) -> (math.DVec3, f64) {
+    let k = (-0.4781 * t).exp()
+    let a = std.f64.PI * 0.5 - t * std.f64.TAU
+    (math.DVec3.new(11.4 * k * a.cos(), 0.9 + 17.4 * (1.0 - k), 11.4 * k * a.sin()), 4.95 * k)
+}
+
+/// A point of its wall, at an angle `a` round the winding: 0 is out, away from
+/// the axis, then up.
+priv fn sea_nacre(t: f64, a: f64, more: f64) -> math.DVec3 {
+    let (c, r) = sea_shell(t)
+    let out = unit(math.DVec3.new(c.x, 0.0, c.z))
+    let wide = r * more
+    madd(madd(c, out, wide * a.cos()), UP, wide * a.sin())
+}
+
+/// How far in its winding is a tunnel, and where the tunnel's inner side opens on
+/// the room in the middle.
+const SHELL_HALL: f64 = 1.0
+const SHELL_ROOM: (f64, f64) = (0.56, 0.98)
+
+/// Mother of pearl: its color drifts along the winding and round it.
+priv fn sea_pearl(i: u64, k: u64) -> u32 {
+    let a = i.to_f64() * 0.21 + (k.to_f64() / 24.0 * std.f64.TAU).sin() * 1.1
+    let r = (214.0 + 26.0 * a.sin()).to_u32()
+    let g = (206.0 + 16.0 * (a + 2.2).sin()).to_u32()
+    let b = (208.0 + 26.0 * (a + 3.9).sin()).to_u32()
+    (r << 16) | (g << 8) | b
+}
+
+priv fn sea_ear(mut m: Model) {
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    let steps: u64 = 160
+    let sides: u64 = 24
+    for i in 0..steps {
+        let t = i.to_f64() / 30.0
+        let u = (i + 1).to_f64() / 30.0
+        // each step of its growth left a rib
+        let rib = if i % 5 == 0 { 1.05 } else { 1.0 }
+        let next = if (i + 1) % 5 == 0 { 1.05 } else { 1.0 }
+        for k in 0..sides {
+            let a = k.to_f64() / 24.0 * std.f64.TAU
+            let b = (k + 1).to_f64() / 24.0 * std.f64.TAU
+            // the room's door is in the side toward the axis
+            let door = u > SHELL_ROOM.0 && t < SHELL_ROOM.1 && ((a + b) * 0.5 - std.f64.PI).abs() < 0.92
+            if door { continue }
+            // the winding over the room is what lights it
+            if t > 0.4 && t < 2.8 && ((a + b) * 0.5 - std.f64.PI).abs() < 1.35 { m.light(sea_pearl(i, k), 0.5) } else { m.paint(if (k + 1) % 8 < 3 { if i % 2 == 0 { 0xb5653f } else { 0xa2573a } } else if i % 5 == 0 { 0xf1e6cd } else { 0xdccfb2 }) }
+            m.quad(sea_nacre(t, a, rib), sea_nacre(t, b, rib), sea_nacre(u, b, next), sea_nacre(u, a, next))
+            if t < SHELL_HALL {
+                m.light(sea_pearl(i, k), 0.5)
+                m.quad(sea_nacre(t, b, 0.88), sea_nacre(t, a, 0.88), sea_nacre(u, a, 0.88), sea_nacre(u, b, 0.88))
+            }
+        }
+        // spines, on the shoulder of every winding
+        if i % 5 == 0 && i > 4 && i < 140 {
+            let (c, r) = sea_shell(t)
+            let out = unit(math.DVec3.new(c.x, 0.0, c.z))
+            let tip = unit(out.add(UP.scale(0.75)))
+            m.paint(0xf1e6cd)
+            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            m.tube([madd(c, tip, r * 0.95), madd(c, tip, r * 1.35), madd(madd(c, tip, r * 1.72), UP, r * 0.22)], [r * 0.2, r * 0.12, r * 0.015], 6)
+        }
+    }
+    // its lip, turned back
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    for k in 0..36u64 {
+        let a = k.to_f64() / 36.0 * std.f64.TAU
+        let b = (k + 1).to_f64() / 36.0 * std.f64.TAU
+        let flare: [(f64, f64); 5] = [(0.0, 0.88), (-0.035, 1.02), (-0.05, 1.22), (-0.03, 1.38), (0.02, 1.3)]
+        for j in 1..5u64 {
+            m.light([0xf3cfc0u32, 0xf0b9a6, 0xe79f8c, 0xd98b74][j - 1], 0.3)
+            m.quad(sea_nacre(flare[j - 1].0, a, flare[j - 1].1), sea_nacre(flare[j - 1].0, b, flare[j - 1].1), sea_nacre(flare[j].0, b, flare[j].1), sea_nacre(flare[j].0, a, flare[j].1))
+        }
+    }
+    // lamps in to the room, and the sill of the room itself
+    for k in 0..15u64 {
+        m.light(0x8ff3ff, 3.2)
+        m.put(sea_nacre(0.03 + 0.062 * k.to_f64(), 1.57, 0.8), math.DVec3.ZERO, math.DVec3.splat(0.17))
+        m.gem()
+    }
+    m.paint(0xb9aa8c)
+    m.put(math.DVec3.new(0.0, -5.6, 0.0), math.DVec3.ZERO, math.DVec3.new(4.4, 3.0, 4.4))
+    m.prism(18, 1.0)
+    m.light(0x9fdcd8, 0.4)
+    m.put(math.DVec3.new(0.0, -2.55, 0.0), math.DVec3.new(std.f64.HALF_PI, 0.0, 0.0), math.DVec3.splat(3.0))
+    m.arc(0.0, std.f64.TAU, 0.1, 0.1, 30)
+}
+
+/// The hairs in the room: where hair `i` stands, and how tall it is. The low notes
+/// are the long ones.
+const HAIRS: u64 = 26
+priv fn sea_hair(i: u64) -> (math.DVec3, f64) {
+    let u = i.to_f64() / (HAIRS - 1).to_f64()
+    // round the back of the room, clear of its door
+    let a = mix(4.5, 7.9, u)
+    (math.DVec3.new(3.7 * a.cos(), -2.6, 3.7 * a.sin()), mix(7.4, 2.6, u))
+}
+/// The one that never stops.
+const HAIR_LAMP: u64 = 17
+
+/// The edge of the Highest Buoy's pennant, `v` of the way down it.
+priv fn sea_pennant(v: f64, side: f64) -> math.DVec3 { math.DVec3.new(side * 1.7 * (1.0 - 0.75 * v) + 2.6 * v * v, 44.3 - 15.0 * v, -2.8 + 0.5 * (v * 9.0).sin()) }
+
+pub fn sea_build(i: u64, mut m: Model) {
+    match i {
+        0 => {
+            sea_tower(mut m, -4.6, 0.0, 0.0, 0xffd27a, 0)
+            sea_tower(mut m, 4.6, 0.0, 0.0, 0x8fe9ff, 1)
+            // a chain of lamps strung from one to the other, to fly under
+            for k in 0..13u64 {
+                let u = k.to_f64() / 12.0
+                let x = -4.2 + 8.4 * u
+                let y = 4.7 - 5.2 * u * (1.0 - u)
+                m.paint(BRONZE)
+                m.put(math.DVec3.new(x, y, 0.0), math.DVec3.new(0.0, 0.0, 0.62 * (0.5 - u) * -2.0), math.DVec3.new(0.72, 0.035, 0.035))
+                m.box()
+                m.light(if k % 2 == 0 { 0xffd27a } else { 0x8fe9ff }, 1.8)
+                m.put(math.DVec3.new(x, y - 0.14, 0.0), math.DVec3.ZERO, math.DVec3.splat(0.08))
+                m.ball()
+            }
+            // buoys lead away to the next place
+            for k in 0..9u64 {
+                let z = -6.0 - k.to_f64() * 4.2
+                m.paint(RUST)
+                m.put(math.DVec3.new(-0.4 * k.to_f64(), 0.2, z), math.DVec3.new(0.15, 0.0, 0.1), math.DVec3.new(0.22, 0.5, 0.22))
+                m.prism(6, 0.4)
+                m.light(0x9ff6e4, 2.0)
+                m.put(math.DVec3.new(-0.4 * k.to_f64(), 0.82, z), math.DVec3.ZERO, math.DVec3.splat(0.12))
+                m.ball()
+            }
+        }
+        1 => {
+            // a vault of basalt ribs, open to the sea at both ends
+            for k in 0..11u64 {
+                let z = -8.0 + k.to_f64() * 1.6
+                let swell = 1.0 + 0.16 * (k.to_f64() * 0.9).sin()
+                for s in 0..17u64 {
+                    let a = (s.to_f64() + 0.5) / 17.0 * std.f64.PI
+                    m.paint(if (s + k) % 3 == 0 { 0x2c3339 } else if (s + k) % 3 == 1 { 0x1d2329 } else { 0x363f43 })
+                    m.put(math.DVec3.new(a.cos() * 7.6 * swell, a.sin() * 7.4 * swell - 0.7, z), math.DVec3.new(m.span(-0.1, 0.1), m.span(-0.2, 0.2), a - std.f64.HALF_PI), math.DVec3.new(1.02 * swell, 0.9 + 0.7 * m.rand(), 1.2))
+                    m.rock(0.16)
+                }
+                // green light runs in the seams between them
+                if k % 2 == 1 {
+                    for s in 0..9u64 {
+                        let a = (s.to_f64() + 1.0) / 10.0 * std.f64.PI
+                        m.light(0x5fe8d0, 1.1)
+                        m.put(math.DVec3.new(a.cos() * 6.6 * swell, a.sin() * 6.4 * swell - 0.7, z + 0.8), math.DVec3.new(0.0, 0.0, a), math.DVec3.new(0.05, 0.6, 0.05))
+                        m.gem()
+                    }
+                }
+            }
+            // the map of the sky, still turning in the dark
+            for k in 0..90u64 {
+                let a = m.rand() * std.f64.PI
+                let z = m.span(-7.0, 7.0)
+                m.light(if k % 4 == 0 { 0xffd9a0 } else { 0x9fefff }, 2.4)
+                m.put(math.DVec3.new(a.cos() * 5.7, a.sin() * 5.6 - 0.5, z), math.DVec3.ZERO, math.DVec3.splat(m.span(0.04, 0.12)))
+                m.ball()
+            }
+            for k in 0..3u64 {
+                m.light(0xe9b568, 0.8)
+                m.put(math.DVec3.new(0.0, 2.6, -3.6 + 3.6 * k.to_f64()), math.DVec3.new(0.0, 0.0, k.to_f64()), math.DVec3.splat(4.1 - 0.4 * k.to_f64()))
+                m.arc(0.3, 5.7, 0.04, 0.12, 30)
+            }
+        }
+        2 => {
+            // a derrick over the water, banded to be seen from far off, and a bell hung
+            // from it down the shaft, open below, with the lens in its mouth
+            let head = math.DVec3.new(0.0, DERRICK.1, 0.0)
+            for k in 0..3u64 {
+                let foot = sea_leg(k)
+                for i in 0..8u64 {
+                    m.paint(if i % 2 == 0 { 0xf2b233 } else { 0x2a3136 })
+                    m.tube([foot.lerp(head, i.to_f64() / 8.0), foot.lerp(head, (i + 1).to_f64() / 8.0)], [0.62 - 0.045 * i.to_f64(), 0.575 - 0.045 * i.to_f64()], 7)
+                }
+                // braced to the next
+                let next = sea_leg((k + 1) % 3)
+                m.paint(BRONZE)
+                m.tube([foot.lerp(head, 0.5), next.lerp(head, 0.5)], [0.16, 0.16], 5)
+                m.tube([foot.lerp(head, 0.5), next.lerp(head, 0.76)], [0.1, 0.1], 4)
+            }
+            m.paint(BRONZE)
+            m.put(head, math.DVec3.ZERO, math.DVec3.new(1.5, 0.5, 1.5))
+            m.prism(9, 0.8)
+            m.light(0xffb05a, 2.6)
+            m.put(head.add(math.DVec3.new(0.0, 1.2, 0.0)), math.DVec3.ZERO, math.DVec3.splat(0.75))
+            m.ball()
+            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            m.paint(SLATE)
+            m.tube([head, math.DVec3.new(0.0, BELL.0, 0.0)], [0.14, 0.14], 5)
+            // the bell: its profile, height and width, from the crown to the lip
+            let cut: [(f64, f64); 8] = [(BELL.0, 0.05), (-5.5, 1.7), (-6.5, 2.9), (-8.6, 3.7), (-12.0, 3.95), (-14.6, 4.1), (-16.2, 4.4), (BELL.1, 4.6)]
+            for i in 1..8u64 {
+                for k in 0..20u64 {
+                    let a = k.to_f64() / 20.0 * std.f64.TAU
+                    let b = (k + 1).to_f64() / 20.0 * std.f64.TAU
+                    let (y0, r0) = cut[i - 1]
+                    let (y1, r1) = cut[i]
+                    m.light(if i == 7 { 0xc79a5c } else if k % 5 == 0 { 0x4a3f2c } else { [0x8d7648u32, 0x7f6c4a, 0x6f7058][(k * 3 + i * 5) % 3] }, 0.22)
+                    m.quad(math.DVec3.new(r0 * a.cos(), y0, r0 * a.sin()), math.DVec3.new(r0 * b.cos(), y0, r0 * b.sin()), math.DVec3.new(r1 * b.cos(), y1, r1 * b.sin()), math.DVec3.new(r1 * a.cos(), y1, r1 * a.sin()))
+                    m.light([0x1d4a5cu32, 0x235a68, 0x1a4254][(k + i) % 3], 0.5)
+                    m.quad(math.DVec3.new((r0 - 0.3) * b.cos(), y0, (r0 - 0.3) * b.sin()), math.DVec3.new((r0 - 0.3) * a.cos(), y0, (r0 - 0.3) * a.sin()), math.DVec3.new((r1 - 0.3) * a.cos(), y1, (r1 - 0.3) * a.sin()), math.DVec3.new((r1 - 0.3) * b.cos(), y1, (r1 - 0.3) * b.sin()))
+                }
+            }
+            // portholes, with the light of the lens behind them
+            for k in 0..8u64 {
+                let a = (k.to_f64() + 0.5) / 8.0 * std.f64.TAU
+                m.light(0xffd28a, 1.8)
+                m.put(math.DVec3.new(a.sin() * 3.86, -10.2, a.cos() * 3.86), math.DVec3.new(std.f64.HALF_PI, a, 0.0), math.DVec3.new(0.42, 0.12, 0.42))
+                m.prism(8, 0.9)
+            }
+            for k in 0..14u64 {
+                let a = k.to_f64() / 14.0 * std.f64.TAU
+                m.light(0x86f3ff, 2.4)
+                m.put(math.DVec3.new(a.cos() * 4.7, BELL.1 + 0.1, a.sin() * 4.7), math.DVec3.ZERO, math.DVec3.splat(0.22))
+                m.gem()
+            }
+            // the lens looks down out of it
+            // rings of glass, each a little lower than the one outside it, in an iris of bronze
+            for k in 0..6u64 {
+                let n = k.to_f64()
+                m.light([0x1f7fa8u32, 0x3fb4d6, 0x2a8fc0, 0x74dff0, 0x49b8e6, 0xd6fbff][k], [0.9f64, 1.1, 1.0, 1.4, 1.2, 2.2][k])
+                m.put(math.DVec3.new(0.0, -12.55 - 0.05 * n, 0.0), math.DVec3.new(std.f64.HALF_PI, 0.0, 0.0), math.DVec3.splat(3.05 - 0.5 * n))
+                m.arc(0.0, std.f64.TAU, 0.46 / (3.05 - 0.5 * n), 0.06, 40)
+            }
+            m.light(0xffd28a, 2.4)
+            m.put(math.DVec3.new(0.0, -12.86, 0.0), math.DVec3.ZERO, math.DVec3.new(0.2, 0.1, 0.2))
+            m.gem()
+            for k in 0..12u64 {
+                let a = k.to_f64() / 12.0 * std.f64.TAU
+                m.light(0xb98d52, 0.5)
+                m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+                // a leaf of the iris, set slantwise, and the rib of the bell that it is hinged on
+                m.tube([math.DVec3.new(3.6 * a.cos(), -12.7, 3.6 * a.sin()), math.DVec3.new(1.7 * (a + 0.75).cos(), -12.8, 1.7 * (a + 0.75).sin())], [0.1, 0.03], 4)
+                m.tube([math.DVec3.new(3.6 * a.cos(), -12.4, 3.6 * a.sin()), math.DVec3.new(3.72 * a.cos(), -14.6, 3.72 * a.sin()), math.DVec3.new(4.2 * a.cos(), BELL.1, 4.2 * a.sin())], [0.11, 0.09, 0.12], 5)
+                m.light(0xffc27a, 2.2)
+                m.put(math.DVec3.new(3.52 * a.cos(), -14.5, 3.52 * a.sin()), math.DVec3.ZERO, math.DVec3.new(0.09, 0.15, 0.09))
+                m.gem()
+            }
+            for y in [-13.3f64, -15.7] {
+                m.light(0xb98d52, 0.5)
+                m.put(math.DVec3.new(0.0, y, 0.0), math.DVec3.new(std.f64.HALF_PI, 0.0, 0.0), math.DVec3.splat(if y > -14.0 { 3.64 } else { 3.9 }))
+                m.arc(0.0, std.f64.TAU, 0.02, 0.12, 40)
+            }
+            // between the ribs somebody has pricked out the stars, and joined them up
+            for k in 0..12u64 {
+                let last = math.DVec3.ZERO
+                for j in 0..4u64 {
+                    let a = (k.to_f64() + 0.2 + 0.2 * j.to_f64()) / 12.0 * std.f64.TAU
+                    let star = math.DVec3.new(3.62 * a.cos(), m.span(-15.4, -13.5), 3.62 * a.sin())
+                    m.light(0xdff6ff, 2.4)
+                    m.put(star, math.DVec3.ZERO, math.DVec3.splat(m.span(0.03, 0.07)))
+                    m.gem()
+                    if j > 0 {
+                        m.light(0x5fb8d8, 0.9)
+                        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+                        m.tube([last, star], [0.011, 0.011], 3)
+                    }
+                    last = star
+                }
+            }
+            // hoops down the shaft, and on its walls and its floor the stars it looks at
+            for k in 0..4u64 {
+                m.light(0x6fe6ff, 0.8 + 0.2 * k.to_f64())
+                m.put(math.DVec3.new(0.0, -7.4 - 5.4 * k.to_f64(), 0.0), math.DVec3.new(std.f64.HALF_PI, 0.0, 0.0), math.DVec3.splat(WELL_WIDE - 0.15))
+                m.arc(0.0, std.f64.TAU, 0.01, 0.014, 60)
+            }
+            for k in 0..220u64 {
+                let a = m.span(0.0, std.f64.TAU)
+                let low = k % 3 == 0
+                let r = if low { WELL_WIDE * m.rand().sqrt() * 0.95 } else { WELL_WIDE - 0.1 }
+                m.light(if k % 5 == 0 { 0xffd9a0 } else { 0xbfeeff }, 2.4)
+                m.put(math.DVec3.new(a.cos() * r, if low { -26.6 } else { m.span(-26.0, -7.0) }, a.sin() * r), math.DVec3.ZERO, math.DVec3.splat(m.span(0.05, 0.15)))
+                m.gem()
+            }
+        }
+        3 => {
+            // streets in rings about a bell tower
+            for ring in 0..3u64 {
+                let n = 7 + ring * 6
+                for k in 0..n {
+                    let a = (k.to_f64() + 0.4 * m.rand()) / n.to_f64() * std.f64.TAU
+                    let r = 2.9 + ring.to_f64() * 1.75
+                    if a.cos().abs() < 0.24 { continue }
+                    sea_house(mut m, a.cos() * r, 0.0, a.sin() * r, -a, m.span(0.6, 0.95), m.span(0.6, 1.3))
+                }
+            }
+            m.paint(CHALK)
+            for s in [-1.0f64, 1.0] {
+                m.put(math.DVec3.new(s * 1.1, -0.5, 0.0), math.DVec3.ZERO, math.DVec3.new(0.34, 4.0, 0.34))
+                m.prism(6, 0.8)
+            }
+            m.put(math.DVec3.new(0.0, 3.4, 0.0), math.DVec3.ZERO, math.DVec3.new(1.12, 1.0, 1.0))
+            m.arc(0.0, std.f64.PI, 0.26, 0.5, 12)
+            // a belfry over the arch, that stands clear of the highest tide
+            m.light(0xf3ecdc, 0.25)
+            m.put(math.DVec3.new(0.0, 6.4, 0.0), math.DVec3.ZERO, math.DVec3.new(1.5, 4.0, 1.5))
+            m.box()
+            for s in 0..4u64 {
+                let a = s.to_f64() * std.f64.HALF_PI
+                m.light(0xffc36e, 1.2)
+                m.put(math.DVec3.new(a.sin() * 0.76, 7.4, a.cos() * 0.76), math.DVec3.new(0.0, a, 0.0), math.DVec3.new(0.5, 1.1, 0.05))
+                m.box()
+            }
+            m.paint(0xf3ecdc)
+            m.put(math.DVec3.new(0.0, 8.5, 0.0), math.DVec3.ZERO, math.DVec3.new(2.1, 0.3, 2.1))
+            m.box()
+            m.paint(0xb8472e)
+            m.put(math.DVec3.new(0.0, 8.6, 0.0), math.DVec3.new(0.0, std.f64.PI / 4.0, 0.0), math.DVec3.new(1.45, 3.0, 1.45))
+            m.prism(4, 0.0)
+            m.light(0xe9b567, 0.5)
+            m.put(math.DVec3.new(0.0, 3.9, 0.0), math.DVec3.new(std.f64.PI, 0.0, 0.0), math.DVec3.new(0.3, 0.62, 0.3))
+            m.prism(10, 0.45)
+            // the causeway out of town
+            for k in 0..16u64 {
+                m.paint(if k % 2 == 0 { 0x7f8a86 } else { 0x929c94 })
+                m.put(math.DVec3.new(0.0, -0.3, 7.6 + k.to_f64() * 1.1), math.DVec3.new(0.0, m.span(-0.05, 0.05), 0.0), math.DVec3.new(1.3, 0.5, 1.02))
+                m.box()
+            }
+        }
+        5 => sea_listener(mut m)
+        6 => sea_ear(mut m)
+        _ => {
+            // a buoy on a balloon of its own, forty-six km up
+            let y = 46.0
+            m.paint(RUST)
+            m.put(math.DVec3.new(0.0, y - 1.5, -2.8), math.DVec3.ZERO, math.DVec3.new(0.9, 1.3, 0.9))
+            m.prism(8, 0.5)
+            m.light(0x9ff6e4, 2.4)
+            m.put(math.DVec3.new(0.0, y + 0.1, -2.8), math.DVec3.ZERO, math.DVec3.splat(0.34))
+            m.ball()
+            for k in 0..5u64 {
+                let a = k.to_f64() * 1.2566
+                let at = math.DVec3.new(a.cos() * 2.1, y + 6.6 + 1.1 * (k.to_f64() * 2.0).sin(), a.sin() * 2.1 - 2.8)
+                m.paint(if k % 2 == 0 { 0xffc145 } else { 0xe0452a })
+                m.put(at, math.DVec3.new(0.1, a, 0.1), math.DVec3.new(1.9, 2.4, 1.9))
+                m.dome()
+                m.paint(BRONZE)
+                m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+                m.tube([math.DVec3.new(0.0, y - 0.2, -2.8), at.sub(UP.scale(2.2))], [0.04, 0.04], 3)
+            }
+            // a pennant hangs from it, long enough to be read from the sea
+            m.sways(0.12)
+            for k in 0..9u64 {
+                m.light(if k % 2 == 0 { 0xe0452a } else { 0xf6f0e2 }, 0.25)
+                let t = k.to_f64() / 9.0
+                let u = (k + 1).to_f64() / 9.0
+                m.quad(sea_pennant(t, -1.0), sea_pennant(u, -1.0), sea_pennant(u, 1.0), sea_pennant(t, 1.0))
+            }
+            m.sways(0.0)
+        }
+    }
+}
+
+pub fn sea_blocks(i: u64) -> Vec<Block> {
+    match i {
+        0 => [
+            Block.Rod { a: math.DVec3.new(-4.6, -4.0, 0.0), b: math.DVec3.new(-4.6, 5.4, 0.0), r: 0.7 }
+            Block.Rod { a: math.DVec3.new(4.6, -4.0, 0.0), b: math.DVec3.new(4.6, 5.4, 0.0), r: 0.7 }
+        ]
+        1 => {
+            let out: Vec<Block> = []
+            for k in 0..6u64 {
+                let z = -8.0 + k.to_f64() * 3.2
+                for s in 0..11u64 {
+                    let a = (s.to_f64() + 0.5) / 11.0 * std.f64.PI
+                    out.push(Block.Ball { at: math.DVec3.new(a.cos() * 8.4, a.sin() * 8.2 - 0.7, z), r: 1.7 })
+                }
+            }
+            out
+        }
+        2 => {
+            // the crown of the bell is a ball, down to over the lens, and its side a pipe. The
+            // ball fills the pipe from wall to wall, or a ship would slide in between them
+            let out: Vec<Block> = [
+                Block.Ball { at: math.DVec3.new(0.0, BELL.0 - 3.7, 0.0), r: 3.75 }
+                Block.Pipe { a: math.DVec3.new(0.0, BELL.1, 0.0), b: math.DVec3.new(0.0, -8.0, 0.0), r: BELL_WIDE, wall: 0.8, door: math.DVec3.ZERO }
+                Block.Rod { a: math.DVec3.new(0.0, BELL.0, 0.0), b: math.DVec3.new(0.0, DERRICK.1 + 1.2, 0.0), r: 0.3 }
+            ]
+            for k in 0..3u64 { out.push(Block.Rod { a: sea_leg(k), b: math.DVec3.new(0.0, DERRICK.1, 0.0), r: 0.5 }) }
+            out
+        }
+        3 => [
+            Block.Rod { a: math.DVec3.new(-1.1, -0.5, 0.0), b: math.DVec3.new(-1.1, 3.6, 0.0), r: 0.3 }
+            Block.Rod { a: math.DVec3.new(1.1, -0.5, 0.0), b: math.DVec3.new(1.1, 3.6, 0.0), r: 0.3 }
+            Block.Slab { at: math.DVec3.new(0.0, 6.5, 0.0), half: math.DVec3.new(0.75, 2.1, 0.75), turn: 0.0 }
+            Block.Rod { a: math.DVec3.new(0.0, 9.0, 0.0), b: math.DVec3.new(0.0, 11.0, 0.0), r: 0.5 }
+        ]
+        5 => {
+            let out: Vec<Block> = []
+            let none = math.DVec3.ZERO
+            let z: f64 = -46.0
+            while z < 26.9 {
+                let to = std.f64.min(27.0, z + (if z >= 4.0 && z < 10.0 { 2.0 } else { 4.0 }))
+                let (ya, ra) = sea_body(z)
+                let (yb, rb) = sea_body(to)
+                let a = math.DVec3.new(0.0, ya, z)
+                let b = math.DVec3.new(0.0, yb, to)
+                let r = (ra + rb) * 0.5
+                if z < LISTENER_END - 2.0 { out.push(Block.Rod { a, b, r }) }
+                // open over the hall where it breathes
+                else { out.push(Block.Pipe { a, b, r, wall: 1.6, door: if (z + 1.0 - BLOW_AT).abs() < BLOW_WIDE { UP.scale(1.027) } else { none } }) }
+                z = to
+            }
+            for upper in [true, false] {
+                for j in 0..4u64 {
+                    for a in [0.0f64, 0.52, 1.05, 1.57, 2.09, 2.62, std.f64.PI] { out.push(Block.Rod { a: sea_jaw(upper, j.to_f64() / 4.0, a, 0.7), b: sea_jaw(upper, (j + 1).to_f64() / 4.0, a, 0.7), r: 1.0 }) }
+                }
+            }
+            out.push(Block.Ball { at: math.DVec3.new(0.0, -7.6, -5.2), r: 3.8 })
+            out.push(Block.Rod { a: math.DVec3.new(0.0, -6.0, -5.2), b: math.DVec3.new(0.0, 2.2, -5.2), r: 0.75 })
+            out
+        }
+        6 => {
+            let out: Vec<Block> = []
+            for i in 0..16u64 {
+                let t = i.to_f64() / 16.0
+                let u = t + 0.0625
+                let (a, ra) = sea_shell(t)
+                let (b, rb) = sea_shell(u)
+                // the door of the room looks at the axis
+                let mid = a.lerp(b, 0.5)
+                let door = if u > SHELL_ROOM.0 && t < SHELL_ROOM.1 { unit(math.DVec3.new(-mid.x, 0.0, -mid.z)).scale(1.6) } else { math.DVec3.ZERO }
+                let r = (ra + rb) * 0.5
+                out.push(Block.Pipe { a, b, r, wall: r * 0.13, door })
+            }
+            for i in 0..26u64 {
+                let (a, ra) = sea_shell(1.0 + i.to_f64() / 8.0)
+                let (b, rb) = sea_shell(1.0 + (i + 1).to_f64() / 8.0)
+                out.push(Block.Rod { a, b, r: (ra + rb) * 0.5 })
+            }
+            out.push(Block.Rod { a: math.DVec3.new(0.0, -5.0, 0.0), b: math.DVec3.new(0.0, -5.4, 0.0), r: 2.6 })
+            out
+        }
+        _ => [Block.Rod { a: math.DVec3.new(0.0, 44.6, -2.8), b: math.DVec3.new(0.0, 49.0, -2.8), r: 1.2 }, Block.Ball { at: math.DVec3.new(0.0, 53.0, -2.8), r: 3.4 }]
+    }
+}
+
+/// The front edge of a fin, `t` of the way out, or the back one.
+priv fn sea_fin(t: f64, root: f64) -> math.DVec3 { math.DVec3.new(15.0 * t, 0.0, root * (1.0 - t) - (if root > 0.0 { 5.0 } else { 6.0 }) * t * t) }
+
+/// A hair of the Ear, a km long; and of the Listener its flukes, a fin, an eye.
+pub fn sea_movers() -> Vec<Model> {
+    let hair = Model.new(71)
+    hair.light(0x7f9fa8, 0.25)
+    hair.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    hair.tube([math.DVec3.ZERO, math.DVec3.new(0.0, 0.5, 0.0), math.DVec3.new(0.0, 0.93, 0.0)], [0.15, 0.1, 0.06], 6)
+    hair.light(0xa8fff0, 0.5)
+    hair.put(math.DVec3.new(0.0, 0.95, 0.0), math.DVec3.ZERO, math.DVec3.new(0.17, 0.05, 0.17))
+    hair.gem()
+    // two blades, hinged at the middle, that reach back
+    let fluke = Model.new(72)
+    for s in [-1.0f64, 1.0] {
+        let edge: [(f64, f64, f64); 7] = [(0.0, 1.5, -5.0), (3.0, 1.2, -6.5), (6.5, 0.0, -9.2), (10.0, -2.6, -11.6), (13.5, -6.6, -13.8), (16.0, -11.4, -15.4), (17.2, -15.8, -16.6)]
+        for i in 1..7u64 {
+            let (x, f, b) = edge[i]
+            let (x0, f0, b0) = edge[i - 1]
+            for up in [1.0f64, -1.0] {
+                let thick = up * 0.9 * (1.0 - x / 18.5)
+                let thick0 = up * 0.9 * (1.0 - x0 / 18.5)
+                let front = math.DVec3.new(s * x, 0.0, f)
+                let front0 = math.DVec3.new(s * x0, 0.0, f0)
+                let mid = math.DVec3.new(s * x, thick, mix(f, b, 0.45))
+                let mid0 = math.DVec3.new(s * x0, thick0, mix(f0, b0, 0.45))
+                let back = math.DVec3.new(s * x, 0.0, b)
+                let back0 = math.DVec3.new(s * x0, 0.0, b0)
+                fluke.paint(if up > 0.0 { if i % 2 == 0 { 0x293a45 } else { 0x22303b } } else { 0x8b9c98 })
+                fluke.quad(front0, front, mid, mid0)
+                fluke.paint(if up > 0.0 { 0x1e2b36 } else { 0x6d8182 })
+                fluke.quad(mid0, mid, back, back0)
+            }
+            fluke.light(0x7ff5e2, 3.2)
+            fluke.put(math.DVec3.new(s * x, 0.05, f + 0.1), math.DVec3.ZERO, math.DVec3.splat(0.32))
+            fluke.gem()
+            fluke.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        }
+    }
+    let fin = Model.new(73)
+    for i in 0..6u64 {
+        let u = i.to_f64() / 6.0
+        let v = (i + 1).to_f64() / 6.0
+        for up in [1.0f64, -1.0] {
+            let a = sea_fin(u, 2.6).lerp(sea_fin(u, -2.8), 0.4).add(UP.scale(up * 0.7 * (1.0 - u)))
+            let b = sea_fin(v, 2.6).lerp(sea_fin(v, -2.8), 0.4).add(UP.scale(up * 0.7 * (1.0 - v)))
+            fin.paint(if up > 0.0 { if i % 2 == 0 { 0x293a45 } else { 0x1e2b36 } } else { 0x8b9c98 })
+            fin.quad(sea_fin(u, 2.6), sea_fin(v, 2.6), b, a)
+            fin.quad(a, b, sea_fin(v, -2.8), sea_fin(u, -2.8))
+        }
+        fin.light(0x5fc8ff, 3.2)
+        fin.put(math.DVec3.new(15.0 * v, 0.1, 2.6 * (1.0 - v) - 5.0 * v * v), math.DVec3.ZERO, math.DVec3.splat(0.28))
+        fin.gem()
+        fin.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    }
+    // the eye looks along +Z
+    let eye = Model.new(74)
+    eye.paint(0x0d141b)
+    eye.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    eye.dome()
+    for ring in [(0.62f64, 0.80f64, 0xffb860u32, 1.5f64), (0.40, 0.93, 0xffe2a0, 1.9)] {
+        eye.light(ring.2, ring.3)
+        eye.put(math.DVec3.new(0.0, 0.0, ring.1), math.DVec3.ZERO, math.DVec3.splat(ring.0))
+        eye.arc(0.0, std.f64.TAU, 0.3, 0.12, 22)
+    }
+    eye.paint(0x05080c)
+    eye.put(math.DVec3.new(0.0, 0.0, 0.95), math.DVec3.new(std.f64.HALF_PI, 0.0, 0.0), math.DVec3.new(0.34, 0.12, 0.34))
+    eye.prism(16, 0.9)
+    // a ring of gulls, that turns about Y
+    let gulls = Model.new(75)
+    for k in 0..GULLS {
+        let a = k.to_f64() / GULLS.to_f64() * std.f64.TAU + gulls.span(-0.1, 0.1)
+        let r = gulls.span(2.4, 5.6)
+        let lift = gulls.span(0.05, 0.14)
+        gulls.put(math.DVec3.new(r * a.cos(), gulls.span(-1.5, 1.5), r * a.sin()), math.DVec3.new(0.0, -a, 0.35), math.DVec3.splat(gulls.span(1.0, 1.7)))
+        for s in [-1.0f64, 1.0] {
+            gulls.light(0xffffff, 0.35)
+            gulls.quad(math.DVec3.new(0.0, 0.0, 0.07), math.DVec3.new(s * 0.1, lift, 0.05), math.DVec3.new(s * 0.1, lift, -0.03), math.DVec3.new(0.0, 0.0, -0.09))
+            gulls.light(0x9fb0b8, 0.3)
+            gulls.tri(math.DVec3.new(s * 0.1, lift, 0.05), math.DVec3.new(s * 0.21, lift * 0.7, -0.05), math.DVec3.new(s * 0.1, lift, -0.03))
+        }
+    }
+    let out: Vec<Model> = [move hair, move fluke, move fin, move eye, move gulls]
+    // and what swims
+    for m in move reef_movers() { out.push(move m) }
+    out
+}
+const GULLS: u64 = 22
+
+/// The gulls over Low Town, three rings of them, one over another. They are up at
+/// any tide, and are seen long before the roofs.
+priv fn sea_gulls(g: Ground, e: Env, mut show: Show) {
+    let s = g.sites[3]
+    let away = dist(e.q, s.up.scale(s.level))
+    if away > 170.0 { return }
+    // (no smaller than an eye would find them)
+    let size = std.f64.clamp(away / 24.0, 1.0, 2.6)
+    for k in 0..3u64 {
+        let n = k.to_f64()
+        let a = e.age * (0.17 - 0.03 * n) + 2.0 * n
+        let wide = (0.75 + 0.45 * n) * size
+        let turned = Xf { x: math.DVec3.new(a.cos() * wide, 0.0, -a.sin() * wide), y: UP.scale(size), z: math.DVec3.new(a.sin() * wide, 0.0, a.cos() * wide), t: math.DVec3.new(0.0, 9.0 + (1.0 + 3.6 * n) * size + 0.6 * (e.age * 0.31 + n).sin(), 0.0) }
+        show.model(4, s.frame().mul(turned), 0.0)
+    }
+}
+
+@derive(Keep)
+pub struct SeaLife {
+    /// Whether the last frame was under water, and whether that was explained.
+    under: bool = false
+    told: bool = false
+    /// Which spout has the ship, from 1, for how long, and seconds until one can
+    /// take it again.
+    spout: u64 = 0
+    lift: f64 = 0.0
+    rest: f64 = 0.0
+    /// The Listener is breathing the ship out; it was told that it breathes in.
+    blown: f64 = 0.0
+    drawn: bool = false
+    answered: bool = false
+    swimmers: Swimmers = Swimmers {}
+}
+
+/// How wide a spout is at the water, local km, and how tall it stands.
+const SPOUT_WIDE: f64 = 1.5
+const SPOUT_TALL: f64 = 42.0
+/// How near its middle it takes a ship, however fast that goes by.
+const SPOUT_TAKES: f64 = 2.3
+
+/// How bright lamp `beat` of the three is: they flash in turn, and rest. The same
+/// is in web/worlds/6_sea.js.
+priv fn sea_flash(age: f64, beat: u64) -> f64 {
+    let s = std.f64.rem_euclid(age - 1.3 * beat.to_f64(), 6.5)
+    smoothstep(s, 0.0, 0.12) * (1.0 - smoothstep(s, 0.45, 1.1))
+}
+
+/// The spouts: they draw a ship in, wind it up, and throw it out of the top.
+priv fn sea_spouts(g: Ground, mut l: SeaLife, e: Env, level: f64, mut show: Show, mut out: Push) {
+    l.rest -= e.dt
+    for i in 0..SPOUTS {
+        let d = sea_spout(i, e.age)
+        let spin = if i % 2 == 0 { 1.0 } else { -1.0 }
+        let foot = level + sea_wave(d.scale(g.stretch), e.t, e.age) - 0.3
+        let base = d.scale(g.stretch + foot)
+        let far = dist(e.q, base)
+        // (from under water the surface hides them)
+        if far < 260.0 && e.deep < 0.3 {
+            let north = unit(madd(UP, d, -d.y))
+            let frame = Xf { x: north.cross(d), y: d, z: north.neg(), t: base }
+            let p: [f32; 16] = [0.0; 16]
+            p[0] = SPOUT_WIDE.to_f32()
+            p[1] = SPOUT_TALL.to_f32()
+            p[2] = spin.to_f32()
+            p[3] = i.to_f32()
+            show.effect(1, M_SHEET, frame, p)
+            show.effect(2, M_SHEET, frame, p)
+        }
+        let rel = e.q.sub(base)
+        let high = rel.dot(d)
+        let flat = madd(rel, d, -high)
+        let r = flat.length()
+        let wide = SPOUT_WIDE * (1.0 + 2.4 * clamp01(high / SPOUT_TALL))
+        let away = if r > 1.0e-6 { flat.scale(1.0 / r) } else { north_of(d) }
+        let round = d.cross(away).scale(spin)
+        if l.spout == i + 1 {
+            l.lift += e.dt
+            out.wind = math.DVec3.ZERO
+            out.shake = 0.7
+            if high > SPOUT_TALL * 0.86 {
+                // out of the top, as from a gun
+                l.spout = 0
+                l.rest = 5.0
+                out.throw = .Some(d.scale(58.0).add(round.scale(12.0)))
+                out.free = 3.2
+                out.say = "THROWN CLEAR"
+                return
+            }
+            // round and up, slowly enough to look about; said once it is so
+            if l.lift > 0.3 && l.lift - e.dt <= 0.3 { out.say = "CAUGHT IN A WATERSPOUT" }
+            out.throw = .Some(round.scale(5.5).add(away.scale((wide * 0.95 - r) * 3.0)).add(d.scale(5.0 + 9.0 * smoothstep(l.lift, 0.0, 1.2))))
+            out.free = 0.4
+            return
+        }
+        // the wind of it: round, and harder in
+        if high < -1.0 || high > SPOUT_TALL + 2.0 || r > wide * 5.0 { continue }
+        let near = 1.0 - smoothstep(r, wide, wide * 5.0)
+        out.wind = out.wind.add(round.scale(4.5 * near)).add(away.scale(-7.5 * near * smoothstep(r, 0.2, wide)))
+        out.shake = std.f64.max(out.shake, near * near)
+        if l.rest <= 0.0 && r < std.f64.max(SPOUT_TAKES, wide * 1.05) && high < SPOUT_TALL * 0.8 {
+            l.spout = i + 1
+            l.lift = 0.0
+        }
+    }
+}
+
+/// The Listener: its eye follows the ship, its tail beats, and every so often it
+/// breathes in at the mouth and out at the top of its head, with whatever is in it.
+priv fn sea_listens(g: Ground, mut l: SeaLife, e: Env, mut show: Show, mut out: Push) {
+    let s = g.sites[5]
+    if dist(e.q, s.up.scale(s.level)) > 230.0 { return }
+    let f = s.frame()
+    let p = s.local(e.q)
+    for side in [-1.0f64, 1.0] {
+        let at = sea_hide(18.6, 0.2, 0.1)
+        let from = math.DVec3.new(side * at.x, at.y, at.z)
+        // it can turn its eye only so far
+        let to = unit(unit(p.sub(from)).add(math.DVec3.new(side * 0.9, 0.12, 0.1)))
+        let x = unit(UP.cross(to))
+        let lid = if std.f64.rem_euclid(e.age, 11.0) < 0.22 { 0.12 } else { 1.0 }
+        let eye = Xf { x: x.scale(1.7), y: to.cross(x).scale(1.7 * lid), z: to.scale(1.25), t: from }
+        show.model(3, f.mul(eye), 0.4 * (1.0 - smoothstep(p.length(), 20.0, 60.0)))
+        let sweep = 0.34 - 0.2 * (e.age * 0.42 + side).sin()
+        show.model(2, f.mul(Xf { x: math.DVec3.new(side * sweep.cos(), -sweep.sin(), 0.0), y: math.DVec3.new(side * sweep.sin(), sweep.cos(), 0.0), z: math.DVec3.Z, t: math.DVec3.new(side * 10.2, -1.4, 9.0) }), 0.0)
+    }
+    let beat = 0.1 + 0.24 * (e.age * 0.55).sin()
+    show.model(1, f.mul(Xf { x: math.DVec3.X, y: math.DVec3.new(0.0, beat.cos(), beat.sin()), z: math.DVec3.new(0.0, -beat.sin(), beat.cos()), t: math.DVec3.new(0.0, 1.2, -44.6) }), 0.0)
+
+    let s_ = std.f64.rem_euclid(e.age, BREATH)
+    let hole = math.DVec3.new(0.0, 11.0, BLOW_AT)
+    if s_ < 9.0 {
+        for k in 0..2u64 {
+            let w: [f32; 16] = [0.0; 16]
+            w[0] = s_.to_f32()
+            w[1] = k.to_f32()
+            show.effect(3, M_SHEET, f.mul(Xf { t: hole, ..XF_ID }), w)
+        }
+    }
+    let (_, wide) = sea_body(p.z)
+    let within = p.z > LISTENER_END - 1.0 && p.z < 24.0 && std.f64.hypot(p.x, p.y) < wide
+    let off = std.f64.hypot(p.x, p.z - BLOW_AT)
+    let over = off < BLOW_WIDE + 0.8 && p.y >= 10.0 && p.y < 40.0
+    if s_ < BREATH_OUT && l.blown == 0.0 && (within || over) {
+        l.blown = 3.4
+        out.say = "IT BREATHES OUT"
+    }
+    if l.blown > 0.0 {
+        l.blown = std.f64.max(0.0, l.blown - e.dt)
+        out.shake = 0.8
+        out.free = 0.4
+        if p.y > 15.0 || (p.y < 10.0 && !within) {
+            // clear of it, with all its breath behind
+            l.blown = 0.0
+            out.throw = .Some(s.up.scale(50.0))
+            out.free = 2.4
+        } else if p.y > 6.5 || off < 1.2 {
+            out.throw = .Some(s.right.scale(-6.0 * p.x).add(s.aft.scale(-6.0 * (p.z - BLOW_AT))).add(s.up.scale(26.0)))
+        } else {
+            let to = unit(math.DVec3.new(-p.x, 2.0 - p.y, BLOW_AT - p.z))
+            out.throw = .Some(s.right.scale(to.x * 15.0).add(s.up.scale(to.y * 15.0)).add(s.aft.scale(to.z * 15.0)))
+        }
+        return
+    }
+    // in at the mouth, for as long as a ship needs to be carried down the hall
+    let in_ = smoothstep(s_, 9.0, 12.0) * (1.0 - smoothstep(s_, 21.0, 24.0))
+    let ahead = p.z > 14.0 && p.z < 85.0 && std.f64.hypot(p.x, p.y * 0.8) < 8.0 + 0.35 * (p.z - 14.0)
+    if in_ > 0.0 && ahead {
+        let to = unit(math.DVec3.new(-p.x, 0.5 - p.y, -p.z))
+        out.wind = out.wind.add(s.right.scale(to.x).add(s.up.scale(to.y)).add(s.aft.scale(to.z)).scale(5.0 * in_ * (1.0 - smoothstep(p.z, 55.0, 85.0))))
+        if in_ > 0.7 && p.z < 60.0 && !l.drawn {
+            l.drawn = true
+            out.say = "IT BREATHES IN"
+        }
+    }
+}
+
+/// The hairs in the Ear. The one whose note the ship's engine is on lights up; a
+/// sound runs up them all now and then; and one keeps time with a lamp that is on
+/// the other side of the world.
+priv fn sea_hears(g: Ground, mut l: SeaLife, e: Env, mut show: Show, mut out: Push) {
+    let s = g.sites[6]
+    let p = s.local(e.q)
+    if p.length() > 90.0 || e.q.dot(s.up) < 0.0 { return }
+    let f = s.frame()
+    let note = e.vel.length() * 2.3
+    let near = 1.0 - smoothstep(p.length(), 14.0, 40.0)
+    let run = std.f64.rem_euclid(e.age, 11.0) * 9.0
+    for i in 0..HAIRS {
+        let (at, tall) = sea_hair(i)
+        let k = i.to_f64()
+        let lamp = if i == HAIR_LAMP { sea_flash(e.age, 2) } else { 0.0 }
+        let mine = near * (-(k - note) * (k - note) * 0.45).exp()
+        let glow = 1.9 * mine + 1.2 * (-(k - run) * (k - run) * 0.5).exp() + 2.4 * lamp
+        let lean = 0.05 * (e.age * 0.9 + k * 0.7).sin() + 0.09 * (mine + lamp) * (e.age * (31.0 - 0.6 * k)).sin()
+        let q = math.DQuat.from_euler(.Xyz, lean, k, lean * 0.7)
+        show.model(0, f.mul(Xf.of(at, q, math.DVec3.new(1.0, tall, 1.0))), glow)
+    }
+    if !l.answered && p.y < 9.0 && std.f64.hypot(p.x, p.z) < 4.0 {
+        l.answered = true
+        out.say = "A HAIR FOR EVERY SPEED · ONE FINDS YOURS"
+    }
+}
+
+/// The air lit round each lamp as it flashes.
+priv fn sea_lamps(g: Ground, e: Env, mut show: Show) {
+    let lamps: [(u64, math.DVec3, f64, f64, f64); 3] = [
+        (0, math.DVec3.new(-4.6, 5.3, 0.0), 1.0, 0.72, 0.34), (0, math.DVec3.new(4.6, 5.3, 0.0), 0.4, 0.86, 1.0), (5, math.DVec3.new(0.0, 1.9, -5.2), 0.62, 1.0, 0.5)
+    ]
+    for k in 0..3u64 {
+        let (at, p, r, g_, b) = lamps[k]
+        let bright = sea_flash(e.age, k)
+        let q = g.sites[at].planet(p)
+        let away = dist(q, e.q)
+        if bright <= 0.0 || away > 260.0 { continue }
+        let w: [f32; 16] = [0.0; 16]
+        w[0] = r.to_f32()
+        w[1] = g_.to_f32()
+        w[2] = b.to_f32()
+        w[3] = (0.75 * bright).to_f32()
+        // no smaller than an eye would see it
+        let size = std.f64.max(if k == 2 { 6.0 } else { 3.6 }, away * 0.03)
+        w[4] = size.to_f32()
+        show.effect(4, M_SPHERE, Xf { x: math.DVec3.X.scale(size), y: UP.scale(size), z: math.DVec3.Z.scale(size), t: q }, w)
+    }
+}
+
+pub fn sea_step(g: Ground, lat: [f32], mut l: SeaLife, e: Env, mut show: Show) -> Push {
+    let out = Push {}
+    let level = sea_flood(e.t).level
+    if g.home {
+        if e.deep < 0.3 {
+            sea_lamps(g, e, mut show)
+            sea_gulls(g, e, mut show)
+        }
+        sea_spouts(g, mut l, e, level, mut show, mut out)
+        sea_listens(g, mut l, e, mut show, mut out)
+        sea_hears(g, mut l, e, mut show, mut out)
+    }
+    // what lives in it is there on every sea; the great one makes the water shake
+    let near = l.swimmers.step(g, lat, e, mut show)
+    if near > 0.0 {
+        out.shake = std.f64.max(out.shake, 0.16 * near * near)
+        out.song = 0.99 * near
+        if near > 0.6 && !l.swimmers.told && out.say == "" {
+            l.swimmers.told = true
+            out.say = "SOMETHING IS GOING ROUND YOU"
+        }
+    }
+    reef_vents(g, lat, e, mut show)
+    let under = e.deep > 0.3
+    if under && !l.under && !l.told && out.say == "" {
+        l.told = true
+        out.say = "UNDER THE SURFACE · PITCH UP TO LEAVE"
+    }
+    l.under = under
+    out
+}
+
+test "the tide goes out, and the hill of water follows the moon" {
+    assert sea_flood(0.0).level > 0.9 && sea_flood(LOOP_SECONDS).level < -2.9
+    let under = sea_moon(60.0).scale(1950.0)
+    assert sea_wave(under, 60.0, 60.0) > SEA_HILL - 1.0
+    assert sea_wave(under.neg(), 60.0, 60.0) < 1.0
+}
+
+test "a spout takes a ship that passes close, winds it up, and only then says so" {
+    let g = Ground.new(1, 1950.0, 6, true)
+    let lat = make_lattice()
+    for fast in [3.5f64, 13.0] { for off in [0.0f64, 1.9] {
+        let l = SeaLife {}
+        let show = Show { parts: [], movers: [] }
+        let d = sea_spout(0, 10.0)
+        let along = north_of(d)
+        let side = along.cross(d)
+        let level = g.stretch + sea_flood(10.0).level
+        let q = d.scale(level + 3.0).add(along.scale(-9.0)).add(side.scale(off))
+        let vel = along.scale(fast)
+        let said = false
+        let top = 0.0
+        for i in 0..480u64 {
+            let up = unit(q)
+            let push = sea_step(g, lat, mut l, Env { t: 10.0, age: 10.0 + i.to_f64() / 60.0, dt: 1.0 / 60.0, q, vel, up, alt: q.length() - level }, mut show)
+            if push.throw is .Some(v) { vel = v }
+            if push.say == "CAUGHT IN A WATERSPOUT" {
+                said = true
+                // it is so already
+                assert vel.dot(up) > 5.0
+            }
+            q = madd(q, vel.add(push.wind.scale(0.4)), 1.0 / 60.0)
+            top = std.f64.max(top, q.length() - level)
+        }
+        assert said && top > 60.0 && show.parts.len() > 1
+    } }
+}
+
+test "the Listener breathes a ship out through the top of its head" {
+    let g = Ground.new(1, 1950.0, 6, true)
+    let lat = make_lattice()
+    let l = SeaLife {}
+    let show = Show { parts: [], movers: [1, 2, 3, 4] }
+    let s = g.sites[5]
+    let walls = sea_blocks(5)
+    let p = SEA_ROUTE.far[0].goal
+    let vel = math.DVec3.ZERO
+    let top = 0.0
+    for i in 0..300u64 {
+        let q = s.planet(p)
+        let push = sea_step(g, lat, mut l, Env { t: 100.0, age: BREATH * 4.0 + 0.1 + i.to_f64() / 60.0, dt: 1.0 / 60.0, q, up: unit(q), alt: 1.0 }, mut show)
+        if push.throw is .Some(v) { vel = v }
+        p = s.local(madd(q, vel, 1.0 / 60.0))
+        for b in walls { let _ = b.clear(mut p, 0.2) }
+        top = std.f64.max(top, p.y)
+    }
+    assert top > 60.0
+}

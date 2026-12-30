@@ -1,0 +1,893 @@
+/// Deep space: what its rocks, gas, slabs, beams and tails are made of, how
+/// the sky changes from region to region, and what each kind of place does to
+/// a ship. `web/shaders/deep.js` draws it; the numbers a program is told are
+/// listed there.
+namespace eph
+
+/// Five shapes of rock, and the same five finer, and finer again.
+pub const M_STONE: u32 = 50
+pub const M_STONE_MID: u32 = 55
+pub const M_STONE_FINE: u32 = 60
+/// One stretch of the home belt, a list for each shape of rock.
+pub const M_BELT: u32 = 65
+// 70 to 85 are the finds': see src/finds.blood
+pub const M_NUCLEUS: u32 = 86
+pub const M_SLAB: u32 = 87
+const SHAPES: u64 = 5
+
+/// How a rock is knocked into shape.
+@derive(Copy)
+struct Quarry {
+    wide: math.DVec3
+    /// Flat faces broken off it, and pits blown in it.
+    cuts: u64
+    pits: u64
+    rough: f64
+    /// How far apart the two halves are of one grown from two, 0 for none.
+    neck: f64 = 0.0
+}
+
+const QUARRIES: [Quarry; 6] = [
+    Quarry { wide: math.DVec3 { x: 1.0, y: 0.86, z: 0.8 }, cuts: 9, pits: 7, rough: 0.16 }
+    Quarry { wide: math.DVec3 { x: 1.25, y: 0.6, z: 0.66 }, cuts: 15, pits: 3, rough: 0.12 }
+    Quarry { wide: math.DVec3 { x: 0.95, y: 0.9, z: 0.92 }, cuts: 4, pits: 16, rough: 0.12 }
+    Quarry { wide: math.DVec3 { x: 1.1, y: 0.85, z: 0.85 }, cuts: 6, pits: 8, rough: 0.14, neck: 0.42 }
+    Quarry { wide: math.DVec3 { x: 1.15, y: 0.5, z: 0.95 }, cuts: 18, pits: 4, rough: 0.1 }
+    // the comet's
+    Quarry { wide: math.DVec3 { x: 1.3, y: 0.92, z: 0.96 }, cuts: 5, pits: 14, rough: 0.2, neck: 0.5 }
+]
+
+/// The nearer to `b`, the less sharply it turns from one to the other.
+priv fn soft_min(a: f64, b: f64, k: f64) -> f64 {
+    let h = clamp01(0.5 + 0.5 * (b - a) / k)
+    mix(b, a, h) - k * h * (1.0 - h)
+}
+
+/// How far out a ball at `c` ends along `d`, from a point inside it.
+priv fn ball_edge(d: math.DVec3, c: math.DVec3, r: f64) -> f64 {
+    let along = d.dot(c)
+    along + (std.f64.max(0.0, r * r - c.length_sq() + along * along)).sqrt()
+}
+
+/// A rock of radius about 1: position, normal, how deep in a pit, and how
+/// near a broken edge, for each corner of each face.
+priv fn stone(lat: [f32], ico: Ico, q: Quarry, seed: u32) -> Vec<f32> {
+    let r = Rng.new(seed)
+    let cuts: Vec<(math.DVec3, f64)> = []
+    for _ in 0..q.cuts {
+        let n = unit(v3(r.mid(), r.mid(), r.mid()))
+        cuts.push((n, 0.6 + 0.32 * r.next()))
+    }
+    let pits: Vec<(math.DVec3, f64, f64)> = []
+    for i in 0..q.pits {
+        let n = unit(v3(r.mid(), r.mid(), r.mid()))
+        let wide = (0.62 / (1.0 + 0.45 * i.to_f64())).max(0.16) * (0.75 + 0.5 * r.next())
+        pits.push((n, wide, wide * (0.2 + 0.16 * r.next())))
+    }
+    let from = v3(r.next() * 60.0, r.next() * 60.0, r.next() * 60.0)
+    let at: Vec<math.DVec3> = []
+    let pit: Vec<f64> = []
+    for v in 0..ico.vertices() {
+        let d = ico.dir(v)
+        let out = 1.0
+        if q.neck > 0.0 {
+            let a = ball_edge(d, v3(q.neck, 0.04, 0.0), 0.66)
+            let b = ball_edge(d, v3(-q.neck, -0.06, 0.05), 0.54)
+            out = -soft_min(-a, -b, 0.09)
+        }
+        for c in cuts {
+            let k = d.dot(c.0)
+            if k > 0.05 { out = soft_min(out, c.1 / k, 0.035) }
+        }
+        out += q.rough * fbm(lat, d.add(from), 1.7, 4)
+        let deep = 0.0
+        for p in pits {
+            let x = dist(d, p.0) / p.1
+            if x > 1.7 { continue }
+            let lip = (x - 1.0) / 0.24
+            out += p.2 * ((if x < 1.0 { x * x - 1.0 } else { 0.0 }) + 0.3 * (-lip * lip).exp())
+            deep = std.f64.max(deep, clamp01(1.0 - x))
+        }
+        at.push(v3(d.x * out * q.wide.x, d.y * out * q.wide.y, d.z * out * q.wide.z))
+        pit.push(deep)
+    }
+    // the slope at a corner is that of the faces round it, by their size
+    let slope = Vec.filled<math.DVec3>(at.len(), math.DVec3.ZERO)
+    for f in 0..ico.tris.len() / 3 {
+        let a = ico.tris[f * 3].to_u64()
+        let b = ico.tris[f * 3 + 1].to_u64()
+        let c = ico.tris[f * 3 + 2].to_u64()
+        let n = at[b].sub(at[a]).cross(at[c].sub(at[a]))
+        for k in [a, b, c] { slope[k] = slope[k].add(n) }
+    }
+    let out = Vec.with_capacity<f32>(ico.tris.len() * 8)
+    for t in ico.tris {
+        let k = t.to_u64()
+        push3(mut out, at[k])
+        push3(mut out, unit(slope[k]))
+        out.push(pit[k].to_f32())
+        out.push(0.0)
+    }
+    out
+}
+
+/// Deep space's own part of what is the same in every system.
+pub fn stock_deep(mut d: Depot, levels: Vec<Ico>) {
+    let lat = make_lattice()
+    for i in 0..SHAPES {
+        d.put(M_STONE + i.to_u32(), MODEL_STRIDE, stone(lat, levels[2], QUARRIES[i], 700 + i.to_u32()), [])
+        d.put(M_STONE_MID + i.to_u32(), MODEL_STRIDE, stone(lat, levels[3], QUARRIES[i], 700 + i.to_u32()), [])
+        d.put(M_STONE_FINE + i.to_u32(), MODEL_STRIDE, stone(lat, levels[4], QUARRIES[i], 700 + i.to_u32()), [])
+    }
+    d.put(M_NUCLEUS, MODEL_STRIDE, stone(lat, levels[4], QUARRIES[5], 733), [])
+    d.put(M_SLAB, 3, slab().fill(), [])
+    let stretch = belt_lists()
+    for i in 0..SHAPES { d.put(M_BELT + i.to_u32(), LIST_STRIDE, stretch[i].clone(), []) }
+    stock_finds(mut d)
+}
+
+// ---- lists ----
+
+/// Floats in one of a list: three axes, a place, and four of its own.
+const LIST_STRIDE: u32 = 16
+
+priv fn list(mut out: Vec<f32>, m: Xf, a: f64, b: f64, c: f64, d: f64) {
+    push3(mut out, m.x)
+    push3(mut out, m.y)
+    push3(mut out, m.z)
+    push3(mut out, m.t)
+    for v in [a, b, c, d] { out.push(v.to_f32()) }
+}
+
+priv fn listed(mut c: Content, mut d: Depot, mesh: u32, move of: Vec<f32>, paint: Paint) {
+    let count = of.len() / LIST_STRIDE.to_u64()
+    if count == 0 { return }
+    let id = d.add(LIST_STRIDE, move of, 0)
+    c.owned.push(id)
+    let _ = c.add(Node { parent: 0, paint: Paint { mesh, list: id, count, ..paint } })
+}
+
+priv fn anywhere(mut r: Rng) -> math.DQuat {
+    let x = r.next() * std.f64.TAU
+    let y = r.next() * std.f64.TAU
+    euler(v3(x, y, r.next() * std.f64.TAU))
+}
+
+/// 0xrrggbb and one more number, as a program is told them.
+priv fn tell(mut a: [f32; 28], at: u64, color: u32, w: f64) {
+    a[at] = ((color >> 16) & 255).to_f32() / 255.0
+    a[at + 1] = ((color >> 8) & 255).to_f32() / 255.0
+    a[at + 2] = (color & 255).to_f32() / 255.0
+    a[at + 3] = w.to_f32()
+}
+
+// ---- rocks ----
+
+/// What a field of rock is made of: its color, its ore and how much of it.
+const ROCKS: [(u32, u32, f64); 6] = [
+    (0x5e5650, 0xffa35a, 0.5), (0x84503a, 0xffe0a0, 0.4), (0x626e7c, 0x8fe8ff, 0.6), (0x74685a, 0x9cffc4, 0.45), (0x968878, 0xd9a0ff, 0.5), (0x564c60, 0xff7f9a, 0.55),
+]
+
+priv fn rock_paint(look: u64) -> Paint {
+    let told: [f32; 28] = [0.0; 28]
+    let (stone, ore, much) = ROCKS[look % ROCKS.len()]
+    tell(mut told, 0, stone, much)
+    tell(mut told, 4, ore, 0.0)
+    Paint { program: P_ROCK, told }
+}
+
+/// Rocks where the sector drew them, and a scatter of small ones about each.
+/// The ship is turned aside from all but the crumbs.
+pub fn rock_field(mut c: Content, mut d: Depot, rocks: Vec<Xf>, crumbs: u64) {
+    let r = Rng.new(c.salt ^ 0x70c5)
+    // three sizes of each shape, and the crumbs; and all of them, for afar
+    let lots = [Vec.new<f32>() for _ in 0..SHAPES * 4]
+    let afar: Vec<f32> = []
+    for m in rocks {
+        let size = m.x.length_sq().sqrt()
+        let level: u64 = if size > 75.0 { 2 } else if size > 28.0 { 1 } else { 0 }
+        let (a, b, k, l) = (r.next(), r.mid() * 0.16, r.next(), r.next())
+        list(mut lots[level * SHAPES + r.below(SHAPES)], m, a, b, k, l)
+        list(mut afar, m, a, b, k, l)
+        c.stones.push(Stone { at: m.t, r: size })
+        for _ in 0..crumbs {
+            let far = size * (1.25 + 3.5 * r.next() * r.next())
+            let away = unit(v3(r.mid(), r.mid() * 0.6, r.mid()))
+            let small = std.f64.max(0.8, size * (0.02 + 0.16 * r.next() * r.next() * r.next()))
+            let q = anywhere(mut r)
+            list(mut lots[3 * SHAPES + r.below(SHAPES)], Xf.of(madd(m.t, away, far), q, math.DVec3.splat(small)), r.next(), r.mid() * 0.7, r.next(), r.next())
+        }
+    }
+    let paint = rock_paint(c.salt.to_u64())
+    for i in 0..SHAPES {
+        for level in 0..4u64 { listed(mut c, mut d, M_STONE + (level % 3 * SHAPES + i).to_u32(), lots[level * SHAPES + i].clone(), Paint { near: PLAIN, ..paint }) }
+    }
+    listed(mut c, mut d, M_STONE + (c.salt % 3), move afar, Paint { far: PLAIN, ..paint })
+}
+
+/// Past this, km, a field of rock is drawn plain and all at once.
+const PLAIN: f64 = 5200.0
+
+/// Whether a node is worth drawing from this far.
+pub fn shows_from(p: Paint, away: f64) -> bool { (p.near <= 0.0 || away < p.near) && away >= p.far }
+
+/// The belt repeats this many times round the sun. What is drawn, and what
+/// the ship can hit, is the one stretch of it that is near.
+const BELT_PARTS: f64 = 14.0
+const BELT_COUNT: u64 = 1300
+const BELT_NEAR: f64 = 1100.0
+const BELT_IN: f64 = 4420.0 * STRETCH
+const BELT_OUT: f64 = 4980.0 * STRETCH
+
+/// Its rocks in one stretch: angle, height and distance from the sun stand
+/// where the place would.
+priv fn belt_lists() -> Vec<Vec<f32>> {
+    let r = Rng.new(0xbe17)
+    let out = [Vec.new<f32>() for _ in 0..SHAPES]
+    for i in 0..BELT_COUNT {
+        // most are small, a few are mountains
+        let u = r.next()
+        let size = if i % 40 == 0 { 14.0 + 16.0 * u } else { 1.2 + 9.0 * u * u * u }
+        let a = r.next() * std.f64.TAU / BELT_PARTS
+        let y = r.gaussish() * 230.0
+        let from_mid = r.gaussish() * 1.5
+        let at = v3(a, y, mix(BELT_IN, BELT_OUT, 0.5 + 0.5 * from_mid))
+        list(mut out[i % SHAPES], Xf.of(at, anywhere(mut r), math.DVec3.splat(size)), r.next(), r.mid() * 0.6, r.next(), r.next())
+    }
+    out
+}
+
+/// The belt: the drawn rocks at every distance, the near ones, and the dust
+/// they all lie in.
+pub fn belt(mut c: Content, mut d: Depot, rocks: Vec<math.DVec3>) -> u64 {
+    let ring = c.add(Node { parent: 0 })
+    let r = Rng.new(0xbe18)
+    let far = [Vec.new<f32>() for _ in 0..SHAPES]
+    for at in rocks {
+        let u = r.next()
+        list(mut far[r.below(SHAPES)], Xf.of(at, anywhere(mut r), math.DVec3.splat(9.0 + 24.0 * u * u * u)), r.next(), r.mid() * 0.3, r.next(), r.next())
+    }
+    let paint = rock_paint(0)
+    for i in 0..SHAPES {
+        let count = far[i].len() / 16
+        let id = d.add(LIST_STRIDE, far[i].clone(), 0)
+        c.owned.push(id)
+        let _ = c.add(Node { parent: ring.to_i64(), paint: Paint { mesh: M_STONE + i.to_u32(), list: id, count, ..paint } })
+    }
+    let near = paint
+    near.told[8] = (std.f64.TAU / BELT_PARTS).to_f32()
+    near.told[9] = BELT_NEAR.to_f32()
+    near.near = BELT_OUT + BELT_NEAR
+    for i in 0..SHAPES {
+        let _ = c.add(Node { parent: ring.to_i64(), paint: Paint { mesh: M_STONE + i.to_u32(), list: M_BELT + i.to_u32(), count: BELT_COUNT / SHAPES, ..near } })
+    }
+    let haze: [f32; 28] = [0.0; 28]
+    tell(mut haze, 0, 0xc9a27e, 0.0)
+    haze[4] = BELT_IN.to_f32()
+    haze[5] = BELT_OUT.to_f32()
+    let flat = v3(std.f64.HALF_PI, 0.0, 0.0)
+    let _ = c.add(Node { parent: ring.to_i64(), rot: flat, size: math.DVec3.splat(BELT_OUT * 2.2), paint: Paint { program: P_HAZE, mesh: M_QUAD, additive: true, told: haze } })
+    ring
+}
+
+// ---- slabs ----
+
+/// A box one unit wide with its edges taken off.
+priv fn slab() -> Solid {
+    let s = Solid.new()
+    let b = 0.46
+    let h = 0.5
+    for q in [math.DQuat.IDENTITY, math.DQuat.from_rotation_y(std.f64.HALF_PI), math.DQuat.from_rotation_y(std.f64.PI),
+              math.DQuat.from_rotation_y(-std.f64.HALF_PI), math.DQuat.from_rotation_x(std.f64.HALF_PI), math.DQuat.from_rotation_x(-std.f64.HALF_PI)] {
+        s.face([turn(q, v3(-b, -b, h)), turn(q, v3(b, -b, h)), turn(q, v3(b, b, h)), turn(q, v3(-b, b, h))])
+        // each face brings two of the twelve edges
+        s.face([turn(q, v3(b, -b, h)), turn(q, v3(h, -b, b)), turn(q, v3(h, b, b)), turn(q, v3(b, b, h))])
+        s.face([turn(q, v3(-b, b, h)), turn(q, v3(b, b, h)), turn(q, v3(b, h, b)), turn(q, v3(-b, h, b))])
+    }
+    s
+}
+
+/// How the slabs stand once they have lined up, km.
+const LANE_STEP: f64 = 430.0
+const LANE_WIDE: f64 = 190.0
+
+/// Slabs stand where the sector drew them until a ship comes near. Then they
+/// glide into two rows, and the lane between them points home.
+pub fn monolith_field(mut c: Content, mut d: Depot, slabs: Vec<Xf>, spread: f64) {
+    let r = Rng.new(c.salt ^ 0x51ab)
+    let out: Vec<f32> = []
+    for i in 0..slabs.len() {
+        let m = slabs[i]
+        let side = if i % 2 == 0 { -1.0 } else { 1.0 }
+        list(mut out, m, side, (i / 2).to_f64(), r.next(), r.next())
+        c.stones.push(Stone { at: m.t, r: m.x.length_sq().sqrt() * 0.5, tall: m.y.length_sq().sqrt() * 0.5 })
+    }
+    c.reach = spread
+    let told: [f32; 28] = [0.0; 28]
+    let inks: [u32; 4] = [0xffe2b0, 0xb8f4ff, 0xffb48a, 0xd2c4ff]
+    tell(mut told, 4, inks[(c.salt % 4).to_u64()], LANE_STEP)
+    told[8] = LANE_WIDE.to_f32()
+    told[9] = ((slabs.len() + 1) / 2).to_f32()
+    listed(mut c, mut d, M_SLAB, move out, Paint { program: P_SLAB, told })
+}
+
+/// How far the slabs have come into line for a ship here, 0..1.
+pub fn lined_up(c: Content, ship: math.DVec3) -> f64 {
+    1.0 - smoothstep(dist(ship, c.at(0)), c.reach * 1.5, c.reach * 4.0)
+}
+
+/// Across the lane: level, unless the way home is straight up or down.
+priv fn across(toward: math.DVec3) -> math.DVec3 {
+    let side = toward.cross(UP)
+    if side.length_sq() < 1.0e-6 { math.DVec3.X } else { unit(side) }
+}
+
+/// Where slab `i` stands now, from the middle of the field. The same sum is
+/// in the slab's shader.
+priv fn slab_stand(c: Content, i: u64, k: f64) -> math.DVec3 {
+    let rows = ((c.stones.len() + 1) / 2).to_f64()
+    let row = (i / 2).to_f64()
+    let side = if i % 2 == 0 { -1.0 } else { 1.0 }
+    let own = smooth(clamp01(k * 1.5 - 0.5 * row / rows))
+    let s = c.stones[i]
+    let lane = c.toward.scale((row - (rows - 1.0) * 0.5) * LANE_STEP).add(across(c.toward).scale(side * (LANE_WIDE + s.r)))
+    c.nodes[0].world.dir(s.at).lerp(lane, own)
+}
+
+// ---- gas ----
+
+/// One soft lump of a nebula and the newborn stars, in the place's own frame.
+@derive(Copy)
+pub struct Lump { pub at: math.DVec3, pub r: f64 }
+
+/// How much flatter than wide a lump is. The gas's shader has the same.
+const LUMP_FLAT: f64 = 0.62
+const GASES: u32 = 7
+
+/// A cloud of up to four lumps, lit by up to three stars.
+pub fn gas(mut c: Content, lumps: Vec<Lump>, stars: Vec<Lump>, thick: f64) {
+    let lo = math.DVec3.splat(std.f64.INFINITY)
+    let hi = lo.neg()
+    for l in lumps {
+        let half = v3(l.r, l.r * LUMP_FLAT, l.r).scale(1.25)
+        lo = lo.min(l.at.sub(half))
+        hi = hi.max(l.at.add(half))
+    }
+    // and room for the light about each star
+    for s in stars {
+        lo = lo.min(s.at.sub(math.DVec3.splat(s.r * 14.0)))
+        hi = hi.max(s.at.add(math.DVec3.splat(s.r * 14.0)))
+    }
+    let mid = lo.add(hi).scale(0.5)
+    let told: [f32; 28] = [0.0; 28]
+    for i in 0..std.num.min(4, lumps.len()) { put4(mut told, i * 4, lumps[i].at.sub(mid), lumps[i].r) }
+    for i in 0..std.num.min(3, stars.len()) { put4(mut told, 16 + i * 4, stars[i].at.sub(mid), stars[i].r) }
+    // a lump with no star near its middle is about to have one
+    let r = Rng.new(c.salt ^ 0x6a5)
+    let lit = stars.len()
+    for l in lumps {
+        let dark = stars.len() > 0 && lit < 3
+        for s in stars { if dist(s.at, l.at) < l.r * 0.6 { dark = false } }
+        if !dark { continue }
+        put4(mut told, 16 + lit * 4, l.at.add(v3(r.mid(), r.mid() * 0.4, r.mid()).scale(l.r * 0.5)).sub(mid), 14.0 + 10.0 * r.next())
+        lit += 1
+    }
+    let _ = c.add(Node {
+        parent: 0, pos: mid, size: hi.sub(lo)
+        paint: Paint { program: P_NEBULA, mesh: M_BOX, size: (c.salt % GASES).to_f64(), alpha: thick, told }
+    })
+}
+
+priv fn put4(mut a: [f32; 28], at: u64, v: math.DVec3, w: f64) {
+    a[at] = v.x.to_f32()
+    a[at + 1] = v.y.to_f32()
+    a[at + 2] = v.z.to_f32()
+    a[at + 3] = w.to_f32()
+}
+
+// ---- beams ----
+
+/// Two beams along a node's Y axis, or one. `shove` is how fast it carries a
+/// ship along itself, planet km a second; below 0 it draws it in.
+@derive(Copy)
+struct Beam { long: f64, wide: f64, root: f64, shove: f64, color: u32, bright: f64, single: bool = false }
+
+priv fn beam(mut c: Content, parent: u64, rot: math.DVec3, b: Beam) {
+    let told: [f32; 28] = [0.0; 28]
+    told[0] = b.long.to_f32()
+    told[1] = b.wide.to_f32()
+    told[2] = b.root.to_f32()
+    told[3] = b.shove.to_f32()
+    tell(mut told, 4, b.color, b.bright)
+    told[8] = if b.single { 1.0 } else { 0.0 }
+    let size = v3(b.wide * 2.0, b.long * 2.0, b.wide * 2.0)
+    let _ = c.add(Node { parent: parent.to_i64(), rot, size, paint: Paint { program: P_BEAM, mesh: M_BOX, additive: true, told } })
+}
+
+/// A pulsar's fittings: a core too bright to look at, and two beams that
+/// lean from the axis `beams` turns about, and so sweep.
+pub fn lighthouse(mut c: Content, core: u64, beams: u64) {
+    let r = Rng.new(c.salt ^ 0x9a15)
+    let lamps: [u32; 4] = [0x9fd8ff, 0xc6b4ff, 0x9ffff0, 0xffd6b0]
+    let color = lamps[r.below(4)]
+    let told: [f32; 28] = [0.0; 28]
+    tell(mut told, 0, color, 0.05)
+    told[4] = 1.0
+    c.nodes[core].paint = Paint { program: P_FLARE, mesh: M_QUAD, additive: true, size: c.nodes[core].size.x * 34.0, told }
+    beam(mut c, beams, v3(0.0, 0.0, 0.5 + 0.35 * r.next()), Beam { long: 7000.0, wide: 520.0, root: 34.0, shove: 2600.0, color, bright: 1.0 })
+}
+
+// ---- tails ----
+
+/// Gives the comet at `node` its coma, its jets and its two tails.
+pub fn tails(mut c: Content, node: u64, long: f64, bright: f64) {
+    let size = c.nodes[node].size.x
+    let ice: [f32; 28] = [0.0; 28]
+    tell(mut ice, 0, 0x575d63, 0.0)
+    ice[10] = 0.10
+    c.nodes[node].paint = Paint { program: P_ROCK, mesh: M_NUCLEUS, told: ice }
+    let r = Rng.new(c.salt ^ node.to_u32() ^ 0xc037)
+    let dusts: [u32; 3] = [0xffe0b0, 0xffd0a0, 0xf6e6c8]
+    let ions: [u32; 3] = [0x5ab4ff, 0x58e0e8, 0x8a90ff]
+    let told: [f32; 28] = [0.0; 28]
+    told[3] = long.to_f32()
+    told[7] = (0.32 + 0.2 * r.next()).to_f32()
+    tell(mut told, 8, dusts[r.below(3)], long * 0.075)
+    tell(mut told, 12, ions[r.below(3)], long * 0.02)
+    told[16] = (r.next() * 50.0).to_f32()
+    told[17] = bright.to_f32()
+    told[18] = size.to_f32()
+    let _ = c.add(Node { parent: node.to_i64(), size: math.DVec3.splat(1.0 / size), paint: Paint { program: P_TAIL, mesh: M_BOX, additive: true, told } })
+}
+
+/// How fast a node goes in its place's frame, planet km a second.
+priv fn going(c: Content, node: u64, t: f64) -> math.DVec3 {
+    for m in c.motions {
+        if m is .Orbit { node: n, r, speed, phase, tilt } {
+            if n != node { continue }
+            let a = phase + t * speed
+            return v3(-a.sin(), a.cos() * tilt, a.cos()).scale(r * speed)
+        }
+        if m is .Comet { node: n, apo, minor, lift } {
+            if n != node { continue }
+            let a = t * COMET_RATE + 2.0
+            return v3(-a.sin() * apo, 2.0 * (a * 2.0).cos() * lift, a.cos() * minor).scale(COMET_RATE)
+        }
+    }
+    math.DVec3.ZERO
+}
+
+/// Which way a comet's tails lie now: straight from the sun, and bending
+/// back along the way it came.
+@derive(Copy)
+struct Tail {
+    from: math.DVec3
+    down: math.DVec3
+    lag: math.DVec3
+    long: f64
+    bend: f64
+    wide: f64
+    /// How the comet goes, and how its tail swings, a second.
+    goes: math.DVec3
+    swing: math.DVec3
+}
+
+priv fn tail_of(c: Content, n: Node, t: f64) -> Tail {
+    let from = n.world.t
+    let sun = if c.kind == HOME_KIND { unit(c.at(0).sub(from)) } else { FIXED_SUN }
+    let goes = c.nodes[0].world.dir(going(c, n.parent.to_u64(), t))
+    let back = goes.neg()
+    let swing = if c.kind == HOME_KIND { sun.sub(unit(c.at(0).sub(from).sub(goes.scale(0.01)))).scale(100.0) } else { math.DVec3.ZERO }
+    // what of it is square to the light
+    let lag = madd(back, sun, -back.dot(sun))
+    let still = lag.length_sq() < 1.0e-6
+    Tail {
+        from, down: sun.neg(), lag: if still { across(sun) } else { unit(lag) }
+        long: n.paint.told[3].to_f64(), bend: n.paint.told[7].to_f64(), wide: n.paint.told[11].to_f64(), goes, swing
+    }
+}
+
+// ---- the whirl between two stars ----
+
+pub fn whirl(mut c: Content, apart: f64) {
+    let told: [f32; 28] = [0.0; 28]
+    tell(mut told, 0, if c.salt % 2 == 0 { 0xff8a4a } else { 0x7ab8ff }, 0.0)
+    told[4] = apart.to_f32()
+    c.reach = apart * WHIRL_REACH
+    let flat = v3(std.f64.HALF_PI, 0.0, 0.0)
+    let _ = c.add(Node { parent: 0, rot: flat, size: math.DVec3.splat(c.reach * 2.0), paint: Paint { program: P_WHIRL, mesh: M_QUAD, additive: true, told } })
+}
+const WHIRL_REACH: f64 = 5.0
+
+// ---- what the shaders are told ----
+
+/// The sky of one region: a band of gas across it, and what lies behind.
+@derive(Copy)
+pub struct Mood {
+    axis: math.DVec3
+    wide: f64
+    /// The dark, and the paler dark in it.
+    low: math.DVec3
+    high: math.DVec3
+    cool: math.DVec3
+    warm: math.DVec3
+    strong: f64
+    /// A dark lane down the middle of the band, and light at one end of it.
+    rift: f64
+    core: f64
+}
+
+/// The sky at home, and what others are mixed from.
+const SKIES: [(u32, u32, u32, u32, f64, f64, f64, f64); 9] = [
+    // low, high, cool, warm, wide, strong, rift, core
+    (0x03060e, 0x0d1d2b, 0x095e78, 0xa8473b, 1.0, 1.0, 0.0, 0.0),
+    (0x0a0406, 0x24101a, 0x7a1a2a, 0xf09a4a, 0.62, 1.15, 0.5, 0.7),
+    (0x04080a, 0x0d2024, 0x116458, 0xdcb478, 1.35, 0.85, 0.2, 0.3),
+    (0x060510, 0x1a1436, 0x4a30a8, 0xe87ab0, 0.8, 1.1, 0.3, 0.5),
+    (0x050608, 0x171a20, 0x4a5668, 0xe4c494, 0.42, 1.3, 0.9, 1.0),
+    (0x02060f, 0x0a2238, 0x2080b8, 0xd0eeff, 0.7, 1.0, 0.1, 0.4),
+    (0x080604, 0x22180e, 0x7a4a1c, 0xffd890, 1.1, 0.9, 0.7, 0.6),
+    (0x07040a, 0x22102a, 0x9a2060, 0x50b0d8, 1.2, 1.0, 0.1, 0.0),
+    (0x010203, 0x050a10, 0x103040, 0x2a5a70, 1.6, 0.5, 0.0, 0.0),
+]
+/// How far apart the regions' middles are: ten sectors.
+const REGION: f64 = 120000.0
+
+priv fn rgb(c: u32) -> math.DVec3 {
+    v3(((c >> 16) & 255).to_f64(), ((c >> 8) & 255).to_f64(), (c & 255).to_f64()).scale(1.0 / 255.0)
+}
+
+priv fn region_mood(x: i64, y: i64, z: i64) -> Mood {
+    let home = x == 0 && y == 0 && z == 0
+    let r = Rng.new(hash_coords(x, y, z, 0x5c1e))
+    // no region has the sky of the one next to it
+    let (low, high, cool, warm, wide, strong, rift, core) = SKIES[if home { 0 } else { 1 + ((x + 3 * y + 5 * z) & 7).to_u64() }]
+    // half the directions are enough: a band has no front, and mixing two of
+    // these never comes to nothing
+    let axis = if home { v3(-0.48, 1.0, 0.08) } else { v3(r.mid() * 3.2, 0.35 + r.next() * 0.8, r.mid() * 3.2) }
+    Mood { axis: unit(axis), wide, low: rgb(low), high: rgb(high), cool: rgb(cool), warm: rgb(warm), strong, rift, core }
+}
+
+/// How much one of two regions counts, `t` of the way to the far one. Held
+/// near each middle, so that a region has a sky of its own.
+priv fn region_share(t: f64, far: bool) -> f64 {
+    let s = smoothstep(t, 0.2, 0.8)
+    if far { s } else { 1.0 - s }
+}
+
+/// The sky at an absolute place, km: the eight regions round it, mixed.
+pub fn mood_at(p: math.DVec3) -> Mood {
+    let q = p.scale(1.0 / REGION)
+    let base = q.floor()
+    let f = q.sub(base)
+    let sum = Mood { axis: math.DVec3.ZERO, wide: 0.0, low: math.DVec3.ZERO, high: math.DVec3.ZERO, cool: math.DVec3.ZERO, warm: math.DVec3.ZERO, strong: 0.0, rift: 0.0, core: 0.0 }
+    for i in 0..8u64 {
+        let (fx, fy, fz) = (i % 2 == 1, (i / 2) % 2 == 1, i / 4 == 1)
+        let w = region_share(f.x, fx) * region_share(f.y, fy) * region_share(f.z, fz)
+        if w <= 0.0 { continue }
+        let m = region_mood(base.x.to_i64() + (if fx { 1 } else { 0 }), base.y.to_i64() + (if fy { 1 } else { 0 }), base.z.to_i64() + (if fz { 1 } else { 0 }))
+        sum.axis = madd(sum.axis, m.axis, w)
+        sum.low = madd(sum.low, m.low, w)
+        sum.high = madd(sum.high, m.high, w)
+        sum.cool = madd(sum.cool, m.cool, w)
+        sum.warm = madd(sum.warm, m.warm, w)
+        sum.wide += m.wide * w
+        sum.strong += m.strong * w
+        sum.rift += m.rift * w
+        sum.core += m.core * w
+    }
+    sum.axis = unit(sum.axis)
+    sum
+}
+
+/// The sky at the far end of a fall that leads to marvel `kind`: one of the
+/// eight, stronger than they are between regions, its band across the way out.
+pub fn far_mood(kind: u64, ahead: math.DVec3) -> Mood {
+    let (low, high, cool, warm, wide, strong, rift, core) = SKIES[([1u64, 5, 4, 2, 3])[kind % 5]]
+    let right = unit(ahead.cross(UP))
+    let axis = unit(madd(madd(right.cross(ahead), right, if kind % 2 == 0 { 0.55 } else { -0.7 }), ahead, 0.22))
+    Mood { axis, wide: wide * 1.15, low: rgb(low), high: rgb(high), cool: rgb(cool), warm: rgb(warm), strong: strong * 1.15, rift, core: core * 0.7 }
+}
+
+/// The extra floats of the sky's draw. `p` is absolute: the clouds themselves
+/// drift as the ship crosses a region.
+pub fn sky_told(m: Mood, p: math.DVec3) -> [f32; 52] {
+    let e: [f32; 52] = [0.0; 52]
+    put_w(mut e, 0, m.axis, m.wide)
+    put_w(mut e, 4, m.low, m.strong)
+    put_w(mut e, 8, m.high, m.rift)
+    put_w(mut e, 12, m.cool, m.core)
+    put_w(mut e, 16, m.warm, 0.0)
+    put_w(mut e, 20, p.scale(1.0 / REGION), 0.0)
+    e
+}
+
+priv fn put_w(mut e: [f32; 52], at: u64, v: math.DVec3, w: f64) {
+    e[at] = v.x.to_f32()
+    e[at + 1] = v.y.to_f32()
+    e[at + 2] = v.z.to_f32()
+    e[at + 3] = w.to_f32()
+}
+
+/// The extra floats of one thing in deep space: its own 28, then the sun, the
+/// ship from the camera, how it moves, and the colors of the sky round it.
+pub fn node_told(g: Game, c: Content, n: Node, sun: math.DVec3, mood: Mood) -> [f32; 52] {
+    let p = n.paint
+    let e: [f32; 52] = [0.0; 52]
+    for i in 0..28u64 { e[i] = p.told[i] }
+    put_w(mut e, 28, sun, (c.salt % 997).to_f64() / 10.0)
+    let speed = g.vel.length_sq().sqrt()
+    put_w(mut e, 32, g.rig.pos.sub(g.cam), speed)
+    put_w(mut e, 36, if speed > 1.0 { g.vel.scale(1.0 / speed) } else { g.rig.forward() }, 0.0)
+    put_w(mut e, 40, mood.low.add(mood.cool.scale(0.35)), 0.0)
+    put_w(mut e, 44, mood.high.add(mood.warm.scale(0.3)), 0.0)
+    if p.program == P_SLAB { put_w(mut e, 0, c.toward, lined_up(c, g.rig.pos)) }
+    if p.program == P_TAIL {
+        let tail = tail_of(c, n, g.time)
+        put_w(mut e, 0, tail.down, tail.long)
+        put_w(mut e, 4, tail.lag, tail.bend)
+    }
+    if p.program == P_WHIRL {
+        let at = c.nodes[c.bodies[0].node].pos
+        e[5] = std.f64.atan2(at.z, at.x).to_f32()
+    }
+    e
+}
+
+/// Whether a program comes up out of black rather than out of nothing.
+pub fn is_solid(program: u32) -> bool { program == P_ROCK || program == P_SLAB || program == P_CRAFT }
+
+/// Whether a program is drawn from the inside out: the far sides of its box.
+pub fn is_volume(program: u32) -> bool { program == P_NEBULA || program == P_TAIL || program == P_BEAM || program == P_RIPPLE }
+
+// ---- what a place does to a ship ----
+
+/// How fast this place moves the ship just now, beside its own flight:
+/// planet km a second. `ship` and the places are from the same origin.
+pub fn sector_push(c: Content, ship: math.DVec3, t: f64, dt: f64) -> math.DVec3 {
+    let sum = math.DVec3.ZERO
+    match c.kind {
+        0 => sum = turn_aside(c, ship, dt)
+        1 => sum = star_wind(c, ship)
+        4 => sum = carry_round(c, ship)
+        5 => sum = lane_draw(c, ship)
+        _ => {}
+    }
+    for n in c.nodes {
+        if n.hidden { continue }
+        if n.paint.program == P_BEAM { sum = sum.add(beam_shove(n, ship)) }
+        if n.paint.program == P_TAIL { sum = sum.add(tail_river(tail_of(c, n, t), ship)) }
+    }
+    sum
+}
+
+/// A beam throws whatever it crosses along itself, hardest in the middle.
+priv fn beam_shove(n: Node, ship: math.DVec3) -> math.DVec3 {
+    let long = n.paint.told[0].to_f64()
+    let axis = unit(n.world.y)
+    let to = ship.sub(n.world.t)
+    let s = to.dot(axis)
+    let far = s.abs()
+    if far > long || (n.paint.told[8] > 0.0 && s < 0.0) { return math.DVec3.ZERO }
+    let across = (to.length_sq() - s * s).max(0.0).sqrt()
+    let edge = mix(n.paint.told[2].to_f64(), n.paint.told[1].to_f64(), far / long)
+    let inside = 1.0 - smoothstep(across, edge * 0.45, edge)
+    axis.scale((if s < 0.0 { -1.0 } else { 1.0 }) * n.paint.told[3].to_f64() * inside * (1.0 - smoothstep(far, long * 0.6, long)))
+}
+
+/// Downstream and in toward the middle: once in the tail, a ship stays in it.
+/// Near the comet the water is still, for whoever wants to look at it.
+priv fn tail_river(tail: Tail, ship: math.DVec3) -> math.DVec3 {
+    let to = ship.sub(tail.from)
+    let s = to.dot(tail.down) / tail.long
+    if s < 0.02 || s > 1.0 { return math.DVec3.ZERO }
+    // the dust's middle at this distance, and which way it runs
+    let mid = tail.down.scale(s).add(tail.lag.scale(tail.bend * s * s)).scale(tail.long)
+    let along = unit(tail.down.add(tail.lag.scale(2.0 * tail.bend * s)))
+    let off = to.sub(mid)
+    let r = tail.wide * (0.35 + 1.4 * s)
+    let deep = 1.0 - smoothstep(off.length_sq().sqrt(), r * 0.4, r * 1.3)
+    let hold = deep * smoothstep(s * tail.long, tail.wide * 1.2, tail.wide * 2.0) * (1.0 - smoothstep(s, 0.8, 1.0))
+    let run = hold * smoothstep(s * tail.long, tail.wide * 1.6, tail.wide * 5.0)
+    // it goes where the tail goes, and runs down it besides
+    tail.goes.add(tail.swing.scale(s * tail.long)).sub(off.scale(0.5)).scale(hold).add(along.scale(tail.long * 0.13 * run))
+}
+
+/// Along the lane toward home, and to the middle of it.
+priv fn lane_draw(c: Content, ship: math.DVec3) -> math.DVec3 {
+    let to = ship.sub(c.at(0))
+    let s = to.dot(c.toward)
+    let off = madd(to, c.toward, -s)
+    let half = ((c.stones.len() + 1) / 2).to_f64() * 0.5 * LANE_STEP
+    let run = (1.0 - smoothstep(s.abs(), half, half + 700.0)) * (1.0 - smoothstep(off.length_sq().sqrt(), LANE_WIDE, LANE_WIDE * 3.2)) * lined_up(c, ship)
+    c.toward.scale(720.0 * run).sub(off.scale(1.4 * run))
+}
+
+/// Rocks part the ship's way: a cushion about each, and a hard edge at last.
+priv fn turn_aside(c: Content, ship: math.DVec3, dt: f64) -> math.DVec3 {
+    // a place may be made larger than life: its stones are in km as it stands
+    let m = c.nodes[0].world
+    let to = ship.sub(m.t)
+    let (x, y, z) = (unit(m.x), unit(m.y), unit(m.z))
+    let p = v3(to.dot(x), to.dot(y), to.dot(z))
+    let sum = math.DVec3.ZERO
+    for s in c.stones {
+        let off = p.sub(s.at)
+        let d = off.length_sq()
+        let soft = s.r * 1.6 + 8.0
+        if d > soft * soft { continue }
+        let n = std.f64.max(d.sqrt(), 1.0e-6)
+        let edge = s.r * 1.18 + 4.0
+        let give = 260.0 * (1.0 - smoothstep(n, edge, soft))
+        // back at the edge within a few frames, however fast it came in
+        if n < edge && dt > 0.0 { give += (edge - n) * std.f64.min(12.0, 1.0 / dt) }
+        sum = madd(sum, off, give / n)
+    }
+    x.scale(sum.x).add(y.scale(sum.y)).add(z.scale(sum.z))
+}
+
+/// The wind of the newborn stars, out from each through the space it cleared.
+priv fn star_wind(c: Content, ship: math.DVec3) -> math.DVec3 {
+    let sum = math.DVec3.ZERO
+    for n in c.nodes {
+        if n.paint.program != P_NEBULA { continue }
+        for i in 0..3u64 {
+            let r = n.paint.told[19 + i * 4].to_f64()
+            if r <= 0.0 { continue }
+            // the box is not turned in its place, only sized
+            let star = n.world.t.add(c.nodes[0].world.dir(v3(n.paint.told[16 + i * 4].to_f64(), n.paint.told[17 + i * 4].to_f64(), n.paint.told[18 + i * 4].to_f64())))
+            let off = ship.sub(star)
+            let d = std.f64.max(1.0, off.length_sq().sqrt())
+            sum = madd(sum, off, 420.0 * (1.0 - smoothstep(d, r * 4.0, r * 16.0)) / d)
+        }
+    }
+    sum
+}
+
+/// Two stars stir the gas between them, and what flies there goes round.
+priv fn carry_round(c: Content, ship: math.DVec3) -> math.DVec3 {
+    let m = c.nodes[0].world
+    let up = unit(m.y)
+    let to = ship.sub(m.t)
+    let high = to.dot(up)
+    let flat = madd(to, up, -high)
+    let r = flat.length_sq().sqrt()
+    if r < 1.0 || r > c.reach { return math.DVec3.ZERO }
+    let run = (1.0 - smoothstep(high.abs(), 120.0, 420.0)) * (1.0 - smoothstep(r, c.reach * 0.7, c.reach))
+    // an orbit's angle grows from X toward Z
+    flat.scale(1.0 / r).cross(up).scale(900.0 * run)
+}
+
+/// The color of a star: the sun's is known, others burn from red to blue.
+pub fn star_color(seed: u32, home: bool) -> u32 {
+    let burns: [u32; 7] = [0xff8232, 0xff5a2a, 0xffa850, 0xffd9a0, 0xcfe0ff, 0x8fb8ff, 0xff8232]
+    burns[if home { 0 } else { (seed % 7).to_u64() }]
+}
+
+// ---- checks ----
+
+/// The sector of this cell on the day the checks are about, half a minute in.
+priv fn on_the_day(cell: (i64, i64, i64)) -> Content {
+    let d = Depot.new()
+    let c = build_sector(cell, seed_of("20261127"), math.DVec3.ZERO, 1, mut d)
+    c.step(0.5, 30.0, 0.0)
+    c
+}
+
+priv fn node_with(c: Content, program: u32) -> u64 {
+    for i in 0..c.nodes.len() { if c.nodes[i].paint.program == program { return i } }
+    c.nodes.len()
+}
+
+test "what a place looks like does not move it" {
+    // the name comes last from the stream: one draw more or less would change it
+    let known: [((i64, i64, i64), str, f64); 6] = [
+        ((0, 1, -2), "THE DUVORA MONOLITHS", 7281.0), ((0, 2, 0), "ZEPHZEPH NEBULA", 4506.0), ((0, 0, -2), "TAUCAL CLUSTER", 4509.0)
+        ((-1, 2, 0), "PULSAR MIRKHE", -5234.0), ((0, 0, 2), "ZEPHZEPH SWARM", 7509.0), ((0, -2, 0), "TAUDUV STATION (DERELICT)", 3204.0)
+    ]
+    for (cell, name, x) in known {
+        let c = on_the_day(cell)
+        assert c.pois[0].name == name && (c.at(c.pois[0].node).x - x).abs() < 1.0
+    }
+}
+
+test "a pulsar's beam throws a ship outward, and only what it crosses" {
+    let c = on_the_day((-1, 2, 0))
+    let n = c.nodes[node_with(c, P_BEAM)]
+    let axis = unit(n.world.y)
+    for side in [-1.0f64, 1.0] {
+        let shove = sector_push(c, madd(n.world.t, axis, side * 1500.0), 30.0, 0.016)
+        assert shove.dot(axis) * side > 2000.0
+    }
+    assert sector_push(c, madd(n.world.t, across(axis), 1500.0), 30.0, 0.016).length() == 0.0
+    // one that lies in wait for it is thrown some hundreds of km as it passes
+    let sweep = on_the_day((-1, 2, 0))
+    sweep.step(1.0, 31.0, 0.0)
+    let ship = madd(sweep.at(sweep.pois[0].node), unit(sweep.nodes[node_with(sweep, P_BEAM)].world.y), 2500.0)
+    let from = ship
+    for _ in 0..90 {
+        sweep.step(1.0 / 60.0, 31.0, 0.0)
+        ship = madd(ship, sector_push(sweep, ship, 31.0, 1.0 / 60.0), 1.0 / 60.0)
+    }
+    assert dist(ship, from) > 250.0 && dist(ship, from) < 2500.0
+    // it leans from what it turns about, so it sweeps the sky
+    let later = on_the_day((-1, 2, 0))
+    later.step(2.0, 32.0, 0.0)
+    assert unit(later.nodes[node_with(later, P_BEAM)].world.y).dot(axis) < 0.98
+}
+
+test "monoliths open a lane that carries a ship through, toward home" {
+    let c = on_the_day((0, 1, -2))
+    let far = madd(c.at(0), c.toward, -c.reach * 5.0)
+    assert lined_up(c, far) == 0.0 && lined_up(c, c.at(0)) == 1.0
+    assert c.toward.dot(unit(c.at(0).neg())) > 0.999
+    // nothing stands in the lane once it is open
+    for i in 0..c.stones.len() {
+        let at = slab_stand(c, i, 1.0)
+        assert madd(at, c.toward, -at.dot(c.toward)).length() >= LANE_WIDE + c.stones[i].r - 1.0e-6
+    }
+    // let go at the mouth, a little off the middle, and drift
+    let ship = madd(madd(c.at(0), c.toward, -1300.0), across(c.toward), 150.0)
+    for _ in 0..600 { ship = madd(ship, sector_push(c, ship, 30.0, 0.016), 0.016) }
+    let out = ship.sub(c.at(0))
+    assert out.dot(c.toward) > 1000.0 && madd(out, c.toward, -out.dot(c.toward)).length() < 40.0
+}
+
+test "a comet's tail runs from the sun, and leaves whoever rides the comet alone" {
+    let d = Depot.new()
+    let home = build_home(77, mut d)
+    home.step(0.0, 40.0, 0.0)
+    let comet = home.at(home.pois[HOME_COMET].node)
+    let away = unit(comet.sub(home.at(0)))
+    let tail = tail_of(home, home.nodes[node_with(home, P_TAIL)], 40.0)
+    let mid = madd(madd(comet, tail.down, tail.long * 0.4), tail.lag, tail.long * tail.bend * 0.16)
+    let run = sector_push(home, mid, 40.0, 0.016)
+    assert run.dot(away) > 400.0
+    assert tail.lag.dot(going(home, home.pois[HOME_COMET].node, 40.0)) < 0.0
+    assert sector_push(home, comet.add(v3(0.0, 70.0, 0.0)), 40.0, 0.016).length() == 0.0
+    // a ship that only drifts goes with the tail for five seconds, and down it
+    let ship = mid
+    let t: f64 = 40.0
+    for _ in 0..300 {
+        t += 1.0 / 60.0
+        home.step(1.0 / 60.0, t, 0.0)
+        ship = madd(ship, sector_push(home, ship, t, 1.0 / 60.0), 1.0 / 60.0)
+    }
+    let then = home.at(home.pois[HOME_COMET].node)
+    assert dist(ship, then) > dist(mid, comet) + 1000.0 && dist(ship, then) < tail.long
+}
+
+test "a rock lets nothing stay inside it" {
+    let c = on_the_day((0, 0, -2))
+    let m = c.nodes[0].world
+    for s in c.stones {
+        let ship = m.at(madd(s.at, math.DVec3.X, s.r * 0.3))
+        for _ in 0..90 { ship = madd(ship, sector_push(c, ship, 30.0, 0.016), 0.016) }
+        assert dist(ship, m.at(s.at)) > s.r
+    }
+}
+
+test "newborn stars push out, and two stars carry round the way they go" {
+    let c = on_the_day((0, 2, 0))
+    let n = c.nodes[node_with(c, P_NEBULA)]
+    let star = n.world.t.add(c.nodes[0].world.dir(v3(n.paint.told[16].to_f64(), n.paint.told[17].to_f64(), n.paint.told[18].to_f64())))
+    assert sector_push(c, madd(star, UP, 60.0), 30.0, 0.016).y > 100.0
+    let pair = on_the_day((2, -1, 1))
+    let at = pair.nodes[0].world.dir(pair.nodes[pair.bodies[0].node].pos)
+    let way = pair.nodes[0].world.dir(going(pair, pair.bodies[0].node, 30.0))
+    assert sector_push(pair, madd(pair.at(0), at, 1.6), 30.0, 0.016).dot(unit(way)) > 300.0
+}
+
+test "home keeps its sky, and each region has one of its own" {
+    let home = mood_at(v3(9000.0, -4000.0, 7000.0))
+    assert dist(home.cool, rgb(SKIES[0].2)) < 1.0e-9 && home.strong == 1.0
+    let next = mood_at(v3(REGION, 0.0, 0.0))
+    assert dist(home.cool, next.cool) + dist(home.warm, next.warm) > 0.2
+    // and nothing jumps on the way there
+    let last = home
+    for i in 1..200u64 {
+        let m = mood_at(v3(REGION * i.to_f64() / 200.0, 0.0, 0.0))
+        assert dist(m.axis, last.axis) < 0.05 && dist(m.cool, last.cool) < 0.03
+        last = m
+    }
+}

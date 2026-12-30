@@ -1,0 +1,93 @@
+/// The end of a loop: the whole home system seen from outside, dead or alive,
+/// with the way the ship flew drawn through it.
+namespace eph
+
+/// The way, in this many pieces, each of a colour: old to new.
+const TRAIL_COLORS: [u32; 6] = [0x3d6f86, 0x5c97a0, 0x9ce4df, 0xe6dcae, 0xffc985, 0xff9a5a]
+const M_TRAIL: u32 = 90
+/// Farther from the sun than this it is off the picture.
+const TRAIL_REACH: f64 = 42000.0
+
+/// Where the camera stands, from the render origin, and which way it looks:
+/// high to one side, with the Eyelet beyond the sun, going slowly round.
+pub fn overview(g: Game, width: f64, height: f64) -> (math.DVec3, math.DQuat) {
+    let sun = g.places[0].nodes[0].pos
+    let tall = width < 740.0 && width < height
+    let far = if tall { 30000.0 * std.f64.max(1.0, 0.62 * height / width) } else { 25500.0 }
+    let a = 0.62 + 0.012 * g.ended
+    let from = unit(math.DVec3.new(a.sin(), 0.62, a.cos()))
+    // it draws back a little as it settles
+    let back = far * (1.0 - 0.10 * (-g.ended * 0.5).exp())
+    (madd(sun, from, back), heading(from.neg(), UP))
+}
+
+/// How black the picture is, 0..1. The worlds and the stars have gone out by
+/// themselves; this takes the ship's own lamps, over the last breath of a loop,
+/// and comes off what is left.
+pub fn Game.veil(g: Game) -> f64 {
+    match g.phase {
+        .Survey => 1.0 - smoothstep(g.loop_now.left, 0.0, 1.4)
+        .Closed => if g.outcome.charted { 0.8 * (1.0 - smoothstep(g.ended, 0.0, 1.6)) } else { 1.0 - smoothstep(g.ended, 0.5, 3.6) }
+        _ => 0.0
+    }
+}
+
+priv fn trail_point(g: Game, i: u64) -> math.DVec3 { g.path[i].sub(g.origin).sub(g.cam) }
+
+/// How much of something at `p`, from the camera, shows beside the words on the
+/// page: nothing crosses them. They stand on the left, the title the widest, or
+/// at the foot of an upright phone (see `.eph-menu` in web/ephemeris.css, and
+/// `view_state` for how the picture is moved aside for them).
+priv fn beside_words(g: Game, p: math.DVec3, aspect: f64) -> f64 {
+    let q = turn(g.cam_q.conjugate(), p)
+    let lens = -q.z * (g.rig.fov * std.f64.PI / 360.0).tan()
+    if lens < 1.0 { return 0.0 }
+    let y = q.y / lens
+    if aspect < 1.0 { return smoothstep(y + 0.40, 0.06, 0.22) }
+    let title = 2.0 * (0.076 + 10.7 * std.f64.min(0.051, 0.1 / aspect)) - 1.0
+    let edge = mix(-0.16, title, smoothstep(y, 0.04, 0.16))
+    std.f64.max(smoothstep(y.abs(), 0.60, 0.76), smoothstep(q.x / (lens * aspect) + 0.44, edge + 0.02, edge + 0.18))
+}
+
+/// Ribbons as wide as a line, whatever the distance.
+priv fn lay_trail(mut g: Game, px: f64, aspect: f64, mut out: Vec<(u32, u32, f64)>) {
+    let n = g.path.len()
+    if n < 2 { return }
+    let each = (n - 1) / TRAIL_COLORS.len() + 1
+    for k in 0..TRAIL_COLORS.len() {
+        let v: Vec<f32> = []
+        for i in k * each..std.num.min(n - 1, (k + 1) * each) {
+            if g.path[i].length() > TRAIL_REACH || g.path[i + 1].length() > TRAIL_REACH || dist(g.path[i], g.path[i + 1]) > 9000.0 { continue }
+            let a = trail_point(g, i)
+            let b = trail_point(g, i + 1)
+            let along = b.sub(a)
+            if along.length() < 1.0 { continue }
+            let side = unit(along.cross(a))
+            let u = side.scale(a.length() * px)
+            let w = side.scale(b.length() * px)
+            let (from, to) = (beside_words(g, a, aspect), beside_words(g, b, aspect))
+            for (p, shows, side) in [(a.sub(u), from, -1.0f64), (a.add(u), from, 1.0f64), (b.add(w), to, 1.0f64), (a.sub(u), from, -1.0f64), (b.add(w), to, 1.0f64), (b.sub(w), to, -1.0f64)] {
+                push3(mut v, p)
+                v.push(shows.to_f32())
+                v.push(side.to_f32())
+            }
+        }
+        if v.len() == 0 { continue }
+        let id = M_TRAIL + k.to_u32()
+        g.depot.put(id, 5, move v, [])
+        // it draws itself in, oldest first
+        out.push((id, TRAIL_COLORS[k], smoothstep(g.ended - 1.2 - 0.45 * k.to_f64(), 0.0, 1.4)))
+    }
+}
+
+/// The way that was flown, and a light where each find was logged.
+pub fn draw_trail(mut g: Game, aspect: f64, mut out: Vec<Draw>) {
+    let ribbons: Vec<(u32, u32, f64)> = []
+    lay_trail(mut g, 0.0034, aspect, mut ribbons)
+    for r in ribbons { out.push(Draw { program: P_STREAM, mesh: r.0, mode: TRIANGLES, blend: ALPHA, cull: CULL_NONE, model: XF_ID, color: r.1, alpha: r.2, layer: 6 }) }
+    for m in g.marks {
+        if m.0.length() > TRAIL_REACH { continue }
+        let at = m.0.sub(g.origin).sub(g.cam)
+        out.push(Draw { program: P_GLOW, mesh: M_QUAD, mode: TRIANGLES, blend: ADD, cull: CULL_NONE, model: Xf { t: at, ..XF_ID }, color: 0x9ff0e4, alpha: smoothstep(g.ended, 1.4, 3.4) * beside_words(g, at, aspect), size: at.length() * 0.045, layer: 7 })
+    }
+}

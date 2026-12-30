@@ -1,0 +1,2878 @@
+/// Redwater: the ocean comes back once a loop. Until then its bed is dry: a
+/// tree of canyons cut through slabs of red, cream and violet stone. Fifty
+/// seconds in, the sea bursts out of a well at the foot of the tree and runs
+/// every canyon to its end. A wall of air goes before it, and carries a ship
+/// that stays ahead. What the people built only makes sense afterwards.
+namespace eph
+
+pub const REDWATER_ROUTE: Route = Route {
+    name: "Redwater"
+    biome: "Painted mesas · cliff dwellings"
+    rule: "DRY CANYONS · THEN THE SEA COMES DOWN THEM"
+    places: [
+        Place { name: "High Aqueduct", note: "The canal is dry. The walls still bear the tide marks of an ocean.", lat: 14.864, lon: -58.792, turn: 44.15, level: -2.5, goal: math.DVec3 { x: 0.0, y: -1.6, z: 0.0 }, reach: 3.4 }
+        Place { name: "Lantern Gallery", note: "Houses carved high above the waterline. The lit windows lead right at the exit.", lat: 19.075, lon: -53.580, turn: 63.92, level: -2.5, goal: math.DVec3 { x: 0.0, y: 1.6, z: 0.0 }, reach: 3.2 }
+        Place { name: "Rain Catchers", note: "Every house has a bowl on its roof. Today one of them is full.", lat: 21.221, lon: -43.042, turn: 32.67, level: -2.5, goal: math.DVec3 { x: 0.0, y: 2.0, z: 0.0 }, reach: 3.4 }
+        Place { name: "The Patient Harbour", note: "The quays stand high over dry sand, and the boats hang from their cranes. They knew the minute it would float them.", lat: 29.638, lon: -36.096, turn: 69.12, level: -2.5, goal: math.DVec3 { x: 0.0, y: 1.6, z: 0.0 }, reach: 3.4 }
+        Place { name: "The Painted Sea", note: "They painted the sea on the inside of a rock, for children who would never see it. It is at the right height.", lat: 34.689, lon: -28.737, turn: 19.20, level: -2.5, goal: math.DVec3 { x: 0.0, y: -1.5, z: 4.5 }, reach: 3.6, gate: "HOVER AT ITS DOOR · THE SEA CARRIES YOU IN", from: 192.0, until: 240.0 }
+    ]
+    far: [
+        Place { name: "The Swallow", note: "Yesterday’s sea goes down here, and today’s comes up on the other side. They hung a wheel in it, to count the days.", lat: -30.0, lon: 20.0, turn: 135.0, level: -2.5, goal: math.DVec3 { x: 0.0, y: -27.0, z: 0.0 }, reach: 4.6 }
+        Place { name: "The Outrunner", note: "One boat was built with wheels, to stay ahead of the water. It did. They forgot to say how it should stop.", lat: 8.0, lon: 165.0, turn: 20.0, level: -2.5, goal: math.DVec3 { x: 0.0, y: 5.6, z: 0.0 }, reach: 3.6 }
+    ]
+}
+
+// ---- the canyons ----
+
+/// Where the canyons bend, one chain of bends after another: a point on a
+/// sphere of 1280 km, how far along the canyons it is from the well, and half
+/// the width of the floor there. The same table is in web/worlds/5_redwater.js.
+const RW_BENDS: [[f64; 5]; 41] = [
+    [-1109.4f64, 244.2, 589.9, 0.0, 8.0]
+    [-1043.5, 352.8, 652.0, 141.4, 5.4]
+    [-963.6, 427.3, 726.1, 273.4, 4.6]
+    [-877.6, 406.1, 838.6, 416.6, 4.6]
+    [-773.0, 500.1, 889.2, 566.0, 4.4]
+    [-773.0, 500.1, 889.2, 566.0, 4.4]
+    [-689.2, 620.6, 882.2, 712.9, 4.4]
+    [-562.1, 668.8, 935.5, 858.9, 4.2]
+    [-501.2, 731.9, 920.2, 948.0, 3.8]
+    [-1043.5, 352.8, 652.0, 141.4, 4.9]
+    [-1003.5, 244.2, 756.2, 297.1, 4.0]
+    [-960.7, 133.8, 835.2, 439.4, 3.8]
+    [-854.4, 89.3, 948.9, 601.4, 3.4]
+    [-787.6, -44.7, 1008.0, 762.4, 3.0]
+    [-743.1, -200.2, 1022.8, 924.8, 2.2]
+    [-960.7, 133.8, 835.2, 439.4, 3.8]
+    [-1015.5, 0.0, 779.2, 594.5, 3.0]
+    [-987.3, -156.0, 799.5, 754.3, 2.0]
+    [-854.4, 89.3, 948.9, 601.4, 3.4]
+    [-726.1, 189.2, 1037.0, 786.3, 3.2]
+    [-595.8, 167.1, 1120.5, 942.7, 2.8]
+    [-500.1, 22.3, 1178.1, 1125.5, 2.4]
+    [-330.8, -67.0, 1234.7, 1325.1, 1.8]
+    [-963.6, 427.3, 726.1, 273.4, 4.1]
+    [-926.5, 541.0, 698.1, 396.2, 3.6]
+    [-920.2, 659.2, 597.6, 551.6, 3.0]
+    [-816.0, 788.0, 592.9, 717.3, 2.0]
+    [-773.0, 500.1, 889.2, 566.0, 4.0]
+    [-661.3, 489.8, 980.4, 710.6, 3.4]
+    [-571.5, 395.5, 1074.9, 871.4, 3.0]
+    [-423.8, 416.7, 1133.6, 1031.7, 2.6]
+    [-321.4, 309.7, 1199.7, 1193.9, 2.4]
+    [-175.9, 200.2, 1251.9, 1383.4, 1.8]
+    [-689.2, 620.6, 882.2, 712.9, 4.0]
+    [-701.6, 734.2, 779.2, 866.7, 3.4]
+    [-607.9, 839.8, 750.7, 1010.7, 3.0]
+    [-584.1, 951.2, 626.4, 1179.4, 2.0]
+    [-562.1, 668.8, 935.5, 858.9, 3.8]
+    [-446.4, 620.6, 1026.7, 1013.9, 3.2]
+    [-339.2, 541.0, 1109.4, 1171.0, 2.6]
+    [-180.0, 561.1, 1136.3, 1333.7, 2.0]
+]
+
+/// Of each chain: the middle of it, how far from there it matters, its first
+/// bend and how many.
+const RW_CHAINS: [[f64; 6]; 9] = [
+    [-953.4f64, 386.1, 739.2, 306.0, 0.0, 5.0]
+    [-631.4, 630.4, 906.8, 238.0, 5.0, 4.0]
+    [-898.8, 95.9, 870.5, 413.0, 9.0, 6.0]
+    [-987.9, -7.4, 804.6, 194.0, 15.0, 3.0]
+    [-601.4, 80.2, 1103.8, 380.0, 18.0, 5.0]
+    [-906.6, 603.9, 653.7, 259.0, 23.0, 4.0]
+    [-487.8, 385.4, 1088.3, 443.0, 27.0, 6.0]
+    [-645.7, 786.4, 759.6, 266.0, 33.0, 4.0]
+    [-381.9, 597.9, 1052.0, 271.0, 37.0, 4.0]
+]
+
+/// Where a point is among the canyons.
+@derive(Copy)
+struct RwReach {
+    /// Km from the well, along the canyons.
+    along: f64
+    /// Km from the middle of the nearest one, and half the width of its floor.
+    off: f64
+    wide: f64
+    /// The nearest stretch, and how far down it.
+    bend: u64
+    part: f64
+}
+
+const RW_FAR_OFF: f64 = 999.0
+
+/// The canyons are laid out straight and then bent, by three slow waves.
+priv fn rw_meander(p: math.DVec3) -> math.DVec3 {
+    let a = (0.071 * p.x - 0.043 * p.y + 0.034 * p.z + 0.4).sin()
+    let b = (-0.035 * p.x + 0.079 * p.y + 0.052 * p.z + 2.1).sin()
+    let c = (0.118 * p.x + 0.094 * p.y - 0.081 * p.z + 4.0).sin()
+    math.DVec3.new(p.x + 2.6 * a + 4.4 * b + 1.2 * c, p.y + 4.0 * a + 1.2 * b - 1.9 * c, p.z - 0.5 * a + 1.1 * b - 0.4 * c)
+}
+
+/// `p` is on the sphere of 1280 km, whatever the size of the world.
+priv fn rw_reach(p: math.DVec3) -> RwReach {
+    let out = RwReach { along: 0.0, off: RW_FAR_OFF, wide: 1.0, bend: 0, part: 0.0 }
+    if p.x * -756.0 + p.y * 404.0 + p.z * 950.6 < 1370000.0 { return out }
+    let w = rw_meander(p)
+    let best = 1.0e9
+    let sum = 0.0
+    let along = 0.0
+    let wide = 0.0
+    for c in RW_CHAINS {
+        let x = w.x - c[0]
+        let y = w.y - c[1]
+        let z = w.z - c[2]
+        if x * x + y * y + z * z > c[3] * c[3] { continue }
+        let from = c[4].to_u64()
+        for i in from..from + c[5].to_u64() - 1 {
+            let a = RW_BENDS[i]
+            let b = RW_BENDS[i + 1]
+            let ex = b[0] - a[0]
+            let ey = b[1] - a[1]
+            let ez = b[2] - a[2]
+            let px = w.x - a[0]
+            let py = w.y - a[1]
+            let pz = w.z - a[2]
+            let t = clamp01((px * ex + py * ey + pz * ez) / (ex * ex + ey * ey + ez * ez))
+            let dx = px - ex * t
+            let dy = py - ey * t
+            let dz = pz - ez * t
+            // up and down do not count
+            let up = (dx * p.x + dy * p.y + dz * p.z) / 1280.0
+            let d2 = dx * dx + dy * dy + dz * dz - up * up
+            if d2 < best {
+                best = d2
+                out.bend = i
+                out.part = t
+            }
+            // each stretch counts by how near it is, so that nothing jumps at a bend
+            let k = 1.0 / (d2 + 2.0)
+            k = k * k * k
+            sum += k
+            along += k * mix(a[3], b[3], t)
+            wide += k * mix(a[4], b[4], t)
+        }
+    }
+    if sum > 0.0 {
+        out.off = best.sqrt()
+        out.along = along / sum
+        out.wide = wide / sum
+    }
+    out
+}
+
+/// The direction in which a point of the laid-out canyons lies.
+priv fn rw_unbend(c: math.DVec3) -> math.DVec3 {
+    let p = unit(c)
+    for _ in 0..9u64 { p = unit(p.scale(1280.0).add(c).sub(rw_meander(p.scale(1280.0)))) }
+    p
+}
+
+/// Down the middle of a canyon, the way the water runs.
+@derive(Copy)
+struct RwCourse {
+    /// The nearest point of the middle, and the way there, both unit vectors.
+    mid: math.DVec3
+    down: math.DVec3
+}
+
+priv fn rw_stretch_at(bend: u64, part: f64) -> RwCourse {
+    let a = RW_BENDS[bend]
+    let b = RW_BENDS[bend + 1]
+    let from = math.DVec3.new(a[0], a[1], a[2])
+    let to = math.DVec3.new(b[0], b[1], b[2])
+    let c = from.lerp(to, part)
+    let step = unit(to.sub(from))
+    RwCourse { mid: rw_unbend(c), down: unit(rw_unbend(madd(c, step, 1.5)).sub(rw_unbend(madd(c, step, -1.5)))) }
+}
+
+/// How far along the canyons each place is.
+const RW_PLACED: [f64; 5] = [111.0f64, 258.4, 508.0, 759.0, 944.0]
+
+/// The middle of the canyon that passes them all, `along` km from the well.
+priv fn rw_stem_at(along: f64) -> RwCourse {
+    let i: u64 = if along < RW_BENDS[4][3] { 0 } else { 5 }
+    while along > RW_BENDS[i + 1][3] && i != 3 && i != 7 { i += 1 }
+    rw_stretch_at(i, clamp01((along - RW_BENDS[i][3]) / (RW_BENDS[i + 1][3] - RW_BENDS[i][3])))
+}
+
+/// The canyon floor, local km over the datum: it rises away from the well.
+priv fn rw_bed(along: f64) -> f64 { -13.0 + 0.0042 * along }
+
+/// How high the sea stands once it is in, over the datum. The quays, the
+/// canal and the doorsteps are all built to it.
+const RW_HIGH_WATER: f64 = -2.5
+/// The sea comes in five breaths. It runs a reach at ten km a second, then
+/// piles up for a while where the canyon widens, by each of the places, and
+/// bursts on: seconds into the loop, and how far along the front is then.
+const RW_BREATHS: [[f64; 2]; 11] = [
+    [50.0f64, 0.0], [60.6, 106.0], [74.6, 122.0], [87.6, 252.0], [101.6, 268.0], [124.8, 500.0]
+    [138.8, 518.0], [162.3, 753.0], [176.3, 770.0], [192.9, 936.0], [239.5, 1402.0]
+]
+
+priv fn rw_front(t: f64) -> f64 {
+    let i: u64 = 0
+    while i < 9 && t > RW_BREATHS[i + 1][0] { i += 1 }
+    let a = RW_BREATHS[i]
+    let b = RW_BREATHS[i + 1]
+    a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0])
+}
+
+/// When the front gets that far: the other way round.
+priv fn rw_arrival(along: f64) -> f64 {
+    let i: u64 = 0
+    while i < 9 && along > RW_BREATHS[i + 1][1] { i += 1 }
+    let a = RW_BREATHS[i]
+    let b = RW_BREATHS[i + 1]
+    a[0] + (b[0] - a[0]) * (along - a[1]) / (b[1] - a[1])
+}
+
+/// The height of the water over the datum, `x` km behind the front and `since`
+/// seconds after it passed, where the floor is at `bed`: a steep face, a crest,
+/// a train of waves, and then a rise to high water.
+priv fn rw_surge(x: f64, since: f64, bed: f64) -> f64 {
+    if x < -1.4 { return -22.0 }
+    let behind = std.f64.max(x, 0.0)
+    let body = mix(bed + 4.2, RW_HIGH_WATER, 1.0 - (-std.f64.max(since, 0.0) / 7.0).exp())
+    let u = (x - 0.4) / 2.6
+    let crest = 3.4 * (-u * u).exp() + 0.8 * (1.25 * x + 0.6).sin() * (-behind / 13.0).exp()
+    mix(-22.0, body + crest, smoothstep(x, -1.4, 0.5))
+}
+
+/// How far the water runs on along the walls, ahead of the middle: the front
+/// is hollow.
+const RW_HORSESHOE: f64 = 3.0
+
+/// The last of yesterday's sea, going down the hole on the other side of the
+/// world as the clock starts: gone at the second today's comes up.
+priv fn rw_drain(q: math.DVec3, t: f64, age: f64) -> f64 {
+    let s = Site.at(REDWATER_ROUTE.far[0].lat, REDWATER_ROUTE.far[0].lon, REDWATER_ROUTE.far[0].turn, 0.0)
+    let p = s.local(q)
+    let r = std.f64.hypot(p.x, p.z)
+    // a pool is left at the bottom of the shaft
+    if t > RW_BREATHS[0][0] + 2.0 { return RW_SHAFT_FLOOR + 1.1 + 0.05 * (3.0 * r - 2.0 * age).sin() - RW_HIGH_WATER }
+    let u = t / (RW_BREATHS[0][0] + 2.0)
+    let turns = 3.0 * std.f64.atan2(p.x, p.z) + 7.0 * (r + 3.0).ln() + 2.1 * age
+    -1.5 - 33.0 * u * u.sqrt() - 5.0 / (1.0 + 0.05 * r * r) * (1.0 - u) + 0.3 * turns.sin() * (1.0 - smoothstep(r, 14.0, 24.0)) - RW_HIGH_WATER
+}
+/// Straight up there, and how far off its water may be, as the cosine of the angle.
+const RW_SINK_UP: math.DVec3 = math.DVec3 { x: 0.296198133, y: -0.5, z: 0.813797681 }
+const RW_DRAINS: f64 = 0.99976
+
+pub fn redwater_wave(q: math.DVec3, t: f64, age: f64) -> f64 {
+    let up = unit(q)
+    if up.dot(RW_SINK_UP) > RW_DRAINS { return rw_drain(q, t, age) }
+    let r = rw_reach(up.scale(1280.0))
+    if r.off > 62.0 { return -22.0 - RW_HIGH_WATER }
+    let side = clamp01(r.off / (r.wide - 0.6))
+    let along = r.along - RW_HORSESHOE * side * side * side
+    let swell = 0.09 * (0.9 * q.x + 0.4 * q.y - 0.6 * q.z + 1.1 * age).sin() + 0.05 * (-1.3 * q.x + 1.7 * q.y + 1.1 * q.z + 1.7 * age).sin()
+    rw_surge(rw_front(t) - along, t - rw_arrival(along), rw_bed(r.along)) + swell - RW_HIGH_WATER
+}
+
+pub fn redwater_flood(t: f64) -> Flood { Flood { stuff: .Liquid, level: RW_HIGH_WATER } }
+
+// ---- the ground ----
+
+/// One bed of stone, local km thick. The colors are by the same measure.
+const RW_BED_THICK: f64 = 0.9
+
+/// The land is a sum the shader can do too, for the color of a wall is the
+/// height it is at, and the mesh is too coarse to say. Whatever changes the
+/// shape of the ground from here to `rw_canyon_wall` changes `laidAt` in
+/// web/worlds/5_redwater.js with it.
+@inline
+priv fn rw_noise(lat: [f32], p: math.DVec3, f: f64) -> f64 { shader_noise(lat, p, f) }
+
+/// A wild planet of this kind reads its noise from elsewhere, by a number the
+/// shader has as well: its radius.
+priv fn rw_moved(g: Ground, q: math.DVec3) -> math.DVec3 {
+    if g.home { return q }
+    let k = (g.radius * 4.0).floor()
+    q.add(math.DVec3.new(k * 1.37 % 2048.0, k * 2.11 % 2048.0, k * 0.73 % 2048.0))
+}
+
+/// Heights cut into steps: a bed of shale that slopes, and a hard one over it
+/// that ends in a cliff. `edge` is how much of a step the cliff takes.
+priv fn rw_ledges(h: f64, step: f64, edge: f64) -> f64 {
+    let s = h / step
+    let k = s.floor()
+    (k + 0.3 * (s - k) + 0.7 * smoothstep(s - k, 1.0 - edge, 1.0)) * step
+}
+
+/// The nearest of a scatter of towers of rock, one to a cube of 26 km: how far
+/// off it is, km, and a number of its own.
+priv fn rw_tower(lat: [f32], p: math.DVec3) -> (f64, f64) {
+    let c = p.scale(1.0 / 26.0)
+    let x = (c.x - 0.5).floor().to_i64()
+    let y = (c.y - 0.5).floor().to_i64()
+    let z = (c.z - 0.5).floor().to_i64()
+    let near = 9.0
+    let id = 0.0
+    for k in z..z + 2 { for j in y..y + 2 { for i in x..x + 2 {
+        let u = i + 37 * k
+        let v = j + 17 * k
+        let dx = i.to_f64() + 0.5 + 0.4 * shader_cell(lat, u, v) - c.x
+        let dy = j.to_f64() + 0.5 + 0.4 * shader_cell(lat, u + 37, v + 17) - c.y
+        let dz = k.to_f64() + 0.5 + 0.4 * shader_cell(lat, u + 91, v + 143) - c.z
+        let d = dx * dx + dy * dy + dz * dz
+        if d < near {
+            near = d
+            id = shader_cell(lat, u + 128, v + 160) * 0.5 + 0.5
+        }
+    } } }
+    (near.sqrt() * 26.0, id)
+}
+
+/// How high slab `k` of the open country lies at its foot.
+priv fn rw_foot(lat: [f32], k: f64) -> f64 { 0.8 + 1.7 * rw_noise(lat, math.DVec3.new(k * 7.3, k * 3.1, 0.5), 1.0) }
+
+/// The open country, away from the canyons, local km over the datum.
+priv fn rw_country(lat: [f32], n: math.DVec3, d: math.DVec3, off: f64) -> f64 {
+    // tilted slabs hundreds of km across. Each climbs slowly, crossing bed
+    // after bed, and ends in a cliff at the foot of the next
+    let curl = rw_noise(lat, n, 0.021)
+    let rough = rw_noise(lat, n, 0.31)
+    let f = 3.4 * rw_noise(lat, n, 0.0023) + 1.5 * rw_noise(lat, n, 0.0052) + 0.34 * curl + 0.09 * rw_noise(lat, n, 0.074) + 0.02 * rough + 40.0
+    let k = f.floor()
+    let u = f - k
+    let drop = smoothstep(u, 0.94, 1.0)
+    let foot = rw_foot(lat, k)
+    if drop > 0.0 { foot = mix(foot, rw_foot(lat, k + 1.0), drop) }
+    let small = rw_noise(lat, n, 0.085)
+    let h = rw_ledges(foot + 9.0 * u * (1.0 - drop) + 0.35 * small + 0.12 * rough, 2.0 * RW_BED_THICK, 0.1)
+    // but one plate, the one that is cracked, lies high and nearly level:
+    // long steps that run one way
+    let on = smoothstep(d.x * -0.5906 + d.y * 0.3156 + d.z * 0.7427 + 0.035 * curl + 0.05 * rw_noise(lat, n, 0.0061), 0.862, 0.87)
+    if on > 0.0 {
+        let along = math.DVec3.new(n.x * 0.45 + n.z * 0.2, n.y * 1.25 - n.x * 0.35, n.z * 0.45)
+        h = mix(h, rw_ledges(5.0 + 3.6 * rw_noise(lat, along, 0.0092) + 0.8 * curl + 0.3 * small + 0.12 * rough, 2.0 * RW_BED_THICK, 0.08), on)
+    }
+    let crowd = rw_noise(lat, n, 0.0093)
+    // here and there the wind has cut the rock into rows of fins
+    if crowd < -0.5 && off > 14.0 {
+        let row = (0.5 * n.x + 0.28 * n.y - 0.33 * n.z + 5.0 * curl).sin().abs()
+        h += rw_ledges(smoothstep(row, 0.6, 0.8) * smoothstep(crowd, -0.5, -0.6) * smoothstep(small, -0.1, 0.25) * (2.1 + 0.9 * rough), RW_BED_THICK, 0.3)
+    }
+    // what is left of the slab that was: towers and tables in front of its cliff
+    let left = std.f64.max(smoothstep(u, 0.02, 0.06) * (1.0 - smoothstep(u, 0.2, 0.34)) * (1.0 - on) * smoothstep(crowd, -0.3, 0.0), on * smoothstep(crowd, 0.3, 0.5))
+    if left > 0.0 && off > 9.0 {
+        let (far, id) = rw_tower(lat, n)
+        let away = far * (1.0 + 0.24 * rw_noise(lat, n, 0.21) + 0.1 * rough)
+        let wide = 0.8 + 5.2 * id * id
+        if away < wide + 4.0 {
+            let up = 0.2 * (1.0 - smoothstep(away, wide, wide + 4.0)) + 0.36 * (1.0 - smoothstep(away, wide + 0.5, wide + 1.1)) + 0.44 * (1.0 - smoothstep(away, wide - 0.35, wide + 0.15))
+            h += left * (3.0 + 6.0 * id) * up
+        }
+    }
+    h
+}
+
+/// The rim of the hole the sea goes down, and of the shaft at the bottom, km
+/// from the middle of it. A ledge winds down from one to the other.
+const RW_RIM: f64 = 26.0
+const RW_SHAFT: f64 = 7.4
+const RW_SHAFT_FLOOR: f64 = -34.0
+
+/// The country round it: a dish 80 km across that all its dry rivers wind
+/// into. `p` is in the frame of the place, `h` the land that would be there.
+priv fn rw_sink(lat: [f32], n: math.DVec3, p: math.DVec3, h: f64) -> f64 {
+    let far = std.f64.hypot(p.x, p.z)
+    if far > 88.0 { return h }
+    let turned = std.f64.atan2(p.x, p.z) / std.f64.TAU
+    let r = far * (1.0 + 0.07 * rw_noise(lat, n, 0.05) * smoothstep(far, 12.0, 40.0))
+    if r < RW_RIM {
+        let v = 1.5 - 2.6 * ((RW_RIM - r) / 1.9 + turned)
+        return mix(RW_SHAFT_FLOOR, rw_ledges(v, 2.6, 0.35), smoothstep(far, 6.4, RW_SHAFT))
+    }
+    let arm = 5.0 * turned + 1.7 * (r / RW_RIM).ln()
+    let bed = (arm - arm.floor() - 0.5).abs() * 2.0
+    let v = 1.5 + 0.075 * (r - RW_RIM) - 2.6 * turned * (1.0 - smoothstep(r, RW_RIM, 40.0)) + 0.5 * rw_noise(lat, n, 0.085)
+    v = rw_ledges(v, RW_BED_THICK, 0.16) - 2.4 * (1.0 - smoothstep(bed, 0.1, 0.3)) * smoothstep(r, RW_RIM, 30.0) * (1.0 - smoothstep(r, 60.0, 84.0))
+    mix(v, h, smoothstep(far, 60.0, 86.0))
+}
+
+/// The middle of the track the boat with wheels left, km to the right of it,
+/// `z` km behind it.
+priv fn rw_track(z: f64) -> f64 { 21.0 * (1.0 - (std.f64.max(z, 0.0) / 34.0).cos()) }
+
+/// The salt pan it stands on, with the shores of an older lake round it, and
+/// the gap where it came through them.
+priv fn rw_pan(lat: [f32], n: math.DVec3, p: math.DVec3, h: f64) -> f64 {
+    let far = std.f64.hypot(p.x, p.z)
+    if far > 130.0 { return h }
+    let r = far + 7.0 * rw_noise(lat, n, 0.03) + 2.0 * rw_noise(lat, n, 0.13)
+    let out = if r < 44.0 { RW_PAN } else { mix(RW_PAN + rw_ledges(0.1 * (r - 44.0), 0.45, 0.2), h, smoothstep(r, 54.0, 72.0)) }
+    if p.z < 0.0 { return out }
+    let off = (p.x - rw_track(p.z)).abs()
+    std.f64.min(out, RW_PAN + 0.3 * smoothstep(p.z, 50.0, 70.0) + 1.6 * std.f64.max(0.0, off - 7.4) + 12.0 * smoothstep(p.z, 96.0, 126.0))
+}
+/// How high the pan lies.
+const RW_PAN: f64 = -1.0
+
+/// How far a point is behind the foot of the canyon wall, given how far it is
+/// from the middle of it and half its width.
+priv fn rw_behind(lat: [f32], n: math.DVec3, off: f64, wide: f64) -> f64 { off - wide + 1.7 * rw_noise(lat, n, 0.13) + 0.35 * rw_noise(lat, n, 0.47) }
+
+pub fn redwater_land(g: Ground, lat: [f32], q: math.DVec3, _n: math.DVec3, d: math.DVec3) -> Land {
+    let n = rw_moved(g, q)
+    let r = rw_reach(d.scale(1280.0))
+    let h = rw_country(lat, n, d, r.off)
+    let far = 0.0
+    if g.sites.len() > 6 {
+        let a = g.near(5, q)
+        let b = g.near(6, q)
+        if a.x.abs() + a.z.abs() < 124.0 {
+            h = rw_sink(lat, n, a, h)
+            far = 1.0 - smoothstep(std.f64.hypot(a.x, a.z), 26.0, 34.0)
+        }
+        if b.x.abs() + b.z.abs() < 184.0 {
+            h = rw_pan(lat, n, b, h)
+            far = 1.0 - smoothstep(std.f64.hypot(b.x, b.z), 46.0, 60.0)
+        }
+    }
+    // bare rock weathers to small steps
+    h += terrace(0.2 * rw_noise(lat, n, 0.085) + 0.07 * rw_noise(lat, n, 0.31), 0.09, 0.3)
+    let matter = clamp01(0.5 + 1.4 * rw_noise(lat, n, 0.047))
+    let wear = 0.0
+    // nothing stands about on the ledges the sea goes down
+    if far > 0.0 { wear = far }
+    // the canyons, and the slots that feed them
+    if r.off < 60.0 {
+        let bed = rw_bed(r.along)
+        let e = rw_behind(lat, n, r.off, r.wide)
+        let at: u64 = 9
+        let p = math.DVec3.ZERO
+        for i in 0..std.num.min(5, g.sites.len()) {
+            // (the first is come upon from far down the canyon)
+            if (r.along - RW_PLACED[i]).abs() < 34.0 || (i == 0 && r.along < 111.0) {
+                // and not on a side canyon as far from the well
+                p = g.near(i, q)
+                if p.z.abs() < (if i == 0 { 100.0 } else { 60.0 }) && p.x.abs() < 60.0 { at = i }
+            }
+        }
+        if at < 9 { e = mix(e, rw_place_wall(at, p), 1.0 - smoothstep(p.z.abs(), RW_PLACE_LONG[at], RW_PLACE_LONG[at] + 8.0)) }
+        // the last of them ends in a round bay, with a rock standing in it
+        if at == 4 { e = std.f64.min(e, std.f64.hypot(p.x, p.z) - RW_BAY + 0.9 * rw_noise(lat, n, 0.13)) }
+        if r.off < 45.0 {
+            let slot = rw_noise(lat, n, 0.043).abs()
+            let deep = bed + 1.0 + 9.0 * smoothstep(r.off, 6.0, 45.0)
+            let to = smoothstep(slot, 0.02, 0.14)
+            // none by a place, nor along the way in to the first
+            if at < 9 { to = std.f64.max(to, 1.0 - smoothstep(if at == 0 { std.f64.max(p.z - 66.0, -p.z) } else { p.z.abs() }, RW_PLACE_LONG[at] + 4.0, RW_PLACE_LONG[at] + 12.0)) }
+            h = std.f64.min(h, mix(deep, h, to))
+        }
+        let wall = rw_canyon_wall(e, bed)
+        wear = 1.0 - smoothstep(e, 5.0, 15.0)
+        // the gallery is one tall cliff above the quay, to carve houses in
+        if at == 1 {
+            let w = 1.0 - smoothstep(p.z.abs(), RW_PLACE_LONG[1], RW_PLACE_LONG[1] + 6.0)
+            // no pillars at its edge: a ship is lifted over them, even from below
+            matter = mix(matter, 0.5, 1.0 - smoothstep(std.f64.max(p.x.abs(), p.z.abs() * 0.7), 13.0, 16.0))
+            let tall = RW_HIGH_WATER + 6.9
+            let face = if e < 2.0 { mix(bed, RW_HIGH_WATER + 0.12, smoothstep(e, 0.0, 1.5)) } else { mix(RW_HIGH_WATER + 0.12, tall, smoothstep(e, 3.7, 4.4)) }
+            h = mix(h, std.f64.max(h, tall), w * (1.0 - smoothstep(p.x.abs(), 14.0, 26.0)))
+            wall = mix(wall, face + 1.2 * std.f64.max(0.0, e - 9.0), w)
+        }
+        h = std.f64.min(h, wall)
+        // the town of the rain catchers stands on steps of its own
+        if at == 2 {
+            let away = std.f64.hypot(p.x - RW_TOWN_X, p.z)
+            if away < 9.0 {
+                let y = if away < 1.75 { 2.9 } else if away < 5.5 { 2.9 - 0.7 * terrace((away - 1.75) / 1.15 + 0.75, 1.0, 0.25) } else { mix(0.1, bed - RW_HIGH_WATER, smoothstep(away, 5.7, 7.4)) }
+                h = std.f64.max(h, RW_HIGH_WATER + y)
+            }
+        }
+    }
+    Land { height: h, matter: clamp01(matter), wear: clamp01(wear) }
+}
+
+/// The bay the last canyon ends in, km from the middle of the rock in it.
+const RW_BAY: f64 = 17.5
+
+/// How far either way of a place its walls are straightened, km.
+const RW_PLACE_LONG: [f64; 5] = [2.5f64, 13.0, 9.0, 10.0, 9.0]
+/// The middle of the rain catchers' town, km to the right of the canyon's.
+const RW_TOWN_X: f64 = 11.0
+
+/// How far a point beside place `i` is behind the foot of the canyon wall.
+priv fn rw_place_wall(i: u64, p: math.DVec3) -> f64 {
+    let bay = 1.0 - smoothstep(p.z.abs(), 7.0, 17.0)
+    let half = match i {
+        0 => 6.4
+        1 => 2.8
+        2 => if p.x > 0.0 { 5.5 + 15.0 * bay } else { 5.5 }
+        3 => if p.x < 0.0 { 5.0 + 11.0 * bay } else { 5.0 }
+        _ => 4.0
+    }
+    p.x.abs() - half
+}
+
+/// The side of a canyon, `e` km out from the foot of it: a cliff with a ledge
+/// half way, the quay at high water, a cliff, a bench, a cliff.
+priv fn rw_canyon_wall(e: f64, bed: f64) -> f64 {
+    let quay = RW_HIGH_WATER + 0.12
+    if e < 3.0 {
+        let half = (bed + quay) * 0.5
+        return if e < 1.5 { mix(bed + 0.6 * smoothstep(e, -2.5, 0.0), half, smoothstep(e, 0.0, 1.15)) } else { mix(half, quay, smoothstep(e, 1.6, 2.8)) }
+    }
+    if e < 6.6 { return mix(quay, 0.6, smoothstep(e, 4.4, 5.6)) }
+    if e < 12.0 { return mix(0.6, 3.2, smoothstep(e, 9.4, 10.8)) }
+    3.2 + 1.2 * (e - 12.0)
+}
+
+pub fn redwater_signals(t: f64, age: f64) -> [f32; 32] {
+    let out: [f32; 32] = [0.0; 32]
+    out[0] = rw_front(t).to_f32()
+    // when the flood comes to each place
+    for i in 0..5u64 { out[1 + i] = rw_arrival(RW_PLACED[i]).to_f32() }
+    out
+}
+
+// ---- what lies and grows everywhere ----
+
+/// A pillar of soft stone under a hard cap, one unit tall.
+priv fn rw_pillar(mut m: Model, x: f64, z: f64, tall: f64, wide: f64, cap: f64) {
+    m.paint(RW_STONE)
+    m.put(v3(x, 0.0, z), v3(0.0, m.rand() * 3.0, 0.0), v3(wide * 1.5, tall * 0.34, wide * 1.5))
+    m.prism(7, 0.62)
+    m.put(v3(x, tall * 0.33, z), v3(m.span(-0.05, 0.05), m.rand() * 3.0, m.span(-0.05, 0.05)), v3(wide * 0.92, tall * 0.5, wide * 0.92))
+    m.prism(7, 0.66)
+    m.paint(0xd00000)
+    m.put(v3(x, tall * 0.86, z), v3(m.span(-0.08, 0.08), m.rand() * 3.0, m.span(-0.08, 0.08)), v3(wide * cap, tall * 0.1, wide * cap))
+    rw_ledgy(mut m, 11, 2)
+}
+
+/// A rock to stand close to: beds cut back unevenly, one over another, with
+/// joints down them. One unit to its sides, from y = -1 to 1.
+priv fn rw_ledgy(mut m: Model, n: u64, rows: u64) {
+    let own = m.rand() * 6.0
+    let cut: Vec<f64> = []
+    for _ in 0..rows + 1 { cut.push(m.span(0.86, 1.06)) }
+    // each bed is a wall and the ledge on top of it
+    for j in 0..rows * 2 {
+        let bed = j / 2
+        let ledge = j % 2 == 1
+        let y0 = -1.0 + 2.0 * (bed.to_f64() + (if ledge { 0.9 } else { 0.0 })) / rows.to_f64()
+        let y1 = -1.0 + 2.0 * (bed.to_f64() + (if ledge { 1.0 } else { 0.9 })) / rows.to_f64()
+        for k in 0..n {
+            let a = k.to_f64() / n.to_f64() * std.f64.TAU
+            let b = ((k + 1) % n).to_f64() / n.to_f64() * std.f64.TAU
+            let r0 = cut[bed]
+            let r1 = if ledge { cut[bed + 1] } else { cut[bed] * 0.985 }
+            m.quad(rw_ledgy_at(a, y0, r0, own), rw_ledgy_at(b, y0, r0, own), rw_ledgy_at(b, y1, r1, own), rw_ledgy_at(a, y1, r1, own))
+            if j == rows * 2 - 1 { m.tri(rw_ledgy_at(a, y1, r1, own), rw_ledgy_at(b, y1, r1, own), v3(0.0, 1.02, 0.0)) }
+        }
+    }
+}
+priv fn rw_ledgy_at(a: f64, y: f64, cut: f64, own: f64) -> math.DVec3 {
+    // widest a little under its middle, and square-shouldered
+    let r = cut * (1.0 - 0.42 * (y + 0.2).abs() * (y + 0.2).abs() * (y + 0.2).abs().sqrt()) * (1.0 + 0.09 * (2.0 * a + own).sin() + 0.06 * (5.0 * a - 2.0 * own + 0.8 * y).sin() - 0.05 * (9.0 * a + own).cos().abs())
+    v3(a.sin() * r, y, a.cos() * r)
+}
+
+pub fn redwater_crops() -> Vec<Crop> {
+    let hoodoo = Model.new(551)
+    rw_pillar(mut hoodoo, 0.0, 0.0, 1.0, 0.16, 1.7)
+    rw_pillar(mut hoodoo, 0.42, 0.2, 0.66, 0.12, 1.6)
+    rw_pillar(mut hoodoo, -0.3, 0.34, 0.44, 0.11, 1.9)
+    // a wall of rock with a window worn through it
+    let window = Model.new(552)
+    window.paint(RW_STONE)
+    let path: Vec<math.DVec3> = []
+    let thick: Vec<f64> = []
+    for i in 0..9u64 {
+        let a = i.to_f64() / 8.0 * std.f64.PI
+        path.push(v3(-0.62 * a.cos(), -0.06 + 0.78 * a.sin(), 0.05 * (a * 3.0).sin()))
+        thick.push(0.2 - 0.08 * a.sin() + 0.03 * (a * 5.0).cos())
+    }
+    window.tube(path, thick, 6)
+    window.put(v3(-0.8, 0.0, 0.0), math.DVec3.ZERO, v3(0.42, 0.42, 0.3))
+    rw_ledgy(mut window, 12, 2)
+    window.put(v3(0.85, 0.05, 0.02), math.DVec3.ZERO, v3(0.4, 0.56, 0.32))
+    rw_ledgy(mut window, 12, 3)
+    let boulders = Model.new(553)
+    for k in 0..4u64 {
+        let a = k.to_f64() * 1.9
+        let s = boulders.span(0.25, 0.7)
+        boulders.paint(0xa80000)
+        boulders.put(v3(a.cos() * 0.6, s * 0.3, a.sin() * 0.6), v3(0.24 * a.sin(), a * 2.0, 0.2 * a.cos()), v3(s, s * 0.75, s * 0.9))
+        rw_ledgy(mut boulders, 11, 2)
+    }
+    // three stones and a lamp: somebody marked the way
+    let cairn = Model.new(554)
+    for k in 0..4u64 {
+        let u = k.to_f64()
+        cairn.paint(if k % 2 == 0 { 0xcfae8a } else { 0xb5573c })
+        cairn.put(v3(0.03 * (u * 2.0).sin(), 0.14 + 0.22 * u, 0.0), v3(0.0, u, 0.06), v3(0.36 - 0.07 * u, 0.13, 0.32 - 0.06 * u))
+        cairn.rock(0.12)
+    }
+    cairn.light(RW_LAMP, 1.9)
+    cairn.put(v3(0.0, 1.0, 0.0), math.DVec3.ZERO, v3(0.1, 0.13, 0.1))
+    cairn.ball()
+    // a rosette of grey-blue blades, and the one tall flower of its life
+    let agave = Model.new(555)
+    for k in 0..11u64 {
+        let a = k.to_f64() * 2.4
+        let up = 0.35 + 0.05 * k.to_f64()
+        agave.paint(if k % 3 == 0 { 0x6f9c94 } else if k % 3 == 1 { 0x527f7c } else { 0x8ab0a0 })
+        agave.put(v3(a.sin() * 0.24, up * 0.42, a.cos() * 0.24), v3(1.15 - 0.07 * k.to_f64(), a, 0.0), v3(0.075, 0.045, 0.36))
+        agave.gem()
+    }
+    agave.paint(0x8a7a4c)
+    agave.sways(0.05)
+    agave.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    agave.tube([v3(0.0, 0.2, 0.0), v3(0.02, 1.5, 0.0)], [0.03, 0.018], 4)
+    for k in 0..5u64 {
+        let a = k.to_f64() * 2.1
+        agave.paint(if k % 2 == 0 { 0xf0b848 } else { 0xe8794a })
+        agave.put(v3(a.sin() * 0.13, 1.05 + 0.1 * k.to_f64(), a.cos() * 0.13), math.DVec3.ZERO, v3(0.11, 0.05, 0.11))
+        agave.gem()
+    }
+    // a dead tree, silver
+    let snag = Model.new(556)
+    snag.paint(0xb8a698)
+    snag.tube([v3(0.0, 0.0, 0.0), v3(0.05, 0.4, 0.02), v3(-0.06, 0.75, 0.05), v3(0.04, 1.0, 0.1)], [0.07, 0.05, 0.035, 0.01], 5)
+    for k in 0..5u64 {
+        let a = k.to_f64() * 1.7
+        let y = 0.36 + 0.11 * k.to_f64()
+        snag.tube([v3(0.0, y, 0.03), v3(a.sin() * 0.24, y + 0.13, a.cos() * 0.24), v3(a.sin() * 0.36, y + 0.34, a.cos() * 0.4)], [0.03, 0.02, 0.006], 4)
+    }
+    // what is green lives at the tide mark
+    let cypress = Model.new(557)
+    cypress.sways(0.08)
+    for k in 0..3u64 {
+        let u = k.to_f64()
+        cypress.paint(if k % 2 == 0 { 0x2f6a5a } else { 0x3f7f63 })
+        cypress.put(v3((u * 2.3).sin() * 0.24, 0.0, (u * 1.9).cos() * 0.2), v3(0.0, u, 0.0), v3(0.12, 1.0 - 0.2 * u, 0.12))
+        cypress.prism(6, 0.0)
+    }
+    // a bridge the wind has left, wide enough for a ship
+    let bridge = Model.new(558)
+    bridge.paint(RW_STONE)
+    let span_: Vec<math.DVec3> = []
+    let girth: Vec<f64> = []
+    for i in 0..27u64 {
+        let a = i.to_f64() / 26.0 * std.f64.PI
+        span_.push(v3(-0.78 * a.cos() - 0.05 * (a * 2.0).sin(), -0.12 + 0.86 * a.sin().sqrt(), 0.09 * (a * 2.3).sin()))
+        girth.push(0.27 - 0.17 * a.sin() + 0.035 * (a * 7.0).cos() + bridge.span(-0.02, 0.02))
+    }
+    bridge.tube(span_, girth, 11)
+    for x in [-0.86f64, 0.84] {
+        bridge.put(v3(x, 0.02, 0.03), v3(0.0, x, 0.0), v3(0.36, 0.24, 0.32))
+        rw_ledgy(mut bridge, 18, 4)
+        bridge.put(v3(x * 1.04, 0.34, 0.02), v3(0.04, 2.0 * x, 0.0), v3(0.25, 0.2, 0.23))
+        rw_ledgy(mut bridge, 15, 3)
+    }
+    // a hull from some older flood, that came down where there is no water now
+    let hull = Model.new(559)
+    rw_boat(mut hull, Xf.of(v3(0.0, 0.1, 0.0), euler(v3(-0.16, 0.0, 0.42)), math.DVec3.ONE), 1.9, 0.0)
+    for k in 0..7u64 {
+        let u = k.to_f64()
+        hull.paint(0xa80000)
+        let k_ = hull.span(0.14, 0.34)
+        hull.put(v3(hull.span(-0.5, 0.7), 0.0, -0.8 + 0.27 * u), v3(0.3, u, 0.1), v3(k_, k_ * 0.5, k_))
+        hull.rock(0.2)
+    }
+    // a post that says how high the sea once stood, with a bowl to thank it in
+    let post = Model.new(560)
+    for k in 0..7u64 {
+        let u = k.to_f64()
+        post.paint(if k == 5 { RW_SEA_BLUE } else if k % 2 == 0 { RW_LIME } else { RW_CLAY })
+        post.put(v3(0.006 * u * u, 0.13 * u - 0.06, 0.0), v3(0.0, 0.3 * u, -0.012 * u), v3(0.062 - 0.004 * u, 0.135, 0.062 - 0.004 * u))
+        post.prism(6, 0.94)
+    }
+    for k in 0..4u64 {
+        let a = k.to_f64() * 1.5708
+        post.paint(RW_TIMBER)
+        post.put(v3(0.16 + a.cos() * 0.1, 0.71, a.sin() * 0.1), v3(0.0, -a, 0.0), v3(0.2, 0.02, 0.03))
+        post.box()
+    }
+    rw_bowl(mut post, v3(0.27, 0.82, 0.0), 0.17, RW_CLAY, 0.0)
+    post.light(RW_LAMP, 2.2)
+    post.put(v3(0.27, 0.96, 0.0), math.DVec3.ZERO, math.DVec3.splat(0.03))
+    post.ball()
+    for k in 0..6u64 {
+        let a = k.to_f64() * 1.05
+        post.paint(if k % 2 == 0 { 0xcfae8a } else { 0xb5573c })
+        post.put(v3(a.cos() * 0.24, 0.0, a.sin() * 0.24), v3(0.0, a, 0.1), v3(0.05, 0.1, 0.04))
+        post.rock(0.15)
+    }
+    // stones that have been balanced on each other since before anybody asked
+    let stack = Model.new(561)
+    let y = -0.06
+    for k in 0..6u64 {
+        let u = k.to_f64()
+        let wide = 0.34 - 0.035 * u + (if k == 3 { 0.12 } else { 0.0 })
+        let tall = 0.13 - 0.008 * u
+        stack.paint(if k % 2 == 0 { RW_STONE } else { 0xd80000 })
+        stack.put(v3(0.05 * (u * 2.3).sin(), y + tall, 0.05 * (u * 1.7).cos()), v3(0.06 * (u * 3.0).sin(), u * 1.3, 0.05), v3(wide, tall * 1.15, wide * 0.86))
+        rw_ledgy(mut stack, 14, 2)
+        y += tall * 1.72
+    }
+    [
+        Crop { models: [move bridge, move hull, move post, move stack], spacing: 15.0, reach: 6, cluster: 1, solid: true }
+        Crop { models: [move hoodoo, move window, move boulders], spacing: 2.7, reach: 11, cluster: 3, solid: true }
+        Crop { models: [move agave, move snag, move cypress, move cairn], spacing: 1.2, reach: 11, cluster: 5, solid: false }
+    ]
+}
+
+pub fn redwater_plant(c: u64, land: Land, flood: Flood, mut r: Rng) -> Option<Plant> {
+    let over = land.height - RW_HIGH_WATER
+    let size = r.next()
+    if over < -14.0 || (land.wear > 0.95 && over > 0.6) { return .None }
+    if c == 0 {
+        // the large things keep well away from the canyons, which have their own
+        if land.wear > 0.0 || over < 2.0 || r.next() < 0.58 { return .None }
+        let which = r.next()
+        if which < 0.28 { return .Some(Plant { model: 0, wide: 4.0 + 3.2 * size, tall: 3.8 + 3.4 * size, sink: 0.35, legs: 0.86 }) }
+        if which < 0.56 { return .Some(Plant { model: 1, wide: 1.7 + 1.6 * size, tall: 1.7 + 1.6 * size, sink: 0.1 }) }
+        if which < 0.8 { return .Some(Plant { model: 2, wide: 3.0 + 1.6 * size, tall: 3.2 + 1.8 * size, lean: r.mid() * 0.12, sink: 0.05 }) }
+        return .Some(Plant { model: 3, wide: 2.6 + 2.4 * size, tall: 2.8 + 3.0 * size, sink: 0.1 })
+    }
+    if c == 1 {
+        // broken rock on the canyon floor, pillars and windows on bare stone above
+        if over < -5.5 { return if r.next() < 0.5 { .Some(Plant { model: 2, wide: 0.14 + 0.4 * size * size, tall: 0.14 + 0.4 * size * size, sink: 0.04 }) } else { .None } }
+        if over < 3.4 || land.matter > 0.46 || r.next() < 0.3 { return .None }
+        if r.next() < 0.1 { return .Some(Plant { model: 1, wide: 0.9 + 1.5 * size, tall: 0.9 + 1.5 * size, sink: 0.08, legs: 0.8 }) }
+        if r.next() < 0.45 { return .Some(Plant { model: 2, wide: 0.2 + 0.5 * size, tall: 0.2 + 0.45 * size, sink: 0.05 }) }
+        return .Some(Plant { model: 0, wide: 0.6 + 1.0 * size, tall: 0.6 + 1.7 * size * size, lean: r.mid() * 0.1, sink: 0.06 })
+    }
+    if over < 0.05 { return .None }
+    if over < 0.5 { return .Some(Plant { model: 2, wide: 0.4 + 0.3 * size, tall: 0.35 + 0.55 * size, sink: 0.0 }) }
+    if land.matter < 0.4 && r.next() < 0.7 { return .None }
+    let which = r.next()
+    if which < 0.05 { return .Some(Plant { model: 3, wide: 0.34, tall: 0.36, sink: 0.01 }) }
+    if which < 0.3 { return .Some(Plant { model: 1, wide: 0.4 + 0.5 * size, tall: 0.35 + 0.5 * size, lean: r.mid() * 0.4, sink: 0.02 }) }
+    if which < 0.8 { return .Some(Plant { model: 0, wide: 0.28 + 0.4 * size, tall: 0.22 + 0.4 * size, sink: 0.01 }) }
+    .None
+}
+
+// ---- what the people left ----
+
+const RW_LIME: u32 = 0xe9d8b8
+const RW_CLAY: u32 = 0xb5573c
+const RW_PLUM: u32 = 0x6a3b4c
+const RW_OCHRE: u32 = 0xd99a45
+const RW_SEA_BLUE: u32 = 0x2f8f93
+const RW_TIMBER: u32 = 0x5a3a2c
+const RW_VERDIGRIS: u32 = 0x5f9a86
+const RW_LAMP: u32 = 0xffae58
+/// Paint without any green is stone: the shader gives it the colors of the
+/// beds at its height, as bright as its red.
+const RW_STONE: u32 = 0xb00000
+
+/// A light that waits for the sea. The shader keeps it dark until the flood
+/// has come to place `i`; 8 is for models that move, which are told.
+priv fn rw_waiting(i: u64, glow: f64) -> f64 { (i.to_f64() + 1.0) * 10.0 + glow }
+
+/// A box about `at`, turned about Y.
+priv fn rw_slab(mut m: Model, at: math.DVec3, yaw: f64, wide: f64, tall: f64, deep: f64) {
+    m.put(at, math.DVec3.new(0.0, yaw, 0.0), math.DVec3.new(wide, tall, deep))
+    m.box()
+}
+
+/// The top of `at`, `out` in front of it and `side` along it, for what hangs on
+/// a wall that faces `yaw`.
+priv fn rw_off(at: math.DVec3, yaw: f64, side: f64, up: f64, out: f64) -> math.DVec3 {
+    math.DVec3.new(at.x + yaw.cos() * side + yaw.sin() * out, at.y + up, at.z - yaw.sin() * side + yaw.cos() * out)
+}
+
+/// A bowl to catch rain in, `r` across the rim. Its water shines at `glow`.
+priv fn rw_bowl(mut m: Model, at: math.DVec3, r: f64, clay: u32, glow: f64) {
+    m.paint(clay)
+    m.put(at, math.DVec3.ZERO, math.DVec3.new(r * 0.42, r * 0.5, r * 0.42))
+    m.prism(9, 2.38)
+    if glow > 0.0 { m.light(0x2f9aa6, glow) } else { m.paint(0x40201c) }
+    m.put(math.DVec3.new(at.x, at.y + r * 0.5, at.z), math.DVec3.ZERO, math.DVec3.new(r * 0.86, r * 0.03, r * 0.86))
+    m.prism(9, 1.0)
+}
+
+/// A house that faces `yaw`, standing on `at`: walls, a parapet, a door, lit
+/// windows, a painted band, and the bowl on its roof.
+priv fn rw_house(mut m: Model, at: math.DVec3, yaw: f64, wide: f64, tall: f64, glow: f64, full: f64) {
+    let tone = m.rand()
+    let wall = if tone < 0.4 { RW_LIME } else if tone < 0.7 { 0xd8a988 } else if tone < 0.9 { 0xc98468 } else { 0xf2e6cf }
+    let deep = wide * 0.9
+    m.paint(wall)
+    rw_slab(mut m, rw_off(at, yaw, 0.0, tall * 0.5 - 0.1, 0.0), yaw, wide, tall + 0.2, deep)
+    m.paint(RW_CLAY)
+    rw_slab(mut m, rw_off(at, yaw, 0.0, tall, 0.0), yaw, wide * 1.08, wide * 0.09, deep * 1.08)
+    if tone > 0.25 {
+        m.paint(if tone < 0.55 { RW_SEA_BLUE } else { RW_PLUM })
+        rw_slab(mut m, rw_off(at, yaw, 0.0, tall * 0.8, deep * 0.5), yaw, wide * 0.98, tall * 0.1, 0.03)
+    }
+    m.paint(0x2c1614)
+    rw_slab(mut m, rw_off(at, yaw, wide * (m.rand() - 0.5) * 0.5, tall * 0.22, deep * 0.5), yaw, wide * 0.17, tall * 0.44, 0.03)
+    for k in 0..2u64 {
+        m.light(RW_LAMP, glow)
+        rw_slab(mut m, rw_off(at, yaw, wide * (if k == 0 { -0.28 } else { 0.28 }), tall * 0.56, deep * 0.5), yaw, wide * 0.13, tall * 0.2, 0.035)
+    }
+    if full >= 0.0 { rw_bowl(mut m, rw_off(at, yaw, wide * 0.1, tall + wide * 0.04, 0.0), wide * 0.36, RW_CLAY, full) }
+}
+
+/// A wall from `a` to `b` along X with an arch through it, `deep` thick: the
+/// opening springs at `foot` and is `crown` high, the wall `top`.
+priv fn rw_arched(mut m: Model, a: f64, b: f64, foot: f64, crown: f64, top: f64, deep: f64, steps: u64) {
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    let mid = (a + b) * 0.5
+    let half = (b - a) * 0.5
+    let f = deep * 0.5
+    for i in 0..steps {
+        let s = -(i.to_f64() / steps.to_f64() * std.f64.PI).cos()
+        let e = -((i + 1).to_f64() / steps.to_f64() * std.f64.PI).cos()
+        let ys = foot + (crown - foot) * (1.0 - s * s).sqrt()
+        let ye = foot + (crown - foot) * std.f64.max(0.0, 1.0 - e * e).sqrt()
+        let xs = mid + s * half
+        let xe = mid + e * half
+        // the ring of the arch is laid in two colors
+        m.paint(if i % 2 == 0 { RW_LIME } else { RW_CLAY })
+        let ring = (crown - foot) * 0.07 + 0.12
+        let ws = ys + ring
+        let we = ye + ring
+        for z in [f + 0.06, -f - 0.06] { m.quad(v3(xs, ys, z), v3(xe, ye, z), v3(xe, we, z), v3(xs, ws, z)) }
+        m.quad(v3(xs, ys, -f), v3(xe, ye, -f), v3(xe, ye, f), v3(xs, ys, f))
+        m.paint(0xdcbf98)
+        for z in [f, -f] { m.quad(v3(xs, ys, z), v3(xe, ye, z), v3(xe, top, z), v3(xs, top, z)) }
+    }
+}
+
+/// A pier of courses in two tones, from `y0` up to `y1`.
+priv fn rw_pier(mut m: Model, x: f64, z: f64, y0: f64, y1: f64, wide: f64, deep: f64) {
+    let n = ((y1 - y0) / 1.1).ceil().to_u64()
+    let step = (y1 - y0) / n.to_f64()
+    for i in 0..n {
+        let k = 1.0 + 0.03 * (n - i).to_f64()
+        m.paint(if i % 2 == 0 { 0xdcbf98 } else { 0xc98a68 })
+        rw_slab(mut m, v3(x, y0 + (i.to_f64() + 0.5) * step, z), 0.0, wide * k, step, deep * k)
+    }
+}
+
+/// A point beside the canyon in the frame of place `i`: `on` km further down
+/// it, `out` km right of its middle and `y` over high water. With it, the turn
+/// about Y that faces down the canyon there.
+priv fn rw_beside(i: u64, on: f64, out: f64, y: f64) -> (math.DVec3, f64) {
+    let p = Site.at(REDWATER_ROUTE.places[i].lat, REDWATER_ROUTE.places[i].lon, REDWATER_ROUTE.places[i].turn, 1280.0 + RW_HIGH_WATER)
+    // the canyon has corners; what is built along it takes them in a curve
+    let c = rw_stem_at(RW_PLACED[i] + on)
+    let back = rw_stem_at(RW_PLACED[i] + on - 6.0)
+    let ahead = rw_stem_at(RW_PLACED[i] + on + 6.0)
+    c.mid = unit(c.mid.scale(2.0).add(back.mid).add(ahead.mid))
+    c.down = unit(ahead.mid.sub(back.mid))
+    let right = unit(c.down.cross(c.mid))
+    let at = p.local(madd(c.mid.scale(1280.0 + RW_HIGH_WATER + y), right, out))
+    (at, std.f64.atan2(-c.down.dot(p.right), -c.down.dot(p.aft)))
+}
+
+/// A string of lamps from `a` to `b`, that hangs `sag` in the middle.
+priv fn rw_lamps(mut m: Model, a: math.DVec3, b: math.DVec3, sag: f64, n: u64, glow: f64) {
+    let path: Vec<math.DVec3> = []
+    let thick: Vec<f64> = []
+    for i in 0..n + 1 {
+        let u = i.to_f64() / n.to_f64()
+        let p = a.lerp(b, u)
+        path.push(v3(p.x, p.y - 4.0 * sag * u * (1.0 - u), p.z))
+        thick.push(0.018)
+    }
+    m.paint(RW_TIMBER)
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    let hung = path.clone()
+    m.tube(path, thick, 3)
+    for i in 1..n {
+        m.light(if i % 3 == 0 { 0xff9a5a } else { RW_LAMP }, glow)
+        m.put(v3(hung[i].x, hung[i].y - 0.16, hung[i].z), math.DVec3.ZERO, v3(0.09, 0.14, 0.09))
+        m.gem()
+    }
+}
+
+/// A boat, about `size` km long, its waterline at the origin, bow to -Z.
+priv fn rw_boat(mut m: Model, at: Xf, size: f64, glow: f64) {
+    let ribs: [[f64; 4]; 7] = [
+        // along, half beam, keel, gunwale
+        [-1.0f64, 0.02, 0.12, 0.42], [-0.72, 0.15, -0.06, 0.29], [-0.35, 0.25, -0.13, 0.22], [0.05, 0.29, -0.15, 0.2]
+        [0.45, 0.25, -0.13, 0.23], [0.78, 0.15, -0.05, 0.31], [1.0, 0.03, 0.1, 0.44]
+    ]
+    let s = size * 0.5
+    m.frame(at.mul(Xf.of(math.DVec3.ZERO, math.DQuat.IDENTITY, math.DVec3.splat(s))))
+    for i in 0..6u64 {
+        let a = ribs[i]
+        let b = ribs[i + 1]
+        for x in [-1.0f64, 1.0] {
+            m.paint(RW_PLUM)
+            m.quad(v3(0.0, a[2], a[0]), v3(0.0, b[2], b[0]), v3(x * b[1] * 0.8, b[2] * 0.3 + 0.03, b[0]), v3(x * a[1] * 0.8, a[2] * 0.3 + 0.03, a[0]))
+            m.paint(if i % 2 == 0 { RW_SEA_BLUE } else { RW_VERDIGRIS })
+            m.quad(v3(x * a[1] * 0.8, a[2] * 0.3 + 0.03, a[0]), v3(x * b[1] * 0.8, b[2] * 0.3 + 0.03, b[0]), v3(x * b[1], b[3], b[0]), v3(x * a[1], a[3], a[0]))
+            m.paint(RW_LIME)
+            m.quad(v3(x * a[1], a[3], a[0]), v3(x * b[1], b[3], b[0]), v3(x * b[1] * 0.86, b[3] - 0.02, b[0]), v3(x * a[1] * 0.86, a[3] - 0.02, a[0]))
+        }
+        m.paint(0x9a6a4a)
+        m.quad(v3(-a[1] * 0.86, a[3] - 0.09, a[0]), v3(-b[1] * 0.86, b[3] - 0.09, b[0]), v3(b[1] * 0.86, b[3] - 0.09, b[0]), v3(a[1] * 0.86, a[3] - 0.09, a[0]))
+    }
+    m.paint(RW_TIMBER)
+    m.tube([v3(0.0, 0.0, -0.12), v3(0.0, 1.35, -0.06)], [0.03, 0.018], 5)
+    m.tube([v3(-0.02, 1.2, -0.42), v3(0.02, 0.62, 0.62)], [0.014, 0.014], 4)
+    m.paint(0xd6b28c)
+    m.quad(v3(0.0, 1.18, -0.38), v3(0.05, 0.66, 0.58), v3(0.09, 0.55, 0.4), v3(0.05, 1.0, -0.3))
+    m.paint(RW_LIME)
+    m.quad(v3(-0.13, 0.13, 0.3), v3(-0.13, 0.13, 0.7), v3(-0.13, 0.4, 0.7), v3(-0.13, 0.4, 0.3))
+    m.quad(v3(0.13, 0.13, 0.3), v3(0.13, 0.13, 0.7), v3(0.13, 0.4, 0.7), v3(0.13, 0.4, 0.3))
+    m.quad(v3(-0.13, 0.13, 0.3), v3(0.13, 0.13, 0.3), v3(0.13, 0.4, 0.3), v3(-0.13, 0.4, 0.3))
+    m.quad(v3(-0.13, 0.13, 0.7), v3(0.13, 0.13, 0.7), v3(0.13, 0.4, 0.7), v3(-0.13, 0.4, 0.7))
+    m.paint(RW_CLAY)
+    m.quad(v3(-0.16, 0.41, 0.27), v3(0.16, 0.41, 0.27), v3(0.16, 0.41, 0.73), v3(-0.16, 0.41, 0.73))
+    m.light(RW_LAMP, glow)
+    for p in [v3(0.0, 1.42, -0.06), v3(0.0, 0.52, -0.98), v3(0.0, 0.54, 0.98)] {
+        m.frame(at.mul(Xf.of(p.scale(s), math.DQuat.IDENTITY, math.DVec3.splat(s * 0.06))))
+        m.ball()
+    }
+}
+
+/// Five lamps on a mast: one for each breath of the sea, that lights when the
+/// flood has come so far.
+priv fn rw_telegraph(mut m: Model, at: math.DVec3, tall: f64) {
+    m.paint(RW_TIMBER)
+    m.put(at, math.DVec3.ZERO, v3(0.16, tall, 0.16))
+    m.prism(5, 0.55)
+    m.paint(RW_CLAY)
+    m.put(at, math.DVec3.ZERO, v3(0.42, 0.3, 0.42))
+    m.prism(6, 0.7)
+    for i in 0..5u64 {
+        let y = tall * (0.42 + 0.135 * i.to_f64())
+        m.paint(RW_TIMBER)
+        rw_slab(mut m, v3(at.x, at.y + y + 0.02, at.z), 0.785 * (i % 2).to_f64(), 0.95, 0.05, 0.05)
+        m.light(0xffb35c, rw_waiting(i, 2.6))
+        m.put(v3(at.x, at.y + y + 0.2, at.z), math.DVec3.ZERO, v3(0.2, 0.17, 0.2))
+        m.gem()
+    }
+}
+
+/// A canal on the left of the canyon, between two distances down it from place
+/// `i`: dry until the flood has passed, then it leads on. `out` km from the
+/// middle, or from the foot of the wall if that is less, `y` over high water.
+priv fn rw_canal(mut m: Model, i: u64, from: f64, to: f64, out: f64, y: f64) {
+    let n = ((to - from) / 1.25).to_u64()
+    for k in 0..n {
+        let on = mix(from, to, (k.to_f64() + 0.5) / n.to_f64())
+        let (a, yaw) = rw_beside(i, on, -out, y)
+        m.paint(if k % 2 == 0 { 0xdcbf98 } else { 0xc98a68 })
+        rw_slab(mut m, a, yaw, 1.4, 0.6, 1.36)
+        m.paint(RW_LIME)
+        for x in [-0.6f64, 0.6] { rw_slab(mut m, rw_off(a, yaw, x, 0.42, 0.0), yaw, 0.2, 0.42, 1.36) }
+        m.light(0x2f9aa6, rw_waiting(i, 0.55))
+        rw_slab(mut m, rw_off(a, yaw, 0.0, 0.34, 0.0), yaw, 1.0, 0.2, 1.36)
+        // where the cliff falls back it goes on legs
+        if k % 2 == 0 {
+            m.paint(0xb98868)
+            let deep = if i == 4 && on > -26.0 { 7.6 } else { 3.4 }
+            rw_slab(mut m, rw_off(a, yaw, 0.0, -0.2 - 0.5 * deep, 0.0), yaw, 0.7, deep, 0.5)
+        }
+        if k % 7 == 5 { rw_telegraph(mut m, rw_off(a, yaw, -1.3, -0.4, 0.0), 2.8) }
+    }
+}
+
+pub fn redwater_build(i: u64, mut m: Model) {
+    match i {
+        0 => rw_build_aqueduct(mut m)
+        1 => rw_build_gallery(mut m)
+        2 => rw_build_catchers(mut m)
+        3 => rw_build_harbour(mut m)
+        4 => rw_build_painted_sea(mut m)
+        5 => rw_build_swallow(mut m)
+        _ => rw_build_outrunner(mut m)
+    }
+}
+
+/// The deck of the aqueduct over high water, and how far it goes either way.
+const RW_DECK: f64 = 4.1
+const RW_DECK_HALF: f64 = 14.5
+
+/// Where pier `k` of the older aqueduct stands.
+priv fn rw_old_pier(k: u64) -> (math.DVec3, f64) { rw_beside(0, 20.0 + 7.0 * k.to_f64(), if k % 2 == 0 { 3.5 } else { -3.5 }, -10.4) }
+
+priv fn rw_build_aqueduct(mut m: Model) {
+    // one great arch for the canyon's middle, two lesser ones, and an arcade
+    // that the sea will stand under
+    rw_arched(mut m, -4.4, 4.4, -4.2, 2.6, 3.6, 1.5, 22)
+    for s in [-1.0f64, 1.0] {
+        rw_arched(mut m, if s < 0.0 { -9.6 } else { 5.6 }, if s < 0.0 { -5.6 } else { 9.6 }, -4.6, -1.0, -0.2, 1.4, 12)
+        rw_pier(mut m, s * 5.0, 0.0, -10.6, 3.6, 1.2, 2.0)
+        rw_pier(mut m, s * 10.1, 0.0, -9.0, -0.2, 1.0, 1.8)
+        for k in 0..5u64 {
+            let x = s * (6.35 + 1.5 * k.to_f64())
+            rw_arched(mut m, x - 0.55, x + 0.55, 1.6, 2.6, 3.6, 1.1, 8)
+            m.paint(0xdcbf98)
+            rw_slab(mut m, v3(x + s * 0.75, 1.7, 0.0), 0.0, 0.4, 3.8, 1.2)
+        }
+        m.paint(0xc98a68)
+        rw_slab(mut m, v3(s * 9.6, -0.1, 0.0), 0.0, 8.6, 0.24, 1.7)
+    }
+    // the canal on top: dry, with a boat left in it
+    m.paint(0xc98a68)
+    rw_slab(mut m, v3(0.0, 3.7, 0.0), 0.0, RW_DECK_HALF * 2.0, 0.26, 2.3)
+    m.paint(0x8a5a48)
+    rw_slab(mut m, v3(0.0, 3.85, 0.0), 0.0, RW_DECK_HALF * 2.0, 0.08, 1.6)
+    m.paint(RW_LIME)
+    for z in [-1.0f64, 1.0] {
+        rw_slab(mut m, v3(0.0, RW_DECK, z), 0.0, RW_DECK_HALF * 2.0, 0.6, 0.26)
+        for k in 0..19u64 {
+            m.paint(if k % 2 == 0 { RW_CLAY } else { RW_LIME })
+            rw_slab(mut m, v3(-13.5 + 1.5 * k.to_f64(), RW_DECK + 0.38, z), 0.0, 0.34, 0.24, 0.36)
+        }
+    }
+    m.light(0x2f9aa6, rw_waiting(0, 0.55))
+    rw_slab(mut m, v3(0.0, 4.02, 0.0), 0.0, RW_DECK_HALF * 2.0, 0.1, 1.74)
+    rw_boat(mut m, Xf.of(v3(-3.1, 4.1, 0.05), euler(v3(0.05, 1.5, 0.22)), math.DVec3.ONE), 1.5, rw_waiting(0, 1.6))
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    // it goes on along the bench, on the left, toward the gallery
+    rw_canal(mut m, 0, 1.0, 96.0, 13.4, 3.5)
+    rw_telegraph(mut m, v3(12.6, 3.0, 3.0), 3.4)
+    rw_telegraph(mut m, v3(-12.6, 3.0, 3.0), 3.4)
+    // the keepers' houses at both ends
+    for s in [-1.0f64, 1.0] {
+        for k in 0..7u64 {
+            let z = 2.6 + 1.05 * k.to_f64()
+            rw_house(mut m, v3(s * (11.6 + 0.5 * m.rand()), 3.1, z), -s * std.f64.HALF_PI, m.span(0.7, 1.0), m.span(0.6, 1.3), if k % 3 == 0 { 1.8 } else { rw_waiting(0, 1.8) }, 0.0)
+        }
+    }
+    // and the piers of an older one, that a flood took, further down
+    for k in 0..3u64 {
+        let (a, yaw) = rw_old_pier(k)
+        let n = 5 - k
+        for j in 0..n {
+            let u = j.to_f64()
+            m.paint(if j % 2 == 0 { 0xdcbf98 } else { 0xb87a5e })
+            rw_slab(mut m, rw_off(a, yaw, 0.0, 0.6 + 1.2 * u, 0.0), yaw + 0.05 * u, 1.35 - 0.07 * u, 1.2, 1.7 - 0.1 * u)
+        }
+        // the spring of an arch that is no longer there
+        for j in 0..3u64 {
+            let u = j.to_f64()
+            m.paint(if j % 2 == 0 { RW_LIME } else { RW_CLAY })
+            rw_slab(mut m, rw_off(a, yaw, (0.5 + 0.42 * u) * (if k % 2 == 0 { -1.0 } else { 1.0 }), 1.2 * n.to_f64() + 0.25 + 0.42 * u, 0.0), yaw, 0.7, 0.55, 1.3)
+        }
+        m.paint(0xb98868)
+        m.put(v3(a.x + 1.5, a.y + 0.3, a.z + 1.2), v3(0.4, 0.7, 0.2), v3(0.9, 0.6, 0.7))
+        m.box()
+    }
+}
+
+priv fn rw_build_gallery(mut m: Model) {
+    for s in [-1.0f64, 1.0] {
+        let yaw = -s * std.f64.HALF_PI
+        // the cliff, dressed flat, and the quay under it
+        m.paint(RW_STONE)
+        rw_slab(mut m, v3(s * 6.9, 3.0, 0.0), 0.0, 1.8, 7.8, 27.0)
+        m.paint(0xcfae8a)
+        rw_slab(mut m, v3(s * 5.4, 0.05, 0.0), 0.0, 1.5, 0.3, 27.0)
+        // five streets of houses cut into it, one over another
+        for row in 0..5u64 {
+            let y = 0.5 + 1.2 * row.to_f64()
+            m.paint(if row % 2 == 0 { 0xc98a68 } else { RW_LIME })
+            rw_slab(mut m, v3(s * 5.8, y - 0.08, 0.0), 0.0, 0.7, 0.1, 26.6)
+            for k in 0..20u64 {
+                let z = -12.4 + 1.3 * k.to_f64()
+                let at = v3(s * 6.0, y, z)
+                let kind = m.rand()
+                if kind < 0.1 { continue }
+                // a deep doorway, its frame, and the light behind it
+                let glow = if m.rand() < 0.42 { m.span(1.2, 2.2) } else { rw_waiting(1, m.span(1.2, 2.0)) }
+                m.paint(if kind < 0.35 { 0xf2e6cf } else if kind < 0.6 { 0xd8a988 } else if kind < 0.8 { RW_SEA_BLUE } else { RW_CLAY })
+                for side in [-0.42f64, 0.42] { rw_slab(mut m, rw_off(at, yaw, side, 0.4, 0.05), yaw, 0.14, 0.8, 0.22) }
+                rw_slab(mut m, rw_off(at, yaw, 0.0, 0.86, 0.05), yaw, 1.06, 0.16, 0.26)
+                m.paint(0x3a1a18)
+                rw_slab(mut m, rw_off(at, yaw, 0.0, 0.4, -0.02), yaw, 0.74, 0.8, 0.06)
+                m.light(RW_LAMP, glow)
+                if kind < 0.5 {
+                    for w in [-0.2f64, 0.2] { rw_slab(mut m, rw_off(at, yaw, w, 0.46, 0.03), yaw, 0.2, 0.36, 0.05) }
+                } else {
+                    rw_slab(mut m, rw_off(at, yaw, 0.0, 0.42, 0.03), yaw, 0.32, 0.6, 0.05)
+                }
+                if kind > 0.86 {
+                    m.paint(RW_OCHRE)
+                    rw_slab(mut m, rw_off(at, yaw, 0.0, 1.02, 0.02), yaw, 0.8, 0.1, 0.08)
+                }
+            }
+            // stairs from this street to the next
+            if row < 4 {
+                let z = -9.0 + 5.2 * row.to_f64() + s * 2.0
+                for k in 0..9u64 {
+                    m.paint(RW_LIME)
+                    rw_slab(mut m, v3(s * 5.62, y + 0.13 * k.to_f64(), z + 0.16 * k.to_f64()), 0.0, 0.34, 0.12, 0.2)
+                }
+            }
+        }
+        // and one that goes down to the sand, for the years between
+        for k in 0..44u64 {
+            let leg = (k / 11) % 2
+            let u = (k % 11).to_f64() * 0.42
+            m.paint(if k % 2 == 0 { 0xcfae8a } else { 0xb98868 })
+            rw_slab(mut m, v3(s * (4.95 - 0.045 * k.to_f64()), -0.2 - 0.22 * k.to_f64(), 7.0 + (if leg == 0 { u } else { 4.62 - u })), 0.0, 1.0, 0.16, 0.44)
+        }
+    }
+    // lamps from wall to wall
+    for k in 0..9u64 {
+        let z = -12.0 + 3.0 * k.to_f64()
+        let y = 5.6 - 1.1 * (k % 3).to_f64()
+        rw_lamps(mut m, v3(-6.0, y, z + m.span(-0.6, 0.6)), v3(6.0, y + m.span(-0.5, 0.5), z), 1.2, 13, if k % 2 == 0 { 2.0 } else { rw_waiting(1, 2.0) })
+    }
+    // at the exit the lit windows go to the right, and only there
+    for k in 0..26u64 {
+        let on = 15.0 + 1.25 * k.to_f64()
+        let (a, yaw) = rw_beside(1, on, 8.4, 0.2)
+        let y = 0.1 + 0.9 * (k % 3).to_f64()
+        rw_house(mut m, rw_off(a, yaw, 0.35 * (k % 3).to_f64(), y, 0.0), yaw - std.f64.HALF_PI, m.span(0.8, 1.1), m.span(0.8, 1.2), 2.2, -1.0)
+    }
+    for k in 0..4u64 {
+        let (a, _) = rw_beside(1, 15.0 + 8.0 * k.to_f64(), 7.2, 0.0)
+        rw_telegraph(mut m, a, 2.8)
+    }
+}
+
+priv fn rw_build_catchers(mut m: Model) {
+    // rings of houses on the steps, each with its bowl
+    let rings: [[f64; 3]; 4] = [[5.0f64, 0.1, 25.0], [3.9, 0.8, 19.0], [2.75, 1.5, 13.0], [1.9, 2.2, 8.0]]
+    for r in rings {
+        let n = r[2].to_u64()
+        m.paint(0xcfae8a)
+        for k in 0..n {
+            let a = (k.to_f64() + 0.3 * m.rand()) / r[2] * std.f64.TAU
+            if (a - 4.712).abs() < 0.16 { continue }
+            let at = v3(RW_TOWN_X + a.sin() * r[0], r[1] + 0.05, a.cos() * r[0])
+            rw_house(mut m, at, a, m.span(0.68, 0.98), m.span(0.45, 0.95), if m.rand() < 0.3 { 1.7 } else { rw_waiting(2, 1.8) }, rw_waiting(2, 0.7))
+        }
+    }
+    // the street that climbs through them
+    for k in 0..26u64 {
+        m.paint(if k % 2 == 0 { RW_LIME } else { 0xc98a68 })
+        rw_slab(mut m, v3(RW_TOWN_X - 5.6 + 0.16 * k.to_f64(), 0.02 + 0.108 * k.to_f64(), 0.0), 0.0, 0.2, 0.3, 0.8)
+    }
+    // the one that is full
+    let c = v3(RW_TOWN_X, 2.9, 0.0)
+    for k in 0..8u64 {
+        let a = k.to_f64() / 8.0 * std.f64.TAU
+        m.paint(if k % 2 == 0 { RW_LIME } else { RW_CLAY })
+        m.put(v3(c.x + a.sin() * 0.95, c.y - 0.1, c.z + a.cos() * 0.95), math.DVec3.ZERO, v3(0.16, 1.5, 0.16))
+        m.prism(6, 0.8)
+    }
+    m.paint(RW_OCHRE)
+    m.put(v3(c.x, c.y + 1.2, c.z), math.DVec3.ZERO, v3(0.95, 1.35, 0.95))
+    m.prism(16, 2.7)
+    m.paint(RW_LIME)
+    m.put(v3(c.x, c.y + 2.5, c.z), math.DVec3.ZERO, v3(2.66, 0.16, 2.66))
+    m.prism(16, 1.0)
+    m.light(0x2f9aa6, 0.5)
+    m.put(v3(c.x, c.y + 2.6, c.z), math.DVec3.ZERO, v3(2.42, 0.1, 2.42))
+    m.prism(16, 1.0)
+    // more of them round the bay, on the quay, with nothing in their bowls
+    for k in 0..46u64 {
+        let u = k.to_f64() / 45.0
+        let a = mix(0.35, 2.79, u)
+        let r = 10.6 + 0.5 * (k % 3).to_f64()
+        let at = v3(RW_TOWN_X - 1.6 + a.sin() * (r + 1.0), 0.2, a.cos() * (r + 1.6))
+        if at.x < RW_TOWN_X - 1.0 { continue }
+        rw_house(mut m, at, a + std.f64.PI, m.span(0.8, 1.2), m.span(0.7, 1.9), if k % 4 == 0 { 1.7 } else { rw_waiting(2, 1.8) }, rw_waiting(2, 0.7))
+    }
+    // big bowls on masts stand in the canyon, up it and down it
+    for k in 0..8u64 {
+        let on = -20.0 + 5.6 * k.to_f64()
+        let (a, _) = rw_beside(2, on, if k % 2 == 0 { -3.4 } else { 3.6 }, -10.4)
+        let tall = 11.4 + 1.3 * m.rand()
+        m.paint(RW_TIMBER)
+        m.put(a, math.DVec3.ZERO, v3(0.34, tall, 0.34))
+        m.prism(7, 0.5)
+        rw_bowl(mut m, v3(a.x, a.y + tall - 0.1, a.z), 1.25, if k % 2 == 0 { RW_CLAY } else { RW_PLUM }, rw_waiting(2, 0.9))
+    }
+    for k in 0..5u64 {
+        let (a, _) = rw_beside(2, -16.0 + 8.0 * k.to_f64(), -8.4, 0.0)
+        rw_telegraph(mut m, a, 2.8)
+    }
+}
+
+/// Where the boats hang in the harbour, x and z, and which way they point.
+const RW_BERTHS: [[f64; 3]; 8] = [
+    [-5.4f64, 7.6, 0.1], [-8.6, 3.4, -0.15], [-5.2, 1.2, 0.05], [-8.8, -2.2, 0.2], [-5.0, -5.0, -0.1], [-8.4, -8.0, 0.0], [-11.9, 0.4, 1.4], [-11.8, 5.6, 1.7]
+]
+
+priv fn rw_build_harbour(mut m: Model) {
+    // four piers on stilts, a long way over the sand
+    for k in 0..4u64 {
+        let z = -10.2 + 6.8 * k.to_f64()
+        m.paint(0xb98868)
+        rw_slab(mut m, v3(-11.2, 0.42, z), 0.0, 14.0, 0.26, 1.1)
+        for j in 0..10u64 {
+            let x = -5.0 - 1.35 * j.to_f64()
+            m.paint(if j % 2 == 0 { RW_TIMBER } else { 0x6e4734 })
+            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            for s in [-0.42f64, 0.42] { m.tube([v3(x, 0.3, z + s), v3(x, -10.4, z + s * 2.0)], [0.09, 0.14], 5) }
+            if j % 3 == 0 {
+                m.tube([v3(x, -2.0, z - 0.6), v3(x, -5.4, z + 0.7)], [0.06, 0.06], 4)
+                m.tube([v3(x, -5.6, z - 0.7), v3(x, -9.2, z + 0.8)], [0.06, 0.06], 4)
+            }
+            m.light(RW_LAMP, if j % 3 == 1 { 1.8 } else { rw_waiting(3, 2.0) })
+            m.put(v3(x, 1.0, z + 0.46), math.DVec3.ZERO, math.DVec3.splat(0.1))
+            m.ball()
+        }
+        // a shed at the root of each
+        rw_house(mut m, v3(-15.6, 0.5, z), std.f64.HALF_PI, 1.5, 1.1, rw_waiting(3, 1.8), -1.0)
+    }
+    // a crane over every berth
+    for b in RW_BERTHS {
+        let x = b[0]
+        let z = b[1]
+        let root = v3(x + 0.2, 0.5, if z > 6.0 { 10.2 } else if z > 0.0 { 3.4 } else if z > -6.0 { -3.4 } else { -10.2 })
+        let head = v3(x, 4.1, z)
+        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        m.paint(RW_OCHRE)
+        m.tube([root, v3(root.x, 3.0, root.z)], [0.17, 0.13], 6)
+        m.tube([v3(root.x, 1.9, root.z), head], [0.12, 0.07], 5)
+        m.paint(RW_TIMBER)
+        m.tube([v3(root.x, 3.0, root.z), head], [0.03, 0.03], 3)
+        m.paint(RW_CLAY)
+        rw_slab(mut m, v3(root.x, 1.3, root.z), 0.0, 0.7, 0.6, 0.7)
+    }
+    // the town behind, in steps up the cliff
+    for row in 0..3u64 {
+        for k in 0..18u64 {
+            let z = -14.0 + 1.62 * k.to_f64() + 0.5 * (row % 2).to_f64()
+            let back = 19.4 - 0.032 * z * z
+            if back < 15.0 { continue }
+            rw_house(mut m, v3(-back - 0.75 * row.to_f64(), 0.1 + 0.95 * row.to_f64(), z), std.f64.HALF_PI, m.span(0.9, 1.3), m.span(0.8, 1.2), if (k + row) % 4 == 0 { 1.7 } else { rw_waiting(3, 1.8) }, if row == 2 { rw_waiting(3, 0.7) } else { -1.0 })
+        }
+    }
+    rw_telegraph(mut m, v3(-4.2, 0.5, 10.2), 4.4)
+    rw_telegraph(mut m, v3(-4.2, 0.5, -10.2), 4.4)
+    // from here a canal runs along the left wall to the last door
+    rw_canal(mut m, 3, 13.0, 93.0, 8.0, 0.5)
+}
+
+/// The hall of the painted sea: how wide it is inside, and its door.
+const RW_HALL: f64 = 7.4
+const RW_DOOR_Y: f64 = -1.7
+const RW_DOOR_R: f64 = 2.9
+
+/// A corner of the rock round the painted sea, on row `u` of it: no two of its
+/// sides are cut back alike.
+priv fn rw_crag(a: f64, row: [f64; 2], u: f64) -> math.DVec3 {
+    let r = row[0] * (1.0 + 0.045 * (a * 3.0 + 0.35 * u).sin() + 0.03 * (a * 7.0 - 0.6 * u).sin() + 0.018 * (a * 13.0 + 2.0 * u).cos())
+    v3(a.sin() * r, row[1] + 0.12 * (a * 5.0 + u).sin(), a.cos() * r)
+}
+
+priv fn rw_build_painted_sea(mut m: Model) {
+    // the rock it is in stands by itself in the bay: steep all round, and
+    // pointed, so that whatever comes down on it slides off to its foot
+    let rows: [[f64; 2]; 21] = [
+        [13.4f64, -8.0], [11.3, -6.5], [10.4, -5.6], [10.2, -3.3], [10.7, -3.15], [10.5, -0.6], [10.1, -0.45], [10.0, 2.5], [10.6, 2.65], [10.4, 4.7], [9.3, 5.1]
+        [8.3, 7.3], [8.7, 7.45], [7.4, 9.5], [6.0, 9.9], [5.0, 12.0], [5.3, 12.15], [3.9, 14.2], [2.2, 14.6], [1.5, 16.4], [0.0, 17.0]
+    ]
+    let around: u64 = 40
+    for k in 0..around {
+        let a = k.to_f64() / around.to_f64() * std.f64.TAU
+        let b = (k + 1).to_f64() / around.to_f64() * std.f64.TAU
+        m.paint(RW_STONE)
+        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        for r in 0..20u64 {
+            // the door is in its front
+            if a.cos() > 0.85 && b.cos() > 0.85 && rows[r][1] < 4.6 { continue }
+            let u = r.to_f64()
+            m.quad(rw_crag(a, rows[r], u), rw_crag(b, rows[r], u), rw_crag(b, rows[r + 1], u + 1.0), rw_crag(a, rows[r + 1], u + 1.0))
+        }
+    }
+    for s in [-1.0f64, 1.0] {
+        m.paint(RW_STONE)
+        rw_slab(mut m, v3(s * 5.65, -1.4, 8.7), 0.0, 0.5, 14.0, 2.1)
+    }
+    for k in 0..16u64 {
+        let a = k.to_f64() / 16.0 * std.f64.TAU
+        // steps to sit on and look at the sea, all the way round
+        for t in 0..4u64 {
+            let r = RW_HALL - 0.5 - 0.62 * t.to_f64()
+            if a.cos() > 0.86 && a.sin().abs() < 0.5 { continue }
+            m.paint(if t % 2 == 0 { 0xb98868 } else { 0xa06a50 })
+            rw_slab(mut m, v3(a.sin() * r, -5.55 - 0.42 * t.to_f64(), a.cos() * r), a, 0.415 * r, 0.44, 0.7)
+        }
+    }
+    // the front, with a round door in it
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    let n: u64 = 28
+    for z in [8.2f64, 9.6] {
+        for k in 0..n {
+            let a = k.to_f64() / n.to_f64() * std.f64.TAU
+            let b = (k + 1).to_f64() / n.to_f64() * std.f64.TAU
+            let far = 9.5
+            m.paint(RW_STONE)
+            m.quad(v3(a.cos() * RW_DOOR_R, RW_DOOR_Y + a.sin() * RW_DOOR_R, z), v3(b.cos() * RW_DOOR_R, RW_DOOR_Y + b.sin() * RW_DOOR_R, z)
+                v3(std.f64.clamp(b.cos() * far * 1.3, -5.6, 5.6), std.f64.clamp(RW_DOOR_Y + b.sin() * far, -9.0, 6.6), z), v3(std.f64.clamp(a.cos() * far * 1.3, -5.6, 5.6), std.f64.clamp(RW_DOOR_Y + a.sin() * far, -9.0, 6.6), z))
+            if z > 9.0 {
+                m.paint(if k % 2 == 0 { RW_LIME } else { RW_SEA_BLUE })
+                m.quad(v3(a.cos() * RW_DOOR_R, RW_DOOR_Y + a.sin() * RW_DOOR_R, z + 0.1), v3(b.cos() * RW_DOOR_R, RW_DOOR_Y + b.sin() * RW_DOOR_R, z + 0.1)
+                    v3(b.cos() * (RW_DOOR_R + 0.6), RW_DOOR_Y + b.sin() * (RW_DOOR_R + 0.6), z + 0.1), v3(a.cos() * (RW_DOOR_R + 0.6), RW_DOOR_Y + a.sin() * (RW_DOOR_R + 0.6), z + 0.1))
+                m.paint(0x7a4434)
+                m.quad(v3(a.cos() * RW_DOOR_R, RW_DOOR_Y + a.sin() * RW_DOOR_R, 8.2), v3(b.cos() * RW_DOOR_R, RW_DOOR_Y + b.sin() * RW_DOOR_R, 8.2)
+                    v3(b.cos() * RW_DOOR_R, RW_DOOR_Y + b.sin() * RW_DOOR_R, 9.7), v3(a.cos() * RW_DOOR_R, RW_DOOR_Y + a.sin() * RW_DOOR_R, 9.7))
+            }
+        }
+    }
+    // over it, the waves they were told about, in a frieze
+    for k in 0..16u64 {
+        let x = -5.25 + 0.7 * k.to_f64()
+        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        m.paint(if k % 2 == 0 { RW_SEA_BLUE } else { 0x3f7f8c })
+        m.tri(v3(x - 0.35, 3.6, 9.72), v3(x + 0.35, 3.6, 9.72), v3(x + 0.3, 4.45, 9.72))
+        m.paint(RW_LIME)
+        m.tri(v3(x - 0.3, 4.62, 9.72), v3(x + 0.12, 4.62, 9.72), v3(x + 0.3, 4.1, 9.74))
+    }
+    for y in [3.45f64, 4.72] {
+        m.paint(RW_OCHRE)
+        rw_slab(mut m, v3(0.0, y, 9.7), 0.0, 11.2, 0.14, 0.12)
+    }
+    // two figures beside it, looking down the canyon for the sea
+    for s in [-1.0f64, 1.0] {
+        m.paint(0xd8a988)
+        m.put(v3(s * 4.55, -3.6, 9.9), math.DVec3.ZERO, v3(0.62, 3.4, 0.5))
+        m.prism(6, 0.72)
+        m.paint(RW_SEA_BLUE)
+        rw_slab(mut m, v3(s * 4.55, -1.9, 10.1), 0.0, 1.05, 0.3, 0.75)
+        m.paint(RW_LIME)
+        m.put(v3(s * 4.55, 0.25, 9.95), math.DVec3.ZERO, v3(0.42, 0.5, 0.42))
+        m.dome()
+        m.paint(RW_CLAY)
+        m.put(v3(s * 4.55, 0.55, 9.95), math.DVec3.ZERO, v3(0.62, 0.35, 0.62))
+        m.prism(6, 0.5)
+    }
+    // the sill the door rolls on, and the canal that turns its wheel
+    m.paint(0xcfae8a)
+    rw_slab(mut m, v3(3.2, RW_DOOR_Y - RW_DOOR_R - 0.35, 10.2), 0.0, 13.0, 0.5, 1.2)
+    for k in 0..4u64 { rw_pier(mut m, 9.3 - 2.0 * k.to_f64(), 10.2, -7.4, RW_DOOR_Y - RW_DOOR_R - 0.6, 0.7, 0.9) }
+    // where it comes to rest there is a post to stop it
+    rw_pier(mut m, 9.7, 10.2, RW_DOOR_Y - RW_DOOR_R - 0.1, RW_DOOR_Y + 0.6, 0.5, 1.1)
+    rw_canal(mut m, 4, -92.0, -11.0, 7.2, 0.8)
+    // five lamps over the door
+    for i in 0..5u64 {
+        let a = std.f64.HALF_PI + (2.0 - i.to_f64()) * 0.36
+        m.light(0xffb35c, rw_waiting(i, 2.8))
+        m.put(v3(a.cos() * 4.6, RW_DOOR_Y + a.sin() * 4.6, 9.8), math.DVec3.ZERO, math.DVec3.splat(0.3))
+        m.ball()
+    }
+    // inside: a ring of lamps at the painted waterline, and toys on sticks
+    for k in 0..24u64 {
+        let a = (k.to_f64() + 0.5) / 24.0 * std.f64.TAU
+        if a.cos() > 0.9 { continue }
+        m.light(RW_LAMP, 1.4)
+        m.put(v3(a.sin() * (RW_HALL - 0.35), 0.05, a.cos() * (RW_HALL - 0.35)), math.DVec3.ZERO, math.DVec3.splat(0.09))
+        m.ball()
+    }
+    for k in 0..6u64 {
+        let a = k.to_f64() * 1.05 + 0.9
+        let at = v3(a.sin() * 3.6, -0.02, a.cos() * 3.6)
+        m.paint(RW_TIMBER)
+        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        m.tube([v3(at.x, -6.6, at.z), at], [0.05, 0.03], 4)
+        rw_boat(mut m, Xf.of(at, euler(v3(0.0, a + 1.2, 0.0)), math.DVec3.ONE), 0.9, 1.6)
+    }
+}
+
+/// The ground round a place, to stand things on.
+struct RwPlot { g: Ground, lat: Vec<f32>, site: Site }
+
+priv fn RwPlot.new(i: u64) -> RwPlot {
+    let g = Ground.new(1, 1280.0, 5, true)
+    let site = g.sites[i]
+    RwPlot { g: move g, lat: make_lattice(), site }
+}
+
+/// The point of the ground `x` km to the right of the place's middle and `z` behind it.
+priv fn RwPlot.on(p: RwPlot, x: f64, z: f64) -> math.DVec3 {
+    let d = unit(p.site.planet(v3(x, 0.0, z)))
+    p.site.local(d.scale(p.g.probe(p.lat, d).height))
+}
+
+/// Where the wheel hangs that the sea turned as it went, and how far its rim
+/// and its hub reach. Six blades, each swept back as it goes out.
+const RW_DAYWHEEL_Y: f64 = -18.6
+const RW_DAYWHEEL_R: f64 = 7.6
+const RW_DAYWHEEL_HUB: f64 = 1.7
+const RW_DAYWHEEL_BLADES: u64 = 6
+priv fn rw_swept(r: f64) -> f64 { 0.09 * (r - RW_DAYWHEEL_HUB) }
+
+/// Mast `k` of the nine round the rim that hold it: its foot and its head.
+priv fn rw_crown(k: u64) -> (f64, f64) { ((k.to_f64() + 0.5) / 9.0 * std.f64.TAU, if k % 3 == 0 { 13.5 } else { 10.5 }) }
+priv fn rw_crown_head(k: u64) -> math.DVec3 {
+    let (a, tall) = rw_crown(k)
+    v3(a.sin() * 25.4, tall, a.cos() * 25.4)
+}
+
+priv fn rw_build_swallow(mut m: Model) {
+    let plot = RwPlot.new(5)
+    // nine masts lean in over the edge, and from each a cable goes down to the wheel
+    for k in 0..9u64 {
+        let (a, tall) = rw_crown(k)
+        let root = plot.on(a.sin() * 29.0, a.cos() * 29.0)
+        let head = rw_crown_head(k)
+        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        m.paint(RW_VERDIGRIS)
+        let knee = root.lerp(head, 0.55).add(v3(a.sin() * 1.5, 0.5, a.cos() * 1.5))
+        m.tube([v3(root.x, root.y - 1.2, root.z), root.lerp(knee, 0.5).add(v3(a.sin() * 0.5, 0.0, a.cos() * 0.5)), knee, head], [1.0, 0.72, 0.5, 0.3], 7)
+        m.paint(RW_OCHRE)
+        for j in 0..4u64 {
+            let at = root.lerp(knee, 0.18 + 0.24 * j.to_f64())
+            m.put(at.add(v3(a.sin() * 0.3, 0.0, a.cos() * 0.3)), v3(0.0, a, 0.0), v3(1.0 - 0.13 * j.to_f64(), 0.22, 1.0 - 0.13 * j.to_f64()))
+            m.prism(8, 1.0)
+        }
+        // stays, back to the ground behind
+        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        m.paint(RW_TIMBER)
+        for s in [-0.1f64, 0.1] { m.tube([head, plot.on((a + s).sin() * 37.0, (a + s).cos() * 37.0)], [0.05, 0.05], 3) }
+        let hub = v3(a.sin() * 1.2, RW_DAYWHEEL_Y + 1.3, a.cos() * 1.2)
+        let path: Vec<math.DVec3> = []
+        let thick: Vec<f64> = []
+        for j in 0..9u64 {
+            let u = j.to_f64() / 8.0
+            let p = head.lerp(hub, u)
+            path.push(v3(p.x, p.y - 7.0 * u * (1.0 - u), p.z))
+            thick.push(0.08)
+        }
+        let hung = path.clone()
+        m.tube(path, thick, 4)
+        for j in 1..8u64 {
+            m.light(if j % 2 == 0 { 0xff9a5a } else { RW_LAMP }, 2.2)
+            m.put(v3(hung[j].x, hung[j].y - 0.3, hung[j].z), math.DVec3.ZERO, v3(0.17, 0.26, 0.17))
+            m.gem()
+        }
+        m.light(RW_LAMP, 2.6)
+        m.put(v3(head.x, head.y + 0.4, head.z), math.DVec3.ZERO, math.DVec3.splat(0.42))
+        m.ball()
+        // one day, one mark: tallies cut in the post, in fives
+        for j in 0..5u64 {
+            m.paint(RW_LIME)
+            rw_slab(mut m, v3(root.x - a.sin() * 0.95, root.y + 0.9 + 0.32 * j.to_f64(), root.z - a.cos() * 0.95), a, 0.9, 0.12, 0.3)
+        }
+    }
+    // the wheel's keepers lived at the edge, where the ledge begins to go down
+    for k in 0..22u64 {
+        let a = 0.34 + 0.115 * k.to_f64() + m.span(-0.02, 0.02)
+        let far = 27.4 + 1.5 * (k % 3).to_f64()
+        let at = plot.on(a.sin() * far, a.cos() * far)
+        rw_house(mut m, v3(at.x, at.y - 0.05, at.z), a + std.f64.PI, m.span(0.8, 1.2), m.span(0.7, 1.5), if k % 3 == 0 { 0.0 } else { 1.7 }, if k % 4 == 1 { 0.0 } else { -1.0 })
+    }
+    // what the water left on its way down: boats, on every ledge, and in the
+    // dry rivers that lead here
+    for k in 0..30u64 {
+        let u = k.to_f64()
+        let far = if k < 17 { 11.0 + 0.88 * u } else { 33.0 + 3.1 * (u - 17.0) }
+        // in the bed of a river, for those farther out
+        let a = if k < 17 { u * 2.39996 } else { (0.5 + (k % 5).to_f64() - 1.7 * (far / RW_RIM).ln()) / 5.0 * std.f64.TAU }
+        let at = plot.on(a.sin() * far, a.cos() * far)
+        let size = if k % 5 == 0 { 3.0 } else { m.span(1.3, 2.2) }
+        rw_boat(mut m, Xf.of(v3(at.x, at.y + 0.12 * size, at.z), euler(v3(m.span(-0.2, 0.2), a + 1.57 + m.span(-0.6, 0.6), m.span(0.35, 0.75) * (if k % 2 == 0 { 1.0 } else { -1.0 }))), math.DVec3.ONE), size, if k % 4 == 0 { 1.6 } else { 0.0 })
+    }
+    // under the wheel, those that went all the way
+    for k in 0..26u64 {
+        let u = k.to_f64()
+        let a = u * 2.39996
+        // heaped on the bottom round the pool, and jammed on end against the wall above
+        let heap = k < 16
+        let far = if heap { 5.5 - 1.3 * m.rand() } else { 5.9 }
+        let y = if heap { -31.2 + 0.9 * m.rand() } else { -29.4 + 0.62 * (u - 16.0) }
+        let pitch = if heap { m.span(-0.5, 0.5) } else { m.span(0.8, 1.25) }
+        rw_boat(mut m, Xf.of(v3(a.sin() * far, y, a.cos() * far), euler(v3(pitch, a + (if heap { m.span(0.9, 2.2) } else { 0.0 }), m.span(-1.1, 1.1))), math.DVec3.ONE), m.span(1.5, 2.7), if k % 5 == 0 { 1.8 } else { 0.0 })
+    }
+    for k in 0..36u64 {
+        let u = k.to_f64()
+        let a = u / 12.0 * std.f64.TAU + 0.26 * (k / 12).to_f64()
+        m.light(if k % 3 == 0 { 0x59d9c8 } else { RW_LAMP }, 2.0)
+        m.put(v3(a.sin() * 6.35, -29.6 + 3.0 * (k / 12).to_f64(), a.cos() * 6.35), math.DVec3.ZERO, math.DVec3.splat(0.15))
+        m.ball()
+    }
+}
+
+/// The boat with wheels. It heads for -Z, with its deck this high and its
+/// sides this far out, and rolls on six wheels.
+const RW_CART_DECK: f64 = 7.5
+const RW_CART_HALF: f64 = 2.75
+const RW_CART_WHEELS: [[f64; 2]; 6] = [[-4.0f64, -5.2], [4.0, -5.2], [-4.2, 0.6], [4.2, 0.6], [-4.0, 6.4], [4.0, 6.4]]
+/// How high the pan is in the place's frame, and what the wheels stand in.
+const RW_CART_ROAD: f64 = 1.5
+const RW_CART_WHEEL_R: f64 = 2.1
+
+/// Half the width of its hull, `z` km behind its middle.
+priv fn rw_beam(z: f64) -> f64 { RW_CART_HALF * (1.0 - 0.34 * smoothstep(-z, 4.0, 10.0) - 0.1 * smoothstep(z, 5.0, 9.0)) }
+
+/// The boat stands on the night side, and its lamps light its timber.
+const RW_LAMPLIT: f64 = 0.34
+
+/// Its rail sweeps up at both ends, and its sides belly out between keel and rail, `t` of the way up.
+priv fn rw_sheer(z: f64) -> f64 { RW_CART_DECK + 0.022 * z * z }
+priv fn rw_bulge(t: f64) -> f64 { 0.62 + 0.46 * (t * 2.0).sin().sqrt() }
+/// A point of a sail bellied forward, `u` across it (-1..1) and `v` of the way up.
+priv fn rw_cloth(u: f64, v: f64, wide: f64, foot: f64, head: f64, z: f64) -> math.DVec3 {
+    v3(u * wide * (1.0 - 0.08 * v), mix(foot, head, v), z - 0.15 - 1.5 * (v * std.f64.PI).sin() * (1.0 - 0.5 * u * u))
+}
+
+priv fn rw_build_outrunner(mut m: Model) {
+    // over the axles
+    let floor_ = 3.95
+    let n: u64 = 18
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    for i in 0..n {
+        let a = -9.2 + 18.2 * i.to_f64() / n.to_f64()
+        let b = -9.2 + 18.2 * (i + 1).to_f64() / n.to_f64()
+        let wa = rw_beam(a)
+        let wb = rw_beam(b)
+        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        for x in [-1.0f64, 1.0] {
+            // planks from keel to rail, some of them gone
+            for j in 0..6u64 {
+                if m.rand() < 0.13 && j > 1 && i > 0 && i < n - 1 { continue }
+                let u = j.to_f64() / 6.0
+                let v = (j + 1).to_f64() / 6.0 - 0.02
+                m.light(if j == 5 { RW_LIME } else if j == 4 { 0x4c8a90 } else if j % 2 == 0 { 0x7a4234 } else { RW_PLUM }, RW_LAMPLIT)
+                let y0a = mix(floor_, rw_sheer(a), u)
+                let y0b = mix(floor_, rw_sheer(b), u)
+                let y1a = mix(floor_, rw_sheer(a), v)
+                let y1b = mix(floor_, rw_sheer(b), v)
+                let o0 = rw_bulge(0.05 + 0.95 * u)
+                let o1 = rw_bulge(0.05 + 0.95 * v)
+                m.quad(v3(x * wa * o0, y0a, a), v3(x * wb * o0, y0b, b), v3(x * wb * o1, y1b, b), v3(x * wa * o1, y1a, a))
+                m.quad(v3(x * (wa * o0 - 0.12), y0a, a), v3(x * (wb * o0 - 0.12), y0b, b), v3(x * (wb * o1 - 0.12), y1b, b), v3(x * (wa * o1 - 0.12), y1a, a))
+            }
+            // a rib, standing a little over the rail
+            m.light(RW_TIMBER, RW_LAMPLIT)
+            m.tube([v3(x * wa * 0.5, floor_, a), v3(x * wa * 0.92, floor_ + 0.9, a), v3(x * wa * 0.99, floor_ + 2.3, a), v3(x * wa * 0.96, rw_sheer(a) + 0.35, a)], [0.16, 0.14, 0.12, 0.08], 5)
+        }
+        // the floor, and beams across where the deck was
+        m.light(if i % 2 == 0 { 0x9a6a4a } else { 0x86583e }, RW_LAMPLIT)
+        rw_slab(mut m, v3(0.0, floor_ - 0.06, (a + b) * 0.5), 0.0, wa * 1.25, 0.2, b - a)
+        if i % 3 == 1 {
+            m.light(RW_TIMBER, RW_LAMPLIT)
+            rw_slab(mut m, v3(0.0, rw_sheer(a) - 0.1, a), 0.0, wa * 1.95, 0.24, 0.3)
+            for s in [-0.5f64, 0.0, 0.5] {
+                m.light(RW_LAMP, 2.4)
+                m.put(v3(s * wa, rw_sheer(a) - 0.5, a), math.DVec3.ZERO, v3(0.13, 0.2, 0.13))
+                m.gem()
+            }
+        }
+        // lit ports along the side
+        if i > 1 && i < n - 2 && i % 2 == 0 {
+            for x in [-1.0f64, 1.0] {
+                m.light(RW_LAMP, 2.1)
+                m.put(v3(x * wa * 1.09, floor_ + 1.75, a + 0.5), v3(0.0, 0.0, 1.5708), v3(0.24, 0.1, 0.24))
+                m.prism(8, 1.0)
+            }
+        }
+    }
+    // the frame it rides on, and its axles
+    m.light(RW_TIMBER, RW_LAMPLIT)
+    for x in [-1.0f64, 1.0] { rw_slab(mut m, v3(x * 1.7, 3.5, 0.4), 0.0, 0.5, 0.7, 16.4) }
+    for w in 0..3u64 {
+        let z = RW_CART_WHEELS[w * 2][1]
+        m.light(0x9a7647, RW_LAMPLIT)
+        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        m.tube([v3(-4.9, RW_CART_ROAD + RW_CART_WHEEL_R - 0.1, z), v3(4.9, RW_CART_ROAD + RW_CART_WHEEL_R - 0.1, z)], [0.24, 0.24], 7)
+        // where the wheels have dug themselves in
+        for x in [-1.0f64, 1.0] {
+            for k in 0..7u64 {
+                m.light(if k % 2 == 0 { 0xf0e6dc } else { 0xd9c3b4 }, RW_LAMPLIT)
+                let s = m.span(0.3, 0.75)
+                m.put(v3(x * (4.1 + m.span(-0.9, 1.1)), RW_CART_ROAD + 0.1, z + 1.2 + m.span(0.0, 2.0)), v3(m.rand(), m.rand() * 3.0, 0.0), v3(s, s * 0.6, s))
+                m.rock(0.25)
+            }
+        }
+    }
+    // three masts, with what the years have left of their sails
+    for k in 0..3u64 {
+        let z = -5.4 + 5.4 * k.to_f64()
+        let tall = if k == 1 { 13.4 } else { 10.6 }
+        let top = RW_CART_DECK + tall
+        m.light(RW_TIMBER, RW_LAMPLIT)
+        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        for x in [-1.0f64, 1.0] { m.tube([v3(x * 2.3, RW_CART_DECK - 0.4, z), v3(x * 0.25, top - 2.0, z)], [0.2, 0.13], 5) }
+        m.tube([v3(0.0, RW_CART_DECK + 3.4, z), v3(0.0, top, z)], [0.22, 0.09], 6)
+        for y in 0..2u64 {
+            let foot = RW_CART_DECK + 1.5 + (tall - 2.4) * 0.5 * y.to_f64()
+            let head = foot + (tall - 2.4) * 0.46
+            let wide = 4.3 - 1.0 * y.to_f64() - 0.3 * (k % 2).to_f64()
+            m.light(RW_TIMBER, RW_LAMPLIT)
+            m.sways(0.0)
+            for h in [foot, head] { m.tube([v3(-wide - 0.3, h - 0.1, z - 0.1), v3(wide + 0.3, h + 0.1, z - 0.1)], [0.1, 0.1], 5) }
+            // bellied forward: cloth in strips, some torn away
+            for j in 0..9u64 {
+                if m.rand() < 0.16 { continue }
+                let u0 = j.to_f64() / 4.5 - 1.0
+                let u1 = (j + 1).to_f64() / 4.5 - 1.0
+                let torn = if m.rand() < 0.3 { m.span(0.2, 0.6) } else { 0.0 }
+                m.light(if j % 3 == 1 { 0xc8573a } else if y == 1 && j % 3 == 0 { 0x4c8a90 } else { 0xe6cfae }, 0.55 - 0.22 * y.to_f64())
+                for t in 0..4u64 {
+                    let v0 = std.f64.max(torn, t.to_f64() / 4.0)
+                    let v1 = (t + 1).to_f64() / 4.0
+                    if v1 <= v0 { continue }
+                    m.quad(rw_cloth(u0, v0, wide, foot, head, z), rw_cloth(u1, v0, wide, foot, head, z), rw_cloth(u1, v1, wide, foot, head, z), rw_cloth(u0, v1, wide, foot, head, z))
+                }
+            }
+        }
+        m.light(RW_LAMP, 3.0)
+        m.put(v3(0.0, top + 0.3, z), math.DVec3.ZERO, math.DVec3.splat(0.36))
+        m.ball()
+        // stays, hung with lamps
+        rw_lamps(mut m, v3(0.0, top - 0.6, z), v3(0.0, RW_CART_DECK + 2.0, z + (if k == 2 { 4.6 } else { 5.0 })), 0.6, 9, 2.2)
+    }
+    // the house aft, over the way in
+    for x in [-1.0f64, 1.0] { rw_house(mut m, v3(x * 1.75, RW_CART_DECK + 0.9, 7.7), 0.0, 1.5, 1.4, 2.2, -1.0) }
+    m.light(RW_LIME, RW_LAMPLIT)
+    rw_slab(mut m, v3(0.0, RW_CART_DECK + 0.95, 7.7), 0.0, 5.3, 0.24, 2.2)
+    rw_house(mut m, v3(0.0, RW_CART_DECK + 2.1, 7.6), 0.0, 1.7, 1.2, 2.4, 0.0)
+    m.light(RW_LIME, RW_LAMPLIT)
+    rw_slab(mut m, v3(0.0, RW_CART_DECK + 2.1, 7.7), 0.0, 3.6, 0.2, 1.8)
+    // its anchor, a long way back, and the chain that holds it
+    let plot = RwPlot.new(6)
+    let fluke = plot.on(rw_track(27.0), 27.0)
+    m.paint(0x4c4a52)
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    m.tube([v3(fluke.x, fluke.y - 1.0, fluke.z + 1.2), v3(fluke.x, fluke.y + 2.6, fluke.z - 2.2)], [0.3, 0.24], 6)
+    m.tube([v3(fluke.x - 2.3, fluke.y + 1.5, fluke.z + 1.6), v3(fluke.x - 1.5, fluke.y + 0.1, fluke.z + 1.9), v3(fluke.x, fluke.y - 0.7, fluke.z + 1.3), v3(fluke.x + 1.5, fluke.y + 0.1, fluke.z + 1.9), v3(fluke.x + 2.3, fluke.y + 1.5, fluke.z + 1.6)], [0.1, 0.34, 0.4, 0.34, 0.1], 6)
+    m.tube([v3(fluke.x - 1.1, fluke.y + 2.2, fluke.z - 1.9), v3(fluke.x + 1.1, fluke.y + 2.2, fluke.z - 1.9)], [0.16, 0.16], 5)
+    let from = v3(fluke.x, fluke.y + 2.6, fluke.z - 2.2)
+    let to = v3(0.0, 3.5, 9.0)
+    for k in 0..26u64 {
+        let u = (k.to_f64() + 0.5) / 26.0
+        let p = from.lerp(to, u)
+        let yaw = std.f64.atan2(to.x - from.x, to.z - from.z)
+        m.put(v3(p.x, p.y - 1.2 * u * (1.0 - u), p.z), euler_of_link(yaw, k), v3(0.24, 0.24, 0.5))
+        m.arc(0.0, std.f64.TAU, 0.5, 0.5, 8)
+    }
+    // lamps set out beside its track, all the way across the pan and through the hills
+    for k in 0..15u64 {
+        let z = 16.0 + 6.2 * k.to_f64()
+        let side = if k % 2 == 0 { -1.0 } else { 1.0 }
+        let at = plot.on(rw_track(z) + side * 6.3, z)
+        m.paint(RW_TIMBER)
+        m.put(v3(at.x, at.y - 0.3, at.z), math.DVec3.ZERO, v3(0.14, 3.0, 0.14))
+        m.prism(5, 0.6)
+        m.paint(RW_CLAY)
+        m.put(v3(at.x, at.y - 0.1, at.z), v3(0.0, 0.4 * k.to_f64(), 0.0), v3(0.5, 0.42, 0.5))
+        m.prism(6, 0.7)
+        // lit one after another, toward the boat
+        m.light(0x7af0dc, 90.0 + 3.0)
+        m.put(v3(at.x, at.y + 3.0, at.z), math.DVec3.ZERO, v3(0.36, 0.46, 0.36))
+        m.gem()
+    }
+}
+
+/// How link `k` of a chain that runs level toward `yaw` is turned: every other
+/// one on its side.
+priv fn euler_of_link(yaw: f64, k: u64) -> math.DVec3 { v3(if k % 2 == 0 { std.f64.HALF_PI } else { 0.0 }, yaw + (if k % 2 == 0 { 0.0 } else { std.f64.HALF_PI }), 0.0) }
+
+pub fn redwater_blocks(i: u64) -> Vec<Block> {
+    match i {
+        0 => {
+            let out: Vec<Block> = [Block.Slab { at: v3(0.0, 3.9, 0.0), half: v3(RW_DECK_HALF, 0.42, 1.2), turn: 0.0 }]
+            for s in [-1.0f64, 1.0] {
+                out.push(Block.Slab { at: v3(s * 5.0, -3.6, 0.0), half: v3(0.7, 7.2, 1.1), turn: 0.0 })
+                out.push(Block.Slab { at: v3(s * 10.1, -4.6, 0.0), half: v3(0.6, 4.5, 1.0), turn: 0.0 })
+                out.push(Block.Slab { at: v3(s * 9.6, 1.6, 0.0), half: v3(4.5, 2.0, 0.8), turn: 0.0 })
+                out.push(Block.Slab { at: v3(s * 4.0, 2.6, 0.0), half: v3(0.9, 1.0, 0.8), turn: 0.0 })
+            }
+            for k in 0..3u64 {
+                let (a, _) = rw_old_pier(k)
+                out.push(Block.Rod { a, b: v3(a.x, a.y + 5.6 - 1.2 * k.to_f64(), a.z), r: 0.75 })
+            }
+            out
+        }
+        1 => [
+            Block.Slab { at: v3(-6.9, 2.8, 0.0), half: v3(1.1, 4.0, 13.5), turn: 0.0 }
+            Block.Slab { at: v3(6.9, 2.8, 0.0), half: v3(1.1, 4.0, 13.5), turn: 0.0 }
+        ]
+        2 => {
+            let out: Vec<Block> = [
+                Block.Rod { a: v3(RW_TOWN_X, 3.0, 0.0), b: v3(RW_TOWN_X, 4.2, 0.0), r: 1.1 }
+                Block.Rod { a: v3(RW_TOWN_X - 1.0, 5.0, 0.0), b: v3(RW_TOWN_X + 1.0, 5.0, 0.0), r: 1.4 }
+                Block.Rod { a: v3(RW_TOWN_X, 5.0, -1.0), b: v3(RW_TOWN_X, 5.0, 1.0), r: 1.4 }
+            ]
+            for k in 0..8u64 {
+                let (a, _) = rw_beside(2, -20.0 + 5.6 * k.to_f64(), if k % 2 == 0 { -3.4 } else { 3.6 }, -10.4)
+                out.push(Block.Rod { a, b: v3(a.x, a.y + 11.4, a.z), r: 0.32 })
+                out.push(Block.Ball { at: v3(a.x, a.y + 12.6, a.z), r: 0.9 })
+            }
+            out
+        }
+        3 => {
+            let out: Vec<Block> = []
+            for k in 0..4u64 { out.push(Block.Slab { at: v3(-11.2, 0.42, -10.2 + 6.8 * k.to_f64()), half: v3(7.0, 0.2, 0.6), turn: 0.0 }) }
+            for b in RW_BERTHS { out.push(Block.Rod { a: v3(b[0], 0.2, b[1] - 0.9), b: v3(b[0], 0.2, b[1] + 0.9), r: 0.5 }) }
+            out
+        }
+        5 => {
+            let out: Vec<Block> = []
+            for k in 0..9u64 {
+                let (a, _) = rw_crown(k)
+                let head = rw_crown_head(k)
+                out.push(Block.Rod { a: v3(a.sin() * 29.4, 0.0, a.cos() * 29.4), b: v3(a.sin() * 28.6, 7.4, a.cos() * 28.6), r: 0.8 })
+                out.push(Block.Rod { a: v3(a.sin() * 28.6, 7.4, a.cos() * 28.6), b: head, r: 0.45 })
+            }
+            out
+        }
+        6 => {
+            let out: Vec<Block> = [
+                Block.Slab { at: v3(0.0, 3.6, 0.0), half: v3(2.1, 0.4, 9.2), turn: 0.0 }
+                Block.Slab { at: v3(0.0, RW_CART_DECK + 1.9, 7.7), half: v3(2.6, 1.0, 1.1), turn: 0.0 }
+            ]
+            for x in [-1.0f64, 1.0] {
+                out.push(Block.Slab { at: v3(x * 2.85, 5.6, 1.6), half: v3(0.3, 1.9, 7.4), turn: 0.0 })
+                out.push(Block.Slab { at: v3(x * 2.35, 5.8, -7.5), half: v3(0.25, 1.9, 1.8), turn: x * 0.2 })
+            }
+            for w in RW_CART_WHEELS { out.push(Block.Rod { a: v3(w[0] - 0.15, RW_CART_ROAD + RW_CART_WHEEL_R - 0.1, w[1]), b: v3(w[0] + 0.15, RW_CART_ROAD + RW_CART_WHEEL_R - 0.1, w[1]), r: RW_CART_WHEEL_R }) }
+            for k in 0..3u64 {
+                let z = -5.4 + 5.4 * k.to_f64()
+                let top = RW_CART_DECK + (if k == 1 { 13.4 } else { 10.6 })
+                for x in [-1.0f64, 1.0] { out.push(Block.Rod { a: v3(x * 2.3, RW_CART_DECK, z), b: v3(x * 0.25, top - 2.0, z), r: 0.2 }) }
+                out.push(Block.Rod { a: v3(0.0, RW_CART_DECK + 3.4, z), b: v3(0.0, top, z), r: 0.2 })
+            }
+            out
+        }
+        _ => {
+            // a shell with one way in, and a steep roof that nothing comes to rest on
+            let out: Vec<Block> = [Block.Slab { at: v3(0.0, 7.6, 0.0), half: v3(5.6, 1.7, 5.6), turn: 0.0 }]
+            for k in 0..16u64 {
+                let a = k.to_f64() / 16.0 * std.f64.TAU
+                let r = RW_HALL + 1.5
+                out.push(Block.Rod { a: v3(a.sin() * 8.3, 5.5, a.cos() * 8.3), b: v3(a.sin() * 0.5, 15.0, a.cos() * 0.5), r: 1.8 })
+                if a.cos() > 0.9 { continue }
+                out.push(Block.Slab { at: v3(a.sin() * r, -1.2, a.cos() * r), half: v3(2.2, 6.8, 1.6), turn: a })
+            }
+            // round the door: over it, under it, beside it
+            for s in [-1.0f64, 1.0] {
+                out.push(Block.Slab { at: v3(s * 4.6, -1.7, 8.9), half: v3(1.75, 7.0, 0.8), turn: 0.0 })
+                for y in [-1.0f64, 1.0] { out.push(Block.Slab { at: v3(s * 2.75, RW_DOOR_Y + y * 2.75, 8.9), half: v3(0.7, 0.7, 0.75), turn: 0.0 }) }
+            }
+            out.push(Block.Slab { at: v3(0.0, RW_DOOR_Y + RW_DOOR_R + 2.2, 8.9), half: v3(4.0, 2.1, 0.8), turn: 0.0 })
+            out.push(Block.Slab { at: v3(0.0, RW_DOOR_Y - RW_DOOR_R - 2.0, 8.9), half: v3(4.0, 1.9, 0.8), turn: 0.0 })
+            out
+        }
+    }
+}
+
+// ---- what moves ----
+
+const RW_WHEEL: u64 = 3
+const RW_SKIFF: u64 = 4
+const RW_BARGE: u64 = 5
+const RW_DOOR: u64 = 6
+const RW_MAST: u64 = 7
+const RW_CARTWHEEL: u64 = 8
+const RW_TENDER: u64 = 9
+const RW_DAYWHEEL: u64 = 10
+const RW_CHIMNEY: u64 = 11
+
+/// A ledge of the cliff that stands out over what is under it: `half` km either
+/// way, `out` km forward in the middle, `thick` from `y` up.
+priv fn rw_brow(mut m: Model, y: f64, half: f64, out: f64, thick: f64) {
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    m.paint(RW_STONE)
+    let n: u64 = 11
+    let front: Vec<math.DVec3> = []
+    for i in 0..n + 1 {
+        let u = i.to_f64() / n.to_f64() * 2.0 - 1.0
+        front.push(v3(u * half, y + m.span(-0.04, 0.04), out * (1.0 - u * u * u * u) * m.span(0.82, 1.1) - 0.9 * u * u))
+    }
+    // the lip is worn round, and the top goes back under the ground behind it
+    let worn = v3(0.0, thick * 0.6, 0.05)
+    let up = v3(0.0, thick, -0.3)
+    for i in 0..n {
+        let a = front[i]
+        let b = front[i + 1]
+        let am = v3(a.x, y + thick + 0.05, std.f64.min(a.z - 0.5, -0.5))
+        let bm = v3(b.x, y + thick + 0.05, std.f64.min(b.z - 0.5, -0.5))
+        let ar = v3(a.x * 0.92, y - 0.5, -2.6)
+        let br = v3(b.x * 0.92, y - 0.5, -2.6)
+        m.quad(a, b, b.add(worn), a.add(worn))
+        m.quad(a.add(worn), b.add(worn), b.add(up), a.add(up))
+        m.quad(a.add(up), b.add(up), bm, am)
+        m.quad(am, bm, v3(br.x, y + thick - 0.55, -2.6), v3(ar.x, y + thick - 0.55, -2.6))
+        m.quad(b, a, ar, br)
+    }
+}
+
+/// A village in an alcove of the cliff: X along the wall, Z out of it, and the
+/// quay at high water under it.
+priv fn rw_village(seed: u32, streets: u64, rise: f64) -> Model {
+    let m = Model.new(seed)
+    // it is cut into one bed of the cliff, under the lip of the next
+    let top = rise * streets.to_f64() + 0.2
+    rw_brow(mut m, top, 3.8, 1.35, 0.4)
+    rw_brow(mut m, top + 0.4, 4.2, 0.8, std.f64.max(0.1, 3.0 - top - 0.4))
+    for s in [-1.0f64, 1.0] {
+        m.paint(RW_STONE)
+        m.put(v3(s * 3.75, 0.0, -0.75), v3(0.0, 0.5 * s, 0.0), v3(0.75, top + 0.1, 1.15))
+        m.prism(6, 0.86)
+    }
+    m.paint(0x3a1c17)
+    rw_slab(mut m, v3(0.0, top * 0.5, -0.85), 0.0, 6.6, top, 0.2)
+    for row in 0..streets {
+        let y = rise * row.to_f64()
+        m.paint(if row % 2 == 0 { 0xcfae8a } else { 0xb98868 })
+        rw_slab(mut m, v3(0.0, y - 0.05, 0.3 - 0.28 * row.to_f64()), 0.0, 6.3 - 0.5 * row.to_f64(), 0.14, 1.5)
+        for k in 0..7 - row {
+            if m.rand() < 0.14 { continue }
+            let x = (k.to_f64() - (6 - row).to_f64() * 0.5) * 0.9 + m.span(-0.1, 0.1)
+            rw_house(mut m, v3(x, y, 0.32 - 0.3 * row.to_f64() + m.span(-0.12, 0.12)), m.span(-0.12, 0.12), m.span(0.62, 0.86), rise * m.span(0.58, 0.88), if m.rand() < 0.22 { 1.7 } else { rw_waiting(7, 1.9) }, if m.rand() < 0.4 { rw_waiting(7, 0.6) } else { -1.0 })
+        }
+        // a ladder up to the next street
+        if row + 1 < streets {
+            let x = m.span(-2.0, 2.0)
+            m.paint(RW_TIMBER)
+            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            for s in [-0.08f64, 0.08] { m.tube([v3(x + s, y, 1.0), v3(x + s, y + rise + 0.3, 0.55)], [0.025, 0.025], 3) }
+            for j in 0..6u64 { rw_slab(mut m, v3(x, y + 0.2 * rise * (j.to_f64() + 0.8), 0.94 - 0.068 * j.to_f64()), 0.0, 0.2, 0.03, 0.03) }
+        }
+    }
+    // landings that stand over nothing, with their lamps
+    for s in [-1.0f64, 1.0] {
+        let x = s * m.span(1.4, 2.6)
+        m.paint(RW_TIMBER)
+        rw_slab(mut m, v3(x, 0.02, 2.2), 0.0, 0.42, 0.07, 2.6)
+        for j in 0..3u64 {
+            m.put(v3(x, -1.5, 1.7 + 0.8 * j.to_f64()), math.DVec3.ZERO, v3(0.05, 1.6, 0.05))
+            m.prism(4, 1.0)
+        }
+        m.light(RW_LAMP, rw_waiting(7, 2.4))
+        m.put(v3(x, 0.42, 3.4), math.DVec3.ZERO, math.DVec3.splat(0.12))
+        m.ball()
+    }
+    // green where water has been kept
+    for k in 0..9u64 {
+        let x = m.span(-3.2, 3.2)
+        m.paint(if k % 2 == 0 { 0x3f7a62 } else { 0x5c9a6c })
+        m.sways(0.1)
+        m.put(v3(x, 0.0, m.span(0.8, 1.2)), v3(0.0, m.rand() * 3.0, 0.0), v3(0.13, m.span(0.5, 1.0), 0.13))
+        m.gem()
+        m.sways(0.0)
+    }
+    m
+}
+
+/// A wheel of the boat that ran: it turns about X.
+priv fn rw_cart_wheel() -> Model {
+    let m = Model.new(508)
+    for s in [-0.42f64, 0.42] {
+        m.light(0x9a7647, RW_LAMPLIT)
+        m.frame(Xf { x: v3(0.0, 0.0, 1.0), y: v3(0.0, 1.0, 0.0), z: v3(1.0, 0.0, 0.0), t: v3(s, 0.0, 0.0) })
+        m.arc(0.0, std.f64.TAU, 0.16, 0.22, 26)
+        m.arc(0.0, std.f64.TAU, 0.1, 0.12, 14)
+    }
+    for k in 0..26u64 {
+        let a = k.to_f64() / 26.0 * std.f64.TAU
+        m.light(if k % 2 == 0 { RW_TIMBER } else { 0x7a4234 }, RW_LAMPLIT)
+        m.put(v3(0.0, a.sin() * 1.02, a.cos() * 1.02), v3(-a, 0.0, 0.0), v3(1.05, 0.16, 0.13))
+        m.box()
+    }
+    for k in 0..9u64 {
+        let a = k.to_f64() / 9.0 * std.f64.TAU
+        m.light(if k % 3 == 0 { RW_CLAY } else { RW_LIME }, RW_LAMPLIT)
+        m.put(v3(0.0, a.sin() * 0.5, a.cos() * 0.5), v3(-a, 0.0, 0.0), v3(0.3, 0.09, 0.86))
+        m.box()
+    }
+    m.light(RW_OCHRE, RW_LAMPLIT)
+    m.put(math.DVec3.ZERO, v3(0.0, 0.0, std.f64.HALF_PI), v3(0.2, 1.2, 0.2))
+    m.prism(9, 1.0)
+    m
+}
+
+/// The mouth of a vent: a chimney of what the water has brought up and left,
+/// with clay pipes set in its lip for the breath to sound.
+priv fn rw_chimney() -> Model {
+    let m = Model.new(511)
+    let rings: [[f64; 2]; 7] = [[3.1f64, -0.6], [2.3, 0.35], [1.75, 0.95], [1.45, 1.55], [1.2, 1.9], [0.86, 1.72], [0.75, 0.2]]
+    let n: u64 = 14
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    for r in 0..6u64 {
+        for k in 0..n {
+            let a = k.to_f64() / n.to_f64() * std.f64.TAU
+            let b = (k + 1).to_f64() / n.to_f64() * std.f64.TAU
+            let wa = 1.0 + 0.1 * (3.0 * a + r.to_f64()).sin() + 0.05 * (7.0 * a).cos()
+            let wb = 1.0 + 0.1 * (3.0 * b + r.to_f64()).sin() + 0.05 * (7.0 * b).cos()
+            let va = 1.0 + 0.1 * (3.0 * a + r.to_f64() + 1.0).sin() + 0.05 * (7.0 * a).cos()
+            let vb = 1.0 + 0.1 * (3.0 * b + r.to_f64() + 1.0).sin() + 0.05 * (7.0 * b).cos()
+            m.paint(if r < 1 { RW_STONE } else if r > 4 { 0x2a1210 } else if (r + k / 3) % 2 == 0 { 0xe8d3c0 } else { 0xd8a98c })
+            m.quad(v3(a.sin() * rings[r][0] * wa, rings[r][1], a.cos() * rings[r][0] * wa), v3(b.sin() * rings[r][0] * wb, rings[r][1], b.cos() * rings[r][0] * wb)
+                v3(b.sin() * rings[r + 1][0] * vb, rings[r + 1][1], b.cos() * rings[r + 1][0] * vb), v3(a.sin() * rings[r + 1][0] * va, rings[r + 1][1], a.cos() * rings[r + 1][0] * va))
+        }
+    }
+    for k in 0..11u64 {
+        let a = 0.5 + 0.21 * k.to_f64()
+        let tall = 1.5 - 0.09 * k.to_f64()
+        m.paint(if k % 3 == 0 { RW_SEA_BLUE } else { RW_CLAY })
+        m.put(v3(a.sin() * 1.32, 1.55, a.cos() * 1.32), v3(0.12 * a.cos(), 0.0, -0.12 * a.sin()), v3(0.09, tall, 0.09))
+        m.prism(7, 0.9)
+        m.light(0x7af0dc, rw_waiting(7, 2.2))
+        m.put(v3(a.sin() * 1.5, 1.6 + tall, a.cos() * 1.5), math.DVec3.ZERO, math.DVec3.splat(0.06))
+        m.gem()
+    }
+    m
+}
+
+/// One of its little boats, that still race round it: wheels, a sail, a lamp.
+priv fn rw_tender() -> Model {
+    let m = Model.new(509)
+    rw_boat(mut m, Xf.of(v3(0.0, 0.42, 0.0), math.DQuat.IDENTITY, math.DVec3.ONE), 1.5, 2.4)
+    for x in [-0.42f64, 0.42] { for z in [-0.4f64, 0.4] {
+        m.light(0x9a7647, 0.5)
+        m.frame(Xf { x: v3(0.0, 0.0, 0.24), y: v3(0.0, 0.24, 0.0), z: v3(0.24, 0.0, 0.0), t: v3(x, 0.24, z) })
+        m.arc(0.0, std.f64.TAU, 0.3, 0.4, 10)
+    } }
+    m.light(0xe6cfae, 0.5)
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    m.tri(v3(0.0, 0.8, -0.1), v3(0.02, 0.8, 0.95), v3(0.0, 2.1, -0.05))
+    m.tri(v3(0.02, 0.8, 0.95), v3(0.0, 0.8, -0.1), v3(0.0, 2.1, -0.05))
+    m
+}
+
+/// The wheel in the hole the sea goes down, lying flat, one unit to its rim.
+priv fn rw_day_wheel() -> Model {
+    let m = Model.new(510)
+    let r = RW_DAYWHEEL_R
+    m.paint(RW_VERDIGRIS)
+    m.frame(Xf { x: v3(1.0, 0.0, 0.0), y: v3(0.0, 0.0, 1.0), z: v3(0.0, 1.0, 0.0), t: math.DVec3.ZERO })
+    m.arc(0.0, std.f64.TAU, 0.12, 0.09, 48)
+    m.paint(RW_OCHRE)
+    m.arc(0.0, std.f64.TAU, 0.035, 0.13, 48)
+    // a tooth for every day
+    for k in 0..40u64 {
+        let a = k.to_f64() / 40.0 * std.f64.TAU
+        m.paint(if k % 5 == 0 { RW_LIME } else { 0x9a7647 })
+        m.put(v3(a.sin() * 1.1, 0.0, a.cos() * 1.1), v3(0.0, a, 0.0), v3(0.07, 0.08, 0.1))
+        m.box()
+    }
+    for b in 0..RW_DAYWHEEL_BLADES {
+        let root = b.to_f64() / RW_DAYWHEEL_BLADES.to_f64() * std.f64.TAU
+        for j in 0..8u64 {
+            let s = mix(RW_DAYWHEEL_HUB, r * 0.95, j.to_f64() / 8.0)
+            let e = mix(RW_DAYWHEEL_HUB, r * 0.95, (j + 1).to_f64() / 8.0)
+            let half_s = 0.62 / s
+            let half_e = 0.62 / e
+            let a = root + rw_swept(s)
+            let c = root + rw_swept(e)
+            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            // each leans, one edge high, like a sail
+            for y in [0.0f64, 0.022] {
+                m.paint(if y > 0.0 { if j % 2 == 0 { 0x6faa94 } else { RW_VERDIGRIS } } else { 0x3f6a60 })
+                m.quad(v3((a - half_s).sin() * s / r, y - 0.05, (a - half_s).cos() * s / r), v3((a + half_s).sin() * s / r, y + 0.05, (a + half_s).cos() * s / r)
+                    v3((c + half_e).sin() * e / r, y + 0.05, (c + half_e).cos() * e / r), v3((c - half_e).sin() * e / r, y - 0.05, (c - half_e).cos() * e / r))
+            }
+            if j == 4 {
+                m.light(0x59d9c8, 2.0)
+                m.put(v3(a.sin() * s / r, 0.05, a.cos() * s / r), math.DVec3.ZERO, math.DVec3.splat(0.022))
+                m.ball()
+            }
+        }
+    }
+    m.paint(RW_OCHRE)
+    m.put(v3(0.0, -0.09, 0.0), math.DVec3.ZERO, v3(0.24, 0.2, 0.24))
+    m.prism(16, 0.8)
+    m.paint(RW_VERDIGRIS)
+    m.put(v3(0.0, 0.11, 0.0), math.DVec3.ZERO, v3(0.17, 0.12, 0.17))
+    m.prism(16, 0.4)
+    m.light(RW_LAMP, 2.8)
+    m.put(v3(0.0, 0.25, 0.0), math.DVec3.ZERO, math.DVec3.splat(0.055))
+    m.dome()
+    m
+}
+
+pub fn redwater_movers() -> Vec<Model> {
+    // a wheel to lift the sea: it turns about X
+    let wheel = Model.new(503)
+    for s in [-0.32f64, 0.32] {
+        wheel.paint(RW_OCHRE)
+        wheel.frame(Xf { x: v3(0.0, 0.0, 1.0), y: v3(0.0, 1.0, 0.0), z: v3(1.0, 0.0, 0.0), t: v3(s, 0.0, 0.0) })
+        wheel.arc(0.0, std.f64.TAU, 0.1, 0.09, 24)
+    }
+    for k in 0..12u64 {
+        let a = k.to_f64() / 12.0 * std.f64.TAU
+        wheel.paint(RW_TIMBER)
+        wheel.put(v3(0.0, a.sin() * 0.5, a.cos() * 0.5), v3(-a, 0.0, 0.0), v3(0.07, 0.05, 0.95))
+        wheel.box()
+        wheel.paint(if k % 2 == 0 { RW_CLAY } else { RW_SEA_BLUE })
+        wheel.put(v3(0.0, a.sin() * 0.97, a.cos() * 0.97), v3(-a, 0.0, 0.0), v3(0.62, 0.05, 0.26))
+        wheel.box()
+    }
+    wheel.paint(RW_TIMBER)
+    wheel.put(math.DVec3.ZERO, math.DVec3.ZERO, v3(1.5, 0.13, 0.13))
+    wheel.box()
+    let skiff = Model.new(504)
+    rw_boat(mut skiff, XF_ID, 1.1, rw_waiting(7, 2.0))
+    let barge = Model.new(505)
+    rw_boat(mut barge, XF_ID, 2.7, rw_waiting(7, 2.0))
+    // the last door: a disc of bronze with a wave on it
+    let door = Model.new(506)
+    door.paint(RW_VERDIGRIS)
+    door.put(v3(0.0, 0.0, -0.25), v3(std.f64.HALF_PI, 0.0, 0.0), v3(RW_DOOR_R + 0.25, 0.5, RW_DOOR_R + 0.25))
+    door.prism(28, 1.0)
+    door.paint(0x9a7647)
+    door.put(v3(0.0, 0.0, 0.3), math.DVec3.ZERO, math.DVec3.splat(RW_DOOR_R - 0.1))
+    door.arc(0.0, std.f64.TAU, 0.1, 0.12, 36)
+    for w in 0..3u64 {
+        door.paint(if w == 1 { RW_LIME } else { RW_SEA_BLUE })
+        door.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        let path: Vec<math.DVec3> = []
+        let thick: Vec<f64> = []
+        for i in 0..25u64 {
+            let x = -2.3 + 4.6 * i.to_f64() / 24.0
+            path.push(v3(x, 0.75 - 0.75 * w.to_f64() + 0.26 * (x * 3.4).sin(), 0.3))
+            thick.push(0.1)
+        }
+        door.tube(path, thick, 5)
+    }
+    let mast = Model.new(507)
+    rw_telegraph(mut mast, math.DVec3.ZERO, 3.0)
+    [rw_village(500, 3, 0.72), rw_village(501, 2, 0.95), rw_village(502, 3, 0.72), move wheel, move skiff, move barge, move door, move mast, rw_cart_wheel(), rw_tender(), rw_day_wheel(), rw_chimney()]
+}
+
+/// Something that stands by the canyon, found its place when the ship first
+/// comes near.
+@derive(Copy)
+struct RwPerch {
+    /// Which stretch of canyon, how far down it, and on which side (-1, 1).
+    bend: u64
+    part: f64
+    side: f64
+    along: f64
+    /// About where, on the sphere of 1280 km.
+    near: math.DVec3
+    /// 0 to 2 a village, 3 a wheel, 4 a boat, 7 a mast, 9 a waterfall.
+    kind: u64
+    /// 0 not looked for yet, 1 found, 2 there is no room for it.
+    state: u64 = 0
+    at: Xf = XF_ID
+    /// The height over the datum it rests at when the canyon is dry.
+    rest: f64 = 0.0
+}
+
+/// A hole in the open country, over the rock the canyons are cut in. When the
+/// sea comes in down there it drives the air out here, and then water.
+@derive(Copy)
+struct RwVent {
+    /// Where it opens, and how far the canyon it hangs on is from the well there.
+    at: math.DVec3 = math.DVec3.ZERO
+    along: f64 = 0.0
+    size: f64 = 1.0
+    own: f64 = 0.0
+    /// Local km over the datum.
+    foot: f64 = 0.0
+}
+
+/// One every seventy km or so, on one side of a canyon and then the other. The
+/// first is the well itself, that all of it comes out of.
+priv fn rw_vents(g: Ground, lat: [f32]) -> Vec<RwVent> {
+    let r = Rng.new(0xb4ea)
+    let out: Vec<RwVent> = [RwVent { at: rw_stem_at(0.0).mid, along: 0.0, size: 3.4, own: 0.5, foot: rw_bed(0.0) }]
+    let side: f64 = 1.0
+    for c in RW_CHAINS {
+        let from = c[4].to_u64()
+        for i in from..from + c[5].to_u64() - 1 {
+            let n = ((RW_BENDS[i + 1][3] - RW_BENDS[i][3]) / 62.0).round().to_u64()
+            for k in 0..n {
+                let part = (k.to_f64() + 0.5 + 0.5 * r.mid()) / n.to_f64()
+                let s = rw_stretch_at(i, part)
+                side = -side
+                let d = unit(madd(s.mid, s.down.cross(s.mid), side * (21.0 + 15.0 * r.next()) / 1280.0))
+                let land = g.probe(lat, d).land
+                let own = r.next()
+                // not in a slot, nor on another canyon's wall
+                if land.wear > 0.0 || land.height < 1.5 { continue }
+                out.push(RwVent { at: d, along: mix(RW_BENDS[i][3], RW_BENDS[i + 1][3], part), size: 0.75 + 0.6 * own * own, own, foot: land.height })
+            }
+        }
+    }
+    out
+}
+
+/// How hard a vent blows, 0..1, `since` seconds after the front passed under it,
+/// and how much of that is water.
+priv fn rw_breath(since: f64) -> (f64, f64) {
+    if since < -5.0 || since > 26.0 { return (0.0, 0.0) }
+    let hard = smoothstep(since, -5.0, -1.5) * (1.0 - smoothstep(since, 14.0, 26.0))
+    (hard * (0.86 + 0.14 * (since * 2.1).sin()), smoothstep(since, 0.0, 3.5))
+}
+
+priv fn rw_perches() -> Vec<RwPerch> {
+    let out: Vec<RwPerch> = []
+    let r = Rng.new(0x5ea)
+    for c in RW_CHAINS {
+        let from = c[4].to_u64()
+        for i in from..from + c[5].to_u64() - 1 {
+            let a = RW_BENDS[i]
+            let b = RW_BENDS[i + 1]
+            let n = ((b[3] - a[3]) / 3.4).to_u64()
+            for k in 0..n {
+                let part = (k.to_f64() + 0.5 + 0.5 * r.mid()) / n.to_f64()
+                let along = mix(a[3], b[3], part)
+                let u = r.next()
+                let kind: u64 = if u < 0.46 { r.below(3) } else if u < 0.58 { RW_WHEEL } else if u < 0.76 { RW_SKIFF } else if u < 0.86 { RW_MAST } else { 9 }
+                let side = if r.next() < 0.5 { -1.0 } else { 1.0 }
+                // the places have their own
+                let clear = true
+                if i < 8 { for p in RW_PLACED { if (along - p).abs() < 20.0 { clear = false } } }
+                if clear { out.push(RwPerch { bend: i, part, side, along, near: v3(mix(a[0], b[0], part), mix(a[1], b[1], part), mix(a[2], b[2], part)), kind }) }
+            }
+        }
+    }
+    out
+}
+
+/// How far out from the middle of a canyon the ground first stands `h` high.
+priv fn rw_climb(g: Ground, lat: [f32], mid: math.DVec3, out: math.DVec3, from: f64, h: f64) -> Option<f64> {
+    let o = from
+    while o < from + 11.0 {
+        if g.probe(lat, unit(madd(mid, out, o / 1280.0))).land.height > h {
+            let lo = o - 0.4
+            for _ in 0..4u64 {
+                let m = (lo + o) * 0.5
+                if g.probe(lat, unit(madd(mid, out, m / 1280.0))).land.height > h { o = m } else { lo = m }
+            }
+            return .Some(o)
+        }
+        o += 0.4
+    }
+    .None
+}
+
+@derive(Keep)
+pub struct RedwaterLife {
+    /// The tide's clock a frame ago: the flood comes in only while it grows.
+    was: f64 = 0.0
+    /// Seconds left of being rolled under.
+    rolled: f64 = 0.0
+    warned: bool = false
+    /// How often it has been told when the sea is due: once on the way in, and
+    /// once more when there are twenty seconds left.
+    told: u64 = 0
+    /// Told of the last sea going down, and of the way round to the last door.
+    drained: bool = false
+    led: bool = false
+    riding: bool = false
+    /// Turned away from the last door, shut and open; and taken in by it.
+    refused: bool = false
+    thrown: bool = false
+    carried: bool = false
+    /// The sea has had hold of it by the last door, and lets it in.
+    guest: bool = false
+    /// Seconds since the ship came down here, for which it has lain still, and for
+    /// which the wall of air has had it.
+    here: f64 = 0.0
+    lain: f64 = 0.0
+    rode: f64 = 0.0
+    /// The wind of the frame before.
+    wind: math.DVec3 = math.DVec3.ZERO
+    /// How hard it rains here, 0..1, and how far the waterwheels have turned.
+    rain: f64 = 0.0
+    turned: f64 = 0.0
+    /// What stands along the canyons, the holes that breathe, and the noise to
+    /// look for the ground with.
+    @Keep(skip) perches: Vec<RwPerch> = []
+    @Keep(skip) vents: Vec<RwVent> = []
+    blown: bool = false
+    @Keep(skip) lat: Vec<f32> = []
+}
+
+/// Finds a perch its place on the wall.
+priv fn rw_settle(g: Ground, lat: [f32], mut p: RwPerch) {
+    p.state = 2
+    let c = rw_stretch_at(p.bend, p.part)
+    let out = c.down.cross(c.mid).scale(p.side)
+    let wide = mix(RW_BENDS[p.bend][4], RW_BENDS[p.bend + 1][4], p.part)
+    let size = g.stretch
+    if p.kind == RW_SKIFF {
+        let d = unit(madd(c.mid, out, wide * 0.42 / 1280.0))
+        p.rest = g.probe(lat, d).land.height + 0.1
+        p.at = Xf { x: c.down.cross(d), y: d, z: unit(madd(c.down, d, -c.down.dot(d))).neg(), t: d.scale(size) }
+        p.state = 1
+        return
+    }
+    // the foot of the cliff behind the quay, or the quay's edge, or the bench
+    let level = if p.kind == RW_WHEEL { RW_HIGH_WATER - 0.5 } else if p.kind == RW_MAST { RW_HIGH_WATER + 3.0 } else { RW_HIGH_WATER + 0.7 }
+    let reach = 1.8 / 1280.0
+    let a = rw_climb(g, lat, unit(madd(c.mid, c.down, -reach)), out, wide * 0.5, level)
+    let b = rw_climb(g, lat, unit(madd(c.mid, c.down, reach)), out, wide * 0.5, level)
+    let .Some(here) = rw_climb(g, lat, c.mid, out, wide * 0.5, level) else { return }
+    let .Some(up) = a else { return }
+    let .Some(on) = b else { return }
+    if (up - on).abs() > 2.2 || (here - (up + on) * 0.5).abs() > 0.8 { return }
+    let slope = (on - up) / 3.6
+    let back = if p.kind == RW_MAST { 1.4 } else if p.kind == RW_WHEEL { 0.0 } else { -0.45 }
+    let d = unit(madd(c.mid, out, (std.f64.min(here, (up + on) * 0.5) + back) / 1280.0))
+    let along = unit(madd(c.down, out, slope))
+    along = unit(madd(along, d, -along.dot(d)))
+    let z = unit(d.cross(along))
+    if z.dot(out) > 0.0 { z = z.neg() }
+    p.rest = RW_HIGH_WATER + (if p.kind == RW_MAST { 3.1 } else { 0.12 })
+    p.at = Xf { x: d.cross(z), y: d, z, t: d.scale(size + p.rest) }
+    p.state = 1
+}
+
+/// Draws a moving model with numbers for the shader: `p[1]` lights its lamps.
+priv fn rw_show(mut show: Show, i: u64, at: Xf, p: [f32; 16]) {
+    if i < show.movers.len() { show.parts.push(Part { mesh: show.movers[i], at, params: p }) }
+}
+
+/// Draws what stands along the canyons near the ship.
+priv fn rw_show_perches(g: Ground, mut l: RedwaterLife, e: Env, mut show: Show) {
+    if l.perches.len() == 0 {
+        l.perches = rw_perches()
+        l.lat = make_lattice()
+        l.vents = rw_vents(g, l.lat)
+    }
+    let here = e.up.scale(1280.0)
+    let found = false
+    for i in 0..l.perches.len() {
+        let far = dist(l.perches[i].near, here)
+        if far > 46.0 || l.perches[i].state == 2 { continue }
+        if l.perches[i].state == 0 {
+            // one a frame: each asks the ground a hundred times
+            if !found { rw_settle(g, l.lat, mut l.perches[i]) }
+            found = true
+            continue
+        }
+        let p = l.perches[i]
+        if show.parts.len() > 120 { return }
+        let since = e.t - rw_arrival(p.along)
+        let lit = clamp01((since - 1.5) / 2.0)
+        let at = p.at
+        // out of the rock, at the edge of sight, instead of out of nothing
+        let hid = smoothstep(far, 34.0, 45.0)
+        let q: [f32; 16] = [0.0; 16]
+        q[1] = lit.to_f32()
+        match p.kind {
+            RW_SKIFF => {
+                let water = RW_HIGH_WATER + redwater_wave(p.at.t, e.t, e.age)
+                let afloat = clamp01((water - p.rest) / 0.5)
+                let rock = 0.09 * afloat * (e.age * 1.3 + p.along).sin()
+                at.t = p.at.y.scale(g.stretch + std.f64.max(p.rest, water))
+                at = at.mul(Xf.of(math.DVec3.ZERO, euler(v3(rock * 0.7, p.part * 40.0, mix(0.35, rock, afloat))), math.DVec3.splat(1.0 - hid)))
+                rw_show(mut show, RW_SKIFF, at, q)
+            }
+            RW_WHEEL => {
+                at = at.mul(Xf.of(v3(0.0, 0.42, 0.95 - 2.6 * hid), euler(v3(l.turned, 0.0, 0.0)), math.DVec3.splat(1.35)))
+                if lit < 0.5 { at = p.at.mul(Xf.of(v3(0.0, 0.42, 0.95 - 2.6 * hid), euler(v3(p.part * 9.0, 0.0, 0.0)), math.DVec3.splat(1.35))) }
+                rw_show(mut show, RW_WHEEL, at, q)
+            }
+            9 => if lit > 0.0 && far < 40.0 {
+                q[2] = clamp01((since - 6.0) / 5.0).to_f32()
+                q[3] = (p.part * 90.0).to_f32()
+                show.effect(5, M_SHEET, at, q)
+            }
+            _ => {
+                at.t = madd(madd(at.t, at.z, -2.6 * hid), at.y, -(if p.kind == RW_MAST { 3.2 } else { 0.0 }) * hid)
+                rw_show(mut show, p.kind, at, q)
+            }
+        }
+    }
+}
+
+/// Draws the vents in sight and their breath, and answers with the lift of the
+/// one the ship is over: how hard, 0..1, and whether it is there at all.
+priv fn rw_show_vents(g: Ground, l: RedwaterLife, e: Env, mut show: Show) -> f64 {
+    let lift = 0.0
+    for v in l.vents {
+        let root = v.at.scale(g.stretch + v.foot)
+        let far = dist(root, e.q)
+        if far > 420.0 { continue }
+        let (hard, wet) = rw_breath(e.t - rw_arrival(v.along))
+        let north = north_of(v.at)
+        let frame = Xf { x: north.cross(v.at), y: v.at, z: north.neg(), t: root }
+        let q: [f32; 16] = [0.0; 16]
+        if far < 60.0 && v.along > 0.0 {
+            q[1] = hard.to_f32()
+            // up out of the ground at the edge of sight
+            rw_show(mut show, RW_CHIMNEY, frame.mul(Xf.of(v3(0.0, -2.6 * v.size * smoothstep(far, 44.0, 60.0), 0.0), math.DQuat.from_rotation_y(v.own * 6.0), math.DVec3.splat(v.size))), q)
+        }
+        if hard <= 0.0 { continue }
+        let tall = 27.0 * v.size
+        q[0] = hard.to_f32()
+        q[1] = tall.to_f32()
+        q[2] = (3.3 * v.size).to_f32()
+        q[3] = wet.to_f32()
+        q[4] = v.own.to_f32()
+        show.effect(2, M_SHEET, frame, q)
+        let p = e.q.sub(root)
+        let up = p.dot(v.at)
+        let off = madd(p, v.at, -up).length()
+        if up > -1.0 { lift = std.f64.max(lift, hard * (1.0 - smoothstep(off, 1.0 * v.size, 2.2 * v.size)) * (1.0 - smoothstep(up, 0.6 * tall, tall))) }
+    }
+    lift
+}
+
+/// What moves at the places themselves: the boats of the harbour, and the
+/// painted sea with its door.
+priv fn rw_show_places(g: Ground, l: RedwaterLife, e: Env, mut show: Show) {
+    if g.sites.len() < 5 { return }
+    let harbour = g.sites[3].frame()
+    let lit: [f32; 16] = [0.0; 16]
+    if dist(harbour.t, e.q) < 70.0 {
+        lit[1] = clamp01((e.t - rw_arrival(RW_PLACED[3])) / 3.0).to_f32()
+        for b in RW_BERTHS {
+            let spot_ = harbour.at(v3(b[0], 0.0, b[1]))
+            // they hang from the cranes until the water takes their weight
+            let water = redwater_wave(spot_, e.t, e.age)
+            let sway = if water > -0.2 { 0.05 * (e.age * 1.2 + b[1]).sin() } else { 0.02 * (e.age * 0.6 + b[0]).sin() }
+            let at = harbour.mul(Xf.of(v3(b[0], std.f64.max(-0.2, water), b[1]), euler(v3(sway * 0.5, b[2], sway)), math.DVec3.ONE))
+            rw_show(mut show, RW_BARGE, at, lit)
+        }
+    }
+    if g.sites.len() > 6 { rw_show_far(g, l, e, mut show) }
+    let hall = g.sites[4].frame()
+    if dist(hall.t, e.q) < 90.0 {
+        let open = rw_door_open(e.t)
+        let roll = open * 2.0 * (RW_DOOR_R + 0.3)
+        let at = hall.mul(Xf.of(v3(roll, RW_DOOR_Y, 10.1), euler(v3(0.0, 0.0, -roll / (RW_DOOR_R + 0.25))), math.DVec3.ONE))
+        rw_show(mut show, RW_DOOR, at, lit)
+        rw_show(mut show, RW_WHEEL, hall.mul(Xf.of(v3(-5.2, 1.2, 11.4), euler(v3(0.0, 0.3, 0.0)).mul(euler(v3(if open > 0.0 { l.turned } else { 0.3 }, 0.0, 0.0))), math.DVec3.splat(1.7))), lit)
+        if dist(hall.t, e.q) < 40.0 { show.effect(6, M_SHEET, hall, lit) }
+    }
+}
+
+/// How far the wheel under the sea has turned: fast while the last of the sea
+/// goes down past it, and hardly at all once it is dry.
+priv fn rw_day_turn(t: f64, age: f64) -> f64 {
+    let u = std.f64.min(t, 60.0) / 60.0
+    // (a sum of the clock alone, so that it stops in the same place every day)
+    -(9.0 * u * (2.0 - u) + 0.05 * age)
+}
+
+/// The far places: the wheel in the hole, and the boat with its own.
+priv fn rw_show_far(g: Ground, l: RedwaterLife, e: Env, mut show: Show) {
+    let lit: [f32; 16] = [0.0; 16]
+    lit[1] = 1.0
+    let sink = g.sites[5].frame()
+    if dist(sink.t, e.q) < 160.0 {
+        rw_show(mut show, RW_DAYWHEEL, sink.mul(Xf.of(v3(0.0, RW_DAYWHEEL_Y, 0.0), euler(v3(0.0, rw_day_turn(e.t, e.age), 0.0)), math.DVec3.splat(RW_DAYWHEEL_R))), lit)
+    }
+    let pan = g.sites[6].frame()
+    if dist(pan.t, e.q) < 150.0 {
+        for w in RW_CART_WHEELS {
+            // forward, for ever
+            let at = pan.mul(Xf.of(v3(w[0], RW_CART_ROAD + RW_CART_WHEEL_R - 0.1, w[1]), euler(v3(-l.turned, 0.0, 0.0)), math.DVec3.splat(RW_CART_WHEEL_R)))
+            rw_show(mut show, RW_CARTWHEEL, at, lit)
+        }
+        for k in 0..5u64 {
+            // a race that nobody wins
+            let u = k.to_f64()
+            let far = 11.5 + 1.1 * u
+            let a = e.age * (1.5 + 0.12 * (0.21 * e.age + 2.0 * u).sin()) / far + 1.2566 * u
+            let at = v3(a.sin() * far, RW_CART_ROAD, -a.cos() * far * 1.25)
+            rw_show(mut show, RW_TENDER, pan.mul(Xf.of(at, euler(v3(0.0, -a - std.f64.HALF_PI, 0.05 * (3.0 * e.age + u).sin())), math.DVec3.ONE)), lit)
+        }
+    }
+}
+
+/// How far the last door has rolled aside, 0..1. The wall of air is what
+/// pushes it, a moment ahead of the water.
+priv fn rw_door_open(t: f64) -> f64 { smoothstep(t, 190.0, 191.6) }
+
+/// Draws the front of the flood in every canyon it is in near the ship: the
+/// face of it, with the spray and dust it drives before it.
+priv fn rw_show_crest(g: Ground, e: Env, front: f64, mut show: Show) {
+    let size = g.stretch / 1280.0
+    for c in RW_CHAINS {
+        let from = c[4].to_u64()
+        for i in from..from + c[5].to_u64() - 1 {
+            if front < RW_BENDS[i][3] || front >= RW_BENDS[i + 1][3] { continue }
+            let part = (front - RW_BENDS[i][3]) / (RW_BENDS[i + 1][3] - RW_BENDS[i][3])
+            let at = rw_stretch_at(i, part)
+            let foot = at.mid.scale(g.stretch)
+            if dist(foot, e.q) > 110.0 { continue }
+            let aft = unit(madd(at.down.neg(), at.mid, at.down.dot(at.mid)))
+            let right = at.mid.cross(aft)
+            // the canyon bends away in front of it
+            let on = std.f64.min(1.0, part + 9.0 / (RW_BENDS[i + 1][3] - RW_BENDS[i][3]))
+            let bend = rw_stretch_at(i, on).mid.scale(g.stretch).sub(foot)
+            let run = std.f64.max(1.0, bend.dot(aft).abs())
+            let bed = rw_bed(front)
+            let p: [f32; 16] = [0.0; 16]
+            p[0] = (mix(RW_BENDS[i][4], RW_BENDS[i + 1][4], part) * size).to_f32()
+            p[1] = (rw_surge(0.4, e.t - rw_arrival(front - 0.4), bed)).to_f32()
+            p[2] = bed.to_f32()
+            p[3] = (bend.dot(right) / (run * run)).to_f32()
+            let frame = Xf { x: right, y: at.mid, z: aft, t: foot }
+            show.effect(1, M_SPHERE, frame, p)
+        }
+    }
+}
+
+/// Where the sea is coming from, as the ship heads now: `from` is the way to it.
+priv fn rw_whence(from: math.DVec3, e: Env) -> str {
+    let ahead = unit(madd(e.vel, e.up, -e.vel.dot(e.up)))
+    let on = ahead.dot(from)
+    if on < -0.6 { return "THE SEA IS COMING UP BEHIND YOU" }
+    if on > 0.6 { return "THE SEA IS COMING · DEAD AHEAD" }
+    if ahead.cross(e.up).dot(from) > 0.0 { "THE SEA IS COMING · ON YOUR RIGHT" } else { "THE SEA IS COMING · ON YOUR LEFT" }
+}
+
+/// The wind about the rock the sea is painted in, in the frame of the place:
+/// round its sides and down, to the front, and once the door is `open` in
+/// through it with the water.
+priv fn rw_round(p: math.DVec3, open: f64) -> math.DVec3 {
+    let off = std.f64.hypot(p.x, p.z)
+    if p.y > 24.0 || p.y < -11.0 { return math.DVec3.ZERO }
+    if p.z > 9.8 && p.z < 22.0 && p.x.abs() < 10.0 && open > 0.5 {
+        let k = 1.0 - smoothstep(p.z, 14.0, 22.0)
+        // before the door first, then in: what is off to one side would only be held against its frame
+        let miss = std.f64.hypot(p.x, p.y - RW_DOOR_Y)
+        let in_ = mix(-2.0, std.f64.clamp(1.6 * (12.0 - p.z), -2.0, 4.0), smoothstep(miss, 1.6, 2.6))
+        return v3(std.f64.clamp(-1.6 * p.x, -4.0, 4.0) * k, std.f64.clamp(1.6 * (RW_DOOR_Y - p.y), -4.0, 4.0) * k, in_ * k)
+    }
+    // not in the hall, nor in its doorway
+    if off > 19.0 || p.z > 10.5 || (off < 9.8 && p.y < 5.0) { return math.DVec3.ZERO }
+    let k = 1.0 - smoothstep(off, 14.5, 19.0)
+    let a = std.f64.atan2(p.x, p.z)
+    let way = if a < 0.0 { -1.0 } else { 1.0 }
+    let out_ = std.f64.clamp(1.5 * (13.5 - off), -3.0, 7.0)
+    v3((-a.cos() * way * 7.0 + a.sin() * out_) * k, std.f64.clamp(1.2 * (-1.0 - p.y), -6.0, 3.0) * k, (a.sin() * way * 7.0 + a.cos() * out_) * k)
+}
+
+/// How near its door the sea takes up what lies still, km, and from when.
+const RW_TAKES: f64 = 34.0
+const RW_TAKES_FROM: f64 = 188.5
+
+/// The current that takes a ship to the last door, sets it down inside, and
+/// holds it there: over open ground to the front of the rock, round the rock
+/// as the wind goes, and in.
+priv fn rw_carry(p: math.DVec3, open: f64) -> math.DVec3 {
+    let miss = std.f64.hypot(p.x, p.y - RW_DOOR_Y)
+    if (p.z < 9.8 && std.f64.hypot(p.x, p.z) < 9.0 && p.y < 5.0) || (open > 0.5 && p.z < 12.0 && p.z > 8.0 && miss < 2.6) {
+        let to = REDWATER_ROUTE.places[4].goal.sub(p).scale(1.4)
+        return to.scale(std.f64.min(1.0, 3.2 / std.f64.max(to.length(), 0.01)))
+    }
+    let round = rw_round(p, open)
+    let to = (if p.z > 0.0 { v3(0.0, RW_DOOR_Y, 14.0) } else { v3(if p.x < 0.0 { -17.0 } else { 17.0 }, 1.0, 4.0) }).sub(p).scale(1.2)
+    let far = 1.0 - smoothstep(p.length(), RW_TAKES - 5.0, RW_TAKES)
+    round.add(to.scale(std.f64.min(1.0, 8.5 / std.f64.max(to.length(), 0.01)) * far * (1.0 - clamp01(round.length() / 2.5))))
+}
+
+/// Whether something at `p`, in the frame of the hole, touches the wheel in it
+/// when that has turned by `turned`. There is room between its blades.
+priv fn rw_wheel_hits(p: math.DVec3, turned: f64) -> bool {
+    if (p.y - RW_DAYWHEEL_Y).abs() > 0.6 { return false }
+    let r = std.f64.hypot(p.x, p.z)
+    if r < RW_DAYWHEEL_HUB + 0.3 || (r > RW_DAYWHEEL_R - 0.6 && r < RW_DAYWHEEL_R + 1.2) { return true }
+    if r > RW_DAYWHEEL_R { return false }
+    let pitch = std.f64.TAU / RW_DAYWHEEL_BLADES.to_f64()
+    let a = std.f64.rem_euclid(std.f64.atan2(p.x, p.z) - turned - rw_swept(r) + 0.5 * pitch, pitch) - 0.5 * pitch
+    a.abs() * r < 0.8
+}
+
+/// The middle of the gap between blades that is nearest to `p`.
+priv fn rw_wheel_gap(p: math.DVec3, turned: f64) -> math.DVec3 {
+    let r = 5.0
+    let pitch = std.f64.TAU / RW_DAYWHEEL_BLADES.to_f64()
+    let zero = turned + rw_swept(r) + 0.5 * pitch
+    let a = zero + ((std.f64.atan2(p.x, p.z) - zero) / pitch).round() * pitch
+    v3(a.sin() * r, RW_DAYWHEEL_Y, a.cos() * r)
+}
+
+/// The hole the sea goes down: its last water carries what is in it round and
+/// down, and the wheel at the bottom turns away what it hits.
+priv fn rw_step_sink(g: Ground, mut l: RedwaterLife, e: Env, coming: bool, mut out: Push) {
+    let p = g.near(5, e.q)
+    let r = std.f64.hypot(p.x, p.z)
+    if r > 40.0 {
+        l.drained = false
+        return
+    }
+    let s = g.sites[5]
+    let around = unit(madd(s.right.scale(p.z), s.aft, -p.x))
+    let gone = e.t > RW_BREATHS[0][0] + 2.0
+    let top = rw_drain(e.q, e.t, e.age)
+    if !gone && r < 25.0 && p.y < top + 1.6 {
+        let k = 1.0 - smoothstep(p.y, top, top + 1.6)
+        // it turns the way the pattern on it does
+        let in_ = unit(madd(s.right.scale(-p.x), s.aft, -p.z))
+        out.wind = around.neg().scale(7.0 * k * smoothstep(r, 1.0, 9.0)).add(in_.scale(2.4 * k * smoothstep(r, 2.0, 6.0))).add(s.up.scale(-1.6 * k))
+        out.shake = 0.35 * k
+    }
+    if !l.drained && r < 32.0 {
+        l.drained = true
+        out.say = if gone { "THE SEA WENT DOWN HERE · IT IS ON THE OTHER SIDE NOW" } else if coming { "THE LAST OF YESTERDAY’S SEA IS GOING DOWN" } else { "THE SEA IS COMING BACK UP" }
+    }
+    let turned = rw_day_turn(e.t, e.age)
+    if rw_wheel_hits(p, turned) {
+        // off it, and toward the nearest gap: whoever comes straight down the
+        // middle would strike the hub for ever
+        let away = if p.y > RW_DAYWHEEL_Y { 1.0 } else { -1.0 }
+        let gap = rw_wheel_gap(p, turned)
+        let to = v3(gap.x - p.x, 0.0, gap.z - p.z)
+        out.throw = .Some(s.up.scale(away * 2.6).add(s.right.scale(to.x * 2.4)).add(s.aft.scale(to.z * 2.4)))
+        out.free = 0.5
+        out.shake = 0.5
+        out.say = "THE WHEEL TURNS YOU AWAY · GO BETWEEN ITS BLADES"
+    }
+}
+
+/// How far ahead of the crest its wind is felt, km.
+const RW_GUST: f64 = 14.0
+
+pub fn redwater_step(g: Ground, mut l: RedwaterLife, e: Env, mut show: Show) -> Push {
+    let out = Push {}
+    let coming = e.t >= l.was
+    l.was = e.t
+    let front = rw_front(e.t)
+    let height = e.q.length() - g.stretch
+    let size = g.stretch / 1280.0
+    l.turned = std.f64.rem_euclid(l.turned + e.dt * 0.9, std.f64.TAU)
+    rw_show_crest(g, e, front, mut show)
+    rw_show_places(g, l, e, mut show)
+    rw_show_perches(g, mut l, e, mut show)
+    let lift = rw_show_vents(g, l, e, mut show)
+    if lift > 0.0 {
+        out.wind = e.up.scale(17.0 * lift)
+        out.shake = 0.7 * lift
+        if lift > 0.3 && !l.blown {
+            l.blown = true
+            out.say = "THE GROUND BREATHES OUT · THE SEA IS UNDER YOU"
+        }
+    } else { l.blown = false }
+    let r = rw_reach(e.up.scale(1280.0))
+    // behind the flood it rains
+    let wet = if r.off < 50.0 { smoothstep(e.t - rw_arrival(r.along), 7.0, 16.0) * (1.0 - smoothstep(r.off, 18.0, 45.0)) * (1.0 - smoothstep(height, 6.0, 14.0)) } else { 0.0 }
+    // but not in the hall of the painted sea
+    if g.home && g.near(4, e.q).length_sq() < 80.0 { wet = 0.0 }
+    l.rain += (wet - l.rain) * std.f64.min(1.0, e.dt * (if wet > l.rain { 0.7 } else { 3.0 }))
+    if l.rain > 0.02 && e.deep == 0.0 {
+        let q: [f32; 16] = [0.0; 16]
+        q[0] = l.rain.to_f32()
+        q[1] = 1.0
+        show.effect(4, M_SHEET, Xf { x: north_of(e.up).cross(e.up), y: north_of(e.up), z: e.up, t: e.q }, q)
+    }
+    // and in it one sees no further than the silt lets one
+    if e.deep > 0.15 {
+        let q: [f32; 16] = [0.0; 16]
+        q[0] = clamp01(l.rolled / 1.5).to_f32()
+        q[1] = (1.0 - smoothstep(e.t - rw_arrival(r.along), 6.0, 30.0)).to_f32()
+        show.effect(3, M_SPHERE, Xf.of(e.q, arc(UP, e.up), math.DVec3.splat(6.0)), q)
+    }
+    // the last door is shut to all but the sea, and to what the sea brings: a ship
+    // that lies still before it, or has come down the canyons with the wall of air.
+    // One that has waited there may then fly in by itself: it is told that it can
+    l.lain = if e.hover { l.lain + e.dt } else { 0.0 }
+    let door = g.near(4, e.q)
+    let at_door = g.home && door.length() < RW_TAKES && door.y < 26.0
+    if !at_door && !l.riding { l.rode = 0.0 }
+    if !at_door || e.t < RW_TAKES_FROM { l.guest = false } else if l.lain > 0.4 || l.rode > 4.0 { l.guest = true }
+    let open = rw_door_open(e.t)
+    if g.home && (open < 0.6 || !l.guest) {
+        let v = g.sites[4].aft.dot(e.vel)
+        if door.z > 8.6 && door.z < 11.2 && std.f64.hypot(door.x, door.y - RW_DOOR_Y) < RW_DOOR_R + 0.5 && v < 0.5 {
+            out.throw = .Some(g.sites[4].aft.scale(std.f64.max(3.0, -0.6 * v)))
+            out.free = 0.5
+            out.shake = 0.6
+            // (in free flight the clock runs back as well, and then none is due)
+            let left = 191.0 - e.t
+            if open >= 0.6 {
+                if !l.thrown { out.say = "THE CURRENT THROWS YOU OFF · HOVER AND IT CARRIES YOU IN" }
+                l.thrown = true
+            } else {
+                if !l.refused { out.say = if !coming { "THE DOOR OPENS TO WATER" } else if left < 3.0 { "THE DOOR OPENS TO WATER · ANY MOMENT NOW" } else { "THE DOOR OPENS TO WATER · DUE IN ${left.to_u64()} SECONDS" } }
+                l.refused = true
+            }
+            return out
+        }
+        if door.length_sq() > 900.0 {
+            l.refused = false
+            l.thrown = false
+        }
+    }
+    // whoever comes at the rock from above or behind cannot see the door: the
+    // wind of the canyon goes round it, and takes them to its front
+    if g.home {
+        if std.f64.hypot(door.x, door.z) > 60.0 {
+            l.led = false
+            l.carried = false
+        }
+        let pull = if !l.guest { rw_round(door, 0.0) } else if e.hover || l.rode > 4.0 { rw_carry(door, open) } else { math.DVec3.ZERO }
+        if pull.length_sq() > 0.0 && (l.guest || e.deep < 6.0) {
+            let s = g.sites[4]
+            out.wind = s.right.scale(pull.x).add(s.up.scale(pull.y)).add(s.aft.scale(pull.z))
+            if l.guest && !l.carried {
+                l.carried = true
+                l.led = true
+                out.say = "THE SEA CARRIES YOU IN"
+            } else if !l.led && door.z < 9.0 {
+                l.led = true
+                out.say = "THE WIND GOES ROUND THE ROCK · TO ITS DOOR"
+            }
+        }
+        rw_step_sink(g, mut l, e, coming, mut out)
+        if out.throw.is_some() { return out }
+    }
+    // the canyons say nothing of it themselves, until it is too late to matter
+    // (and first there is the rule of this world to be read)
+    if e.t < 1.0 { l.told = 0 }
+    l.here += e.dt
+    if g.home && r.off < 30.0 && height < 24.0 && coming && l.here > 8.0 {
+        let left = rw_arrival(r.along) - e.t
+        if (l.told == 0 && left > 9.0) || (l.told == 1 && left < 20.0 && left > 9.0) {
+            l.told = if left < 20.0 { 2 } else { 1 }
+            if out.say == "" { out.say = "DRY NOW · THE SEA IS DUE HERE IN ${left.to_u64()} SECONDS" }
+        }
+    }
+    if l.guest || r.off > 40.0 || height > 9.0 || !coming || e.t < RW_BREATHS[0][0] - 8.0 {
+        l.riding = false
+        l.wind = math.DVec3.ZERO
+        return out
+    }
+    // where the ship will be in a moment is what steers it round the bends
+    let soon = rw_reach(unit(madd(madd(e.q, e.vel, 0.4), l.wind, 0.55)).scale(1280.0))
+    let c = rw_stretch_at(soon.bend, soon.part)
+    // at a fork it leads on past the places, not up a side canyon
+    let stem = rw_stem_at(std.f64.min(soon.along, 946.0))
+    if soon.along < 946.0 && dist(stem.mid, c.mid) * 1280.0 < 14.0 { c = stem }
+    let down = unit(madd(c.down, e.up, -c.down.dot(e.up)))
+    let in_ = c.mid.scale(e.q.length()).sub(e.q)
+    in_ = madd(in_, down, -in_.dot(down))
+    in_ = madd(in_, e.up, -in_.dot(e.up))
+    let behind = front - r.along
+    let ahead = -behind
+    let inside = 1.0 - smoothstep(r.off, r.wide + 1.0, r.wide + 4.0)
+    let low = 1.0 - smoothstep(height, 1.0, 5.0)
+    // the ground knows first
+    if ahead < 70.0 && ahead > 0.0 {
+        out.shake = 0.25 * (1.0 - ahead / 70.0) * low
+        if !l.warned && inside > 0.0 && low > 0.0 && ahead < 60.0 {
+            l.warned = true
+            out.say = rw_whence(down.neg(), e)
+        }
+    }
+    // a wall of air goes before the crest: along the canyon, and toward the
+    // middle of it, hardest at the walls
+    if ahead > -2.0 && ahead < RW_GUST {
+        // (it is spent on the last rock: what it only just caught it does not blow in at the door)
+        let k = (1.0 - smoothstep(ahead, 1.0, RW_GUST)) * inside * low * smoothstep(door.length(), 14.0, 30.0)
+        let pull = std.f64.min(9.0, in_.length() * 2.2) * smoothstep(k, 0.0, 0.2)
+        // the nearer the crest, the harder
+        out.wind = down.scale((11.5 + 5.0 * (1.0 - smoothstep(ahead, 2.5, 8.0))) * size * k).add(unit(in_).scale(pull))
+        // and it lies on the floor, until it lifts to the last door
+        let over = height - rw_bed(r.along)
+        let lift = if c.mid == stem.mid { mix(2.0, RW_HIGH_WATER + RW_DOOR_Y - rw_bed(r.along), smoothstep(r.along, 895.0, 922.0)) } else { 2.0 }
+        out.wind = madd(out.wind, e.up, std.f64.clamp((lift - over) * 1.4, -4.5, 3.0) * smoothstep(k, 0.0, 0.2))
+        let p: [f32; 16] = [0.0; 16]
+        p[0] = k.to_f32()
+        if e.deep == 0.0 { show.effect(4, M_SHEET, Xf { x: e.up.cross(down.neg()), y: e.up, z: down.neg(), t: e.q }, p) }
+        out.shake = std.f64.max(out.shake, 0.55 * k)
+        if k > 0.35 && ahead > 0.0 && l.rolled <= 0.0 && !l.riding {
+            l.riding = true
+            out.say = "CARRIED BY THE WALL OF AIR"
+        }
+        if l.riding { l.rode += e.dt }
+    } else { l.riding = false }
+    // and what it does not carry it rolls under, but for who is in the hall
+    let housed = g.home && std.f64.hypot(door.x, door.z) < 9.0 && door.y < 5.0
+    if e.deep > 0.2 && !housed && behind > -RW_HORSESHOE && behind < 9.0 && l.rolled <= 0.0 {
+        l.rolled = 3.4
+        out.say = "ROLLED UNDER BY THE SEA"
+        out.cost = 8.0
+    }
+    if l.rolled > 0.0 {
+        l.rolled -= e.dt
+        let a = l.rolled * 4.4
+        // (and off the last rock it comes back)
+        out.wind = down.scale((2.5 + 2.2 * a.cos()) * (if door.length() < 20.0 { -1.0 } else { 1.0 })).add(e.up.scale(3.4 * a.sin())).add(e.up.cross(down).scale(2.4 * (a * 0.7).sin()))
+        out.shake = 1.0
+        out.grip = 0.3
+        // let go of near the surface
+        if l.rolled < 1.0 { out.wind = e.up.scale(if e.deep > 0.2 { 5.0 } else { 0.0 }) }
+    }
+    l.wind = out.wind
+    out
+}
+
+test "the flood runs the canyons once, from the well to the painted door" {
+    // each place is dry until the front comes, one after another
+    let last = 45.0
+    for i in 0..5u64 {
+        let q = spot(REDWATER_ROUTE.places[i].lat, REDWATER_ROUTE.places[i].lon).scale(1280.0)
+        let t = 0.0
+        while redwater_wave(q, t, t) < -10.0 && t < LOOP_SECONDS { t += 0.5 }
+        assert t > last + 10.0 && t < 202.0
+        last = t
+        // and drowned to the tide mark by the end
+        assert redwater_wave(q, LOOP_SECONDS, 0.0).abs() < 1.6
+    }
+}
+
+/// A ship in the middle of the canyon, `ahead` km in front of the crest.
+priv fn rw_ship_at(along: f64, over: f64, t: f64) -> Env {
+    let c = rw_stem_at(along)
+    Env { t, age: t, dt: 0.02, q: c.mid.scale(1280.0 + rw_bed(along) + over), vel: c.down.scale(3.0), up: c.mid, alt: over }
+}
+
+test "the wall of air carries a ship down the canyon, and the sea rolls what it catches" {
+    let g = Ground.new(1, 1280.0, 5, true)
+    let show = Show { parts: [], movers: [] }
+    let t = rw_arrival(400.0)
+    // six km ahead: driven on at three times its own speed, and told so
+    let l = RedwaterLife { was: t }
+    let ride = redwater_step(g, mut l, rw_ship_at(406.0, 2.0, t), mut show)
+    assert ride.wind.dot(rw_stem_at(406.0).down) > 6.0 && ride.say != "" && show.parts.len() > 0
+    // sixty km ahead there is no wind yet, only the warning
+    let far = RedwaterLife { was: t }
+    let calm = redwater_step(g, mut far, rw_ship_at(455.0, 2.0, t), mut show)
+    assert calm.wind.length_sq() == 0.0 && calm.say != ""
+    // under the crest it loses its grip, and is let go of again
+    let e = rw_ship_at(399.0, 2.0, t)
+    e.deep = 3.0
+    let caught = RedwaterLife { was: t }
+    assert redwater_step(g, mut caught, e, mut show).grip < 0.5
+    for _ in 0..300 { let _ = redwater_step(g, mut caught, Env { t: t + 60.0, ..e }, mut show) }
+    assert caught.rolled <= 0.0
+    // the tide running backwards, in free flight, is only a tide
+    let back = RedwaterLife { was: t + 1.0 }
+    assert redwater_step(g, mut back, rw_ship_at(406.0, 2.0, t), mut show).wind.length_sq() == 0.0
+}
+
+test "the last door turns a ship away, and throws off what flies at it even with the sea there" {
+    let g = Ground.new(1, 1280.0, 5, true)
+    let show = Show { parts: [], movers: [] }
+    let at = g.sites[4].planet(v3(0.0, RW_DOOR_Y, 10.0))
+    let e = Env { t: 100.0, age: 100.0, dt: 0.02, q: at, vel: g.sites[4].aft.scale(-3.0), up: unit(at), alt: 2.0 }
+    let l = RedwaterLife { was: 100.0 }
+    assert redwater_step(g, mut l, e, mut show).throw.is_some()
+    let later = RedwaterLife { was: 210.0 }
+    let push = redwater_step(g, mut later, Env { t: 210.0, age: 210.0, ..e }, mut show)
+    assert push.throw.is_some() && push.say.contains("HOVER") && push.cost == 0.0
+}
+
+test "whoever lies still about the last door is set down inside by the sea, and pays nothing" {
+    let g = Ground.new(1, 1280.0, 5, true)
+    let show = Show { parts: [], movers: [] }
+    let s = g.sites[4]
+    // as the sea comes, and long after it
+    for from in [184.0f64, 210.0] {
+        for k in 0..4u64 {
+            let a = k.to_f64() * 1.5708 + 0.2
+            let p = v3(a.sin() * 24.0, 6.0, a.cos() * 24.0)
+            let l = RedwaterLife { was: from }
+            let wind = math.DVec3.ZERO
+            let t = from
+            while t < from + 20.0 {
+                t += 0.05
+                let q = s.planet(p)
+                let top = RW_HIGH_WATER + redwater_wave(q, t, t)
+                let e = Env { t, age: t, dt: 0.05, q, up: unit(q), alt: 2.0, hover: true, deep: std.f64.max(0.0, top - (q.length() - g.stretch)) }
+                show.parts.clear()
+                let push = redwater_step(g, mut l, e, mut show)
+                assert push.cost == 0.0 && push.throw.is_none()
+                wind = wind.lerp(push.wind, 0.15)
+                p = madd(p, v3(wind.dot(s.right), wind.dot(s.up), wind.dot(s.aft)), 0.05)
+            }
+            assert l.carried && dist(p, REDWATER_ROUTE.places[4].goal) < 2.0
+        }
+    }
+}
+
+test "being rolled under costs light once, and the reason is said with it" {
+    let g = Ground.new(1, 1280.0, 5, true)
+    let show = Show { parts: [], movers: [] }
+    let t = rw_arrival(400.0)
+    let e = rw_ship_at(399.0, 2.0, t)
+    e.deep = 3.0
+    let l = RedwaterLife { was: t }
+    let paid = 0.0
+    for i in 0..60 {
+        let push = redwater_step(g, mut l, Env { t: t + i.to_f64() * 0.02, ..e }, mut show)
+        assert push.cost == 0.0 || push.say != ""
+        paid += push.cost
+    }
+    assert paid >= 5.0 && paid <= 15.0
+}
+
+test "the sea is said to be ahead or behind by where it is" {
+    let e = rw_ship_at(455.0, 2.0, rw_arrival(400.0))
+    let to_sea = rw_stem_at(455.0).down.neg()
+    let away = rw_whence(to_sea, e)
+    e.vel = to_sea.scale(3.0)
+    let toward = rw_whence(to_sea, e)
+    assert away.contains("BEHIND") && toward.contains("AHEAD")
+    // and over the ship's shoulder it is on the side it is on
+    e.vel = to_sea.cross(e.up).scale(-3.0)
+    let right = rw_whence(to_sea, e)
+    e.vel = e.vel.neg()
+    let left = rw_whence(to_sea, e)
+    assert right != left && (right.contains("RIGHT") || right.contains("LEFT"))
+}
+
+test "the wind round the last rock ends at its door, from every side" {
+    for k in 0..24u64 {
+        let a = (k.to_f64() + 0.5) / 24.0 * std.f64.TAU
+        let p = v3(a.sin() * 12.5, 9.0, a.cos() * 12.5)
+        for _ in 0..1200 { p = p.add(rw_round(p, 1.0).scale(0.02)) }
+        assert p.z > 7.0 && p.x.abs() < RW_DOOR_R && (p.y - RW_DOOR_Y).abs() < RW_DOOR_R
+    }
+    // and there is none in the hall
+    assert rw_round(v3(0.0, 0.0, 2.0), 1.0).length_sq() == 0.0
+}
+
+test "nothing is said to be due while the clock runs back" {
+    let g = Ground.new(1, 1280.0, 5, true)
+    let show = Show { parts: [], movers: [] }
+    let at = g.sites[4].planet(v3(0.0, RW_DOOR_Y, 10.0))
+    let e = Env { t: 100.0, age: 380.0, dt: 0.02, q: at, vel: g.sites[4].aft.scale(-3.0), up: unit(at), alt: 2.0 }
+    let back = RedwaterLife { was: 100.5 }
+    assert !redwater_step(g, mut back, e, mut show).say.contains("DUE")
+    let on = RedwaterLife { was: 99.5 }
+    assert redwater_step(g, mut on, e, mut show).say.contains("DUE IN 91 SECONDS")
+}
+
+test "there is a way past the wheel under the sea, and it is narrow" {
+    for t in [0.0f64, 20.0, 45.0, 90.0, 200.0] {
+        let turned = rw_day_turn(t, t)
+        let free: u64 = 0
+        for k in 0..360u64 {
+            let a = k.to_f64() / 360.0 * std.f64.TAU
+            if !rw_wheel_hits(v3(a.sin() * 5.0, RW_DAYWHEEL_Y, a.cos() * 5.0), turned) { free += 1 }
+        }
+        assert free > 150 && free < 330
+        // the gap a ship is turned toward is one
+        for k in 0..12u64 {
+            let a = k.to_f64() / 12.0 * std.f64.TAU
+            assert !rw_wheel_hits(rw_wheel_gap(v3(a.sin(), RW_DAYWHEEL_Y, a.cos()), turned), turned)
+        }
+        assert rw_wheel_hits(v3(0.0, RW_DAYWHEEL_Y, 0.0), turned)
+    }
+}
+
+test "the hole is full of yesterday's sea when the clock starts, and empty when today's comes" {
+    let g = Ground.new(1, 1280.0, 5, true)
+    let q = g.sites[5].up.scale(1280.0)
+    let last = 100.0
+    for i in 0..26 {
+        let top = RW_HIGH_WATER + redwater_wave(q, 2.0 * i.to_f64(), 0.0)
+        assert top < last + 0.4
+        last = top
+    }
+    assert RW_HIGH_WATER + redwater_wave(g.sites[5].planet(v3(20.0, 0.0, 0.0)), 0.0, 0.0) > -4.0
+    assert last < -30.0 && RW_HIGH_WATER + redwater_wave(q, 120.0, 0.0) > RW_SHAFT_FLOOR
+}
+
+test "the hall of the painted sea is closed all round, but for its door" {
+    for k in 0..48u64 {
+        let a = k.to_f64() / 48.0 * std.f64.TAU
+        let r = 0.0f64
+        while r < 12.0 {
+            let p = v3(a.sin() * r, 0.5, a.cos() * r)
+            let hit = false
+            for b in redwater_blocks(4) { if b.clear(mut p, 0.2) { hit = true } }
+            if hit { break }
+            r += 0.05
+        }
+        assert r < 7.6 || a.cos() > 0.85
+    }
+}
+
+test "a wild planet of this kind floods too, without any places" {
+    let g = Ground.new(977, 700.0, 5, false)
+    let show = Show { parts: [], movers: [1u32, 2, 3, 4, 5, 6, 7, 8, 9] }
+    let l = RedwaterLife {}
+    let c = rw_stem_at(406.0)
+    for i in 0..60 {
+        let t = rw_arrival(400.0) + i.to_f64() * 0.05
+        show.parts.clear()
+        let e = Env { t, age: t, dt: 0.05, q: c.mid.scale(g.stretch + rw_bed(406.0) + 2.0), vel: c.down.scale(3.0), up: c.mid, alt: 2.0 }
+        assert std.f64.is_finite(redwater_step(g, mut l, e, mut show).wind.length_sq())
+    }
+    assert show.parts.len() > 4
+}

@@ -1,0 +1,2628 @@
+/// The game: phases, the frame, what the ship measures and what the HUD says.
+namespace eph
+
+@derive(Copy, Eq)
+pub enum Phase { Title, Survey, Closed, Drift }
+
+/// The nearest thing of a kind, as the last scan found it.
+@derive(Copy, Keep)
+struct Near {
+    dist: f64 = std.f64.INFINITY
+    radius: f64 = 0.0
+    center: math.DVec3 = math.DVec3.ZERO
+    /// Indexes into `places`; good for the frame of the scan.
+    place: u64 = 0
+    poi: u64 = 0
+    envelope: bool = false
+    planet: bool = false
+}
+
+/// What the radar has picked out, and where it points for it.
+@derive(Copy, Keep)
+pub struct Signal {
+    pub find: Option<Find> = .None
+    pub strength: f64 = 0.0
+    pub dist: f64 = std.f64.INFINITY
+    pub off_nose: f64 = 0.0
+    /// Where to steer, from the render origin.
+    pub at: math.DVec3 = math.DVec3.ZERO
+    /// A note has told of it: the bracket locks on by angle alone.
+    pub told: bool = false
+    /// It answers now.
+    pub open: bool = false
+    /// Behind the horizon of the world it is on; behind the Eyelet.
+    pub over: bool = false
+    pub through: bool = false
+    /// What else is in between, as `Way` has it.
+    pub behind: Option<(u64, u64)> = .None
+}
+
+/// A line for the top of the screen that waits for its turn, or stands.
+@derive(Keep)
+struct Said {
+    text: str
+    /// How long it is to stand.
+    seconds: f64
+    weight: u64
+    /// Seconds after which it is no longer worth saying.
+    patience: f64 = std.f64.INFINITY
+    /// The world whose rule it is.
+    rule: Option<u64> = .None
+}
+
+/// The reticle and the bracket on what it points at. `x` and `y` are NDC.
+@derive(Copy)
+pub struct Marker {
+    pub shown: bool = false
+    pub locked: bool = false
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub angle: f64 = 0.0
+    pub strength: f64 = 0.0
+}
+
+/// Everything the page writes, as text. Rebuilt ten times a second.
+@derive(std.Json, Keep)
+pub struct Hud {
+    pub body: str = ""
+    pub dist: str = ""
+    pub speed: str = ""
+    pub sector: str = ""
+    pub contacts: str = "0 CONTACTS LOGGED"
+    pub ping: str = ""
+    /// It is a warning, or bad news.
+    pub alarm: bool = false
+    pub loop_name: str = ""
+    pub clock: str = ""
+    pub label: str = ""
+    pub found: str = ""
+    pub note: str = ""
+    /// The light a hurt has just cost, as the clock shows it: "−10".
+    pub lost: str = ""
+    /// The hours that notes have told of, for the clock's bar: from and until,
+    /// 0..1 of the loop, two for each.
+    pub hours: Vec<f64> = []
+}
+
+/// What the end screen shows.
+@derive(std.Json)
+pub struct Outcome {
+    pub loop_number: u64 = 0
+    pub now: Vec<str> = []
+    pub logged: u64 = 0
+    pub charted: bool = false
+    pub best: u64 = 0
+    pub first: bool = false
+    /// Where the log says to go next.
+    pub next: str = ""
+    /// Of a run: what it took, the best yet, and whether this is it.
+    pub run: bool = false
+    pub time: str = ""
+    pub record: str = ""
+    pub beaten: bool = false
+}
+
+pub struct Game {
+    pub seed: u32
+    pub levels: Vec<Ico>
+    pub lat: Vec<f32>
+    pub depot: Depot
+    /// The home system, then the sectors that are streamed in.
+    pub places: Vec<Content>
+    next_uid: u32
+    queue: Vec<(i64, i64, i64)>
+    /// Cells reserved for home that are in range: nothing is built in them.
+    held: Vec<(i64, i64, i64)>
+    cell: Option<(i64, i64, i64)>
+    pub origin: math.DVec3
+    pub plan: Plan
+    pub relics: Relics
+    pub hole: Hole
+    pub jets: Jets
+    /// What stands at the far end of the last fall.
+    pub wonder: Option<Wonder>
+    pub beacons: Vec<f32>
+    pub dust: Vec<f32>
+
+    pub rig: Rig
+    pub vel: math.DVec3
+    /// How hard the ship has just struck something, 0..1, fading.
+    pub knock: f64
+    /// Seconds for which the speed law has let go of a thrown ship.
+    pub loose: f64
+    /// How hard the engines speed the ship up, km/s², or, below zero, slow it.
+    thrust: f64
+    /// The same as it is felt, eased, -1 to 1; and how fast this is for where it
+    /// is, 0 to 1. The eye, the flames and the ear go by these.
+    pub effort: f64
+    pub swift: f64
+    pub stick: Stick
+    pub cam: math.DVec3
+    pub cam_q: math.DQuat
+    pub boost: bool
+    pub surface: Surface
+    nearest: Near
+    solid: Near
+    drag: f64
+    /// Bodies whose envelope was announced, and how far off each is, in radii.
+    announced: Vec<(u64, f64)>
+
+    pub phase: Phase
+    pub loop_now: Loop
+    pub log: DayLog
+    pub log_changed: bool
+    pub outcome: Outcome
+    pub time: f64
+    title_time: f64
+    lock: f64
+    pub radar: bool
+    pub hover: bool
+    pub signal: Signal
+    heard: u64
+    pub marker: Marker
+    scan_was: math.DVec3
+    scan_id: Option<Find>
+    pub body_vel: math.DVec3
+    /// The comet's passenger: where it was a frame ago, absolute, and how it moves.
+    rider_was: math.DVec3
+    rider_vel: math.DVec3
+    /// The label tells the pilot to come off the burn; since when, and for what.
+    ease: bool
+    ease_age: f64
+    ease_for: Option<Find>
+    /// Which finds were answering a frame ago.
+    was_open: [bool; 5]
+    dark_told: bool
+    pub dark: f64
+
+    /// Letting time go by: the ship holds still and the clock runs. `hurry` is
+    /// how many seconds pass in one.
+    pub waiting: bool
+    pub hurry: f64
+    /// Light still to be lost to the last hurt; what it was, and for how long
+    /// the clock shows it.
+    owed: f64
+    lost: f64
+    lost_left: f64
+    /// Seconds in which nothing more can hurt the ship, and in which its hands
+    /// do nothing.
+    mercy: f64
+    stun: f64
+    /// 1 as the ship is hurt, and fading: the picture dims with it.
+    pub pulse: f64
+    /// For the ear: what a hurt cost this frame.
+    pub hurt_now: f64
+    /// How near a star is to burning the ship, 0..1.
+    pub heat: f64
+    /// Seconds in which the star's warning is not said again; and for how long
+    /// the ship has been on a course into one.
+    heat_told: f64
+    heat_aim: f64
+    /// How many seconds the clock has run ahead of the ship's own near the hole.
+    slipped: f64
+    /// Where the nose is being turned to, and for how much longer.
+    aside: math.DVec3
+    aside_left: f64
+    /// Seconds since the first find let go of the burn.
+    freed: f64
+
+    /// Worlds whose rule has been said on this flight.
+    arrived: [bool; 7]
+    /// Where the ship has been this loop, absolute; and what it logged there.
+    pub path: Vec<math.DVec3>
+    pub marks: Vec<(math.DVec3, Find)>
+    path_left: f64
+    /// Seconds since the loop ended.
+    pub ended: f64
+    /// Logged this frame, for the sound of it.
+    pub chime: Option<Find>
+
+    discovered: Set<str>
+    /// Every home world's places.
+    pub guide: Vec<Vec<Place>>
+    /// By `atlas_index`.
+    pub visited: Vec<bool>
+    pub visits_changed: bool
+    pub hud: Hud
+    pub hud_changed: bool
+    pub ping_left: f64
+    /// How long the line that is up has stood, how much it weighs, and the
+    /// world whose rule it is.
+    ping_stood: f64
+    ping_weight: u64
+    ping_rule: Option<u64>
+    pings: Vec<Said>
+    /// Nothing is said this frame: the hole has the ship.
+    hushed: bool
+    /// Seconds the words of a place just found stay up.
+    pub note_left: f64
+    /// For the ear: a place found this frame, and how hard the ship was thrown.
+    pub found_place: Option<u64>
+    pub thrown: f64
+    hud_left: f64
+}
+
+const CRUISE: f64 = 100.0
+const TOP_SPEED: f64 = 4000.0
+const FLUNG_FADES: f64 = 1.4
+
+/// Seconds that pass in one while the ship waits.
+const WAIT_PACE: f64 = 8.0
+/// Seconds of light lost in one, while a hurt is being paid for.
+const LOSING: f64 = 10.0
+const MERCY: f64 = 4.0
+/// The burn until the first find is logged, and how it eases off beside it.
+const FIRST_BURN: f64 = 900.0
+
+pub fn Game.new(seed: u32, move log: DayLog, visited: Vec<bool>) -> Game {
+    let depot = Depot.new()
+    let levels = make_levels()
+    depot.stock(levels)
+    let offset = clock_offset(seed)
+    let home = build_home(seed, mut depot)
+    home.step(0.0, offset, offset)
+    let plan = plan_finds(seed)
+    let relics = Relics.new()
+    let r = Rng.new(seed ^ 0xd057)
+    let dust = [(r.mid() * 1000.0).to_f32() for _ in 0..780]
+    let found = log.found()
+    let g = Game {
+        seed, levels: move levels, lat: make_lattice(), depot: move depot, places: [move home], next_uid: 1, queue: [], held: [], cell: .None
+        origin: math.DVec3.ZERO, plan: move plan, relics: move relics, hole: Hole.new(), jets: Jets.new(), wonder: .None, beacons: [], dust: move dust
+        rig: Rig {}, vel: math.DVec3.ZERO, knock: 0.0, loose: 0.0, thrust: 0.0, effort: 0.0, swift: 0.0, stick: Stick {}, cam: math.DVec3.ZERO, cam_q: math.DQuat.IDENTITY, boost: false
+        surface: Surface.new(), nearest: Near {}, solid: Near {}, drag: 1.0, announced: []
+        phase: .Title, loop_now: Loop.new(found, hours_of(seed, NO_GIFTS, plan.light_hours)), log: move log, log_changed: false, outcome: Outcome {}
+        time: offset, title_time: 0.0, lock: 0.0, radar: false, hover: false, signal: Signal {}, heard: 0, marker: Marker {}
+        scan_was: math.DVec3.ZERO, scan_id: .None, body_vel: math.DVec3.ZERO, rider_was: math.DVec3.ZERO, rider_vel: math.DVec3.ZERO, ease: false, ease_age: 0.0, ease_for: .None
+        was_open: [false, false, false, false, false], dark_told: false, dark: 0.0, chime: .None
+        waiting: false, hurry: 1.0, owed: 0.0, lost: 0.0, lost_left: 0.0, mercy: 0.0, stun: 0.0, pulse: 0.0, hurt_now: 0.0, heat: 0.0, heat_told: 0.0, heat_aim: 0.0, slipped: 0.0
+        aside: math.DVec3.ZERO, aside_left: 0.0, freed: 0.0, arrived: NO_GIFTS, path: [], marks: [], path_left: 0.0, ended: 0.0
+        discovered: [], guide: [places_of(k) for k in 0..7u64], visited: [i < visited.len() && visited[i] for i in 0..ATLAS_ROOM], visits_changed: false, hud: Hud {}, hud_changed: true, ping_left: 0.0, ping_stood: 0.0, ping_weight: 0, ping_rule: .None, pings: [], hushed: false, note_left: 0.0, found_place: .None, thrown: 0.0, hud_left: 0.0
+    }
+    g.depot.put(M_STARS, 5, star_field(seed), [])
+    // the original's title idles from an unanchored spawn, not a cell corner
+    g.rig.pos = SPAWN
+    g.rig.aim(spawn_heading())
+    show_system(mut g, false)
+    g.stream(true)
+    g
+}
+
+/// 11,500 stars: a direction, and two numbers for size and tint.
+priv fn star_field(seed: u32) -> Vec<f32> {
+    let r = Rng.new(seed ^ 0x51ab)
+    let out = Vec.with_capacity<f32>(57500)
+    for _ in 0..11500u64 {
+        let z = r.next() * 2.0 - 1.0
+        let a = r.next() * std.f64.TAU
+        let s = (1.0 - z * z).sqrt()
+        push3(mut out, math.DVec3.new(s * a.cos(), z, s * a.sin()))
+        out.push(r.next().to_f32())
+        out.push(r.next().to_f32())
+    }
+    out
+}
+
+/// How many places there are to find.
+pub fn Game.guide_size(g: Game) -> u64 {
+    let n: u64 = 0
+    for w in g.guide { n += w.len() }
+    n
+}
+
+pub fn Game.absolute(g: Game) -> math.DVec3 { g.rig.pos.add(g.origin) }
+
+priv fn body_node(g: Game, body: u64) -> u64 { g.places[0].bodies[body].node }
+
+/// Behind the title only the outer world and the open sky.
+priv fn show_system(mut g: Game, show: bool) {
+    for i in 0..7u64 {
+        let n = g.places[0].bodies[i].node
+        g.places[0].nodes[n].hidden = !show
+    }
+    let comet = g.places[0].pois[HOME_COMET].node
+    g.places[0].nodes[comet].hidden = !show
+}
+
+// ---- space, streamed ----
+
+priv fn cell_at(p: math.DVec3) -> (i64, i64, i64) {
+    ((p.x / SECTOR).floor().to_i64(), (p.y / SECTOR).floor().to_i64(), (p.z / SECTOR).floor().to_i64())
+}
+
+priv fn is_home(c: (i64, i64, i64)) -> bool { c.0.abs() <= 1 && c.1.abs() <= 1 && c.2.abs() <= 1 }
+/// Cells nothing is ever built in: home's, and all that the Eyelet reaches.
+priv fn is_kept(c: (i64, i64, i64)) -> bool {
+    is_home(c) || v3(cell_short(c.0, HOLE_HOME.x), cell_short(c.1, HOLE_HOME.y), cell_short(c.2, HOLE_HOME.z)).length() < HOLE_REACH * MOUTH_HOME
+}
+/// How far cell `i` along an axis stops short of `x`.
+priv fn cell_short(i: i64, x: f64) -> f64 {
+    let low = i.to_f64() * SECTOR
+    std.f64.max(0.0, std.f64.max(low - x, x - low - SECTOR))
+}
+
+priv fn gap(a: (i64, i64, i64), b: (i64, i64, i64)) -> i64 {
+    std.num.max(std.num.max((a.0 - b.0).abs(), (a.1 - b.1).abs()), (a.2 - b.2).abs())
+}
+
+/// Sectors whose main feature is a planet, a star or a pulsar: seen from afar.
+pub fn is_grand(kind: u64) -> bool { kind == 2 || kind == 3 || kind == 4 || kind == 6 }
+
+priv fn build_cell(mut g: Game, c: (i64, i64, i64)) {
+    let made = build_sector(c, g.seed, g.origin, g.next_uid, mut g.depot)
+    g.next_uid += 1
+    g.places.push(move made)
+}
+
+/// Keeps the 27 cells round the ship alive: two new ones a frame, or all of
+/// them at once after a jump.
+pub fn Game.stream(mut g: Game, now: bool) {
+    let here = cell_at(g.absolute())
+    if g.cell != .Some(here) || now {
+        g.cell = .Some(here)
+        let i: u64 = 1
+        while i < g.places.len() {
+            let far = gap(g.places[i].cell, here)
+            if far > 2 || (far == 2 && !g.places[i].grand) {
+                let gone = g.places.remove(i) ?? Content.new(0, (0, 0, 0), "")
+                for m in gone.owned { g.depot.free(m) }
+                for b in gone.bodies { if b.mesh != 0 { g.depot.free(b.mesh) } }
+            } else {
+                i += 1
+            }
+        }
+        g.held.retain { c => gap(c, here) <= 1 }
+        g.queue.clear()
+        for dx in -1i64..2 { for dy in -1i64..2 { for dz in -1i64..2 {
+            let c = (here.0 + dx, here.1 + dy, here.2 + dz)
+            let known = g.held.contains(c)
+            for p in g.places { if p.uid != 0 && p.cell == c { known = true } }
+            if !known { g.queue.push(c) }
+        } } }
+        // and past them the ones with a planet or a star to see
+        for dx in -2i64..3 { for dy in -2i64..3 { for dz in -2i64..3 {
+            let c = (here.0 + dx, here.1 + dy, here.2 + dz)
+            if gap(c, here) < 2 || is_kept(c) { continue }
+            let known = false
+            for p in g.places { if p.uid != 0 && p.cell == c { known = true } }
+            let r = cell_stream(c, g.seed)
+            if !known && is_grand(draw_header(mut r, c).kind) { g.queue.push(c) }
+        } } }
+        find_beacons(mut g, here)
+    }
+    let budget = if now { g.queue.len() } else { std.num.min(2, g.queue.len()) }
+    for k in 0..budget {
+        let c = g.queue[k]
+        // a reserved cell still takes its turn
+        if is_kept(c) { g.held.push(c) } else { build_cell(mut g, c) }
+    }
+    g.queue = g.queue.slice(budget, g.queue.len())
+}
+
+/// Dots for the sectors past the streamed ones.
+priv fn find_beacons(mut g: Game, here: (i64, i64, i64)) {
+    g.beacons.clear()
+    for dx in -2i64..3 { for dy in -2i64..3 { for dz in -2i64..3 {
+        let c = (here.0 + dx, here.1 + dy, here.2 + dz)
+        if gap(c, here) < 2 || is_kept(c) { continue }
+        let r = cell_stream(c, g.seed)
+        let head = draw_header(mut r, c)
+        push3(mut g.beacons, head.at.sub(g.origin))
+        g.beacons.push(beacon_brightness(head.kind).to_f32())
+    } } }
+}
+
+/// Moves the render origin by whole cells, so nothing drawn is ever far from
+/// it and nothing seems to move.
+priv fn rebase(mut g: Game, d: math.DVec3) {
+    g.origin = g.origin.add(d)
+    g.rig.pos = g.rig.pos.sub(d)
+    g.rig.cam = g.rig.cam.sub(d)
+    g.cam = g.cam.sub(d)
+    for i in 0..g.places.len() {
+        g.places[i].nodes[0].pos = g.places[i].nodes[0].pos.sub(d)
+        g.places[i].settle()
+    }
+    let here = g.cell ?? (0, 0, 0)
+    find_beacons(mut g, here)
+}
+
+/// Puts the ship at absolute coordinates.
+pub fn Game.warp(mut g: Game, at: math.DVec3, look: Option<math.DVec3>) {
+    let corner = at.scale(1.0 / SECTOR).floor().scale(SECTOR)
+    let d = corner.sub(g.origin)
+    if d.length_sq() > 0.0 { rebase(mut g, d) }
+    g.rig.pos = at.sub(g.origin)
+    g.vel = math.DVec3.ZERO
+    g.thrust = 0.0
+    g.surface.reset(mut g.depot)
+    g.solid.dist = std.f64.INFINITY
+    g.drag = 1.0
+    g.announced.clear()
+    // the trail stays where it was
+    g.jets = Jets.new()
+    if look is .Some(p) {
+        g.rig.aim(unit(p.sub(at)))
+        g.cam = g.rig.cam
+        g.cam_q = g.rig.cam_q
+    }
+    g.stream(true)
+}
+
+// ---- phases ----
+
+priv fn comet_at(g: Game) -> math.DVec3 { g.places[0].at(g.places[0].pois[HOME_COMET].node) }
+
+priv fn set_phase(mut g: Game, p: Phase) {
+    // nothing of a fall, or of a throw, goes on into what comes next
+    g.hole.transit = -1.0
+    g.hole.caught = false
+    g.hole.leaving = false
+    g.hole.flung = 0.0
+    g.hole.aims = 0.0
+    g.loose = 0.0
+    g.knock = 0.0
+    g.rig.wide = 0.0
+    g.surface.reset(mut g.depot)
+    g.rig.size = 1.0
+    g.phase = p
+    g.title_time = 0.0
+    g.stick = Stick {}
+    g.radar = false
+    g.hover = false
+    g.hud_left = 0.0
+    g.ping_left = 0.0
+    g.pings.clear()
+    g.note_left = 0.0
+    g.hud_changed = true
+    g.signal = Signal {}
+    g.marker = Marker {}
+    g.waiting = false
+    g.hurry = 1.0
+    g.owed = 0.0
+    g.lost_left = 0.0
+    g.mercy = 0.0
+    g.stun = 0.0
+    g.pulse = 0.0
+    g.heat = 0.0
+    g.heat_told = 0.0
+    g.slipped = 0.0
+    g.ease = false
+    g.aside_left = 0.0
+    g.ended = 0.0
+    show_system(mut g, p != .Title)
+    if p != .Closed { g.dark = 0.0 }
+}
+
+/// Whose five places are found, world by world.
+pub fn Game.gifts(g: Game) -> [bool; 7] {
+    let out = NO_GIFTS
+    for k in 0..7u64 { out[k] = g.known_of(k) >= GIFT_PLACES }
+    out
+}
+
+/// How many of a world's places are found.
+pub fn Game.known_of(g: Game, kind: u64) -> u64 {
+    let n: u64 = 0
+    for i in 0..g.guide[kind].len() { if g.visited[atlas_index(kind, i)] { n += 1 } }
+    n
+}
+
+pub fn Game.start(mut g: Game, survey: bool, route: Option<u64>) {
+    g.discovered.clear()
+    g.surface.life = Life.new()
+    g.hole = Hole.new()
+    if g.wonder is .Some(w) { w.leave(mut g.depot) }
+    g.wonder = .None
+    g.rig.up = UP
+    g.rig.bank = 0.0
+    g.arrived = NO_GIFTS
+    if route.is_none() {
+        g.warp(SPAWN, .Some(SPAWN.add(spawn_heading())))
+        // under way already: a first burn has something to add to
+        g.vel = spawn_heading().scale(CRUISE)
+    }
+    // every start finds the world as the last one did
+    let offset = clock_offset(g.seed)
+    if survey {
+        let run = g.log.charted()
+        g.log.begin()
+        g.log_changed = true
+        let gifts = g.gifts()
+        g.loop_now = Loop.new(if run { Found {} } else { g.log.found() }, hours_of(g.seed, gifts, g.plan.light_hours))
+        g.loop_now.gifts = gifts
+        g.loop_now.run = run
+        g.scan_id = .None
+        g.was_open = [false, false, false, false, false]
+        g.dark_told = false
+        g.freed = 0.0
+        g.path.clear()
+        g.marks.clear()
+        g.path_left = 0.0
+        g.time = offset
+        for i in 0..g.places.len() { g.places[i].step(0.0, offset, offset) }
+            step_relics(mut g, 0.0, 0.0, 0.0)
+        g.hud.contacts = "LOG ${g.loop_now.found.len()}/5"
+        g.hud.loop_name = if run { "RUN" } else { "LOOP ${g.log.loops}" }
+    } else {
+        g.hud.contacts = "0 CONTACTS LOGGED"
+        g.time = offset
+        for i in 0..g.places.len() { g.places[i].step(0.0, offset, offset) }
+    }
+    set_phase(mut g, if survey { .Survey } else { .Drift })
+    g.radar = survey
+    if route is .Some(kind) {
+        // above the clouds, on a glide path to the near mouth of the gorge
+        let anchor = g.places[0].nodes[body_node(g, kind + 1)].world
+        if first_site(g, kind) is .Some(site) {
+            let scale = body_scale(g, kind + 1)
+            g.rig.up = anchor.dir(site.up)
+            let from = anchor.at(site.planet(math.DVec3.new(0.0, ENTRY_HEIGHT, ENTRY_DISTANCE)).scale(scale)).add(g.origin)
+            let to = anchor.at(site.planet(math.DVec3.new(0.0, 1.0, 17.0)).scale(scale)).add(g.origin)
+            g.warp(from, .Some(to))
+            touch_ground(mut g, 0, kind + 1, 0.0, 0.0)
+        }
+    }
+}
+
+priv fn first_site(g: Game, kind: u64) -> Option<Site> {
+    match g.places[0].bodies[kind + 1].ground { .Some(gr) => .Some(gr.sites[0]), .None => .None }
+}
+
+priv fn body_scale(g: Game, body: u64) -> f64 {
+    match g.places[0].bodies[body].ground { .Some(gr) => gr.scale, .None => 1.0 }
+}
+
+/// Free flight over any spot of a home world. Angles are in degrees.
+pub fn Game.park(mut g: Game, kind: u64, lat: f64, lon: f64, alt: f64, bearing: f64, pitch: f64) {
+    if g.phase != .Drift { g.start(false, .None) }
+    let deg = std.f64.PI / 180.0
+    let d = spot(lat, lon)
+    let anchor = g.places[0].nodes[body_node(g, kind + 1)].world
+    let height = match g.places[0].bodies[kind + 1].ground {   .Some(gr) => {
+            let f = flood_of(gr.kind, g.tide())
+            let land = gr.probe(g.lat, d).height
+            // over the sea, unless asked to be under it
+            (if alt >= 0.0 { std.f64.max(land, gr.radius + f.level * gr.scale) } else { gr.radius + f.level * gr.scale }) + alt * gr.scale
+        }, .None => 0.0 }
+    let up = anchor.dir(d)
+    let north = unit(anchor.y.sub(up.scale(anchor.y.dot(up))))
+    let east = north.cross(up)
+    let flat = north.scale((bearing * deg).cos()).add(east.scale((bearing * deg).sin()))
+    let look = flat.scale((pitch * deg).cos()).add(up.scale((pitch * deg).sin()))
+    let at = anchor.at(d.scale(height)).add(g.origin)
+    g.rig.up = up
+    g.warp(at, .Some(at.add(look)))
+}
+
+pub fn Game.menu(mut g: Game) { if g.phase != .Title { set_phase(mut g, .Title) } }
+
+/// A press on the game that no control took. True if it started a loop.
+pub fn Game.press(mut g: Game) -> bool {
+    if g.phase == .Title || (g.phase == .Closed && g.lock <= 0.0) {
+        g.start(true, .None)
+        return true
+    }
+    // while locked it is swallowed: the burn must not skip the result
+    g.phase == .Closed
+}
+
+pub fn Game.toggle_radar(mut g: Game) {
+    if g.phase != .Survey && g.phase != .Drift { return }
+    g.radar = !g.radar
+    g.hud_left = 0.0
+}
+
+/// Hold still. In a loop the time then goes by faster, until something
+/// happens; asked again while it does, the ship flies on.
+pub fn Game.toggle_hover(mut g: Game) {
+    if g.phase != .Drift && g.phase != .Survey { return }
+    if g.hole_holds() {
+        if g.hole.transit >= 0.0 { return }
+        // who has just come out can stay, once there is room to
+        if g.hole.leaving {
+            let m = g.hole.nearest(g.absolute())
+            if dist(m.at, g.absolute()) < 3.2 * m.radius {
+                g.hole.wish = true
+                return
+            }
+            g.hole.leaving = false
+            g.loose = 0.0
+        }
+        g.waiting = false
+        g.hover = !g.hover && !g.hole.caught
+        let m = g.hole.nearest(g.absolute())
+        g.hole.held_at = m.stops_at(m.at.sub(g.absolute()), g.vel)
+        g.tell(3, 3.0, if g.hover { "HOLDING THIS ORBIT · BURN TO LEAVE IT" } else if g.hole.caught { "NOTHING HOLDS HERE" } else { "LET GO" })
+        g.hud_left = 0.0
+        return
+    }
+    if g.phase == .Survey && g.hover && !g.waiting { g.waiting = true } else {
+        g.hover = !g.hover
+        g.waiting = g.hover && g.phase == .Survey
+    }
+    g.hud_left = 0.0
+}
+
+/// Whether the ship is all the hole's, or in the passage.
+priv fn Game.hole_holds(g: Game) -> bool {
+    let m = g.hole.nearest(g.absolute())
+    g.hole.transit >= 0.0 || dist(m.at, g.absolute()) < m.radius * m.holds_from()
+}
+
+/// Stops the time from racing, and stays where it is.
+priv fn stop_waiting(mut g: Game) {
+    g.waiting = false
+    g.hurry = std.f64.min(g.hurry, 2.0)
+}
+
+/// The ship is hurt. In a loop that costs it light: seconds off the clock,
+/// which go by while it tumbles. In free drift its hands do nothing for a
+/// moment. False if it has only just been hurt, and is let off.
+pub fn Game.hurt(mut g: Game, cost: f64, move why: str) -> bool {
+    if !(cost > 0.0) || g.mercy > 0.0 || (g.phase != .Survey && g.phase != .Drift) { return false }
+    g.mercy = MERCY
+    g.stun = 0.9
+    g.knock = 1.0
+    g.pulse = 1.0
+    g.hover = false
+    g.hurt_now = cost
+    stop_waiting(mut g)
+    if g.phase == .Survey {
+        let price = (cost * (if g.loop_now.gifts[GIFT_MERCY] { 0.5 } else { 1.0 })).round()
+        g.owed += price
+        g.lost = price
+        g.lost_left = 3.2
+        g.tell(3, 3.5, "$why · ${price.to_u64()} SECONDS OF LIGHT LOST")
+    } else {
+        g.stun = 1.8
+        g.tell(3, 3.0, move why)
+    }
+    g.hud.alarm = true
+    g.hud_left = 0.0
+    true
+}
+
+/// The seconds that pass out in the world in one frame of the ship's: more
+/// near the Eyelet, more while it waits, and at once for light that is lost.
+priv fn pass_time(mut g: Game, dt: f64, rush: f64) -> f64 {
+    // the last of the light is not to be missed
+    let most = if g.loop_now.left < 16.0 { 2.0 } else { WAIT_PACE }
+    let goal = if g.waiting && g.hover { most } else { 1.0 }
+    g.hurry += std.f64.clamp(goal - g.hurry, -dt * 24.0, dt * 7.0)
+    let gone = std.f64.min(g.owed, dt * LOSING)
+    g.owed -= gone
+    dt * rush * g.hurry + gone
+}
+
+priv fn close_loop(mut g: Game, first: bool) {
+    g.lock = RETRY_LOCK
+    g.hud.clock = format_clock(g.loop_now.left)
+    let lit = g.loop_now.charted
+    let took = g.loop_now.elapsed()
+    let run = g.loop_now.run
+    // all five in one loop is a time to beat, whether or not it was a run
+    let beaten = lit && g.loop_now.now.len() == 5 && g.log.ran(took)
+    if beaten { g.log_changed = true }
+    g.outcome = Outcome {
+        loop_number: g.log.loops, now: [f.label() for f in g.loop_now.now], logged: g.loop_now.found.len()
+        charted: lit, best: g.log.best, first, next: g.next_step(), run, time: clock_text(took)
+        record: if g.log.time > 0.0 { clock_text(g.log.time) } else { "" }, beaten
+    }
+    set_phase(mut g, .Closed)
+    // the ship is only the way it came now
+    g.rig.size = 0.0
+    g.dark = if lit { 0.0 } else { 1.0 }
+}
+
+/// The first thing the log has told of that is still to be found, where, and
+/// how to get at it.
+pub fn Game.next_step(g: Game) -> str {
+    if g.loop_now.run { return "" }
+    for f in FINDS { if !g.loop_now.found.has(f) && g.loop_now.told(f) {
+        return match f {
+            .Relay => "A relay calls, just ahead of where you start."
+            .Passenger => "Next: something rides the comet."
+            .Wreck => "Next: what fell through the Eyelet, the black hole."
+            .Light => "Next: a light at ${haunt_place(g, g.plan.light)}. ${clue_spoken(g.guide[g.plan.light.world][g.plan.light.place].gate)}"
+            .Bell => "Next: the bell at ${haunt_place(g, g.plan.bell)}, when the clock reads ${clock_at(g.loop_now.hours[2].from)}."
+        }
+    } }
+    ""
+}
+
+/// "The High Rack, on Cinder Sound".
+priv fn haunt_place(g: Game, h: Haunt) -> str { "${g.guide[h.world][h.place].name}, on ${ROUTES[h.world].name.replace("The ", "the ")}" }
+
+/// A clue as it is on the screen, "UNDER WATER · NOSE DOWN AND DIVE", as a
+/// sentence: "Under water: nose down and dive."
+priv fn clue_spoken(clue: str) -> str {
+    if clue.len() == 0 { return "" }
+    let low = std.text.lower(clue).replace(" · ", ": ")
+    "${std.text.upper(low[0..1])}${low[1..low.len()]}."
+}
+
+/// Shows a message, or keeps it until the one that is up could be read.
+/// `weight`: 0 is only news, and waits until nothing else is up; 1 is about this
+/// moment, and is dropped rather than shown late; 2 must be read, however long
+/// it has to wait; 3 is danger, and does not wait: what it cuts off comes back.
+pub fn Game.tell(mut g: Game, weight: u64, seconds: f64, move text: str) {
+    g.say(Said { text: move text, seconds, weight, patience: if weight == 1 { 3.0 } else { std.f64.INFINITY } })
+}
+pub fn Game.ping(mut g: Game, seconds: f64, move text: str) { g.tell(1, seconds, move text) }
+
+/// The seconds it takes to notice a line and read it, with a ship to fly. What
+/// a world does to the ship is short, and the next of it soon matters more.
+priv fn ping_reading(text: str, weight: u64) -> f64 {
+    let long = text.len().to_f64()
+    if weight == 1 { std.f64.clamp(0.5 + long * 0.025, 1.0, 3.5) } else { std.f64.clamp(1.2 + long * 0.05, 2.5, 7.0) }
+}
+
+/// Whether the line that is up has had its time.
+priv fn ping_is_read(g: Game) -> bool { g.ping_left <= 0.3 || g.ping_stood >= ping_reading(g.hud.ping, g.ping_weight) }
+
+priv fn Game.say(mut g: Game, move s: Said) {
+    // said again while it is up: it stays
+    if g.ping_left > 0.0 && !g.hushed && s.text == g.hud.ping {
+        g.ping_left = std.f64.max(g.ping_left, s.seconds)
+        return
+    }
+    for q in g.pings { if q.text == s.text { return } }
+    let now = s.weight == 3 || (ping_is_read(g) && (s.weight > 0 || g.ping_left <= 0.3))
+    if g.hushed || !now {
+        // of this moment only the last is worth a wait
+        if s.weight == 1 { g.pings.retain { q => q.weight != 1 } }
+        if g.pings.len() < 5 { g.pings.push(move s) }
+        return
+    }
+    if !ping_is_read(g) { ping_keep(mut g) }
+    ping_show(mut g, move s)
+}
+
+/// Puts the line that is up back at the head of those that wait.
+priv fn ping_keep(mut g: Game) {
+    // a moment that has passed is not worth it, nor a danger that has
+    if g.ping_weight != 2 { return }
+    let rest = std.mem.take(mut g.pings)
+    g.pings.push(Said { text: g.hud.ping.clone(), seconds: std.f64.max(g.ping_left, ping_reading(g.hud.ping, 2)), weight: 2, rule: g.ping_rule })
+    while rest.try_remove(0) is .Some(s) { g.pings.push(move s) }
+}
+
+priv fn ping_show(mut g: Game, move s: Said) {
+    g.ping_weight = s.weight
+    g.ping_left = std.f64.max(s.seconds, ping_reading(s.text, s.weight))
+    g.ping_stood = 0.0
+    g.ping_rule = s.rule
+    g.hud.alarm = false
+    g.hud.ping = move s.text
+    g.hud_changed = true
+}
+
+/// Nothing can be read from here on; what must be is said on the other side.
+priv fn ping_hush(mut g: Game) {
+    if !g.hushed && !ping_is_read(g) { ping_keep(mut g) }
+    g.hushed = true
+    g.ping_left = 0.0
+    g.pings.retain { s => s.weight == 2 }
+}
+
+/// Lets the next message have its turn: the weightiest, and of those the first.
+priv fn step_pings(mut g: Game, dt: f64) {
+    // a note of a place gives way to a warning, and stays for as long after it
+    if g.note_left > 0.0 && !g.warned() { g.note_left -= dt }
+    if g.hushed { return }
+    g.ping_left = std.f64.max(0.0, g.ping_left - dt)
+    g.ping_stood += dt
+    // a rule is known once there was time to read it
+    if g.ping_rule is .Some(k) { if g.ping_left > 0.0 && ping_is_read(g) { g.arrived[k] = true } }
+    for i in 0..g.pings.len() { g.pings[i].patience -= dt }
+    let here = g.charted_world()
+    g.pings.retain { s => s.patience > 0.0 && (s.rule.is_none() || s.rule == here) }
+    let next: Option<u64> = .None
+    for i in 0..g.pings.len() {
+        let before = match next { .Some(n) => g.pings[i].weight > g.pings[n].weight, .None => true }
+        if before { next = .Some(i) }
+    }
+    if next is .Some(n) {
+        if g.ping_left > 0.0 && (!ping_is_read(g) || g.pings[n].weight == 0) { return }
+        if g.pings.try_remove(n) is .Some(s) { ping_show(mut g, move s) }
+    }
+}
+
+/// Whether a warning is up.
+pub fn Game.warned(g: Game) -> bool { g.hud.alarm && g.ping_left > 0.0 }
+
+/// "TWIN LIGHTS, LISTENING SEA".
+pub fn Game.haunt_name(g: Game, h: Haunt) -> str { "${std.text.upper(g.guide[h.world][h.place].name)}, ${std.text.upper(ROUTES[h.world].name)}" }
+
+/// Where a place of a home world is now, from the render origin.
+pub fn Game.haunt_at(g: Game, h: Haunt) -> math.DVec3 {
+    let body = h.world + 1
+    let anchor = g.places[0].nodes[g.places[0].bodies[body].node].world
+    match g.places[0].bodies[body].ground {
+        .Some(gr) => anchor.at(gr.sites[h.place].planet(g.guide[h.world][h.place].goal).scale(gr.scale))
+        .None => anchor.t
+    }
+}
+
+/// How near a find must be to be logged, planet km. The bell carries; the
+/// light has to be reached.
+priv fn find_range(g: Game, f: Find) -> f64 {
+    match f {
+        .Bell => 12.0 * body_scale(g, g.plan.bell.world + 1)
+        .Light => g.guide[g.plan.light.world][g.plan.light.place].reach * body_scale(g, g.plan.light.world + 1)
+        _ => f.range(g.loop_now.gifts)
+    }
+}
+
+/// Puts the finds where they are this frame.
+priv fn step_relics(mut g: Game, dt: f64, bell: f64, light: f64) {
+    let at = [g.plan.relay.sub(g.origin), g.plan.wreck.sub(g.origin), g.haunt_at(g.plan.bell)
+              comet_at(g).add(math.DVec3.new(0.0, 70.0, 0.0)), g.haunt_at(g.plan.light)]
+    let size = [1.0f64, 1.0, 0.011 * body_scale(g, g.plan.bell.world + 1), 1.0, 0.011 * body_scale(g, g.plan.light.world + 1)]
+    g.relics.step(dt, at, size, comet_at(g).sub(g.places[0].nodes[0].pos), bell, light)
+}
+
+/// What logging a find tells you: where another one is, and when or how it can
+/// be got at.
+pub fn Game.note(g: Game, f: Find) -> str {
+    match f {
+        .Relay => "SOMETHING RIDES THE COMET"
+        .Passenger => "THE OTHER HALF FELL THROUGH THE EYELET"
+        .Wreck => {
+            let gate = g.guide[g.plan.light.world][g.plan.light.place].gate
+            "A LIGHT AT ${g.haunt_name(g.plan.light)} · $gate${g.hours_text(.Light)}"
+        }
+        .Light => "A BELL ANSWERS AT ${g.haunt_name(g.plan.bell)}${g.hours_text(.Bell)}"
+        .Bell => "IT RINGS FOR WHOEVER IS NEAR"
+    }
+}
+
+/// " · WHEN THE CLOCK READS 2:34 TO 1:44", or nothing if it is most of the
+/// loop: the bar under the clock shows that.
+priv fn Game.hours_text(g: Game, f: Find) -> str {
+    let h = g.loop_now.hours[f.index()]
+    if h.from <= 0.0 { return "" }
+    if h.until >= LOOP_SECONDS { return " · FROM ${clock_at(h.from)} ON THE CLOCK" }
+    " · WHEN THE CLOCK READS ${clock_at(h.from)} TO ${clock_at(h.until)}"
+}
+
+// ---- the frame ----
+
+/// The nearest things across home and every streamed sector.
+priv fn scan(mut g: Game) {
+    g.nearest = Near {}
+    g.solid = Near {}
+    g.drag = 1.0
+    let seen: Vec<(u64, u64)> = []
+    for p in 0..g.places.len() {
+        for i in 0..g.places[p].pois.len() {
+            let radius = g.places[p].pois[i].radius
+            let at = g.places[p].at(g.places[p].pois[i].node)
+            let d = dist(g.rig.pos, at) - radius
+            let solid = g.places[p].pois[i].solid
+            let near = Near { dist: d, radius, center: at, place: p, poi: i, envelope: g.places[p].pois[i].envelope, planet: false }
+            if d < g.nearest.dist { g.nearest = near }
+            if solid {
+                let key = Spot { uid: g.places[p].uid, body: i }.key()
+                for a in 0..g.announced.len() { if g.announced[a].0 == key { g.announced[a].1 = d / radius } }
+                if d < g.solid.dist { g.solid = near }
+            } else if d < 0.0 {
+                g.drag = std.f64.min(g.drag, diffuse_drag(d, radius))
+            }
+            if g.phase == .Drift && g.hole.transit < 0.0 && d < std.f64.max(150.0, std.f64.min(radius * 1.2, 1200.0)) { seen.push((p, i)) }
+        }
+    }
+    if g.places[g.solid.place].pois[g.solid.poi].body is .Some(b) {
+        g.solid.planet = g.solid.dist < std.f64.INFINITY && g.places[g.solid.place].bodies[b].ground.is_some()
+    }
+    for (p, i) in seen {
+        let c = g.places[p].cell
+        let id = if p == 0 { "home:$i" } else { "${c.0},${c.1},${c.2}:$i" }
+        if g.discovered.contains(id) { continue }
+        let _ = g.discovered.insert(move id)
+        let name = g.places[p].pois[i].name.clone()
+        g.tell(0, 3.0, "NEW CONTACT · $name")
+        g.hud.contacts = contacts_text(g.discovered.len())
+    }
+}
+
+priv fn contacts_text(n: u64) -> str { "$n CONTACT${if n == 1 { "" } else { "S" }} LOGGED" }
+
+/// Whether `id` at `d` should take the scan from the current pick. The scan
+/// stays on the find it began with while that is in range.
+priv fn prefers(scan: Option<Find>, pick: Option<Find>, pick_dist: f64, f: Find, d: f64) -> bool {
+    if pick.is_none() { return true }
+    if pick == scan { return false }
+    scan == .Some(f) || d < pick_dist
+}
+
+/// `dt` is the ship's own time, `passed` the clock's.
+priv fn step_survey(mut g: Game, dt: f64, passed: f64) {
+    let elapsed = g.loop_now.elapsed()
+    let pick: Option<Find> = .None
+    let pick_dist = std.f64.INFINITY
+    let was = g.signal.find
+    let held = Signal {}
+    g.signal = Signal {}
+    g.heard = 0
+    let best = 0.0f64
+    for f in FINDS {
+        if g.loop_now.found.has(f) { continue }
+        let d = dist(g.relics.at(f), g.rig.pos)
+        let open = g.loop_now.open(f)
+        if open && d < find_range(g, f) && prefers(g.loop_now.scan, pick, pick_dist, f, d) {
+            pick = .Some(f)
+            pick_dist = d
+        }
+        let through = d > 1.0e6
+        let told = g.loop_now.told(f)
+        // from the other side of the Eyelet nothing is heard, only known
+        if !g.loop_now.heard(f, d) || (through && !told) { continue }
+        // shut for the rest of the loop
+        if elapsed >= g.loop_now.hours[f.index()].until { continue }
+        g.heard += 1
+        let way = find_way(g, f, through)
+        let to = way.at.sub(g.rig.pos)
+        let range = if through { to.length() } else { d }
+        let off = if to.length() > 1.0e-6 { std.f64.clamp(g.rig.forward().dot(unit(to)), -1.0, 1.0).acos() } else { 0.0 }
+        // what is known of is pointed at wherever it is; the rest has to be listened for
+        let strength = signal_strength(off, range)
+        let shown = if told { std.f64.max(strength, 0.45) } else { strength }
+        // which one is meant: what the nose is on, rather what answers, and
+        // above all what is on the world below
+        let score = (strength + (if told { 0.3 * (1.0 - off / std.f64.PI) } else { 0.0 })) * (if open { 1.0 } else { 0.6 }) + (if on_its_world(g, f) { 0.6 } else { 0.0 })
+        if shown <= 0.0 { continue }
+        let heard = Signal { find: .Some(f), strength: shown, dist: range, off_nose: off, at: way.at, told, open, over: way.over, through, behind: way.behind }
+        if was == .Some(f) { held = heard }
+        if score > best {
+            best = score
+            g.signal = heard
+        }
+    }
+    // it stays with the one it had, or a ship on its way between two would be
+    // sent back and forth: until the nose is on the other, and not by chance
+    if held.find is .Some(h) { if g.signal.find is .Some(f) {
+        let meant = g.signal.off_nose < 0.35 && held.off_nose > 0.6
+        if f != h && !meant && (held.open || !g.signal.open) && (on_its_world(g, h) || !on_its_world(g, f)) { g.signal = held }
+    } }
+    let rider = g.relics.at(.Passenger).add(g.origin)
+    if dt > 0.0 && g.path.len() > 0 { g.rider_vel = rider.sub(g.rider_was).scale(1.0 / dt) }
+    g.rider_was = rider
+    label_ease(mut g, dt)
+    // a find's own velocity, from where it was a frame ago
+    g.body_vel = math.DVec3.ZERO
+    if pick is .Some(f) {
+        let at = g.relics.at(f).add(g.origin)
+        if g.scan_id == pick && dt > 0.0 { g.body_vel = at.sub(g.scan_was).scale(1.0 / dt) }
+        g.scan_was = at
+    }
+    g.scan_id = pick
+    let speed = dist(g.vel, g.body_vel)
+    if pick.is_some() { stop_waiting(mut g) }
+    let logged = g.loop_now.step(dt, passed, speed, pick)
+    if logged is .Some(f) {
+        let first = !g.loop_now.run && g.log.keep(f)
+        g.log_changed = true
+        g.chime = logged
+        g.marks.push((g.absolute(), f))
+        let text = if g.loop_now.run { "${f.label()} · ${clock_text(g.loop_now.elapsed())}" } else { "${f.label()} LOGGED · ${g.note(f)}" }
+        g.tell(2, if g.loop_now.run { 3.0 } else { 8.0 }, move text)
+        g.hud.contacts = "LOG ${g.loop_now.found.len()}/5"
+        g.hud_left = 0.0
+        stop_waiting(mut g)
+        if g.loop_now.closed {
+            close_loop(mut g, first)
+            return
+        }
+    }
+    if g.loop_now.closed {
+        close_loop(mut g, false)
+        return
+    }
+    // the hours come and go: said to whoever has a use for them
+    for f in FINDS {
+        let open = g.loop_now.open(f)
+        let i = f.index()
+        if open == g.was_open[i] { continue }
+        g.was_open[i] = open
+        if g.loop_now.found.has(f) || g.loop_now.hours[i].from <= 0.0 && open { continue }
+        let told = g.loop_now.told(f)
+        if open && (told || f == .Bell) {
+            stop_waiting(mut g)
+            g.tell(2, 4.0, if !told { "SOMETHING FAR OFF IS ANSWERING" } else if f == .Bell { "THE BELL IS ANSWERING" } else { "THE WAY TO THE LIGHT IS OPEN" })
+        }
+        if !open && told { g.tell(2, 3.0, if f == .Bell { "THE BELL HAS STOPPED" } else { "THE WAY TO THE LIGHT HAS SHUT" }) }
+    }
+    if !g.dark_told && elapsed >= DARK_STARTS {
+        g.dark_told = true
+        g.tell(2, 4.0, "THE DARK IS COMING IN")
+    }
+    g.dark = std.f64.max(darkness(elapsed), 0.6 * smooth(g.pulse))
+    g.path_left -= dt
+    if g.path_left <= 0.0 {
+        g.path_left = 0.25
+        g.path.push(g.absolute())
+    }
+}
+
+/// When to come off the burn for what the radar is on: late enough not to
+/// stop short, early enough to be slow when it is reached. Once it has been
+/// said it stays said, until the ship is there or has slowed; and never for
+/// less than it takes to see it.
+priv fn label_ease(mut g: Game, dt: f64) {
+    g.ease_age += dt
+    if g.ease_for != g.signal.find {
+        g.ease_for = g.signal.find
+        g.ease = false
+    }
+    let want = false
+    if g.signal.find is .Some(f) {
+        let to = unit(g.signal.at.sub(g.rig.pos))
+        let d = g.signal.dist
+        if g.signal.told && !g.signal.through && g.signal.behind.is_none() && g.signal.off_nose < 1.2 {
+            // (a world slows the ship itself, and so does the way to a place on it)
+            if f != .Light && f != .Bell {
+                let closing = g.vel.sub(if f == .Passenger { g.rider_vel } else { math.DVec3.ZERO }).dot(to)
+                let short = d - find_range(g, f)
+                want = short > 0.0 && (if g.ease { closing > 300.0 } else { closing > 400.0 && short < closing * 0.4 + COASTING.room(closing) - COASTING.room(400.0) })
+            }
+        }
+    }
+    if want == g.ease || (g.ease && g.ease_age < 0.8) { return }
+    g.ease = want
+    g.ease_age = 0.0
+}
+
+/// Whether the ship is at the world a find is on.
+priv fn on_its_world(g: Game, f: Find) -> bool {
+    let haunt: Option<Haunt> = match f { .Bell => .Some(g.plan.bell), .Light => .Some(g.plan.light), _ => .None }
+    if haunt is .Some(h) {
+        let b = g.places[0].bodies[h.world + 1]
+        return dist(g.places[0].at(b.node), g.rig.pos) < b.radius * 1.6
+    }
+    false
+}
+
+/// Seconds since this flight, or this loop, began.
+pub fn Game.age(g: Game) -> f64 { g.time - clock_offset(g.seed) }
+
+pub fn Game.index_of(g: Game, uid: u32) -> Option<u64> {
+    for p in 0..g.places.len() { if g.places[p].uid == uid { return .Some(p) } }
+    .None
+}
+
+/// The direction light comes from at a point of place `p`: its star, if it
+/// has one.
+pub fn Game.sun_over(g: Game, p: u64, at: math.DVec3) -> math.DVec3 {
+    if g.places[p].bodies.len() == 0 { return FIXED_SUN }
+    if g.places[p].bodies[0].ground.is_some() { return FIXED_SUN }
+    let to = g.places[p].at(g.places[p].bodies[0].node).sub(at)
+    if to.length_sq() < 1.0 { FIXED_SUN } else { unit(to) }
+}
+
+/// The clock floods follow: the loop's own seconds, or in free flight four
+/// minutes up and four back down.
+pub fn Game.tide(g: Game) -> f64 {
+    if g.phase == .Survey { return g.loop_now.elapsed() }
+    let t = std.f64.rem_euclid(g.age(), LOOP_SECONDS * 2.0)
+    if t > LOOP_SECONDS { LOOP_SECONDS * 2.0 - t } else { t }
+}
+
+/// One step of flight near the ground of a body, tiles included.
+priv fn touch_ground(mut g: Game, place: u64, body: u64, pitch: f64, dt: f64) {
+    let spot = Spot { uid: g.places[place].uid, body }
+    let anchor = g.places[place].nodes[g.places[place].bodies[body].node].world
+    let clock = Env { t: g.tide(), age: g.age(), dt, burn: g.boost }
+    let push = Push {}
+    if g.places[place].bodies[body].ground is .Some(gr) {
+        push = g.surface.step(spot, gr, g.lat, anchor, g.origin, mut g.depot, mut g.rig, mut g.vel, clock, pitch, g.hover, g.loose > 0.0)
+        if g.surface.hit > 0.0 { g.knock = std.f64.max(g.knock, g.surface.hit) }
+        if push.throw is .Some(v) {
+            g.vel = anchor.dir(v).scale(gr.scale)
+            g.loose = push.free
+            g.thrown = clamp01(v.length() / 60.0)
+        }
+    }
+    // a world that does something is worth stopping the clock's race for
+    if push.throw.is_some() || push.say != "" || (g.hover && hover_is_swept(g)) { stop_waiting(mut g) }
+    if push.cost > 0.0 {
+        let _ = g.hurt(push.cost, push.say.clone())
+    } else if push.say != "" { g.ping(4.0, push.say.clone()) }
+    if g.surface.hit > HARD { let _ = g.hurt(5.0, "HARD KNOCK") }
+}
+
+/// Whether the world carries the ship along, whatever its engines do.
+priv fn hover_is_swept(g: Game) -> bool { g.surface.wind.length() > 0.6 }
+
+/// A blow as hard as this costs light. A ship that only skims or lands never
+/// comes near it; one that burns straight into a wall does.
+const HARD: f64 = 0.8
+
+/// Where the planet under the ship is in `places`, while there is one.
+pub fn Game.landed(g: Game) -> Option<(u64, u64)> {
+    if g.surface.spot is .Some(s) {
+        for p in 0..g.places.len() { if g.places[p].uid == s.uid { return .Some((p, s.body)) } }
+    }
+    .None
+}
+
+pub fn ground_scale(g: Game, at: (u64, u64)) -> f64 {
+    match g.places[at.0].bodies[at.1].ground { .Some(gr) => gr.scale, .None => 1.0 }
+}
+
+/// The world kind (0 to 6) under the ship, if its basin is charted.
+pub fn Game.charted_world(g: Game) -> Option<u64> {
+    if g.landed() is .Some(at) { if at.0 == 0 { return .Some(at.1 - 1) } }
+    .None
+}
+
+/// Where the next fall from home leads. In a loop it is always to the wreck.
+priv fn next_fall(g: Game) -> Beyond {
+    let trip: u32 = if g.phase == .Survey { 1 } else { g.hole.trips + 1 }
+    let (mouth, star) = far_mouth(g.seed, trip)
+    Beyond { mouth, star, marvel: marvel_place(g.seed, mouth, star), trip }
+}
+
+/// What a ship that comes out there looks at: the marvel; or, if it comes for the
+/// wreck, the star, for the wreck lies before that.
+priv fn next_view(g: Game, b: Beyond) -> math.DVec3 { if seeks_wreck(g) { b.star } else { b.marvel } }
+
+/// Whether what brings the ship out there is the wreck, and not to see the place.
+priv fn seeks_wreck(g: Game) -> bool { g.phase == .Survey && g.loop_now.told(.Wreck) && !g.loop_now.found.has(.Wreck) }
+
+/// How much of the speed law is left to it, 0 to 1: the hole does the rest.
+pub fn Game.hole_grip(g: Game) -> f64 {
+    if g.phase != .Survey && g.phase != .Drift { return 1.0 }
+    if g.hole.transit >= 0.0 { return 0.0 }
+    let m = g.hole.nearest(g.absolute())
+    let r = dist(m.at, g.absolute()) / m.radius
+    if r >= HOLE_REACH {
+        // a throw wears off, it does not end; and who drifts near is let fall
+        let carried = if g.loose > 0.0 && g.hole.flung > 0.0 { 0.25 } else { 1.0 - 0.94 * smoothstep(g.hole.flung, 0.0, 5.0) }
+        if g.hover { return if r < m.holds_from() { 0.0 } else { carried } }
+        return if g.boost || g.hole.leaving { carried } else { std.f64.min(carried, m.brakes(r)) }
+    }
+    // a ship that comes out is let go some way off
+    if g.hole.leaving { return if r < LET_GO { 0.0 } else { 1.0 } }
+    // the law does not stop who neither burns nor holds just as the hole takes over
+    std.f64.max(if g.boost { grip(r) } else { 0.0 }, 1.0 - g.hole_open())
+}
+
+/// 1 where the hole has the ship to itself, 0 near the ground of a planet: there
+/// it lets go, so that one can land on what stands beside the far mouth.
+priv fn Game.hole_open(g: Game) -> f64 {
+    let s = g.solid
+    if s.planet && s.dist < std.f64.INFINITY { smoothstep(s.dist / s.radius, 0.6, 1.6) } else { 1.0 }
+}
+
+/// Radii from the mouth at which the speed law has the ship again.
+const LET_GO: f64 = 6.5
+
+/// The black hole's say in things: its pull, the clock it bends, the fall.
+priv fn step_hole(mut g: Game, dt: f64) {
+    let m = g.hole.nearest(g.absolute())
+    if g.hole.transit >= 0.0 {
+        step_through(mut g, m, dt)
+        return
+    }
+    let to = m.at.sub(g.absolute())
+    let r = to.length() / m.radius
+    if r >= HOLE_REACH {
+        g.rig.wide = 0.0
+        g.hole.caught = false
+        g.hole.leaving = false
+        g.hole.spun = 0.0
+        g.hole.fate = .Free
+        g.hole.aims = 0.0
+        g.hole.flung = std.f64.max(0.0, g.hole.flung - dt)
+        // told in time to read it, however fast the ship comes
+        let sinks = !g.boost && !g.hover && g.vel.dot(unit(to)) > 150.0
+        if !g.hole.told && m.home && (sinks || r < HOLE_REACH + std.f64.clamp(g.vel.dot(unit(to)) * 3.0 / m.radius, 0.0, 5.0)) && r < 16.0 { tell_pull(mut g) }
+        // far out it draws only who does nothing against it
+        if r < m.draws_from() && !g.boost { g.vel = madd(g.vel, unit(to), m.pull(r) * dt) }
+        if g.hover && r < m.holds_from() { hold_orbit(mut g, m, to, dt) }
+        return
+    }
+    if m.home && g.hole.next.is_none() { g.hole.next = .Some(next_fall(g)) }
+    let normal = disc_normal(m.home, m.at, g.hole.view)
+    let along = unit(to)
+    if g.hole.leaving && g.hole.wish && r >= 3.2 {
+        g.hole.wish = false
+        g.toggle_hover()
+    }
+    if g.hole.leaving {
+        g.hole_eye(r)
+        // whoever turns back, or stays, has it to deal with again
+        if g.vel.dot(along) > (if r < LET_GO { -400.0 } else { 200.0 }) { g.hole.leaving = false } else {
+            if r < LET_GO {
+                g.loose = 2.4
+                g.hang_back(g.hole.hangs_back(r), dt)
+                g.vel = g.vel.lerp(g.rig.forward().scale(g.vel.length()), std.f64.min(1.0, dt * 3.0))
+            }
+            // over the disc first, and then the way home; and the eye goes with it
+            if m.home && !steers(g) { g.turn_nose(unit(HOME_VIEW.sub(g.absolute())), 2.2 * smoothstep(r, 1.6, 3.6) * dt) }
+            if r >= LET_GO {
+                let ahead = g.rig.forward()
+                g.rig.cam = madd(g.rig.cam, madd(g.vel, ahead, -std.f64.max(0.0, g.vel.dot(ahead))), dt)
+            }
+            return
+        }
+    }
+    // a ship that swung by keeps what that gave it, well past the reach of the hole
+    if r > 9.0 && g.vel.dot(along) < 0.0 && g.vel.length() > 4300.0 {
+        g.loose = std.f64.max(g.loose, 7.0)
+        // how much of its speed is the spin's
+        let speed = g.vel.length()
+        let bare = std.f64.max(0.0, speed * speed - 2.0 * g.hole.spun).sqrt()
+        if speed - bare > 900.0 {
+            g.hole.flung = 12.0
+            g.thrown = clamp01(speed / 9000.0)
+            g.tell(1, 3.0, "THROWN CLEAR BY THE SPIN · ${speed.to_u64()} KM/S")
+        } else if bare - speed > 500.0 { g.tell(1, 3.0, "THE SPIN HELD YOU BACK · PASS ON ITS OTHER SIDE") }
+        g.hole.spun = 0.0
+    }
+    if r < 9.0 { g.hole.flung = 0.0 }
+    g.hole.aims = if g.boost && g.rig.forward().dot(along) > 0.8 { g.hole.aims + dt } else { 0.0 }
+    // what is not read by now is said after the passage
+    if g.hole.caught { ping_hush(mut g) }
+    // it takes the eye along with the ship; only a burn leaves that behind
+    let nose = g.rig.forward()
+    g.rig.cam = madd(g.rig.cam, madd(g.vel, nose, -std.f64.max(0.0, g.vel.dot(nose))), dt * (1.0 - grip(r)))
+    if r < NO_RETURN && !g.hole.caught {
+        g.hole.caught = true
+        g.hover = false
+    }
+    // (whoever is held has engines that see to the spin as well)
+    let held = g.hover
+    if held { g.hole.spun = 0.0 } else if !g.hole.caught { g.hole.spun += m.spin(to, normal).dot(g.vel) * dt }
+    let open = g.hole_open()
+    let before = g.vel
+    g.vel = m.fall(to, g.vel, if held { math.DVec3.ZERO } else { normal }, if g.boost { nose } else { math.DVec3.ZERO }, g.hole.caught, dt)
+    if held { hold_orbit(mut g, m, to, dt) }
+    g.vel = before.lerp(g.vel, open)
+    // the tide turns the nose in
+    if !held { g.turn_nose(along, g.hole.draws_nose(r, g.boost || steers(g)) * dt) }
+    g.hole_eye(r)
+    // the hull shivers in the tide, and in the gas of the disc. The hull alone: if the
+    // eye shook as well, what there is to see would shimmer
+    let sheet = to.dot(normal).abs() / m.radius
+    let gas = if r > NO_RETURN && r < 8.8 { 0.3 * (1.0 - smoothstep(sheet, 0.05, 0.22)) } else { 0.0 }
+    let much = std.f64.max(gas, 0.42 * (1.0 - smoothstep(r, THROAT, 3.0)))
+    g.rig.bank += (g.title_time * 41.0).sin() * 14.0 * much * much * dt
+    if r < THROAT {
+        go_through(mut g, m, along, (THROAT - r) / THROAT)
+        return
+    }
+    if !g.hole.told && m.home {
+        tell_pull(mut g)
+    } else if haste(r) > 1.3 && g.slipped < 1.0 && (g.hover || m.course(to, g.vel).0 > NO_RETURN) {
+        // to whoever circles it; one who falls is told of it on the far side
+        g.ping(3.0, "TIME RUNS FASTER OUT THERE")
+    }
+}
+
+/// Keeps the ship on its circle, with the nose along that and a little inward, so
+/// that the hole is in sight.
+priv fn hold_orbit(mut g: Game, m: Mouth, to: math.DVec3, dt: f64) {
+    g.vel = m.hold(to, g.vel, disc_normal(m.home, m.at, g.hole.view), g.hole.held_at, dt)
+    if !steers(g) && g.vel.length() > 100.0 { g.turn_nose(unit(madd(unit(g.vel), unit(to), 0.75)), 1.4 * dt) }
+}
+
+priv fn tell_pull(mut g: Game) {
+    g.hole.told = true
+    g.tell(1, 5.0, "IT PULLS · BURN AWAY TO CLIMB · PRESS H TO HOLD AN ORBIT")
+}
+
+/// Whether there is a hand on the stick.
+priv fn steers(g: Game) -> bool { std.f64.hypot(g.stick.x, g.stick.y) > 0.12 }
+
+/// Turns the nose some of the way to where it should be, and rolls nothing. It
+/// never whips round, however far it has to go.
+priv fn Game.turn_nose(mut g: Game, way: math.DVec3, much: f64) {
+    if much <= 0.0 { return }
+    let off = std.f64.clamp(g.rig.forward().dot(way), -1.0, 1.0).acos()
+    g.rig.q = slerp(g.rig.q, arc(g.rig.forward(), way).mul(g.rig.q), std.f64.min(std.f64.min(1.0, much), 0.044 / std.f64.max(off, 0.001)))
+}
+
+/// Takes the camera along with the ship, so that it stays `far` behind.
+priv fn Game.hang_back(mut g: Game, far: f64, dt: f64) {
+    g.rig.cam = madd(madd(g.rig.cam, g.vel, dt), g.rig.forward(), -far * 5.0 * dt)
+}
+
+/// Sight goes wide with the fall.
+priv fn Game.hole_eye(mut g: Game, r: f64) { g.rig.wide = g.hole.wide(r) }
+
+/// Over the edge. From here on the ship is at the other mouth, and what it sees
+/// is seen through the way there: nothing it is, or sees, jumps.
+priv fn go_through(mut g: Game, m: Mouth, along: math.DVec3, past: f64) {
+    let speed = std.f64.max(500.0, g.vel.dot(along))
+    let lit = hull_light(g)
+    g.hover = false
+    if m.home {
+        let b = g.hole.next ?? next_fall(g)
+        g.hole.trips = b.trip
+        g.hole.far = .Some(b.mouth)
+        g.hole.view = next_view(g, b)
+        g.hole.next = .None
+        if g.wonder is .Some(w) { w.leave(mut g.depot) }
+        g.wonder = .Some(Wonder.new(marvel_of(g.seed, b.trip), g.seed, b.marvel, mut g.depot))
+    }
+    let mouth = if m.home { g.hole.far ?? HOLE_HOME } else { HOLE_HOME }
+    let ahead = way_out(!m.home, mouth, g.hole.view)
+    g.hole.enter(m, speed, if !m.home { OUT_HOME } else if seeks_wreck(g) { OUT_SPEED } else { OUT_GENTLY })
+    g.hole.transit = past / g.hole.enters
+    let across = frames(g.rig.q, along, ahead)
+    g.hole.across = across
+    g.hole.lit = HullLight { sun: turn(across, lit.sun), ..lit }
+    g.hole.wish = false
+    let (q, eye_q, eye) = (across.mul(g.rig.q), across.mul(g.rig.cam_q), turn(across, g.rig.cam.sub(g.rig.pos)))
+    let fire = std.mem.replace(mut g.jets, Jets.new())
+    // nobody knows the way about out there: the radar is on until it is turned off
+    if m.home { g.radar = true }
+    g.warp(madd(mouth, ahead, THROAT * (if m.home { MOUTH_FAR } else { MOUTH_HOME })), .None)
+    g.jets.fire = fire.fire
+    g.rig.up = UP
+    g.rig.q = qnorm(q)
+    g.rig.cam_q = qnorm(eye_q)
+    g.rig.cam = g.rig.pos.add(eye)
+    g.vel = ahead.scale(speed)
+}
+
+/// Over the sun, not into it.
+const HOME_VIEW: math.DVec3 = math.DVec3 { x: 0.0, y: 3600.0, z: 0.0 }
+
+/// One frame of the way through. `m` is the mouth it leads out of.
+priv fn step_through(mut g: Game, m: Mouth, dt: f64) {
+    g.hole.transit += dt
+    // it is quiet in there
+    ping_hush(mut g)
+    let ahead = way_out(m.home, m.at, g.hole.view)
+    let done = g.hole.transit >= g.hole.lasts()
+    let over = std.f64.max(0.0, g.hole.transit - g.hole.lasts())
+    // (by the speed it has just moved with, or the camera would creep past the ship)
+    g.hang_back(g.hole.hangs_back(THROAT), dt)
+    g.vel = ahead.scale(g.hole.speed())
+    // held at the far end, while the way there grows shorter
+    let shift = madd(madd(m.at.sub(g.origin), ahead, THROAT * m.radius), g.vel, over).sub(g.rig.pos)
+    g.rig.pos = g.rig.pos.add(shift)
+    g.rig.cam = g.rig.cam.add(shift)
+    g.turn_nose(ahead, g.hole.draws_nose(THROAT, steers(g)) * dt)
+    g.hole_eye(THROAT)
+    if !done { return }
+    g.hole.transit = -1.0
+    g.hole.caught = false
+    g.hole.leaving = true
+    g.loose = 2.4
+    g.thrown = 0.3
+    let away = g.absolute().length()
+    let slipped = if g.phase == .Survey && g.slipped > 1.5 { " · THE CLOCK RAN ${g.slipped.to_u64()} SECONDS AHEAD" } else { "" }
+    g.slipped = 0.0
+    if away > 1.0e6 { g.tell(2, 6.0, "${std.text.fmt_f64_fixed(away / 1.0e6, 1)} MILLION KM FROM HOME$slipped") } else { g.tell(2, 5.0, "HOME$slipped") }
+}
+
+/// The sky here: of the region, or of the marvel at the far end of a fall.
+pub fn Game.mood(g: Game) -> Mood {
+    let at = g.absolute()
+    if g.wonder is .Some(w) { if at.length() > 1.0e6 { return far_mood(w.kind, unit(g.hole.view.sub(g.hole.far ?? at))) } }
+    mood_at(at)
+}
+
+/// What stands at the far end: it moves, and is told of once it is reached.
+priv fn step_wonder(mut g: Game, dt: f64) {
+    if g.absolute().length() < 1.0e6 { return }
+    let w = std.mem.take(mut g.wonder) ?? return
+    let middle = w.at.sub(g.origin)
+    let moved = w.step(dt, g.time, middle, g.rig.pos)
+    if moved.length_sq() > 0.0 {
+        g.rig.pos = g.rig.pos.add(moved)
+        g.rig.cam = g.rig.cam.add(moved)
+    }
+    if !w.told && g.hole.transit < 0.0 && dist(middle, g.rig.pos) < MARVEL_REACH {
+        w.told = true
+        let m = w.marvel()
+        g.hud.found = m.name.clone()
+        g.hud.note = m.note.clone()
+        g.note_left = 9.0
+        g.hud_changed = true
+        g.found_place = .Some(w.kind)
+    }
+    g.wonder = .Some(move w)
+}
+
+/// The marvel out here, from the render origin, as long as it has not been told of.
+priv fn untold(g: Game) -> Option<math.DVec3> {
+    if g.wonder is .Some(w) { if !w.told && g.absolute().length() > 1.0e6 { return .Some(w.c.nodes[0].pos) } }
+    .None
+}
+
+/// How far off the marvel's edge is.
+priv fn marvel_range(g: Game, middle: math.DVec3) -> f64 { std.f64.max(0.0, dist(middle, g.rig.pos) - 200.0 * MARVEL_SIZE) }
+
+/// The marvel's own line in the readouts, while nothing else is nearer.
+priv fn wonder_hud(mut g: Game, nearest: f64) {
+    if g.absolute().length() < 1.0e6 { return }
+    if g.wonder is .Some(w) {
+        let far = marvel_range(g, w.c.nodes[0].pos)
+        // anything else is only a neighbour of it, unless the ship is there
+        if far > nearest && nearest < 700.0 || far > 9000.0 { return }
+        g.hud.body = if w.told { std.text.upper(w.marvel().name) } else { "NOT ON ANY CHART" }
+        g.hud.dist = format_distance(far)
+    }
+}
+
+/// Near the hole the page says how the ship is falling. In the passage there is
+/// nowhere to be, so it names no place until the far side can be seen.
+priv fn hole_hud(mut g: Game) {
+    if g.hole.transit >= 0.0 {
+        g.hud.speed = "${g.hole.dial().to_u64()} km/s"
+        if g.hole.opens() > 0.85 { return }
+        g.hud.sector = ""
+        g.hud.body = ""
+        g.hud.dist = ""
+        g.hud.label = ""
+        return
+    }
+    let m = g.hole.nearest(g.absolute())
+    let to = m.at.sub(g.absolute())
+    let r = to.length() / m.radius
+    // (further out only for whoever is told of it, or holds an orbit there)
+    let minds = m.home && r < m.holds_from() && !g.boost && (g.hover || g.hole.told)
+    if r > 10.5 && !minds || g.hole.leaving || g.phase == .Title || g.phase == .Closed || g.hole_open() < 0.5 { return }
+    g.hud.body = "THE EYELET"
+    let nose = g.rig.forward()
+    let f = if g.hole.caught { Fate.Lost } else { m.fate(to, g.vel, nose, disc_normal(m.home, m.at, g.hole.view), g.hover && r < m.holds_from()) }
+    // who goes in on purpose is not warned of it: home from the far side, after
+    // what the radar leads to, or with the nose on it and at a burn
+    let meant = !m.home || (g.phase == .Survey && g.signal.told && g.signal.through) || g.hole.aims > 0.6
+    let going = f == .Falls || f == .LastTurn || f == .LastHold || f == .Lost
+    if f != g.hole.fate && !meant {
+        if f == .LastTurn { g.tell(3, 1.6, "LAST CHANCE · TURN AWAY AND BURN, OR PRESS H") }
+        if f == .LastHold { g.tell(3, 1.6, "TOO LATE TO BURN · PRESS H TO HOLD AN ORBIT") }
+    }
+    // what no longer helps is not left standing
+    if (going && f != .Falls) && g.hud.ping.starts_with("IT PULLS") && ping_is_read(g) { g.ping_left = 0.0 }
+    if f != .LastTurn && g.hud.ping.starts_with("LAST CHANCE ·") || f != .LastHold && g.hud.ping.starts_with("TOO LATE TO BURN") { g.ping_left = std.f64.min(g.ping_left, 0.3) }
+    if g.hole.caught { g.hud.label = "" }
+    g.hole.fate = f
+    let says = if g.hole.caught && m.home { "NO WAY BACK" } else if meant && going { if m.home { "GOING IN" } else { "GOING HOME" } } else { f.says() }
+    // the side to pass it on is the one that turns the ship's way
+    let round = g.vel.dot(spin_way(to, disc_normal(m.home, m.at, g.hole.view))) / std.f64.max(1.0, g.vel.length())
+    if r < 8.5 && f == .Past && round.abs() > 0.3 { says = if round > 0.0 { "PASSING WITH THE SPIN" } else { "PASSING AGAINST THE SPIN" } }
+    let clock = if haste(r) >= 1.5 && !g.hole.caught { " · CLOCK ×${std.text.fmt_f64_fixed(haste(r), 1)}" } else { "" }
+    g.hud.dist = "${std.text.fmt_f64_fixed(r, 1)} RADII · $says$clock"
+}
+
+/// 0..1: how near the hole is, for what is heard of it.
+pub fn Game.hole_near(g: Game) -> f64 {
+    let m = g.hole.nearest(g.absolute())
+    1.0 - smoothstep(dist(m.at, g.absolute()) / m.radius, 1.2, HOLE_REACH * 1.4)
+}
+
+/// How much of the loop goes by on the way through: next to nothing, for the way is
+/// long and there is nothing to do on it.
+const INSIDE: f64 = 0.12
+
+pub fn Game.frame(mut g: Game, real: f64, hands: Hands, width: f64, height: f64) {
+    g.chime = .None
+    g.found_place = .None
+    g.thrown = 0.0
+    g.hurt_now = 0.0
+    // near the hole the ship's second is several of everyone else's
+    let flown = g.phase == .Survey || g.phase == .Drift
+    let mouth = g.hole.nearest(g.absolute())
+    let rush = if flown && g.hole.transit < 0.0 { haste(dist(mouth.at, g.absolute()) / mouth.radius) } else if g.phase == .Survey && g.hole.transit >= 0.0 { INSIDE } else { 1.0 }
+    let dt = real
+    let passed = if flown { pass_time(mut g, dt, rush) } else { dt }
+    g.time += passed
+    g.hushed = false
+    g.slipped = if g.hole.transit >= 0.0 { g.slipped } else if rush > 1.0 { g.slipped + dt * (rush - 1.0) } else { 0.0 }
+    // near it there is no waiting, only orbits
+    if g.waiting && g.hole_holds() { stop_waiting(mut g) }
+    g.mercy = std.f64.max(0.0, g.mercy - dt)
+    g.stun = std.f64.max(0.0, g.stun - dt)
+    g.pulse = std.f64.max(0.0, g.pulse - dt * 0.8)
+    g.lost_left = std.f64.max(0.0, g.lost_left - dt)
+    if g.lock > 0.0 { g.lock -= dt }
+    let flying = g.phase == .Survey || g.phase == .Drift
+    if flying { g.stick.read(hands, dt) }
+    let sx = if flying { g.stick.x } else { 0.0 }
+    let sy = if flying { g.stick.y } else { 0.0 }
+    let boost = flying && hands.burn && g.stun <= 0.0
+    g.boost = boost
+    if boost {
+        g.hover = false
+        g.waiting = false
+    }
+    // struck: the hull rolls with it, and the hands have less say for a moment
+    g.knock = std.f64.max(0.0, g.knock - dt * 0.9)
+    let say = (1.0 - 0.65 * g.knock) * (if g.stun > 0.0 { 0.15 } else { 1.0 })
+    g.rig.steer(sx * say, sy * say, dt)
+    if g.aside_left > 0.0 {
+        // turned away from what hurt it
+        g.aside_left -= dt
+        g.rig.q = slerp(g.rig.q, arc(g.rig.forward(), g.aside).mul(g.rig.q), std.f64.min(1.0, dt * 4.5))
+    }
+    g.rig.bank += (g.title_time * 19.0).sin() * 9.0 * g.knock * g.knock * dt
+
+    // the speed law (see src/flight.blood). Beside the comet everything is measured
+    // from it: off the burn, the ship rides along
+    let nose = g.rig.forward()
+    let s = g.solid
+    let approach = if s.dist == std.f64.INFINITY { -1.0 } else { nose.dot(unit(s.center.sub(g.rig.pos))) }
+    let pace = if flown && beside_comet(g) { g.rider_vel } else { math.DVec3.ZERO }
+    let own = g.vel.sub(pace)
+    let speed = own.length()
+    let scale = if g.landed() is .Some(at) { ground_scale(g, at) } else { 1.0 }
+    let low = g.surface.proximity
+    let rate = if g.hover { 7.0 } else { mix(LAW_RATE, 5.0, low) }
+    let gift = if g.phase == .Survey && g.loop_now.gifts[GIFT_BURN] { 4.0 / 3.0 } else { 1.0 }
+    let throttle = if boost { TOP_SPEED * gift } else { CRUISE }
+    let worlds = world_limit(g, nose, 1.0 / rate) * (if boost { 1.0 } else { 0.6 })
+    // the first find holds the burn back, and stops it in passing: there is
+    // time to read what to do, and no way to miss it
+    let held = if g.phase == .Survey { first_burn(mut g, dt) } else { std.f64.INFINITY }
+    // nor is what stands at the far end of a fall to be flown through by whoever
+    // comes to see it
+    let sight: Option<math.DVec3> = if g.hole.transit < 0.0 && !seeks_wreck(g) { untold(g) } else { .None }
+    let slows = false
+    if sight is .Some(at) { if nose.dot(unit(at.sub(g.rig.pos))) > 0.85 {
+        slows = true
+        held = std.f64.min(held, FULL_STOP.from(marvel_range(g, at) - 700.0, 350.0))
+    } }
+    let most = std.f64.min(worlds, held)
+    // whoever was thrown still brakes for a world
+    if g.hole.flung > 0.0 && speed > worlds {
+        g.loose = 0.0
+        g.hole.flung = 0.0
+    }
+    let goal = if g.hover { 0.0 } else { std.f64.min(held, g.surface.speed(scale, std.f64.min(throttle, worlds) * g.drag, boost, approach)) }
+    let brake = if g.hover || (slows && speed > held) { FULL_STOP } else if speed > most { HELD_BACK } else { COASTING }
+    let weak = 1.0
+    // how much of the law is left to it: what else has hold of the ship takes the
+    // rest, and this is the one place to say so
+    let grip = g.hole_grip()
+    if g.loose > 0.0 {
+        // thrown: the pilot can steer, but not yet stop, unless it is for the
+        // wreck, which lies right before the way out of the hole
+        g.loose -= dt
+        if speed > held && (slows || g.signal.find == .Some(.Wreck)) { brake = FULL_STOP } else {
+            rate = 0.35
+            weak = 0.35 / LAW_RATE
+        }
+    }
+    rate *= grip
+    weak *= grip
+    let push = engine_push(speed, low, scale) * gift
+    // speed that the engines never gave it goes as a share of itself, or a ship that
+    // was flung would cross all of home before it is slow. (While the burn is held
+    // it is let run on, as long as no world is near)
+    let brakes = brake.at(speed) + FLUNG_FADES * std.f64.max(0.0, speed - 1.1 * TOP_SPEED * gift)
+    let slow = mix(brakes * (if boost && speed <= most { 0.4 } else { 1.0 }), std.f64.max(brakes, 5.0 * speed), low)
+    g.thrust = drive(g.thrust, speed, goal, rate, push, slow, weak, dt)
+    // the course follows the nose, and the push is along the one to speed up and
+    // along the other to slow down
+    let turned = own.lerp(nose.scale(speed), std.f64.min(1.0, dt * rate))
+    let along = if g.thrust > 0.0 || turned.length() < 1.0e-6 { nose } else { unit(turned) }
+    g.vel = madd(pace.add(turned), along, std.f64.max(g.thrust * dt, -turned.length()))
+    let works = std.f64.clamp(if g.thrust > 0.0 { g.thrust / push } else { g.thrust / std.f64.max(1.0, COASTING.at(speed)) }, -1.0, 1.0)
+    // (where the law has let go, a burn is all the engines have)
+    g.effort += (mix(if boost { 1.0 } else { 0.0 }, works, grip) - g.effort) * std.f64.min(1.0, dt * 6.0)
+    g.swift = if !flown { 0.0 } else { mix(clamp01((speed / 30.0).max(1.0).ln() / (TOP_SPEED / 30.0).ln()), 0.45 * clamp01(speed / (10.0 * scale + 0.65 * std.f64.min(1.0e4, g.surface.altitude))), low) }
+    g.rig.pos = madd(g.rig.pos, g.vel, dt)
+    // what the places in range do to it, away from any ground
+    if flying && g.landed().is_none() && g.hole.transit < 0.0 {
+        let push = math.DVec3.ZERO
+        for c in g.places { push = push.add(sector_push(c, g.rig.pos, g.time, dt)) }
+        // (the marvel stays at the far end of the fall when the ship comes home)
+        if g.wonder is .Some(w) { if g.absolute().length() > 1.0e6 { push = push.add(sector_push(w.c, g.rig.pos, g.time, dt)) } }
+        g.rig.pos = madd(g.rig.pos, push, dt)
+        g.rig.cam = madd(g.rig.cam, push, dt)
+    }
+
+    if flown { step_hole(mut g, dt) }
+
+    if g.rig.pos.abs().x > SECTOR || g.rig.pos.abs().y > SECTOR || g.rig.pos.abs().z > SECTOR {
+        let d = g.rig.pos.scale(1.0 / SECTOR).floor().scale(SECTOR)
+        rebase(mut g, d)
+    }
+
+    // the world moves on; behind the title it only sways
+    g.title_time += dt
+    let offset = clock_offset(g.seed)
+    let orbit_time = if g.phase == .Title { offset + (g.title_time * 0.06).sin() * 12.0 } else { g.time }
+    g.places[0].step(dt, orbit_time, offset)
+    let surveying = g.phase == .Survey
+    let bell = if surveying && g.loop_now.listening(.Bell) { 1.0 } else { 0.0 }
+    let light = if surveying && g.loop_now.listening(.Light) { 1.0 } else { 0.0 }
+    step_relics(mut g, dt, bell, light)
+    g.stream(false)
+    for i in 1..g.places.len() { g.places[i].step(dt, g.time, offset) }
+    step_wonder(mut g, dt)
+    if g.landed() is .Some(at) {
+        let anchor = g.places[at.0].nodes[g.places[at.0].bodies[at.1].node].world
+        g.surface.follow(anchor, g.origin, mut g.rig, mut g.vel)
+    }
+    wrap_dust(mut g)
+
+    scan(mut g)
+    if g.phase == .Survey { step_survey(mut g, dt, passed) }
+    if g.phase == .Closed { g.ended += dt }
+    let solid = g.solid
+    let in_band = solid.envelope && solid.dist < solid.radius * ENVELOPE_RADII
+    if in_band && solid.dist < solid.radius * 0.85 {
+        let out = g.rig.pos.sub(solid.center)
+        if out.length_sq() > 1.0e-9 { g.rig.up = ease_up(g.rig.up, unit(out), dt) }
+    }
+
+    if g.phase == .Survey || g.phase == .Drift { step_heat(mut g, dt) }
+
+    // near a planet, its ground takes over
+    let still_flying = g.phase == .Survey || g.phase == .Drift
+    let near_body = g.places[solid.place].pois[solid.poi].body ?? 0
+    let inbound = still_flying && solid.planet && solid.dist < 1.5 * solid.radius
+    let down = inbound && solid.dist < solid.radius
+    if down {
+        touch_ground(mut g, solid.place, near_body, sy, dt)
+        arrive(mut g)
+        visit_places(mut g)
+    } else {
+        if g.surface.spot.is_some() {
+            g.surface.reset(mut g.depot)
+            g.rig.size = 1.0
+        }
+        if inbound {
+            let anchor = g.places[solid.place].nodes[g.places[solid.place].bodies[near_body].node].world
+            let spot = Spot { uid: g.places[solid.place].uid, body: near_body }
+            if g.places[solid.place].bodies[near_body].ground is .Some(gr) {
+                g.surface.prepare(spot, gr, g.lat, anchor, g.rig.pos)
+            }
+        }
+    }
+
+    announce(mut g, flying, in_band)
+    step_pings(mut g, dt)
+    g.hud_left -= dt
+    let readout = g.hud_left <= 0.0
+    if readout {
+        g.hud_left = 0.1
+        write_hud(mut g, down)
+    }
+
+    let floor = if down { 0.0 } else { hold_floor(mut g, dt) }
+    g.rig.trail(dt, g.swift, g.effort)
+    // where there is air the wing tips draw lines in it, in a turn or at a burn
+    let air = if down { g.surface.proximity * (1.0 - clamp01(g.surface.deep * 20.0)) } else { 0.0 }
+    g.jets.step(dt, g.rig.q.mul(math.DQuat.from_rotation_z(g.rig.bank)), if boost && g.hole.transit < 0.0 { 0.55 + 0.45 * g.effort } else { 0.0 }, air * clamp01(1.6 * std.f64.hypot(sx, sy) + 0.7 * g.jets.fire - 0.35))
+    if floor > 0.0 {
+        let out = g.rig.cam.sub(solid.center)
+        if out.length_sq() < floor * floor { g.rig.cam = madd(solid.center, unit(out), floor) }
+    }
+    g.cam = g.rig.cam
+    g.cam_q = g.rig.cam_q
+    if down {
+        let anchor = g.places[solid.place].nodes[g.places[solid.place].bodies[near_body].node].world
+        if g.places[solid.place].bodies[near_body].ground is .Some(gr) {
+            let (cam, q) = g.surface.chase(gr, g.lat, anchor, g.rig, g.tide(), g.age())
+            g.cam = cam
+            g.cam_q = q
+        }
+    }
+
+    g.marker = Marker {}
+    if g.hole.transit >= 0.0 || g.hole.caught || hole_fills(g, 5.0) {
+        // nothing to point at in there
+    } else if g.radar && g.phase == .Survey {
+        g.marker.shown = true
+        if sees_marvel(g) is .Some(at) { point_at(mut g, at, 1.0, true, width / height) } else if g.signal.find.is_some() {
+            // (one that is being logged has the ring; but one that moves is still followed)
+            if g.loop_now.scan.is_none() || beside_comet(g) { point_at(mut g, g.signal.at, g.signal.strength, g.signal.told || g.signal.strength >= 0.75, width / height) }
+        } else if way_home(g) is .Some(at) { point_at(mut g, at, 1.0, true, width / height) }
+    } else if g.radar && g.phase == .Drift {
+        g.marker.shown = true
+        compass(mut g, readout, width / height)
+    }
+
+    if g.phase == .Closed {
+        let (at, q) = overview(g, width, height)
+        g.cam = at
+        g.cam_q = q
+    }
+    if g.phase == .Title {
+        let outer = g.places[0].nodes[body_node(g, 7)].world
+        if g.places[0].bodies[7].ground is .Some(gr) { g.surface.prepare_launch(Spot { uid: 0, body: 7 }, gr, g.lat) }
+        let tall = width < 740.0 && width < height
+        let away = if tall { std.f64.max(3.65, 2.45 * height / width) } else { std.f64.max(2.65, 3.72 * height / width) }
+        // from the side, with the sun over its left shoulder
+        let sun = g.sun_over(0, outer.t)
+        let from = unit(madd(sun.scale(0.72).add(UP.cross(sun).scale(0.55)), UP, 0.42))
+        g.cam = madd(outer.t, from, HOME_OUTER * away)
+        g.cam_q = heading(from.neg(), UP)
+    }
+    step_lod(mut g.places, g.lat, g.levels, mut g.depot, g.cam, g.rig.sees(), height, dt)
+}
+
+const HOME_OUTER: f64 = 1950.0
+
+/// Whether the ship is near enough to the comet's passenger to go with it.
+priv fn beside_comet(g: Game) -> bool { g.phase == .Survey && g.loop_now.scan == .Some(.Passenger) }
+
+/// How the ship slows for what the radar leads to, whatever its burn: the wreck
+/// is not to be shot past, nor a place at the edge of its world, which slows
+/// only what flies at it. And the most it may do until the first find is
+/// logged; then the burn comes back over some seconds. A run knows its way
+/// there, and is let be.
+priv fn first_burn(mut g: Game, dt: f64) -> f64 {
+    if g.landed() is .Some(at) {
+        // the bell hangs in the open, but near the ground: not into it at a burn
+        let far = g.signal.dist / ground_scale(g, at)
+        if g.signal.find != .Some(.Bell) || !g.signal.told || far > 24.0 || g.signal.off_nose > 0.6 { return std.f64.INFINITY }
+        return ground_scale(g, at) * (2.5 + 0.4 * far)
+    }
+    if g.signal.told && !g.signal.through && g.signal.off_nose < 0.6 {
+        if g.signal.find == .Some(.Wreck) { return (if g.loose > 0.0 { FULL_STOP } else { COASTING }).from(g.signal.dist - find_range(g, .Wreck), 350.0) }
+        if g.signal.find == .Some(.Bell) || g.signal.find == .Some(.Light) { return COASTING.from(g.signal.dist, 150.0) }
+    }
+    if g.loop_now.run { return std.f64.INFINITY }
+    if g.loop_now.found.has(.Relay) {
+        if g.loop_now.now.len() == 0 || g.loop_now.now[0] != .Relay { return std.f64.INFINITY }
+        g.freed += dt
+        return if g.freed > 4.0 { std.f64.INFINITY } else { FIRST_BURN * (0.4 + g.freed) }
+    }
+    let to = g.relics.at(.Relay).sub(g.rig.pos)
+    let d = to.length()
+    // who has turned to the Eyelet, or left it all behind, is not held back
+    if d > 9000.0 || g.rig.forward().dot(unit(HOLE_HOME.sub(g.absolute()))) > 0.97 { return std.f64.INFINITY }
+    if d > 1.0 && g.rig.forward().dot(to) < d * 0.2 { return FIRST_BURN }
+    std.f64.min(FIRST_BURN, COASTING.from(d - 640.0, 125.0))
+}
+
+/// Seconds of flight ahead that a ship on the burn is warned of a star. (It is
+/// slowed on the way there, so that it has three or more before it burns.)
+const SUN_WARNING: f64 = 3.2
+
+/// The star the ship is about to fly into: its place and its number there.
+priv fn star_ahead(g: Game) -> Option<(u64, u64)> {
+    let speed = g.vel.length()
+    if speed < 1.0 || g.hole.transit >= 0.0 || g.landed().is_some() { return .None }
+    let course = unit(g.vel)
+    // off the burn it slows down by itself
+    let reach = if g.boost { std.f64.max(speed, CRUISE * 10.0) * SUN_WARNING } else { COASTING.room(speed) + CRUISE * 4.0 }
+    for p in 0..g.places.len() { for i in 0..g.places[p].pois.len() {
+        let star = match g.places[p].pois[i].body { .Some(b) => g.places[p].bodies[b].ground.is_none(), .None => false }
+        if !star { continue }
+        let r = g.places[p].pois[i].radius
+        let to = g.places[p].at(g.places[p].pois[i].node).sub(g.rig.pos)
+        let along = to.dot(course)
+        if along <= 0.0 || along - r * 1.3 > reach || madd(to, course, -along).length() > r * 1.3 { continue }
+        // on the way to something that comes before it
+        if g.signal.told && g.signal.off_nose < 0.2 && g.signal.dist < along - r * 1.3 { continue }
+        // not one that a world stands before
+        let hidden = false
+        for q in g.places { for w in q.pois {
+            let near = q.at(w.node).sub(g.rig.pos)
+            let on = near.dot(course)
+            if w.solid && on > 0.0 && on < along - r && madd(near, course, -on).length() < w.radius { hidden = true }
+        } }
+        if !hidden { return .Some((p, i)) }
+    } }
+    .None
+}
+
+/// A star warns whoever is about to reach it, and burns and throws off whoever
+/// does.
+priv fn step_heat(mut g: Game, dt: f64) {
+    g.heat = std.f64.max(0.0, g.heat - dt * 1.5)
+    g.heat_told = std.f64.max(0.0, g.heat_told - dt)
+    if star_ahead(g) is .Some(f) {
+        // (a nose that only sweeps across it is no danger)
+        g.heat_aim += dt
+        if g.heat_told == 0.0 && g.heat_aim > 0.2 {
+            stop_waiting(mut g)
+            g.tell(3, 2.5, "${g.places[f.0].pois[f.1].name} IS RIGHT AHEAD · TURN AWAY")
+            g.hud.alarm = true
+        }
+        // said once for each time the ship turns toward it
+        if g.heat_aim > 0.2 { g.heat_told = 1.5 }
+    } else { g.heat_aim = 0.0 }
+    let s = g.solid
+    if s.dist == std.f64.INFINITY || s.place >= g.places.len() || s.planet { return }
+    let star = match g.places[s.place].pois[s.poi].body { .Some(b) => g.places[s.place].bodies[b].ground.is_none(), .None => false }
+    if !star { return }
+    let out = unit(g.rig.pos.sub(s.center))
+    let near = s.dist / s.radius
+    g.heat = std.f64.max(g.heat, 1.0 - smoothstep(near, 0.25, 1.3))
+    if near > 0.3 { return }
+    // off along the edge of it, not back the way it came
+    let side = madd(g.rig.forward(), out, -g.rig.forward().dot(out))
+    let edge = if side.length() > 0.05 { unit(side) } else { unit(out.cross(if out.y.abs() < 0.9 { UP } else { math.DVec3.X })) }
+    g.vel = out.scale(1500.0).add(edge.scale(700.0))
+    g.loose = 1.5
+    g.thrown = 1.0
+    g.aside = unit(out.add(edge.scale(1.2)))
+    g.aside_left = 1.2
+    let _ = g.hurt(12.0, if s.place == 0 { "BURNED BY THE SUN" } else { "BURNED BY A STAR" })
+}
+
+/// How fast the worlds at hand let the ship go: the least that any of them allows,
+/// for the way the nose points and for the way it still moves, where it will be
+/// once the law has answered.
+priv fn world_limit(g: Game, nose: math.DVec3, soon: f64) -> f64 {
+    let course = if g.vel.length() > 20.0 { unit(g.vel) } else { nose }
+    let at = madd(g.rig.pos, g.vel, soon)
+    let least = std.f64.INFINITY
+    for c in g.places { for p in c.pois {
+        if !p.solid { continue }
+        let to = c.at(p.node).sub(at)
+        let d = to.length()
+        // from there on it would let anything pass
+        if d > 34000.0 + p.radius || d < 1.0 { continue }
+        for way in [nose, course] { least = std.f64.min(least, swell_limit(d, to.dot(way) / d, p.radius)) }
+    } }
+    least
+}
+
+/// What a world does is said on first coming down to it, and again on the next
+/// visit if there was no time to read it.
+priv fn arrive(mut g: Game) {
+    let kind = g.charted_world() ?? 99
+    if kind == 99 || g.arrived[kind] || g.surface.proximity < 0.15 || g.ping_rule == .Some(kind) && g.ping_left > 0.0 { return }
+    for s in g.pings { if s.rule == .Some(kind) { return } }
+    g.say(Said { text: "${std.text.upper(ROUTES[kind].name)} · ${ROUTES[kind].rule}", seconds: 6.0, weight: 2, rule: .Some(kind) })
+}
+
+/// Motes stay in a box round the ship, so speed shows even in empty space.
+priv fn wrap_dust(mut g: Game) {
+    // seen from outside, at the end of a loop, they are kept out of sight
+    let mid = if g.phase == .Closed { madd(g.cam, turn(g.cam_q, FORWARD), -4000.0) } else { g.rig.pos }
+    let c: [f64; 3] = [mid.x, mid.y, mid.z]
+    for i in 0..g.dust.len() {
+        let d = g.dust[i].to_f64() - c[i % 3]
+        if d > 500.0 || d < -500.0 { g.dust[i] = (c[i % 3] + std.f64.rem_euclid(d + 500.0, 1000.0) - 500.0).to_f32() }
+    }
+}
+
+/// Entering a world's envelope is announced once an approach.
+priv fn announce(mut g: Game, flying: bool, in_band: bool) {
+    if !flying || !in_band || g.ping_left > 0.0 || g.solid.dist >= g.solid.radius { return }
+    if g.phase != .Drift && g.loop_now.scan.is_some() { return }
+    let key = Spot { uid: g.places[g.solid.place].uid, body: g.solid.poi }.key()
+    for a in g.announced { if a.0 == key { return } }
+    g.announced.push((key, g.solid.dist / g.solid.radius))
+    // a home world has more to say for itself, a little lower
+    if g.solid.place == 0 && g.solid.planet { return }
+    let name = g.places[g.solid.place].pois[g.solid.poi].name.clone()
+    g.tell(0, 3.0, "ATMOSPHERIC ENVELOPE · $name")
+}
+
+/// Keeps the ship off whatever it is near, and returns the floor its camera
+/// keeps too.
+priv fn hold_floor(mut g: Game, dt: f64) -> f64 {
+    let s = g.solid
+    if !(s.dist < s.radius * 0.16 + 25.0) { return 0.0 }
+    let out = g.rig.pos.sub(s.center)
+    let n = out.length_sq().sqrt()
+    if n <= 1.0e-6 { return 0.0 }
+    let radial = out.scale(1.0 / n)
+    let floor = s.radius * 1.03
+    let has_body = false
+    if g.places[s.place].pois[s.poi].body is .Some(b) {
+        has_body = true
+        if g.places[s.place].bodies[b].ground is .Some(gr) {
+            let spin = spin_of(g.places[s.place].nodes[g.places[s.place].bodies[b].node].world)
+            floor = gr.probe(g.lat, turn(spin.conjugate(), radial)).height + s.radius * 0.015
+        }
+    }
+    if has_body || !s.envelope {
+        floor = std.f64.max(floor, s.radius * 0.96 + 4.0)
+        if n < floor {
+            g.rig.pos = madd(s.center, radial, floor)
+            g.vel = madd(g.vel, radial, -std.f64.min(0.0, g.vel.dot(radial)))
+        }
+        return floor
+    }
+    if n < floor { g.rig.pos = g.rig.pos.lerp(madd(s.center, radial, floor), std.f64.min(1.0, dt * 3.0)) }
+    0.0
+}
+
+/// The place of the world under the ship it is nearest to, and how far from
+/// its goal, local km.
+priv fn nearest_place(g: Game) -> Option<(u64, f64)> {
+    let kind = g.charted_world() ?? 99
+    if kind == 99 { return .None }
+    let best: Option<(u64, f64)> = .None
+    if g.places[0].bodies[kind + 1].ground is .Some(gr) {
+        for i in 0..gr.sites.len() {
+            let d = dist(gr.near(i, g.surface.q), g.guide[kind][i].goal)
+            let near = match best { .Some(b) => d < b.1, .None => true }
+            if near { best = .Some((i, d)) }
+        }
+    }
+    best
+}
+
+priv fn visit_places(mut g: Game) {
+    let kind = g.charted_world() ?? 99
+    if nearest_place(g) is .Some(n) {
+        let id = atlas_index(kind, n.0)
+        if n.1 >= g.guide[kind][n.0].reach || g.visited[id] { return }
+        let had = g.known_of(kind)
+        g.visited[id] = true
+        g.visits_changed = true
+        // its name, and what was written there
+        g.hud.found = g.guide[kind][n.0].name.clone()
+        g.hud.note = g.guide[kind][n.0].note.clone()
+        g.note_left = 9.0
+        g.hud_changed = true
+        g.found_place = .Some(n.0)
+        stop_waiting(mut g)
+        if had + 1 == GIFT_PLACES { g.tell(2, 7.0, "${std.text.upper(ROUTES[kind].name)} IS KNOWN · IN EVERY LOOP: ${std.text.upper(GIFTS[kind])}") }
+    }
+}
+
+// ---- the readouts ----
+
+/// Places the bracket on a point, or an arrow at the screen's edge. A target
+/// behind the ship is never mirrored onto the wrong side.
+priv fn point_at(mut g: Game, at: math.DVec3, strength: f64, lock: bool, aspect: f64) {
+    let p = turn(g.cam_q.conjugate(), at.sub(g.cam))
+    let lens = (g.rig.sees() * std.f64.PI / 360.0).tan()
+    g.marker.strength = strength
+    g.marker.angle = std.f64.atan2(p.y, p.x)
+    if p.z < 0.0 {
+        let x = p.x / (-p.z * lens * aspect)
+        let y = p.y / (-p.z * lens)
+        if x.abs() <= 0.9 && y.abs() <= 0.9 {
+            g.marker.x = x
+            g.marker.y = y
+            g.marker.locked = lock
+            return
+        }
+    }
+    if p.x.abs() < 1.0e-9 && p.y.abs() < 1.0e-9 { g.marker.angle = -std.f64.HALF_PI }
+}
+
+/// Where to fly for a find: itself, the mouth it is behind, or round the world
+/// it is on; and round whatever else is in between.
+priv fn find_way(g: Game, f: Find, through: bool) -> Way {
+    if through {
+        return way_straight(g, g.hole.nearest(g.absolute()).at.sub(g.origin), NO_BODY)
+    }
+    match f {
+        .Bell => way_to_place(g, g.plan.bell)
+        .Light => way_to_place(g, g.plan.light)
+        _ => way_straight(g, g.relics.at(f), if f == .Passenger { HOME_COMET } else { NO_BODY })
+    }
+}
+
+/// Not a thing of the home system.
+const NO_BODY: u64 = 99
+
+/// The way to `goal`, led round every solid thing that is across it but `own`,
+/// which the goal is on: a sun burns, and a ship near a world is slow. What
+/// asks for the widest turn comes first; the way round that may lead across
+/// another.
+priv fn way_clear(g: Game, way: Way, goal: math.DVec3, own: u64) -> Way {
+    let ship = g.rig.pos
+    let reach = dist(goal, ship)
+    let hidden = reach
+    // a way that leads past an edge goes on from there
+    let aim = if way.over { ship.lerp(way.at, 3.0) } else { way.at }
+    let out = way
+    for pass in 0..5u64 {
+        let to = unit(aim.sub(ship))
+        let least = 0.99999
+        let next = aim
+        for p in 0..g.places.len() { for i in 0..g.places[p].pois.len() {
+            if !g.places[p].pois[i].solid || (p == 0 && i == own) { continue }
+            let r = g.places[p].pois[i].radius
+            let at = g.places[p].at(g.places[p].pois[i].node)
+            let off = at.sub(ship)
+            let far = std.f64.max(0.0, off.length() - r)
+            if far >= reach { continue }
+            let room = way_berth(r, dist(goal, at))
+            if madd(off, to, -std.f64.clamp(off.dot(to), 0.0, reach)).length() > r + room { continue }
+            // (what is only near the line hides nothing, nor does a rock like the comet)
+            if pass == 0 && far < hidden && r > 60.0 && way_past(at, r, 0.0, ship, goal).over {
+                hidden = far
+                out.behind = .Some((p, i))
+            }
+            let round = way_past(at, r, room, ship, aim).at
+            let bend = unit(round.sub(ship)).dot(to)
+            if bend < least {
+                least = bend
+                next = round
+            }
+        } }
+        if least == 0.99999 { break }
+        aim = next
+        out.at = aim
+    }
+    out
+}
+
+/// The way to something in the open, or to the body `own` itself.
+priv fn way_straight(g: Game, goal: math.DVec3, own: u64) -> Way { way_clear(g, Way { at: goal }, goal, own) }
+
+/// What a body is called: a home world by the name the atlas has for it.
+priv fn way_body_name(g: Game, at: (u64, u64)) -> str {
+    if at.0 == 0 && at.1 >= 1 && at.1 <= 7 { return std.text.upper(ROUTES[at.1 - 1].name) }
+    g.places[at.0].pois[at.1].name.clone()
+}
+
+/// How near a find that is told of, but shut, is to answering: 0 when it is a
+/// minute and a half off, or not what the radar is on.
+pub fn Game.countdown(g: Game) -> f64 {
+    if g.signal.find is .Some(f) {
+        if g.signal.told && !g.signal.open && !g.signal.through { return clamp01(1.0 - (g.loop_now.hours[f.index()].from - g.loop_now.elapsed()) / 90.0) }
+    }
+    0.0
+}
+
+/// The far mouth of the Eyelet, from the render origin, for a ship on that
+/// side of it.
+priv fn way_home(g: Game) -> Option<math.DVec3> {
+    if g.absolute().length() < 200000.0 { return .None }
+    if g.hole.far is .Some(f) { .Some(way_straight(g, f.sub(g.origin), NO_BODY).at) } else { .None }
+}
+
+/// How far off that mouth is.
+priv fn way_home_gap(g: Game) -> f64 { dist(g.hole.far ?? HOLE_HOME, g.absolute()) }
+
+/// The way to a place of a home world: round the world if that is in between,
+/// and over what stands higher on the way than the straight line to it.
+priv fn way_to_place(g: Game, h: Haunt) -> Way { way_clear(g, way_over(g, h), g.haunt_at(h), h.world + 1) }
+
+priv fn way_over(g: Game, h: Haunt) -> Way {
+    let goal = g.haunt_at(h)
+    let body = h.world + 1
+    let anchor = g.places[0].nodes[body_node(g, body)].world
+    if g.places[0].bodies[body].ground is .Some(gr) {
+        let way = way_round(anchor.t, gr.radius, 1.5 * gr.scale, g.rig.pos, goal)
+        let far = dist(goal, g.rig.pos)
+        if way.over || far > 400.0 * gr.scale || far < 6.0 * gr.scale { return way }
+        let inverse = spin_of(anchor).conjugate()
+        let under: Vec<(f64, f64)> = []
+        for i in 1..9u64 {
+            let along = i.to_f64() * 0.1
+            let p = turn(inverse, g.rig.pos.lerp(goal, along).sub(anchor.t))
+            under.push((along, gr.probe(g.lat, unit(p)).height + 0.6 * gr.scale - p.length()))
+        }
+        return Way { at: madd(goal, unit(goal.sub(anchor.t)), std.f64.min(raise_over(under), far)), over: false }
+    }
+    Way { at: goal }
+}
+
+/// In free flight the reticle leads to a world: to its first place, to those
+/// that a note has named, and, once all there is to read has been read, to
+/// what is on its other sides. The rest is in the notes; there the reticle
+/// only listens, and says when the nose is on something.
+priv fn compass(mut g: Game, readout: bool, aspect: f64) {
+    // far from home, first to what stands there, and then the way back
+    if untold(g) is .Some(at) {
+        if readout { g.hud.label = "NOT ON ANY CHART · ${format_distance(marvel_range(g, at))}" }
+        point_at(mut g, at, 1.0, true, aspect)
+        return
+    }
+    if way_home(g) is .Some(at) {
+        if readout { g.hud.label = if hole_fills(g, 15.0) { "" } else { "THE WAY HOME · ${format_distance(way_home_gap(g))}" } }
+        point_at(mut g, at, 1.0, true, aspect)
+        return
+    }
+    let mouth = HOLE_HOME.sub(g.origin)
+    let to_mouth = mouth.sub(g.rig.pos)
+    // out in the open it is what there is; from among the worlds only for whoever looks at it
+    let off = g.rig.forward().dot(unit(to_mouth))
+    if off > (if to_mouth.length() < 82000.0 { 0.94 } else { 0.985 }) && g.landed().is_none() {
+        if readout { g.hud.label = if hole_fills(g, 15.0) { "" } else { "THE EYELET · ${format_distance(to_mouth.length())}" } }
+        point_at(mut g, way_straight(g, mouth, NO_BODY).at, 1.0, true, aspect)
+        return
+    }
+    let kind: u64 = 0
+    let least = std.f64.INFINITY
+    for i in 0..7u64 {
+        let d = dist(g.places[0].at(body_node(g, i + 1)), g.rig.pos) - g.places[0].bodies[i + 1].radius
+        if d < least {
+            least = d
+            kind = i
+        }
+    }
+    let scale = body_scale(g, kind + 1)
+    let all = g.guide[kind].len()
+    let known = g.known_of(kind)
+    let told: Option<u64> = .None
+    let quiet: Option<u64> = .None
+    let told_at = std.f64.INFINITY
+    let quiet_at = std.f64.INFINITY
+    for i in 0..all {
+        if g.visited[atlas_index(kind, i)] { continue }
+        let d = dist(g.haunt_at(Haunt { world: kind, place: i }), g.rig.pos)
+        if (i == 0 || is_named(g, kind, i) || (i > 4 && known >= 5)) && d < told_at {
+            told = .Some(i)
+            told_at = d
+        }
+        if d < quiet_at {
+            quiet = .Some(i)
+            quiet_at = d
+        }
+    }
+    let world = std.text.upper(ROUTES[kind].name)
+    if told is .Some(i) {
+        // its name is on the chart, unless it is on a side nobody has seen
+        let name = if least > 400.0 { world } else if i > 4 && !is_named(g, kind, i) { "SOMETHING ON THE FAR SIDE" } else { std.text.upper(g.guide[kind][i].name) }
+        let way = way_to_place(g, Haunt { world: kind, place: i })
+        let clue = g.guide[kind][i].gate
+        if readout { g.hud.label = "$name · ${if clue.len() > 0 && told_at < 16.0 * scale { clue.clone() } else { format_distance(told_at) }}" }
+        point_at(mut g, way.at, 1.0, true, aspect)
+        return
+    }
+    if quiet is .Some(i) {
+        if least > 400.0 {
+            if readout { g.hud.label = "$world · $known OF $all FOUND" }
+            point_at(mut g, way_straight(g, g.places[0].at(body_node(g, kind + 1)), kind + 1).at, 1.0, true, aspect)
+            return
+        }
+        // a sound with no arrow to it: turn until it is loud
+        let to = way_to_place(g, Haunt { world: kind, place: i }).at.sub(g.rig.pos)
+        let strength = signal_strength(std.f64.clamp(g.rig.forward().dot(unit(to)), -1.0, 1.0).acos(), 0.0)
+        let clue = g.guide[kind][i].gate
+        if readout { g.hud.label = if quiet_at < 16.0 * scale && clue.len() > 0 && strength > 0.5 { clue.clone() } else { "SOMETHING ${bars_of(strength)} · $known OF $all FOUND" } }
+        return
+    }
+    if readout { g.hud.label = "$world · ALL $all FOUND" }
+}
+
+/// Whether a place already found has another's name in its note.
+priv fn is_named(g: Game, kind: u64, i: u64) -> bool {
+    for j in 0..g.guide[kind].len() {
+        if j != i && g.visited[atlas_index(kind, j)] && g.guide[kind][j].note.contains(g.guide[kind][i].name) { return true }
+    }
+    false
+}
+
+priv fn bars_of(strength: f64) -> str {
+    let cells = std.num.max(1, (strength * 8.0).round().to_u64())
+    let bars = ""
+    for i in 0..8u64 { bars.push(if i < cells { "▮" } else { "▯" }) }
+    bars
+}
+
+/// How high over Redwater, local km over its datum, a ship must be for the flood
+/// not to take it along, hover or not.
+const FLOOD_TOP: f64 = 9.3
+
+/// How to let the time go by here. (On a phone the page says it another way.)
+priv fn label_wait(g: Game) -> str {
+    // (near the Eyelet H holds an orbit, and no time goes by for that)
+    if g.waiting || g.hole_holds() { return "" }
+    // from afar there is still a way to go: the bell has to be near enough to
+    // hear, and the light no further than its gate
+    let bell = g.signal.find == .Some(.Bell)
+    if g.signal.dist > (if bell { 11.5 } else { 30.0 }) * body_scale(g, (g.charted_world() ?? 0) + 1) { return if g.signal.over { " · OVER THE HORIZON" } else { " · ${format_distance(g.signal.dist)}" } }
+    // (a gate whose clue is to hover is waited for where it is)
+    let there = !bell && g.guide[g.plan.light.world][g.plan.light.place].gate.contains("HOVER")
+    if !there && g.charted_world() == .Some(5) && g.surface.q.length() - 1280.0 < FLOOD_TOP { return " · CLIMB OUT OF THE CANYON TO WAIT" }
+    " · PRESS H TO WAIT"
+}
+
+/// In a loop: the marvel, for whoever has come through without knowing of the
+/// wreck, and has not been to it.
+priv fn sees_marvel(g: Game) -> Option<math.DVec3> { if g.phase == .Survey && !g.loop_now.told(.Wreck) && g.loop_now.scan.is_none() { untold(g) } else { .None } }
+
+/// Whether the hole is before the ship, nearer than so many radii, and nothing
+/// that is looked for stands there as well.
+priv fn hole_fills(g: Game, near: f64) -> bool {
+    let m = g.hole.nearest(g.absolute())
+    let to = m.at.sub(g.absolute())
+    let ahead = g.phase == .Survey && g.signal.find.is_some() && !g.signal.through && g.signal.off_nose < 0.6
+    to.length() < near * m.radius && !g.hole.leaving && g.rig.forward().dot(unit(to)) > 0.75 && !ahead
+}
+
+priv fn signal_line(g: Game) -> str {
+    if hole_fills(g, 15.0) { return "" }
+    if sees_marvel(g) is .Some(at) { return "NOT ON ANY CHART · ${format_distance(marvel_range(g, at))}" }
+    if g.loop_now.scan is .Some(f) {
+        if !g.loop_now.too_fast { return "LOGGING · ${f.label()}" }
+        return if g.boost { "TOO FAST · COME OFF THE BURN" } else { "SLOWING · ${f.label()}" }
+    }
+    if g.signal.find is .Some(f) {
+        let range = format_distance(g.signal.dist).replace(" ", "\u{a0}")
+        // known of by ear alone: as loud as the nose is on it
+        if !g.signal.told { return "${f.label()} ${bars_of(g.signal.strength)} $range" }
+        let near = on_its_world(g, f)
+        let haunt: Option<Haunt> = match f { .Bell => .Some(g.plan.bell), .Light => .Some(g.plan.light), _ => .None }
+        // where it is: the world as well, until the ship is there
+        let name = match haunt { .Some(h) => "${f.label()} · ${if near { std.text.upper(g.guide[h.world][h.place].name) } else { g.haunt_name(h) }}", .None => f.label() }
+        let hidden = match g.signal.behind { .Some(b) => " · BEHIND ${way_body_name(g, b)}", .None => "" }
+        if g.signal.through { return if way_home(g).is_some() { "THE EYELET · THE WAY HOME$hidden · $range${if g.signal.off_nose > 1.75 { " · BEHIND YOU" } else { "" }}" } else { "$name · THROUGH THE EYELET$hidden · $range" } }
+        if g.ease { return "$name · ${if g.boost { "COME OFF THE BURN" } else { "SLOWING" }}" }
+        if !g.signal.open {
+            let left = g.loop_now.hours[f.index()].from - g.loop_now.elapsed()
+            return "$name · SHUT FOR ${format_clock(left)}${if near { label_wait(g) } else { hidden }}"
+        }
+        if hidden != "" { return "$name$hidden · $range" }
+        if g.signal.over { return "$name · ${if near { "OVER THE HORIZON" } else { "ON ITS FAR SIDE" }} · $range" }
+        // at its gate the distance is no help until past it: the way in is. (Over
+        // sand or ice as hard as rock that is however near the light may be)
+        let gate = g.signal.dist / body_scale(g, g.plan.light.world + 1)
+        if f == .Light && gate < 24.0 && (gate > 7.0 || g.surface.flood.stuff == .Solid) && !g.surface.sunk { return "${f.label()} · ${g.guide[g.plan.light.world][g.plan.light.place].gate}" }
+        return "$name · $range${if g.signal.off_nose > 1.75 { " · BEHIND YOU" } else { "" }}"
+    }
+    if way_home(g) is .Some(at) { return "THE EYELET · THE WAY HOME · ${format_distance(way_home_gap(g))}${if g.rig.forward().dot(unit(at.sub(g.rig.pos))) < -0.2 { " · BEHIND YOU" } else { "" }}" }
+    if g.heard > 0 { return "SOMETHING IS ANSWERING · TURN TO SEARCH" }
+    // what is told of and over for this loop
+    for f in FINDS { if !g.loop_now.found.has(f) && g.loop_now.told(f) { return "${f.label()} · SHUT UNTIL THE NEXT LOOP${if g.waiting || g.hole_holds() { "" } else { " · PRESS H TO LET IT PASS" }}" } }
+    "NOTHING ANSWERS"
+}
+
+priv fn write_hud(mut g: Game, down: bool) {
+    // drop what has been left behind; what is still scanned refreshes
+    g.announced.retain { a => a.1 <= ENVELOPE_REARM_RADII }
+    for i in 0..g.announced.len() { g.announced[i].1 = std.f64.INFINITY }
+
+    let n = g.nearest
+    let found = n.dist < std.f64.INFINITY
+    let location = if found { g.places[n.place].pois[n.poi].name.clone() } else { "DEEP SPACE" }
+    let area = ""
+    let scale = if g.landed() is .Some(at) { ground_scale(g, at) } else { 1.0 }
+    if g.charted_world() is .Some(kind) {
+        if nearest_place(g) is .Some(at) {
+            if at.1 < 60.0 {
+                area = g.places[0].pois[kind + 1].name.clone()
+                location = if at.1 < std.f64.max(9.0, g.guide[kind][at.0].reach * 2.0) { g.guide[kind][at.0].name.clone() } else { ROUTES[kind].name }
+            }
+        }
+        if g.phase == .Drift {
+            let seen: u64 = 0
+            for v in g.visited { if v { seen += 1 } }
+            g.hud.contacts = if seen > 0 { "Atlas $seen/${g.guide_size()}" } else { contacts_text(g.discovered.len()) }
+        }
+    } else if g.phase == .Drift {
+        g.hud.contacts = contacts_text(g.discovered.len())
+    }
+    g.hud.body = move location
+    let height = if down { g.surface.altitude } else { n.dist }
+    let tail = if down && g.surface.proximity > 0.5 {
+        if height < 2.0 * scale { " · SKIMMING" } else { " · ALTITUDE" }
+    } else if n.dist < std.f64.max(60.0, n.radius * 0.5) { " · APPROACH" } else { "" }
+    let range = if down && height < 1.0 { "${(height * 1000.0 + 0.5).to_u64()} m" } else { format_distance(height) }
+    if down && g.surface.deep > 0.05 {
+        g.hud.dist = "${(g.surface.deep * scale * 1000.0).to_u64()} m · UNDER THE SURFACE"
+    } else {
+        g.hud.dist = "$range$tail"
+    }
+    let speed = g.vel.length_sq().sqrt()
+    // said to hold still only of a ship that does
+    g.hud.speed = if g.hover && down && hover_is_swept(g) { "SWEPT ALONG" }
+        else if g.hover && speed < 20.0 { if g.waiting { "WAITING" } else { "HOVER" } }
+        else if speed < 10.0 && down { "${std.text.fmt_f64_fixed(speed, 1)} km/s" }
+        else { "${speed.to_u64()} km/s" }
+    let c = g.cell ?? (0, 0, 0)
+    g.hud.sector = if area != "" { move area } else if is_home(c) { "HOME SYSTEM" } else {
+        let name = ""
+        for p in g.places { if p.uid != 0 && p.cell == c { name = "${p.name} · " } }
+        "$name${c.0}.${c.1}.${c.2}"
+    }
+    if g.phase == .Survey {
+        g.hud.clock = format_clock(g.loop_now.left)
+        g.hud.lost = if g.lost_left > 0.0 { "−${g.lost.to_u64()}" } else { "" }
+        g.hud.hours.clear()
+        for f in FINDS {
+            let h = g.loop_now.hours[f.index()]
+            // one that is open nearly all day needs no mark
+            if h.until - h.from > 200.0 || g.loop_now.found.has(f) || !g.loop_now.told(f) { continue }
+            g.hud.hours.push(h.from / LOOP_SECONDS)
+            g.hud.hours.push(h.until / LOOP_SECONDS)
+        }
+        if g.radar { g.hud.label = signal_line(g) }
+    }
+    wonder_hud(mut g, height)
+    hole_hud(mut g)
+    g.hud_changed = true
+}
+
+/// The throttle gauge, 0..1. In space by the root of the speed, or most of a burn
+/// would pass before the first of its marks were lit.
+pub fn Game.throttle(g: Game) -> f64 {
+    let speed = g.vel.length_sq().sqrt()
+    let top = match g.landed() {
+        .Some(at) => if g.surface.altitude < 10.0 { 10.0 * ground_scale(g, at) + g.surface.altitude } else { 4000.0 }
+        .None => 4000.0
+    }
+    let part = std.f64.min(1.0, speed / top)
+    mix(part.sqrt(), part, g.surface.proximity)
+}
+
+priv fn near_cells(g: Game) -> u64 {
+    let n: u64 = 0
+    for p in g.places { if p.uid != 0 && gap(p.cell, g.cell ?? (0, 0, 0)) < 2 { n += 1 } }
+    n
+}
+
+test "a loop starts, flies toward the relay, and hears it" {
+    let g = Game.new(seed_of("20261127"), DayLog.parse(""), Vec.filled<bool>(ATLAS_ROOM, false))
+    g.start(true, .None)
+    // the start is a cell out: nine of its neighbours are beyond home
+    assert near_cells(g) == 9
+    for _ in 0..50 { g.frame(1.0 / 60.0, Hands { burn: true }, 1280.0, 720.0) }
+    assert g.signal.find == .Some(Find.Relay)
+    // the burn builds up, and can be seen to
+    assert g.vel.length() > 200.0 && g.vel.length() < 500.0 && g.hud.label.starts_with("RELAY")
+    // the burn held on, it is logged in passing; and by then every cell in range is home's
+    for _ in 0..500 { g.frame(1.0 / 60.0, Hands { burn: true }, 1280.0, 720.0) }
+    assert g.loop_now.found.has(.Relay) && near_cells(g) == 0
+}
+
+test "the ground stops a dive" {
+    let g = Game.new(seed_of("20261127"), DayLog.parse(""), Vec.filled<bool>(ATLAS_ROOM, false))
+    g.start(false, .Some(6))
+    // (the plain lies 78 km down: some forty seconds)
+    for _ in 0..3600 {
+        g.frame(1.0 / 60.0, Hands { py: -0.5 }, 1280.0, 720.0)
+        if g.surface.deep > 1.0 && g.surface.altitude < 1.0 { break }
+    }
+    assert g.surface.altitude >= 0.379 && g.surface.altitude < 1.0
+    assert g.surface.tiles.count > 0
+}
+
+test "a fall leads very far away, and the fall back leads home" {
+    let g = Game.new(seed_of("20261127"), DayLog.parse(""), Vec.filled<bool>(ATLAS_ROOM, false))
+    g.start(false, .None)
+    let still = Hands {}
+    g.warp(HOLE_HOME.add(math.DVec3.new(2.3 * MOUTH_HOME, 700.0, 0.0)), .Some(HOLE_HOME))
+    for _ in 0..900 { g.frame(1.0 / 60.0, still, 1280.0, 720.0) }
+    assert g.absolute().length() > 1.0e6 && g.hole.trips == 1 && g.hole.transit < 0.0
+    let far = g.hole.far ?? HOLE_HOME
+    g.warp(far.add(math.DVec3.new(0.0, 200.0, 1600.0)), .Some(far))
+    for _ in 0..900 { g.frame(1.0 / 60.0, still, 1280.0, 720.0) }
+    assert dist(g.absolute(), HOLE_HOME) < 90000.0 && g.hole.trips == 1
+    // the next one leads somewhere else
+    g.warp(HOLE_HOME.add(math.DVec3.new(2.3 * MOUTH_HOME, 700.0, 0.0)), .Some(HOLE_HOME))
+    for _ in 0..900 { g.frame(1.0 / 60.0, still, 1280.0, 720.0) }
+    assert dist(g.hole.far ?? HOLE_HOME, far) > 1.0e5
+}
+
+/// A loop some seconds in, with everything told and nothing found.
+priv fn test_run(seconds: f64) -> Game {
+    let g = Game.new(seed_of("20261127"), DayLog.parse(r#"{"logged":["relay","wreck","bell","passenger","light"],"loops":2,"best":2}"#), Vec.filled<bool>(35, true))
+    g.start(true, .None)
+    g.loop_now.left = LOOP_SECONDS - seconds
+    g
+}
+
+test "the sun warns, burns, throws the ship clear, and takes its light from the clock" {
+    let g = test_run(0.0)
+    let sun = g.places[0].at(g.places[0].pois[0].node).add(g.origin)
+    // from above, where no world is in the way
+    g.warp(sun.add(math.DVec3.new(400.0, 16000.0, 0.0)), .Some(sun.add(math.DVec3.new(0.0, 0.0, 300.0))))
+    let warned: f64 = 0.0
+    let burned: f64 = 0.0
+    let frames: f64 = 0.0
+    while burned == 0.0 && frames < 1800.0 {
+        frames += 1.0
+        g.frame(1.0 / 60.0, Hands { burn: true }, 1280.0, 720.0)
+        if (warned > 0.0 || g.hud.ping.starts_with("THE SUN IS RIGHT AHEAD")) && burned == 0.0 { warned += 1.0 / 60.0 }
+        burned += g.hurt_now
+    }
+    assert warned > 3.0 && burned == 12.0
+    // whoever knows the Seed Library pays half, and the clock has run that much further
+    assert g.loop_now.gifts[GIFT_MERCY] && g.lost == 6.0
+    for _ in 0..60 { g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0) }
+    assert (g.loop_now.elapsed() - (frames + 60.0) / 60.0 - 6.0).abs() < 0.2
+    assert dist(g.absolute(), sun) > 1500.0
+}
+
+test "in free drift a hurt takes the hands off the ship, and no light" {
+    let g = Game.new(seed_of("20261127"), DayLog.parse(""), Vec.filled<bool>(ATLAS_ROOM, false))
+    g.start(false, .None)
+    g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0)
+    assert g.hurt(8.0, "ROLLED UNDER") && !g.hurt(8.0, "AND AGAIN")
+    g.frame(1.0 / 60.0, Hands { burn: true }, 1280.0, 720.0)
+    assert !g.boost && g.hud.ping == "ROLLED UNDER" && g.owed == 0.0
+    for _ in 0..180 { g.frame(1.0 / 60.0, Hands { burn: true }, 1280.0, 720.0) }
+    assert g.boost
+}
+
+test "a ship that waits lets the clock run, and flies on when it burns" {
+    let g = test_run(20.0)
+    g.toggle_hover()
+    for _ in 0..180 { g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0) }
+    let gone = g.loop_now.elapsed() - 20.0
+    assert g.waiting && gone > 15.0 && gone < 25.0
+    let was = g.loop_now.left
+    for _ in 0..60 { g.frame(1.0 / 60.0, Hands { burn: true }, 1280.0, 720.0) }
+    assert !g.waiting && !g.hover && was - g.loop_now.left < 3.0
+}
+
+test "a loop never has nothing to say: each find is told of, in the clock's own terms" {
+    let g = test_run(0.0)
+    // an atlas of thirty-five places, as it used to be kept, still opens them
+    assert g.visited.len() == ATLAS_ROOM && g.visited[34] && !g.visited[35] && g.known_of(6) == 5
+    let bell = g.loop_now.hours[2]
+    assert g.note(.Light).contains("WHEN THE CLOCK READS ${clock_at(bell.from)} TO ${clock_at(bell.until)}")
+    for t in [1.0f64, 59.0, 120.0, 200.0, 238.0] {
+        g.loop_now.left = LOOP_SECONDS - t
+        g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0)
+        assert g.signal.find.is_some() && signal_line(g).len() > 8
+    }
+    // and from the far side of the Eyelet there is a way home
+    g.hole.far = .Some(math.DVec3.new(5.0e6, 0.0, 0.0))
+    g.warp(math.DVec3.new(5.0e6, 0.0, 19000.0), .None)
+    for f in FINDS { if f != .Wreck { g.loop_now.found.bits[f.index()] = true } }
+    g.loop_now.found.bits[1] = true
+    g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0)
+    assert signal_line(g).starts_with("THE EYELET · THE WAY HOME")
+}
+
+test "a message stands until it could be read, and one that must be read is never lost" {
+    let g = test_run(0.0)
+    let still = Hands {}
+    g.ping_left = 0.0
+    g.pings.clear()
+    g.tell(2, 8.0, "WRECK LOGGED · A LIGHT AT THE HIGH RACK")
+    g.ping(4.0, "THE BELL HAS STOPPED")
+    g.tell(2, 4.0, "THE DARK IS COMING IN")
+    for _ in 0..120 { g.frame(1.0 / 60.0, still, 1280.0, 720.0) }
+    assert g.hud.ping.starts_with("WRECK LOGGED")
+    // danger does not wait; what it cut off comes back, and then the rest
+    assert g.hurt(5.0, "HARD KNOCK")
+    assert g.hud.ping.starts_with("HARD KNOCK") && g.warned()
+    for _ in 0..230 { g.frame(1.0 / 60.0, still, 1280.0, 720.0) }
+    assert g.hud.ping.starts_with("WRECK LOGGED") && !g.warned()
+    for _ in 0..240 { g.frame(1.0 / 60.0, still, 1280.0, 720.0) }
+    assert g.hud.ping == "THE DARK IS COMING IN"
+    // and a note goes through the hole with the ship
+    g.ping_left = 0.0
+    g.warp(HOLE_HOME.add(math.DVec3.new(1.92 * MOUTH_HOME, 400.0, 0.0)), .Some(HOLE_HOME))
+    g.tell(2, 8.0, "PASSENGER LOGGED")
+    for _ in 0..120 { g.frame(1.0 / 60.0, still, 1280.0, 720.0) }
+    assert g.hole.transit > 0.0 && g.ping_left == 0.0
+    // (it is the first thing said on the other side)
+    while g.hole.transit >= 0.0 { g.frame(1.0 / 60.0, still, 1280.0, 720.0) }
+    for _ in 0..30 { g.frame(1.0 / 60.0, still, 1280.0, 720.0) }
+    assert g.hole.transit < 0.0 && g.hud.ping == "PASSENGER LOGGED" && g.ping_left > 0.0
+}
+
+/// A ship so many radii from the home mouth, its nose `off` radians from it.
+priv fn test_beside(far: f64, off: f64) -> Game {
+    let g = test_run(0.0)
+    let out = unit(v3(0.5, 0.3, 0.8))
+    let at = madd(HOLE_HOME, out, far * MOUTH_HOME)
+    let side = unit(out.cross(UP))
+    g.warp(at, .Some(madd(madd(at, out, -1000.0 * off.cos()), side, 1000.0 * off.sin())))
+    g
+}
+
+test "who does nothing near the hole falls, wherever the nose is, and is never held up" {
+    for (far, off) in [(14.5f64, 1.6f64), (13.0, 0.0), (13.0, 3.1), (11.3, 1.6), (11.3, 3.1)] {
+        let g = test_beside(far, off)
+        let top = 0.0f64
+        let frames = 0.0f64
+        while g.hole.transit < 0.0 && frames < 30.0 * 90.0 {
+            g.frame(1.0 / 30.0, Hands {}, 1280.0, 720.0)
+            frames += 1.0
+            let in_ = g.vel.dot(unit(HOLE_HOME.sub(g.absolute())))
+            // (at first it may still drift the way it looks)
+            if in_ > 200.0 && !g.hole.caught { assert in_ > top * 0.97 }
+            top = std.f64.max(top, in_)
+        }
+        assert g.hole.transit >= 0.0
+    }
+}
+
+test "H holds an orbit from where the page speaks of it, however fast the ship comes, and no light goes by" {
+    for (far, speed) in [(15.5f64, 4000.0f64), (11.5, 0.0), (10.9, 4000.0), (10.75, 0.0), (9.0, 4000.0)] {
+        let g = test_beside(far, 0.0)
+        g.hole.held_at = 3.6
+        g.vel = unit(HOLE_HOME.sub(g.absolute())).scale(speed)
+        let left = g.loop_now.left
+        g.toggle_hover()
+        assert g.hover && !g.waiting && g.hud.ping.starts_with("HOLDING THIS ORBIT")
+        for _ in 0..600 { g.frame(1.0 / 30.0, Hands {}, 1280.0, 720.0) }
+        let r = dist(g.absolute(), HOLE_HOME) / MOUTH_HOME
+        assert g.hover && g.hud.dist.contains("ORBIT HELD") && (r - g.hole.held_at).abs() < 0.2
+        assert r > far - 1.6 && r < far + 0.6 && left - g.loop_now.left < 40.0
+    }
+}
+
+test "who comes out before a marvel with hands off is slow before it, not past it" {
+    let g = Game.new(seed_of("20261127"), DayLog.parse(""), Vec.filled<bool>(ATLAS_ROOM, false))
+    g.start(false, .None)
+    g.warp(HOLE_HOME.add(math.DVec3.new(2.3 * MOUTH_HOME, 700.0, 0.0)), .Some(HOLE_HOME))
+    while g.hole.transit < 0.0 || g.absolute().length() < 1.0e6 { g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0) }
+    while g.hole.transit >= 0.0 { g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0) }
+    for _ in 0..600 { g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0) }
+    assert g.wonder.is_some()
+    if g.wonder is .Some(w) {
+        let to = w.at.sub(g.absolute())
+        assert w.told && g.rig.forward().dot(unit(to)) > 0.9 && to.length() < 1700.0 && g.vel.length() < 200.0
+    }
+}
+
+test "what the hole does to a ship ends with the flight" {
+    let g = test_run(0.0)
+    g.warp(HOLE_HOME.add(math.DVec3.new(1.9 * MOUTH_HOME, 400.0, 0.0)), .Some(HOLE_HOME))
+    while g.hole.transit < 1.0 { g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0) }
+    // the light goes out in the middle of the way through
+    g.loop_now.left = 0.01
+    for _ in 0..30 { g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0) }
+    assert g.phase == .Closed && g.hole.transit < 0.0 && !g.hole.leaving
+    g.loose = 7.0
+    g.hole.flung = 7.0
+    g.start(true, .None)
+    assert g.loose == 0.0 && g.hole.flung == 0.0 && g.hole_grip() == 1.0
+}
+
+test "a world's rule counts as said only once there was time to read it" {
+    let g = Game.new(seed_of("20261127"), DayLog.parse(""), Vec.filled<bool>(ATLAS_ROOM, false))
+    g.start(false, .Some(0))
+    let seen = 0.0f64
+    for _ in 0..900 {
+        g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0)
+        if g.ping_left > 0.0 && g.hud.ping.contains("TOLLS EVERY") {
+            seen += 1.0 / 60.0
+            assert !g.arrived[0] || seen > 4.0
+        }
+    }
+    assert g.arrived[0] && seen > 5.0
+}
+
+test "near the hole a ship that would wait holds an orbit, and past the edge of the disc nothing does" {
+    let g = test_run(0.0)
+    g.warp(HOLE_HOME.add(math.DVec3.new(80000.0, 500.0, 0.0)), .Some(HOLE_HOME.add(math.DVec3.new(80000.0, 5000.0, 0.0))))
+    g.toggle_hover()
+    assert g.waiting
+    for _ in 0..90 { g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0) }
+    assert g.hud.speed == "WAITING"
+    let far_out = 5.0 * MOUTH_HOME
+    g.warp(HOLE_HOME.add(math.DVec3.new(far_out, 500.0, 0.0)), .Some(HOLE_HOME.add(math.DVec3.new(far_out, 5000.0, 0.0))))
+    g.hover = false
+    g.toggle_hover()
+    for _ in 0..1200 { g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0) }
+    assert g.hover && !g.waiting && g.hud.speed.ends_with("km/s") && g.hud.dist.contains("ORBIT HELD")
+    let r = dist(g.absolute(), HOLE_HOME) / MOUTH_HOME
+    assert r > 3.0 && r < 6.0
+    assert (r - 5.0).abs() < 0.2
+    // a burn leaves it, and gets away
+    for _ in 0..900 {
+        g.rig.aim(unit(g.absolute().sub(HOLE_HOME)))
+        g.frame(1.0 / 60.0, Hands { burn: true }, 1280.0, 720.0)
+    }
+    assert !g.hover && dist(g.absolute(), HOLE_HOME) > HOLE_REACH * MOUTH_HOME
+    g.warp(HOLE_HOME.add(math.DVec3.new(2.3 * MOUTH_HOME, 0.0, 0.0)), .Some(HOLE_HOME))
+    g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0)
+    g.toggle_hover()
+    assert !g.hover && g.hole.caught
+}
+
+test "the way to every find keeps off the sun and the worlds in between" {
+    for day in ["20270103", "20270110", "20270129", "20270207", "20270216"] {
+        let g = Game.new(seed_of(day), DayLog.parse(r#"{"logged":["relay","wreck","bell","passenger","light"],"loops":2,"best":2}"#), Vec.filled<bool>(35, true))
+        g.start(true, .None)
+        g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0)
+        for f in [Find.Passenger, Find.Bell, Find.Light, Find.Wreck] {
+            let through = f == .Wreck
+            let way = find_way(g, f, through)
+            let to = unit(way.at.sub(g.rig.pos))
+            let far = dist(if through { HOLE_HOME.sub(g.origin) } else { g.relics.at(f) }, g.rig.pos)
+            let own = if f == .Bell { g.plan.bell.world + 1 } else if f == .Light { g.plan.light.world + 1 } else if f == .Passenger { HOME_COMET } else { NO_BODY }
+            for i in 0..8u64 {
+                let r = g.places[0].pois[i].radius
+                let off = g.places[0].at(g.places[0].pois[i].node).sub(g.rig.pos)
+                let along = off.dot(to)
+                if i == own || along <= 0.0 || along >= far { continue }
+                assert madd(off, to, -along).length() > r * (if i == HOME_SUN { 1.32 } else { 1.05 })
+            }
+        }
+    }
+}
+
+test "the log says where to go next, on which world, and how to get in" {
+    let g = test_run(0.0)
+    g.loop_now.run = false
+    g.loop_now.gifts = NO_GIFTS
+    g.loop_now.found = Found { bits: [true, true, false, true, false] }
+    let l = g.plan.light
+    assert g.next_step().starts_with("Next: a light at ${g.guide[l.world][l.place].name}, on ")
+    assert clue_spoken("UNDER WATER · NOSE DOWN AND DIVE") == "Under water: nose down and dive."
+}

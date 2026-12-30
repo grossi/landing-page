@@ -1,0 +1,3179 @@
+/// The Sunken Dial: a world that is a sundial, with its clockwork under the
+/// sand. The shadow of one great spire goes round it like a hand, a mark a
+/// minute. Sand in the sun is as hard as rock; sand in the shade lets the ship
+/// through, into the halls of the machine. All loop long the sand runs out,
+/// and the wheels come up.
+namespace eph
+
+pub const DIAL_ROUTE: Route = Route {
+    name: "The Sunken Dial"
+    biome: "One spire · walking dunes · clockwork under the sand"
+    rule: "THE SPIRE’S SHADOW OPENS THE SAND"
+    places: [
+        Place { name: "Needle Gate", note: "Even at noon these needles throw a second shadow. The bright head of the spire casts it.", lat: 21.837, lon: -26.865, turn: 27.9, level: 0.0, goal: math.DVec3 { x: 0.0, y: 7.0, z: 0.0 }, reach: 3.4 }
+        Place { name: "Sand Clock", note: "A dial under a mountain, counting in grains. Its long hand points right at the exit.", lat: 34.561, lon: -21.594, turn: 92.95, level: -12.0, goal: math.DVec3 { x: 0.0, y: 4.0, z: 5.0 }, reach: 3.6, gate: "UNDER THE SAND · GO IN BY THE SPIRE’S SHADOW" }
+        Place { name: "Wind Stairs", note: "A child has scratched a sunrise on every step. There are thousands.", lat: 30.403, lon: -15.419, turn: 85.3, level: 0.0, goal: math.DVec3 { x: 0.0, y: 9.0, z: -4.0 }, reach: 3.4 }
+        Place { name: "The Following Town", note: "It rolled after the great shadow, so that its doors in the sand stayed open. One noon nobody pushed.", lat: 35.56, lon: -26.324, turn: 56.7, level: 5.0, goal: math.DVec3 { x: -2.2, y: 1.6, z: 0.0 }, reach: 3.2 }
+        Place { name: "The Mainspring", note: "It still drives the wheels. There is a notch in the wall for every day someone wound it. The last one is half cut.", lat: 37.012, lon: -16.248, turn: -144.8, level: -12.5, goal: math.DVec3 { x: 0.0, y: 6.0, z: 0.0 }, reach: 3.4, gate: "UNDER THE SAND · GO IN BY THE SPIRE’S SHADOW" }
+    ]
+    far: [
+        Place { name: "The Second Hand", note: "They raised another spire, to count the seconds, and it fell the same day. Down here its hand still goes round.", lat: -34.162, lon: 13.077, turn: 45.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: -8.6, z: 0.0 }, reach: 3.8 }
+        Place { name: "The Jewel", note: "The spire goes right through the world, and this is its other end. It turns on a ruby, like the pin of any good clock.", lat: -29.76818, lon: 157.99918, turn: 0.0, level: 1.8, goal: math.DVec3 { x: 4.6, y: 10.4, z: 0.0 }, reach: 3.6 }
+    ]
+}
+
+/// Where the spire stands, and which way is north and east there. It is a
+/// corner of the finest mesh a world is drawn with from space, so that the
+/// spire is whole from as far off as the world is.
+const DIAL_SPIRE: math.DVec3 = math.DVec3 { x: -0.325185521, y: 0.496491959, z: 0.804829244 }
+const DIAL_N: math.DVec3 = math.DVec3 { x: 0.185995750, y: 0.868041321, z: -0.460336666 }
+const DIAL_E: math.DVec3 = math.DVec3 { x: 0.927178493, y: 0.0, z: 0.374619863 }
+/// The radius of this world. The spire, and all that is measured from it, is
+/// only on the home one.
+const DIAL_R: f64 = 620.0
+/// The spire's eye: how high, and the ring round it.
+const DIAL_EYE_TALL: f64 = 142.0
+const DIAL_EYE_OUT: f64 = 7.5
+const DIAL_EYE_IN: f64 = 5.0
+/// The well: always open, to whoever comes from below. The halls breathe out
+/// through it, too hard for a ship to go down against.
+const DIAL_WELL: math.DVec3 = math.DVec3 { x: -0.269954, y: 0.565401, z: 0.779389 }
+/// Downwind.
+const DIAL_WIND: math.DVec3 = math.DVec3 { x: -0.652817, y: 0.497888, z: -0.570909 }
+
+/// Where the sun stands over the dial.
+priv fn dial_sun(age: f64) -> math.DVec3 { spot(0.0, -age * HOME_SPIN * 180.0 / std.f64.PI) }
+
+/// Where the dunes lie down: the five places in their order, the spire and
+/// the well. How much is left of them there, and from how far to how far off
+/// they come back.
+@derive(Copy)
+struct DialCalm { at: math.DVec3, least: f64, from: f64, to: f64 }
+
+const DIAL_CALM: [DialCalm; 7] = [
+    DialCalm { at: math.DVec3 { x: -0.419459, y: 0.371972, z: 0.828065 }, least: 0.25, from: 7.0, to: 24.0 }
+    DialCalm { at: math.DVec3 { x: -0.303081, y: 0.567288, z: 0.76572 }, least: 0.0, from: 16.0, to: 30.0 }
+    DialCalm { at: math.DVec3 { x: -0.229314, y: 0.506072, z: 0.831448 }, least: 0.3, from: 8.0, to: 24.0 }
+    DialCalm { at: math.DVec3 { x: -0.360749, y: 0.581556, z: 0.729145 }, least: 0.4, from: 9.0, to: 24.0 }
+    DialCalm { at: math.DVec3 { x: -0.223425, y: 0.601978, z: 0.766618 }, least: 0.3, from: 9.0, to: 20.0 }
+    DialCalm { at: math.DVec3 { x: -0.325185521, y: 0.496491959, z: 0.804829244 }, least: 0.4, from: 12.0, to: 32.0 }
+    DialCalm { at: math.DVec3 { x: -0.269954, y: 0.565401, z: 0.779389 }, least: 0.1, from: 5.0, to: 15.0 }
+]
+
+/// A dune's outline along the wind, 0..1: a long back, a crest at `crest`,
+/// round enough for the mesh to follow, and a steep lee.
+priv fn dial_dune(u: f64, crest: f64) -> f64 {
+    let a = u / crest
+    let b = (1.0 - u) / (1.0 - crest)
+    let t = 0.5 * (a + b - ((a - b) * (a - b) + 0.03).sqrt())
+    t * t * (1.5 - 0.5 * t)
+}
+
+/// The dunes, local km over the level. The same sum as `dunes` in
+/// web/worlds/1_dial.js. The wind that made them veers from country to
+/// country, so no row runs straight for long; and each breaks into barchans at
+/// places of its own, whose low ends run ahead of the crest, as horns. The
+/// waves point every way: where they all stood on end, rows would run straight.
+priv fn dial_dunes(q: math.DVec3) -> f64 {
+    let b1 = (0.0092 * q.x - 0.006 * q.y + 0.0075 * q.z + 0.7).sin()
+    let b2 = (0.0205 * q.x + 0.0213 * q.y - 0.0049 * q.z + 1.4 * b1).sin()
+    let b3 = (-0.0252 * q.x + 0.0303 * q.y + 0.0606 * q.z + 1.6 * b1 - 0.9 * b2).sin()
+    let erg = smoothstep(b2 + 0.28 * b3, -0.7, 0.4)
+    let c1 = (0.0768 * q.x + 0.1387 * q.y - 0.0545 * q.z + 1.3 * b2).sin()
+    let c2 = (0.0987 * q.x - 0.1381 * q.y + 0.2819 * q.z + 1.7 * c1).sin()
+    let x = (q.dot(DIAL_WIND) + 18.0 * b2 + 9.0 * b3 + 3.6 * c1 + 1.5 * c2) / 13.0
+    let n = x.floor()
+    let turn = n * 0.618034
+    let row = turn - turn.floor()
+    let along = ((0.2271 * q.x + 0.1325 * q.y + 0.01 * q.z) * (0.75 + 0.6 * row) + 6.2832 * row + 1.9 * c1).sin() + 0.45 * c2
+    let tall = smoothstep(along, -0.75, 0.5)
+    let big = dial_dune(x - n, 0.8 - 0.18 * tall) * tall
+    let d1 = (0.6936 * q.x + 1.0738 * q.y - 0.3821 * q.z + 1.2 * c2).sin()
+    let d2 = (-0.5665 * q.x + 0.309 * q.y + 0.8034 * q.z + 2.0 * c1).sin()
+    let y = (-0.469 * q.x + 0.6536 * q.y - 0.5927 * q.z + 0.5 * d1 + 2.2 * c1 + c2) / 3.1
+    let small = dial_dune(y - y.floor(), 0.74) * (0.65 + 0.35 * d2)
+    2.6 * erg * big + 0.36 * (0.3 + 0.7 * erg) * small
+}
+
+// ---- where things lie about the world ----
+
+/// Works of the machine lie all over the world, at most one to a cell this
+/// wide, well inside it: so whatever asks about a point looks at one cell only.
+/// The same sum as `workAt` in web/worlds/1_dial.js.
+const DIAL_CELL: f64 = 72.0
+
+@derive(Copy)
+struct DialWork {
+    at: math.DVec3
+    hash: u32
+    /// 0 for none, 1 for a camp alone, 2 for some great part of the machine.
+    size: u32
+}
+
+/// Where a cell's work would lie. Its `size` is 0 if it is not well inside,
+/// 1 near the two spires and the jewel, where nothing great may stand in
+/// their light, and else 2.
+priv fn dial_work_spot(i: i64, j: i64, k: i64) -> DialWork {
+    let h = hash_coords(i, j, k, 1747)
+    let x = i.to_f64() + 0.25 + 0.5 * (h & 1023).to_f64() / 1023.0
+    let y = j.to_f64() + 0.25 + 0.5 * ((h >> 10) & 1023).to_f64() / 1023.0
+    let z = k.to_f64() + 0.25 + 0.5 * ((h >> 20) & 1023).to_f64() / 1023.0
+    let d = unit(v3(x, y, z))
+    let at = d.scale(DIAL_R)
+    let fx = at.x / DIAL_CELL - i.to_f64()
+    let fy = at.y / DIAL_CELL - j.to_f64()
+    let fz = at.z / DIAL_CELL - k.to_f64()
+    let found = fx > 0.25 && fx < 0.75 && fy > 0.25 && fy < 0.75 && fz > 0.25 && fz < 0.75
+    DialWork { at, hash: h, size: if !found { 0 } else if d.dot(DIAL_SPIRE).abs() > 0.955 || d.dot(DIAL_HAND) > 0.985 { 1 } else { 2 } }
+}
+
+priv fn dial_work(i: i64, j: i64, k: i64) -> DialWork {
+    let w = dial_work_spot(i, j, k)
+    if w.size < 2 { return w }
+    for n in 12..DIAL_WHEEL_COUNT { if w.at.dot(DIAL_WHEELS[n].at) > 0.985 * DIAL_R { return DialWork { size: 0, ..w } } }
+    // they lie in fields, with open sand between, and in that a camp or two
+    let field = (0.0205 * w.at.x + 0.0213 * w.at.y - 0.0049 * w.at.z + 1.1).sin() + (-0.0187 * w.at.x + 0.0061 * w.at.y + 0.0243 * w.at.z).sin()
+    if field > -1.1 { w } else { DialWork { size: if (w.hash >> 30) == 0 { 1 } else { 0 }, ..w } }
+}
+
+/// The same for the cell a point is in.
+priv fn dial_spot_at(q: math.DVec3) -> DialWork {
+    dial_work_spot((q.x / DIAL_CELL).floor().to_i64(), (q.y / DIAL_CELL).floor().to_i64(), (q.z / DIAL_CELL).floor().to_i64())
+}
+priv fn dial_work_at(q: math.DVec3) -> DialWork {
+    dial_work((q.x / DIAL_CELL).floor().to_i64(), (q.y / DIAL_CELL).floor().to_i64(), (q.z / DIAL_CELL).floor().to_i64())
+}
+
+/// The bank of sand the wind has left behind a work, and round its foot. It
+/// is there too where the sand has closed over whatever made it.
+priv fn dial_bank(q: math.DVec3, w: DialWork) -> f64 {
+    if w.size < 2 { return 0.0 }
+    // a work is a quarter of a cell from its border, or more: by there it is gone
+    let v = q.sub(w.at)
+    let k = 1.0 - v.length_sq() / 324.0
+    if k <= 0.0 { return 0.0 }
+    let along = v.dot(DIAL_WIND)
+    let u = madd(v, DIAL_WIND, -along * (if along > 0.0 { 0.55 } else { 0.0 }))
+    1.7 * k * k * (-u.length_sq() / 42.0).exp()
+}
+
+/// The second spire, that fell. Where the middle of it lies, which way is
+/// right of it, and which way its foot is.
+const DIAL_HAND: math.DVec3 = math.DVec3 { x: 0.187219813, y: -0.561534714, z: 0.805994731 }
+const DIAL_HAND_X: math.DVec3 = math.DVec3 { x: 0.598929240, y: -0.585097755, z: -0.546758066 }
+const DIAL_HAND_Z: math.DVec3 = math.DVec3 { x: -0.778609342, y: -0.585097755, z: -0.226777667 }
+/// How far the shaft that can be flown through runs either way, how high its
+/// axis lies, and how thick it is at its middle.
+const DIAL_HAND_LONG: f64 = 23.0
+const DIAL_HAND_UP: f64 = 5.0
+const DIAL_HAND_R: f64 = 8.2
+
+/// What the wind has done about the fallen spire: how much is left of the
+/// dunes, and the banks along its sides.
+priv fn dial_lee(q: math.DVec3) -> (f64, f64) {
+    let x = q.dot(DIAL_HAND_X)
+    let z = q.dot(DIAL_HAND_Z)
+    let past = std.f64.max(0.0, z.abs() - 74.0)
+    let r = std.f64.hypot(x, past)
+    let k = x * x / 95.0
+    (mix(0.2, 1.0, smoothstep(r, 12.0, 34.0)), 2.1 * k * (1.0 - k).exp() * (1.0 - smoothstep(past, 0.0, 12.0)))
+}
+
+/// The mountain of sand over the clock: three arms, and a peak 13 km up.
+priv fn dial_mountain(q: math.DVec3) -> f64 {
+    let v = madd(q, DIAL_CALM[1].at, -DIAL_R)
+    let r = v.length()
+    if r > 27.0 { return 0.0 }
+    let fold = (1.5 * std.f64.atan2(v.dot(DIAL_E), v.dot(DIAL_N)) + 0.06 * r + 0.4).sin().abs()
+    let t = clamp01(1.0 - r / (27.0 - 9.0 * fold))
+    13.0 * t * t.sqrt().sqrt()
+}
+
+/// The sand stands still for a loop, so the ground can know it too.
+pub fn dial_wave(at: math.DVec3, t: f64, age: f64) -> f64 {
+    // the shader reads it on the datum, so a ship over or under it must too
+    let far = at.length()
+    let q = if (far - DIAL_R).abs() < 60.0 { at.scale(DIAL_R / far) } else { at }
+    dial_sand(q, dial_spot_at(q))
+}
+
+/// The sand over the level at a point of the datum, given the work of its cell.
+priv fn dial_sand(q: math.DVec3, w: DialWork) -> f64 {
+    let h = dial_dunes(q)
+    let c = q.dot(DIAL_SPIRE) / DIAL_R
+    h += dial_bank(q, w)
+    if c < 0.5 && q.dot(DIAL_HAND) > 0.98 * DIAL_R {
+        let (left, bank) = dial_lee(q)
+        return h * left + bank
+    }
+    // about the jewel, at the other end of the axle
+    if c < -0.98 { return h * mix(0.15, 1.0, smoothstep(std.f64.hypot(q.dot(DIAL_E), q.dot(DIAL_N)), 14.0, 60.0)) }
+    if c < 0.97 { return h }
+    for i in 0..7u64 {
+        let c = DIAL_CALM[i]
+        let r2 = q.sub(c.at.scale(DIAL_R)).length_sq()
+        if r2 < c.to * c.to { h *= mix(c.least, 1.0, smoothstep(r2.sqrt(), c.from, c.to)) }
+    }
+    h + dial_mountain(q)
+}
+
+/// Full as the loop begins, and six km lower as it ends.
+pub fn dial_flood(t: f64) -> Flood { Flood { stuff: .Solid, level: 3.0 - 6.0 * smooth(clamp01(t / LOOP_SECONDS)) } }
+
+/// The storm that goes round the dial behind the hand: where its middle is.
+/// It is as wide as it is dark: under it there is no sun.
+priv fn dial_storm(age: f64) -> math.DVec3 { unit(dial_frame(155.0 + 0.5 * age, 112.0, 0.0).t) }
+const DIAL_STORM_FROM: f64 = 20.0
+const DIAL_STORM_TO: f64 = 27.0
+
+/// Half the spire's width, `up` km above the sand.
+priv fn dial_wide(up: f64) -> f64 { 8.2 - 0.0373 * up }
+
+/// How much of the sun is kept from a point, 0..1: by the spire, by the
+/// storm, or by the world itself at night. The same as `shaded` in
+/// web/worlds/1_dial.js.
+pub fn dial_shade(q: math.DVec3, age: f64) -> f64 {
+    let sun = dial_sun(age)
+    let night = 1.0 - smoothstep(q.dot(sun) / q.length(), -0.03, 0.03)
+    let storm = 1.0 - smoothstep(dist(q, dial_storm(age).scale(DIAL_R)), DIAL_STORM_FROM, DIAL_STORM_TO)
+    std.f64.max(std.f64.max(night, storm), std.f64.max(dial_spire_shade(q, sun), dial_hand_shade(q, sun)))
+}
+
+/// The great spire's part of that, which is what the rule is about.
+priv fn dial_spire_shade(q: math.DVec3, sun: math.DVec3) -> f64 {
+    // where the ray to the sun passes the spire's axis, and how near
+    let c = sun.dot(DIAL_SPIRE)
+    let k = 1.0 / (1.0 - c * c)
+    let along = (c * q.dot(DIAL_SPIRE) - q.dot(sun)) * k
+    let up = (q.dot(DIAL_SPIRE) - c * q.dot(sun)) * k - DIAL_R
+    let off = q.dot(sun.cross(DIAL_SPIRE)).abs() * k.sqrt()
+    let soft = 0.15 + 0.008 * std.f64.max(0.0, along)
+    let shaft = if along > 0.0 && up > -14.0 && up < DIAL_EYE_TALL - DIAL_EYE_OUT { smoothstep(dial_wide(up) - off, -soft, soft) } else { 0.0 }
+    // and the ring round its eye, which faces north and south
+    let v = madd(q.neg(), DIAL_SPIRE, DIAL_R + DIAL_EYE_TALL)
+    let on = v.dot(DIAL_N) / sun.dot(DIAL_N)
+    let r = madd(v, sun, -on).length()
+    let ring = if on > 0.0 { smoothstep(DIAL_EYE_OUT - r, -soft, soft) * smoothstep(r - DIAL_EYE_IN, -soft, soft) } else { 0.0 }
+    std.f64.max(shaft, ring)
+}
+
+/// Seconds until the spire's shadow lies on a point, if it does before `left`
+/// of them have gone.
+priv fn dial_due(q: math.DVec3, age: f64, left: f64) -> Option<f64> {
+    let t = 0.0
+    while t <= left {
+        if dial_spire_shade(q, dial_sun(age + t)) > 0.5 { return .Some(t) }
+        t += 1.0
+    }
+    .None
+}
+
+/// The same of the spire that fell: it is of the one stone, and in its shade,
+/// or inside it, the sand is as loose. It lies along the ground, which bends.
+priv fn dial_hand_shade(q: math.DVec3, sun: math.DVec3) -> f64 {
+    if q.dot(DIAL_HAND) < 0.97 * DIAL_R { return 0.0 }
+    let x = q.dot(DIAL_HAND_X)
+    let z = q.dot(DIAL_HAND_Z)
+    let y = q.dot(DIAL_HAND) - DIAL_R + z * z / (2.0 * DIAL_R) - DIAL_HAND_UP
+    let sx = sun.dot(DIAL_HAND_X)
+    let sy = sun.dot(DIAL_HAND)
+    let k = 1.0 / (sx * sx + sy * sy)
+    let along = -(x * sx + y * sy) * k
+    let inside = x * x + y * y < 60.0
+    if along < 0.0 && !inside { return 0.0 }
+    let off = (x * sy - y * sx).abs() * k.sqrt()
+    let soft = 0.15 + 0.008 * std.f64.max(0.0, along)
+    let at = z + sun.dot(DIAL_HAND_Z) * std.f64.max(0.0, along)
+    smoothstep(DIAL_HAND_R - 0.5 - off, -soft, soft) * (1.0 - smoothstep((at + 3.0).abs(), 58.0, 59.5))
+}
+
+/// Sand is loose in the shade. Only a ship already at it sinks in: one that
+/// flies over keeps its height (see `dial_step`).
+pub fn dial_open(q: math.DVec3, t: f64, age: f64) -> bool {
+    q.length() < DIAL_R + dial_flood(t).level + dial_wave(q, t, age) + 0.1 && dial_loose(q, age)
+}
+
+priv fn dial_loose(q: math.DVec3, age: f64) -> bool { dial_shade(q, age) > 0.5 && !dial_packed(q) }
+
+/// The mountain lies too heavy on its own sand for that, and on all the sand
+/// round its foot: it is hard even in the shade, and the way in to what is
+/// under it is from beside it. Whoever only flies at the clock ends up on it.
+const DIAL_PACKED: f64 = 22.0
+priv fn dial_packed(q: math.DVec3) -> bool { dist(q.scale(DIAL_R / q.length()), DIAL_CALM[1].at.scale(DIAL_R)) < DIAL_PACKED }
+
+pub fn dial_signals(t: f64, age: f64) -> [f32; 32] {
+    let out: [f32; 32] = [0.0; 32]
+    let sun = dial_sun(age)
+    let list: [math.DVec3; 9] = [sun, DIAL_SPIRE, DIAL_CALM[0].at, DIAL_CALM[1].at, DIAL_CALM[2].at, DIAL_CALM[3].at, DIAL_CALM[4].at, DIAL_WELL, dial_storm(age)]
+    for i in 0..9u64 {
+        out[i * 3] = list[i].x.to_f32()
+        out[i * 3 + 1] = list[i].y.to_f32()
+        out[i * 3 + 2] = list[i].z.to_f32()
+    }
+    // which way the two vanes point: along the ground, and how far down
+    for k in 0..2u64 {
+        let (at, here) = dial_vane_at([1u64, 4][k], age)
+        let way = if here > 0.7 { at.y } else { at.z.neg() }
+        out[27 + k * 2] = std.f64.atan2(way.dot(DIAL_E), way.dot(DIAL_N)).to_f32()
+        out[28 + k * 2] = here.to_f32()
+    }
+    out
+}
+
+// ---- the ground: the works of the clock ----
+
+/// The great wheels: where, how wide, which way a tooth points, how many teeth
+/// and spokes, and how high they stand. The first is the dial itself. The next
+/// eight mesh with it and with each other; three more turn about the foot of
+/// the axle, on the far side; and the rest came off long ago, and lie `rise`
+/// km higher at their rim `toward` one side (radians from east to north) than
+/// in the middle. `shape` is which of the five models they are made with.
+@derive(Copy)
+struct DialWheel { at: math.DVec3, size: f64, turn: f64, teeth: f64, spokes: f64, top: f64, rise: f64, toward: f64, shape: u64 }
+
+const DIAL_WHEEL_COUNT: u64 = 25
+const DIAL_WHEELS: [DialWheel; 25] = [
+    DialWheel { at: math.DVec3 { x: -0.325186, y: 0.496492, z: 0.804829 }, size: 128.0, turn: 0.0000, teeth: 60.0, spokes: 0.0, top: 1.0, rise: 0.0, toward: 0.0, shape: 0 }
+    DialWheel { at: math.DVec3 { x: -0.210529, y: 0.198839, z: 0.957152 }, size: 92.0, turn: 0.1247, teeth: 43.0, spokes: 5.0, top: 1.6, rise: 0.0, toward: 0.0, shape: 1 }
+    DialWheel { at: math.DVec3 { x: -0.309610, y: -0.017801, z: 0.950697 }, size: 56.0, turn: 0.1780, teeth: 26.0, spokes: 4.0, top: 2.4, rise: 0.0, toward: 0.0, shape: 3 }
+    DialWheel { at: math.DVec3 { x: 0.051592, y: 0.180605, z: 0.982202 }, size: 72.0, turn: 0.1531, teeth: 34.0, spokes: 6.0, top: 0.8, rise: 0.0, toward: 0.0, shape: 2 }
+    DialWheel { at: math.DVec3 { x: -0.489899, y: -0.144350, z: 0.859745 }, size: 92.0, turn: 0.1280, teeth: 43.0, spokes: 5.0, top: 1.8, rise: 0.0, toward: 0.0, shape: 1 }
+    DialWheel { at: math.DVec3 { x: -0.552203, y: 0.553465, z: 0.623497 }, size: 56.0, turn: 0.2261, teeth: 26.0, spokes: 4.0, top: 2.2, rise: 0.0, toward: 0.0, shape: 3 }
+    DialWheel { at: math.DVec3 { x: -0.711370, y: 0.462030, z: 0.529604 }, size: 72.0, turn: 0.1418, teeth: 34.0, spokes: 6.0, top: 0.6, rise: 0.0, toward: 0.0, shape: 2 }
+    DialWheel { at: math.DVec3 { x: -0.080663, y: 0.687956, z: 0.721256 }, size: 72.0, turn: 0.0350, teeth: 34.0, spokes: 6.0, top: 1.4, rise: 0.0, toward: 0.0, shape: 2 }
+    DialWheel { at: math.DVec3 { x: 0.155278, y: 0.761858, z: 0.628857 }, size: 92.0, turn: 0.0993, teeth: 43.0, spokes: 5.0, top: 1.0, rise: 0.0, toward: 0.0, shape: 1 }
+    DialWheel { at: math.DVec3 { x: 0.325186, y: -0.496492, z: -0.804829 }, size: 150.0, turn: 0.0000, teeth: 70.0, spokes: 3.0, top: 2.2, rise: 0.0, toward: 0.0, shape: 4 }
+    DialWheel { at: math.DVec3 { x: 0.055266, y: -0.312472, z: -0.948318 }, size: 72.0, turn: 0.1654, teeth: 34.0, spokes: 6.0, top: 1.2, rise: 0.0, toward: 0.0, shape: 2 }
+    DialWheel { at: math.DVec3 { x: 0.291695, y: -0.784927, z: -0.546629 }, size: 92.0, turn: 0.0223, teeth: 43.0, spokes: 5.0, top: 0.6, rise: 0.0, toward: 0.0, shape: 1 }
+    DialWheel { at: math.DVec3 { x: 0.709195, y: -0.342020, z: 0.616494 }, size: 72.0, turn: 0.3000, teeth: 34.0, spokes: 6.0, top: 0.8, rise: 11.5, toward: 3.4907, shape: 2 }
+    DialWheel { at: math.DVec3 { x: 0.930548, y: 0.139173, z: 0.338692 }, size: 56.0, turn: 0.3000, teeth: 26.0, spokes: 4.0, top: 0.8, rise: 9.0, toward: 1.9199, shape: 3 }
+    DialWheel { at: math.DVec3 { x: -0.348885, y: -0.882948, z: 0.314138 }, size: 92.0, turn: 0.3000, teeth: 43.0, spokes: 5.0, top: 0.8, rise: 13.0, toward: 1.0472, shape: 1 }
+    DialWheel { at: math.DVec3 { x: 0.719884, y: 0.406737, z: 0.562435 }, size: 56.0, turn: 0.3000, teeth: 26.0, spokes: 4.0, top: 0.8, rise: 8.0, toward: -1.0472, shape: 3 }
+    DialWheel { at: math.DVec3 { x: -0.924925, y: -0.374607, z: 0.064677 }, size: 72.0, turn: 0.3000, teeth: 34.0, spokes: 6.0, top: 0.8, rise: 12.0, toward: 0.3491, shape: 2 }
+    DialWheel { at: math.DVec3 { x: -0.968628, y: 0.207912, z: -0.136132 }, size: 56.0, turn: 0.3000, teeth: 26.0, spokes: 4.0, top: 0.8, rise: 9.5, toward: -2.2689, shape: 3 }
+    DialWheel { at: math.DVec3 { x: -0.469186, y: 0.882948, z: 0.016384 }, size: 72.0, turn: 0.3000, teeth: 34.0, spokes: 6.0, top: 0.8, rise: 10.5, toward: -1.5708, shape: 2 }
+    DialWheel { at: math.DVec3 { x: 0.642396, y: 0.766044, z: -0.022433 }, size: 56.0, turn: 0.3000, teeth: 26.0, spokes: 4.0, top: 0.8, rise: 8.5, toward: 2.9671, shape: 3 }
+    DialWheel { at: math.DVec3 { x: 0.926619, y: 0.034899, z: -0.374378 }, size: 92.0, turn: 0.3000, teeth: 43.0, spokes: 5.0, top: 0.8, rise: 13.5, toward: -2.618, shape: 1 }
+    DialWheel { at: math.DVec3 { x: -0.700225, y: -0.139173, z: -0.700225 }, size: 72.0, turn: 0.3000, teeth: 34.0, spokes: 6.0, top: 0.8, rise: 11.0, toward: 1.309, shape: 2 }
+    DialWheel { at: math.DVec3 { x: 0.163837, y: 0.615661, z: -0.770791 }, size: 56.0, turn: 0.3000, teeth: 26.0, spokes: 4.0, top: 0.8, rise: 9.0, toward: -1.2217, shape: 3 }
+    DialWheel { at: math.DVec3 { x: 0.397848, y: -0.913545, z: 0.084565 }, size: 72.0, turn: 0.3000, teeth: 34.0, spokes: 6.0, top: 0.8, rise: 12.0, toward: 2.4435, shape: 2 }
+    DialWheel { at: math.DVec3 { x: -0.383022, y: 0.642788, z: -0.663414 }, size: 56.0, turn: 0.3000, teeth: 26.0, spokes: 4.0, top: 0.8, rise: 8.5, toward: 0.0, shape: 3 }
+]
+/// Half a tooth is this long, and the brass this thick.
+const DIAL_TOOTH: f64 = 4.2
+const DIAL_THICK: f64 = 5.0
+
+/// Which way a wheel's axle points.
+priv fn DialWheel.axle(w: DialWheel) -> math.DVec3 {
+    if w.rise == 0.0 { return w.at }
+    let n = north_of(w.at)
+    let e = n.cross(w.at)
+    unit(madd(w.at, e.scale(w.toward.cos()).add(n.scale(w.toward.sin())), -w.rise / w.size))
+}
+
+/// A spot of the ground on a wheel: how far from the axle, at what angle from
+/// its first tooth, and how high the wheel's face is there.
+@derive(Copy)
+struct DialOn { r: f64, a: f64, top: f64 }
+
+priv fn DialWheel.on(w: DialWheel, d: math.DVec3) -> DialOn {
+    let up = w.axle()
+    let north = north_of(up)
+    let top = w.top
+    let s = d
+    if w.rise != 0.0 {
+        // its face is a piece of a sphere the size of the world, tipped about
+        // the middle of the wheel: where the ray from the world's centre meets it
+        let o = w.at.sub(up).scale(DIAL_R)
+        let m = d.dot(o)
+        let far = DIAL_R + w.top
+        let high = m + (m * m - o.length_sq() + far * far).sqrt()
+        top = high - DIAL_R
+        s = d.scale(high).sub(o).scale(1.0 / far)
+    }
+    let far = DIAL_R * (2.0 / (1.0 + s.dot(up))).sqrt()
+    let x = s.dot(north.cross(up)) * far
+    let z = s.dot(north) * far
+    DialOn { r: std.f64.hypot(x, z), a: std.f64.atan2(z, x) - w.turn, top }
+}
+
+/// How far a point of a wheel's plane is outside its outline, km; under 0 is
+/// in the brass. The models of the wheels are cut to the same lines.
+priv fn DialWheel.gap(w: DialWheel, r: f64, a: f64, toothed: bool) -> f64 {
+    let root = w.size - DIAL_TOOTH
+    let out = std.f64.max(r - root, w.size * 0.95 - 8.0 - r)
+    if toothed && r > root - 1.0 {
+        let k = a * w.teeth / std.f64.TAU
+        let off = (k - k.round()).abs() - dial_tooth(clamp01((r - root) / (2.0 * DIAL_TOOTH)))
+        out = std.f64.min(out, std.f64.max(r - w.size - DIAL_TOOTH, off * std.f64.TAU / w.teeth * r))
+    }
+    if w.spokes == 0.0 { return out }
+    // the spokes lean like a scythe's blade
+    let half = w.spokes * 0.5
+    let spoke = ((a + 0.5 * r / w.size) * half).sin().abs() * r / half - dial_spoke(w.size)
+    out = std.f64.min(out, std.f64.max(spoke, r - root))
+    let ring = (r - w.size * 0.5).abs() - dial_band(w.size)
+    std.f64.min(out, std.f64.min(ring, r - w.size * 0.15))
+}
+/// Half as wide as a tooth is at its root (0) and at its tip (1), in teeth.
+priv fn dial_tooth(k: f64) -> f64 { 0.28 - 0.11 * k }
+/// Half as wide as a spoke is, and as the ring half way out.
+priv fn dial_spoke(size: f64) -> f64 { size * 0.035 + 1.0 }
+priv fn dial_band(size: f64) -> f64 { size * 0.02 + 1.4 }
+
+/// The ground within the dial: the floor of the great hall, the minute marks
+/// that stand up out of it, and the spire. `x` is east of the spire, `z` north.
+priv fn dial_plate(x: f64, z: f64) -> Land {
+    let r = std.f64.hypot(x, z)
+    // rings cut in the floor, one step up and one down
+    let turn = r / 11.0
+    let step = turn - turn.floor()
+    let h = -12.5 + 0.7 * smoothstep(step, 0.45, 0.52) * (1.0 - smoothstep(step, 0.93, 1.0))
+    let matter: f64 = 0.5
+    if r > 78.0 && r < 111.0 {
+        // the shadow falls on a mark at each whole minute of the loop
+        let first = std.f64.atan2(DIAL_SPIRE.x, DIAL_SPIRE.z)
+        let minute = HOME_SPIN * 60.0
+        let k = ((std.f64.atan2(x * DIAL_SPIRE.y, z) - first) / minute).round()
+        let hour = first + k * minute
+        let off = (x * hour.cos() * DIAL_SPIRE.y - z * hour.sin()).abs() / std.f64.hypot(hour.sin(), hour.cos() * DIAL_SPIRE.y)
+        // the five of a loop are taller
+        let tall = if k >= 0.0 && k < 5.0 { 8.0 } else { 5.2 }
+        let body = 1.0 - smoothstep(off, 1.5, 3.2)
+        let ends = smoothstep(r, 79.0, 81.5) * (1.0 - smoothstep(r, 106.5, 109.0))
+        h = mix(h, tall - 0.09 * (108.0 - r), body * ends)
+    }
+    // the floor is kept clear about the clock, the well, the spring and the wheels
+    if std.f64.hypot(x - 3.6, z - 51.9) < 18.5 || std.f64.hypot(x - 25.9, z - 50.8) < 6.0 || std.f64.hypot(x - 49.8, z - 79.7) < 15.0 { matter = 0.38 }
+    for g in DIAL_GEARS {
+        let a = x - g.x
+        let b = z - g.z
+        if a * a + b * b < (g.size + 1.5) * (g.size + 1.5) { matter = 0.38 }
+    }
+    if r < 1.2 { h = std.f64.max(h, (DIAL_EYE_TALL + 18.0) * (1.0 - r / 1.2)) }
+    Land { height: h, matter }
+}
+
+/// The hall under the fallen spire, where it was to have stood.
+priv fn dial_pit(d: math.DVec3, was: Land) -> Land {
+    let r = std.f64.hypot(d.dot(DIAL_HAND_X), d.dot(DIAL_HAND_Z)) * DIAL_R
+    let k = 1.0 - smoothstep(r, 15.0, 17.5)
+    let step = if r < 9.6 { 0.6 } else if r < 12.4 { 0.0 } else { 0.9 }
+    Land { height: mix(was.height, -13.5 + step, k), matter: mix(was.matter, 0.38, k) }
+}
+
+pub fn dial_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.DVec3) -> Land {
+    let out = Land { height: -8.0 + 3.0 * fbm(lat, n, 0.016, 2) }
+    let near_ = dial_spot_at(q)
+    let near = d.dot(DIAL_SPIRE)
+    let plate = g.home && near > 0.978
+    if !plate {
+        // reefs of white rock, cut into fins by the wind
+        let reef = noise(lat, n, 0.0062)
+        if reef > 0.12 {
+            let s = madd(n, DIAL_WIND, -0.9 * n.dot(DIAL_WIND))
+            let fin = 1.0 - clamp01(3.0 * noise(lat, s, 0.06).abs())
+            let cut = noise(lat, n, 0.07)
+            // worn back bed by bed, to ledges
+            let bed = (11.0 * fin + 4.0 * cut + 1.2 * noise(lat, n, 0.31) - 6.0) / 1.7
+            let ledge = 1.7 * (bed.floor() + smoothstep(bed - bed.floor(), 0.42, 0.9))
+            out.height = mix(out.height, ledge, smoothstep(reef, 0.12, 0.3))
+        }
+    }
+    // a wild world has only its sand and its reefs
+    if g.home {
+        if d.dot(DIAL_HAND) > 0.9995 { out = dial_pit(d, out) }
+        for i in 0..DIAL_WHEEL_COUNT {
+            let c = d.dot(DIAL_WHEELS[i].at)
+            // farther than the widest of them reaches
+            if c < 0.967 { continue }
+            let reach = (DIAL_WHEELS[i].size + 8.0) / DIAL_R
+            if c < 1.0 - 0.5 * reach * reach { continue }
+            let on = DIAL_WHEELS[i].on(d)
+            if i == 0 && plate && on.r < 120.0 {
+                let far = DIAL_R * (2.0 / (1.0 + c)).sqrt()
+                out = dial_plate(d.dot(DIAL_E) * far, d.dot(DIAL_N) * far)
+            }
+            // the brass itself is a model: the ground stays well inside its
+            // edges, and only fills it, so that no step of the mesh is seen
+            let gap = DIAL_WHEELS[i].gap(on.r, on.a, false)
+            let up = smoothstep(-gap, 0.9, 2.2)
+            if up > 0.0 { out.height = mix(out.height, std.f64.max(out.height, on.top - 0.12), up) }
+            let brass = smoothstep(-DIAL_WHEELS[i].gap(on.r, on.a, true), -0.6, 0.6)
+            if brass > 0.0 { out.matter = mix(out.matter, 1.0, brass) }
+            // the hub at the foot of the axle is bored for it
+            if i == 9 && on.r < 14.0 { out = Land { height: mix(-13.0, out.height, smoothstep(on.r, 10.2, 11.4)), matter: mix(0.38, out.matter, smoothstep(on.r, 10.0, 12.0)) } }
+        }
+        // where people have camped, more is left
+        if near_.size > 0 && near_.at.sub(q).length_sq() < 42.0 && out.matter < 0.6 && dial_work_at(q).size > 0 { out.matter += 0.05 }
+    }
+    // what stands on the sand has to know where the sand is
+    out.wear = clamp01(dial_sand(q, near_) / 16.0)
+    out
+}
+
+// ---- what lies about ----
+
+const DIAL_BONE: u32 = 0xe9dfc8
+const DIAL_CHALK: u32 = 0xd2c4a6
+const DIAL_BRASS: u32 = 0xb08a48
+const DIAL_VERDIGRIS: u32 = 0x5f9e8c
+const DIAL_COBALT: u32 = 0x35549a
+const DIAL_LAMP: u32 = 0xffd487
+
+/// Moves what follows within a frame of its own.
+priv fn dial_put(mut m: Model, base: Xf, pos: math.DVec3, rot: math.DVec3, size: math.DVec3) { m.frame(base.mul(Xf.of(pos, euler(rot), size))) }
+
+/// A turned shape: rings of a radius at a height, joined. Every other one of
+/// its `n` corners is drawn in by `flute`, and its faces take turns in color.
+priv fn dial_turned(mut m: Model, n: u64, flute: f64, rings: [(f64, f64)], one: u32, two: u32) {
+    for i in 1..rings.len() {
+        let (y0, r0) = rings[i - 1]
+        let (y1, r1) = rings[i]
+        for k in 0..n {
+            let a = k.to_f64() / n.to_f64() * std.f64.TAU
+            let b = (k + 1).to_f64() / n.to_f64() * std.f64.TAU
+            let ka = if k % 2 == 0 { 1.0 } else { flute }
+            let kb = if k % 2 == 0 { flute } else { 1.0 }
+            m.paint(if k % 4 < 2 { one } else { two })
+            m.quad(v3(a.sin() * r0 * ka, y0, a.cos() * r0 * ka), v3(b.sin() * r0 * kb, y0, b.cos() * r0 * kb),
+                v3(b.sin() * r1 * kb, y1, b.cos() * r1 * kb), v3(a.sin() * r1 * ka, y1, a.cos() * r1 * ka))
+        }
+    }
+}
+
+/// A ring lying flat.
+priv fn dial_hoop(mut m: Model, at: math.DVec3, r: f64, thick: f64, deep: f64, steps: u64) {
+    m.put(at, v3(std.f64.HALF_PI, 0.0, 0.0), v3(r, r, 1.0))
+    m.arc(0.0, std.f64.TAU, thick / r, deep, steps)
+}
+
+/// A gear in the XY plane, one unit in radius.
+priv fn dial_gear(mut m: Model, base: Xf, teeth: u64, spokes: u64, deep: f64) {
+    m.frame(base)
+    let n = teeth * 4
+    for i in 0..n {
+        let a = i.to_f64() / n.to_f64() * std.f64.TAU
+        let b = (i + 1).to_f64() / n.to_f64() * std.f64.TAU
+        // a tooth is a flank, a top, a flank and a gap
+        let lo = [0.93f64, 1.0, 1.0, 0.93]
+        let hi = [1.0f64, 1.0, 0.93, 0.93]
+        let p = lo[i % 4]
+        let q = hi[i % 4]
+        m.paint(if (i / 4) % 5 == 3 { DIAL_VERDIGRIS } else { DIAL_BRASS })
+        for s in [1.0f64, -1.0] {
+            let z = s * deep * 0.5
+            let c = [v3(a.cos() * 0.76, a.sin() * 0.76, z), v3(a.cos() * p, a.sin() * p, z), v3(b.cos() * q, b.sin() * q, z), v3(b.cos() * 0.76, b.sin() * 0.76, z)]
+            if s > 0.0 { m.quad(c[0], c[1], c[2], c[3]) } else { m.quad(c[3], c[2], c[1], c[0]) }
+        }
+        let f = v3(0.0, 0.0, deep * 0.5)
+        let (oa, ob) = (v3(a.cos() * p, a.sin() * p, 0.0), v3(b.cos() * q, b.sin() * q, 0.0))
+        let (ia, ib) = (v3(a.cos() * 0.76, a.sin() * 0.76, 0.0), v3(b.cos() * 0.76, b.sin() * 0.76, 0.0))
+        m.quad(oa.sub(f), ob.sub(f), ob.add(f), oa.add(f))
+        m.quad(ib.sub(f), ia.sub(f), ia.add(f), ib.add(f))
+    }
+    for k in 0..spokes {
+        let a = k.to_f64() / spokes.to_f64() * std.f64.TAU
+        m.paint(DIAL_BRASS)
+        m.tube([v3(a.cos() * 0.12, a.sin() * 0.12, 0.0), v3((a + 0.12).cos() * 0.34, (a + 0.12).sin() * 0.34, 0.0), v3((a + 0.3).cos() * 0.58, (a + 0.3).sin() * 0.58, 0.0), v3((a + 0.42).cos() * 0.8, (a + 0.42).sin() * 0.8, 0.0)],
+            [0.075, 0.05, 0.045, 0.07], 4)
+    }
+    for z in [-1.0f64, 1.0] {
+        let axle = base.mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_x(std.f64.HALF_PI * z), math.DVec3.ONE))
+        m.paint(DIAL_VERDIGRIS)
+        dial_put(mut m, axle, math.DVec3.ZERO, math.DVec3.ZERO, v3(0.2, deep * 0.9, 0.2))
+        m.prism(12, 0.85)
+        m.paint(DIAL_BRASS)
+        dial_put(mut m, axle, math.DVec3.ZERO, math.DVec3.ZERO, v3(0.08, deep * 2.2, 0.08))
+        m.prism(8, 0.7)
+    }
+}
+
+pub fn dial_crops() -> Vec<Crop> {
+    // columns of the great hall. What the sand leaves of them stands out of it
+    let column = Model.new(71)
+    dial_turned(mut column, 12, 0.86, [(0.0, 1.9), (0.03, 1.9), (0.035, 1.35), (0.06, 1.0), (0.5, 0.94), (0.93, 0.84), (0.95, 1.25), (0.965, 1.5), (0.985, 1.6), (1.0, 1.6), (1.0, 0.0)], DIAL_BONE, DIAL_CHALK)
+    dial_turned(mut column, 12, 1.0, [(0.905, 0.9), (0.91, 1.02), (0.925, 1.02), (0.93, 0.86)], DIAL_BRASS, DIAL_VERDIGRIS)
+    let stump = Model.new(72)
+    dial_turned(mut stump, 12, 0.86, [(0.0, 1.9), (0.03, 1.9), (0.035, 1.35), (0.06, 1.0), (0.5, 0.94), (0.7, 0.9)], DIAL_BONE, DIAL_CHALK)
+    stump.paint(DIAL_CHALK)
+    stump.put(v3(0.1, 0.7, 0.0), v3(0.0, 0.0, 0.02), v3(0.85, 0.05, 0.85))
+    stump.rock(0.3)
+    let arch = Model.new(73)
+    for x in [-3.4f64, 3.4] {
+        arch.paint(DIAL_CHALK)
+        arch.put(v3(x, 0.0, 0.0), math.DVec3.ZERO, v3(0.95, 0.8, 0.95))
+        arch.prism(6, 0.85)
+        arch.paint(DIAL_BRASS)
+        arch.put(v3(x, 0.78, 0.0), math.DVec3.ZERO, v3(1.15, 0.02, 1.15))
+        arch.prism(6, 1.0)
+    }
+    arch.paint(DIAL_BONE)
+    arch.put(v3(0.0, 0.8, 0.0), math.DVec3.ZERO, v3(3.4, 0.19, 1.0))
+    arch.arc(0.0, std.f64.PI, 0.34, 1.7, 12)
+
+    // what people left on the sand. Each has a root, for the sand sinks under it
+    let pins = Model.new(74)
+    for k in 0..5u64 {
+        let a = k.to_f64() * 2.4
+        let r = 0.12 + 0.13 * k.to_f64()
+        let tall = pins.span(0.55, 1.0)
+        let lean = v3(pins.span(-0.12, 0.12), a, pins.span(-0.12, 0.12))
+        let base = Xf.of(v3(a.cos() * r, 0.0, a.sin() * r), euler(lean), math.DVec3.ONE)
+        pins.paint(DIAL_BONE)
+        dial_put(mut pins, base, v3(0.0, -0.9, 0.0), math.DVec3.ZERO, v3(0.035, 0.9 + tall, 0.035))
+        pins.prism(4, 0.35)
+        pins.light(DIAL_LAMP, 1.2)
+        dial_put(mut pins, base, v3(0.0, tall, 0.0), math.DVec3.ZERO, v3(0.03, 0.05, 0.03))
+        pins.gem()
+        pins.paint(if k % 2 == 0 { DIAL_COBALT } else { 0xc8553d })
+        pins.sways(0.12)
+        dial_put(mut pins, base, v3(0.13, tall * 0.86, 0.0), math.DVec3.ZERO, v3(0.24, 0.06, 0.01))
+        pins.box()
+        pins.sways(0.0)
+    }
+    let cog = Model.new(75)
+    dial_gear(mut cog, Xf.of(v3(0.0, 0.14, 0.0), euler(v3(0.35, 0.6, 0.15)), math.DVec3.splat(0.62)), 14, 4, 0.2)
+    let stones = Model.new(77)
+    for k in 0..5u64 {
+        let a = k.to_f64() * 1.9
+        let size = stones.span(0.14, 0.42)
+        stones.paint(if k % 2 == 0 { DIAL_BONE } else { 0xb9a888 })
+        stones.put(v3(a.cos() * 0.6, -0.06, a.sin() * 0.6), v3(0.3, a, 0.2), v3(size, size * 0.75, size * 0.9))
+        stones.rock(0.24)
+    }
+    let sundial = Model.new(78)
+    dial_turned(mut sundial, 10, 1.0, [(-1.0, 0.3), (0.2, 0.22), (0.34, 0.26), (0.38, 0.6), (0.46, 0.6), (0.46, 0.0)], DIAL_BONE, DIAL_CHALK)
+    sundial.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    sundial.paint(DIAL_BRASS)
+    for w in [0.02f64, -0.02] { sundial.quad(v3(w, 0.46, 0.4), v3(w, 0.46, -0.42), v3(w, 0.95, -0.42), v3(w, 0.47, 0.41)) }
+    let jars = Model.new(79)
+    for k in 0..3u64 {
+        let a = k.to_f64() * 2.2 + 0.4
+        let s = 0.5 + 0.22 * k.to_f64()
+        let shape: [(f64, f64); 6] = [(-0.6 * s, 0.1), (0.0, 0.16 * s), (0.3 * s, 0.3 * s), (0.55 * s, 0.24 * s), (0.7 * s, 0.1 * s), (0.8 * s, 0.15 * s)]
+        jars.put(v3(a.cos() * 0.36, 0.0, a.sin() * 0.36), math.DVec3.ZERO, math.DVec3.ONE)
+        dial_turned(mut jars, 8, 1.0, shape, if k == 1 { DIAL_COBALT } else { 0xc49a6a }, if k == 1 { 0x43679f } else { 0xb48657 })
+    }
+
+    // where they slept, and what they pulled it all on
+    let tent = Model.new(82)
+    for k in 0..4u64 {
+        let x = if k % 2 == 0 { -0.8 } else { 0.8 }
+        let z = if k < 2 { -0.6 } else { 0.6 }
+        tent.paint(DIAL_BONE)
+        tent.put(v3(x, -0.9, z), math.DVec3.ZERO, v3(0.035, if k < 2 { 1.75 } else { 1.5 }, 0.035))
+        tent.prism(4, 0.7)
+    }
+    tent.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    for k in 0..5u64 {
+        let x0 = -1.0 + 0.4 * k.to_f64()
+        let x1 = x0 + 0.4
+        let sag0 = 0.16 * (1.0 - (x0 / 0.9) * (x0 / 0.9))
+        let sag1 = 0.16 * (1.0 - (x1 / 0.9) * (x1 / 0.9))
+        tent.paint(if k % 2 == 0 { DIAL_COBALT } else { DIAL_BONE })
+        tent.quad(v3(x0, 0.86 - sag0, -0.75), v3(x1, 0.86 - sag1, -0.75), v3(x1, 0.6 - sag1, 0.75), v3(x0, 0.6 - sag0, 0.75))
+        tent.quad(v3(x0, 0.6 - sag0, 0.75), v3(x1, 0.6 - sag1, 0.75), v3(x1, 0.4 - sag1, 0.8), v3(x0, 0.4 - sag0, 0.8))
+    }
+    tent.light(DIAL_LAMP, 2.2)
+    tent.put(v3(0.0, 0.42, 0.0), math.DVec3.ZERO, v3(0.07, 0.1, 0.07))
+    tent.gem()
+    tent.paint(0xc8553d)
+    tent.put(v3(0.1, 0.03, 0.1), v3(0.0, 0.3, 0.0), v3(0.9, 0.12, 0.5))
+    tent.box()
+    let cart = Model.new(83)
+    cart.paint(0x7c5b3a)
+    cart.put(v3(0.0, 0.42, 0.0), math.DVec3.ZERO, v3(0.8, 0.12, 1.5))
+    cart.box()
+    for x in [-0.4f64, 0.4] {
+        cart.paint(0x7c5b3a)
+        cart.put(v3(x, 0.6, 0.0), math.DVec3.ZERO, v3(0.05, 0.3, 1.5))
+        cart.box()
+        cart.put(v3(x * 0.6, 0.3, -1.2), v3(-0.18, 0.0, 0.0), v3(0.06, 0.06, 1.3))
+        cart.box()
+        for z in [-0.42f64, 0.42] {
+            cart.paint(DIAL_BRASS)
+            cart.put(v3(x * 1.16, 0.3, z), v3(0.0, std.f64.HALF_PI, 0.0), v3(0.3, 0.3, 1.0))
+            cart.arc(0.0, std.f64.TAU, 0.22, 0.08, 12)
+            cart.put(v3(x * 1.16, 0.3, z), math.DVec3.ZERO, v3(0.05, 0.5, 0.05))
+            cart.box()
+        }
+    }
+    for k in 0..3u64 {
+        cart.paint([0xc49a6au32, DIAL_COBALT, DIAL_VERDIGRIS][k])
+        cart.put(v3(-0.1 + 0.14 * k.to_f64(), 0.48, -0.45 + 0.42 * k.to_f64()), v3(0.0, k.to_f64(), 0.0), v3(0.2, 0.42, 0.2))
+        cart.prism(7, 0.6)
+    }
+
+    // lamps and pipes on the floor of the halls
+    let lamp = Model.new(80)
+    dial_turned(mut lamp, 6, 1.0, [(0.0, 0.2), (0.05, 0.2), (0.08, 0.06), (0.8, 0.045), (0.82, 0.12), (0.85, 0.14)], DIAL_BRASS, DIAL_VERDIGRIS)
+    lamp.light(DIAL_LAMP, 2.6)
+    lamp.put(v3(0.0, 0.93, 0.0), math.DVec3.ZERO, v3(0.11, 0.1, 0.11))
+    lamp.ball()
+    let pipe = Model.new(81)
+    for k in 0..3u64 {
+        pipe.paint(if k == 1 { DIAL_VERDIGRIS } else { DIAL_BRASS })
+        let x = -0.35 + 0.35 * k.to_f64()
+        let y = 0.12 + 0.2 * k.to_f64()
+        pipe.tube([v3(x, -0.05, -1.3), v3(x, y, -1.2), v3(x, y, 0.9), v3(x + 0.4, y, 1.2), v3(x + 0.5, -0.05, 1.25)], [0.1, 0.1, 0.1, 0.1, 0.1], 6)
+    }
+    [
+        Crop { models: [move column, move stump, move arch], spacing: 5.2, reach: 8, cluster: 1, solid: false }
+        Crop { models: [move pins, move stones, move cog, move sundial, move jars, move tent, move cart], spacing: 1.7, reach: 10, cluster: 3, solid: false }
+        Crop { models: [move lamp, move pipe], spacing: 2.4, reach: 9, cluster: 2, solid: false }
+    ]
+}
+
+pub fn dial_plant(c: u64, land: Land, flood: Flood, mut r: Rng) -> Option<Plant> {
+    let sand = flood.level + land.wear * 16.0
+    let pick = r.next()
+    let size = r.next()
+    // the paving of the great hall; plazas round the places are kept clear
+    let paved = land.matter > 0.45 && land.matter < 0.6 && land.height < -10.0
+    if c == 0 {
+        if !paved || pick > 0.42 { return .None }
+        let tall = 12.5 + 5.0 * size
+        if pick < 0.06 { return .Some(Plant { model: 2, wide: 0.75, tall: tall * 0.92, sink: 0.2 }) }
+        return .Some(Plant { model: if pick < 0.17 { 1 } else { 0 }, wide: 0.42 + 0.2 * size, tall, lean: if size > 0.9 { 0.12 } else { 0.0 }, sink: 0.2 })
+    }
+    if c == 1 {
+        if land.height > sand - 0.3 {
+            // bare rock has only stones on it
+            if land.matter > 0.2 || pick < 0.7 { return .None }
+            return .Some(Plant { model: 1, wide: 0.4 + size, tall: 0.3 + size * 0.8, sink: 0.05 })
+        }
+        let up = land.height - sand + 0.05
+        let m = land.matter
+        // people kept together. Between their camps there is only what they dropped
+        if !((m > 0.04 && m < 0.2) || (m > 0.405 && m < 0.45) || (m > 0.53 && m < 0.6)) {
+            if pick < 0.012 { return .Some(Plant { model: 1, wide: 0.3 + size * size * 1.3, tall: 0.3 + size, sink: up }) }
+            if pick < 0.016 { return .Some(Plant { model: 2, wide: 0.5 + size * 1.2, tall: 0.5 + size * 1.2, sink: up }) }
+            return .None
+        }
+        if pick < 0.11 { return .Some(Plant { model: 0, wide: 0.7 + size * 0.4, tall: 0.5 + size * 0.5, sink: up }) }
+        if pick < 0.17 { return .Some(Plant { model: 4, wide: 0.5 + size * 0.4, tall: 0.5 + size * 0.4, sink: up }) }
+        if pick < 0.21 { return .Some(Plant { model: 2, wide: 0.35 + size * size * 1.1, tall: 0.4 + size * size * 1.1, sink: up }) }
+        if pick < 0.24 { return .Some(Plant { model: 3, wide: 0.4 + size * 0.3, tall: 0.5 + size * 0.3, sink: up }) }
+        if pick < 0.29 { return .Some(Plant { model: 5, wide: 0.55 + size * 0.35, tall: 0.6 + size * 0.35, sink: up }) }
+        if pick < 0.325 { return .Some(Plant { model: 6, wide: 0.5 + size * 0.2, tall: 0.5 + size * 0.2, sink: up }) }
+        if pick < 0.38 { return .Some(Plant { model: 1, wide: 0.25 + size * size * 0.7, tall: 0.25 + size * 0.5, sink: up }) }
+        return .None
+    }
+    if land.height > sand - 3.0 { return .None }
+    if pick < 0.3 { return .Some(Plant { model: 0, wide: 0.9 + size * 0.5, tall: 0.9 + size * 1.3, sink: 0.02 }) }
+    if pick < 0.42 { return .Some(Plant { model: 1, wide: 0.8 + size, tall: 0.8 + size, sink: 0.02 }) }
+    .None
+}
+
+// ---- wheels ----
+
+/// How a wheel is made. All are drawn as large as those the world lies on, so
+/// that their teeth fit; a loose one is flat, the same on both sides, and made
+/// smaller by its frame. `whole` is how much of it is left, 0..1.
+@derive(Copy)
+struct DialCut { size: f64, teeth: u64, spokes: u64, loose: bool = false, bored: bool = false, whole: f64 = 1.0, under: f64 = 1.0 }
+
+/// A point of a wheel: `r` km from its axle, `a` radians from its first tooth
+/// toward the second, `y` over its face. One that lies on the world is bent
+/// to it.
+priv fn DialCut.at(c: DialCut, r: f64, a: f64, y: f64) -> math.DVec3 {
+    if c.loose { return v3(r * a.cos(), (y + DIAL_THICK * 0.5) * c.under, -r * a.sin()) }
+    let t = 2.0 * (r / (2.0 * DIAL_R)).asin()
+    let out = t.sin() * (DIAL_R + y)
+    v3(out * a.cos(), (DIAL_R + y) * t.cos() - DIAL_R, -out * a.sin())
+}
+
+/// A frame standing on it there: X away from the axle, Y up.
+priv fn DialCut.seat(c: DialCut, r: f64, a: f64, y: f64) -> Xf {
+    let t = if c.loose { 0.0 } else { 2.0 * (r / (2.0 * DIAL_R)).asin() }
+    let k = if c.loose { c.under } else { 1.0 }
+    let x = v3(a.cos() * t.cos(), -t.sin(), -a.sin() * t.cos())
+    let up = v3(a.cos() * t.sin(), t.cos() * k, -a.sin() * t.sin())
+    Xf { x, y: up, z: x.cross(up), t: c.at(r, a, y) }
+}
+
+/// One line along a wheel's surface: how far out, how high, and the color of
+/// what lies between it and the next.
+@derive(Copy)
+struct DialEdge { r: f64, y: f64, color: u32 = DIAL_BRASS }
+
+/// Sweeps a profile from angle `a` to `b`.
+priv fn DialCut.sweep(c: DialCut, mut m: Model, line: [DialEdge], a: f64, b: f64, web: u32) {
+    for i in 1..line.len() {
+        let p = line[i - 1]
+        let q = line[i]
+        m.paint(if p.color == 0 { web } else { p.color })
+        m.quad(c.at(p.r, a, p.y), c.at(p.r, b, p.y), c.at(q.r, b, q.y), c.at(q.r, a, q.y))
+    }
+}
+
+const DIAL_OLD_BRASS: u32 = 0x94743c
+const DIAL_STEEL: u32 = 0x3d5f9e
+
+priv fn dial_cog(mut m: Model, c: DialCut) {
+    let pitch = std.f64.TAU / c.teeth.to_f64()
+    let inner = c.size * 0.95 - 8.0
+    let root = c.size - DIAL_TOOTH
+    let tip = c.size + DIAL_TOOTH
+    let deep = if c.loose { -0.5 * DIAL_THICK } else { -DIAL_THICK }
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    // a lip along either edge, a web between them, and a wall under it all
+    let rim: Vec<DialEdge> = []
+    if !c.loose { for e in [DialEdge { r: inner + 0.9, y: -20.0, color: DIAL_CHALK }, DialEdge { r: inner + 0.9, y: deep, color: DIAL_OLD_BRASS }] { rim.push(e) } }
+    for e in [
+        DialEdge { r: inner, y: deep }, DialEdge { r: inner, y: -0.35 }, DialEdge { r: inner + 0.4, y: 0.12, color: 0xc9a055 }, DialEdge { r: inner + 1.5, y: 0.12 }
+        DialEdge { r: inner + 1.75, y: 0.0, color: 0 }, DialEdge { r: root - 1.95, y: 0.0 }, DialEdge { r: root - 1.7, y: 0.12, color: 0xc9a055 }, DialEdge { r: root - 0.35, y: 0.12 }
+        DialEdge { r: root, y: -0.3 }, DialEdge { r: root, y: deep, color: DIAL_OLD_BRASS },
+    ] { rim.push(e) }
+    if !c.loose { for e in [DialEdge { r: root - 1.0, y: deep, color: DIAL_CHALK }, DialEdge { r: root - 1.0, y: -20.0 }] { rim.push(e) } }
+    let kept = (c.teeth.to_f64() * c.whole).to_u64()
+    for k in 0..kept {
+        let mid = k.to_f64() * pitch
+        let web = [DIAL_BRASS, DIAL_OLD_BRASS, 0xa88446, 0x7d8f72, 0xa88446, DIAL_OLD_BRASS, 0x8d8a62][(k * 5 + c.teeth) % 7]
+        let cols = [-0.5f64, -0.28, 0.0, 0.28, 0.5]
+        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        for i in 1..5u64 { c.sweep(mut m, rim, mid + cols[i - 1] * pitch, mid + cols[i] * pitch, web) }
+        // the tooth: its face, the bevel round it, its flanks
+        let edge = [(root, -0.28f64), (tip, -0.17), (tip, 0.17), (root, 0.28)]
+        let face: Vec<math.DVec3> = []
+        let brow: Vec<math.DVec3> = []
+        let foot: Vec<math.DVec3> = []
+        for e in edge {
+            let (r, f) = e
+            face.push(c.at(if r > c.size { r - 0.6 } else { r - 0.2 }, mid + (f - (if f < 0.0 { -0.045 } else { 0.045 })) * pitch, 0.12))
+            brow.push(c.at(r, mid + f * pitch, -0.35))
+            foot.push(c.at(r, mid + f * pitch, deep))
+        }
+        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        m.paint(if k % 6 == 4 { DIAL_VERDIGRIS } else { DIAL_BRASS })
+        m.quad(face[0], face[1], face[2], face[3])
+        if !c.loose { m.quad(foot[0], foot[1], foot[2], foot[3]) }
+        for i in 1..4u64 {
+            m.paint(0xc9a055)
+            m.quad(face[i - 1], face[i], brow[i], brow[i - 1])
+            // the flank, with a panel let into it, and a lit slot in the tip's
+            let corner = [brow[i - 1], brow[i], foot[i], foot[i - 1]]
+            let middle = corner[0].add(corner[1]).add(corner[2]).add(corner[3]).scale(0.25)
+            let sink = unit(c.at(c.size, mid, -0.5 * DIAL_THICK).sub(middle)).scale(0.22)
+            for j in 0..4u64 {
+                let (a, b) = (corner[j], corner[(j + 1) % 4])
+                let (p, q) = (a.lerp(middle, 0.2), b.lerp(middle, 0.2))
+                let (u, v) = (a.lerp(middle, 0.26).add(sink), b.lerp(middle, 0.26).add(sink))
+                m.paint(if i == 2 { DIAL_BRASS } else { 0xa88446 })
+                m.quad(a, b, q, p)
+                m.paint(0x5d4a28)
+                m.quad(p, q, v, u)
+                m.paint(if (k + i) % 3 == 0 { 0x6f8a72 } else { DIAL_OLD_BRASS })
+                m.tri(u, v, middle.add(sink))
+            }
+            if i == 2 && !c.loose {
+                m.light(0xffb75a, 1.0)
+                let up = corner[0].sub(corner[3]).scale(0.028)
+                let along = corner[1].sub(corner[0]).scale(0.27)
+                for k_ in [-5.0f64, 0.0, 5.0] {
+                    let o = madd(middle.add(sink.scale(0.6)), up, k_)
+                    m.quad(o.sub(up).sub(along), o.sub(up).add(along), o.add(up).add(along), o.add(up).sub(along))
+                }
+            }
+        }
+        // screws, and a mark cut across the web at every fifth tooth
+        let mean = 0.5 * (inner + root)
+        for f in [-0.25f64, 0.25] {
+            m.paint(if (k + c.spokes) % 4 == 1 { DIAL_STEEL } else { 0x7c6334 })
+            m.frame(c.seat(mean, mid + f * pitch, -0.02).mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(k.to_f64()), v3(0.62, 0.34, 0.62))))
+            m.prism(6, 0.82)
+        }
+        if k % 5 == 0 {
+            m.frame(c.seat(mean, mid, 0.03).mul(Xf.of(math.DVec3.ZERO, math.DQuat.IDENTITY, v3((root - inner) * 0.72, 0.1, 0.42))))
+            m.light(0xe9b45a, 0.35)
+            m.box()
+        }
+        if c.loose { continue }
+        // the bed it lies on: a pier under every tooth, and a lit window between
+        m.paint(DIAL_BONE)
+        m.frame(c.seat(root - 1.0, mid, -20.0))
+        m.quad(v3(1.5, 0.0, 1.5), v3(1.5, 0.0, -1.5), v3(0.9, 15.0, -1.1), v3(0.9, 15.0, 1.1))
+        for s in [-1.5f64, 1.5] { m.quad(v3(0.0, 0.0, s), v3(1.5, 0.0, s), v3(0.9, 15.0, s * 0.73), v3(0.0, 15.0, s * 0.73)) }
+        m.light(DIAL_LAMP, 1.3)
+        m.frame(c.seat(root - 0.94, mid + 0.5 * pitch, -8.4))
+        for z in [-1.0f64, 0.0, 1.0] { m.quad(v3(0.0, 0.0, z - 0.24), v3(0.0, 0.0, z + 0.24), v3(0.0, 1.7, z + 0.24), v3(0.0, 1.7, z - 0.24)) }
+        m.paint(0xb9a888)
+        m.quad(v3(0.05, -0.6, -2.0), v3(0.05, -0.6, 2.0), v3(0.05, -0.2, 2.0), v3(0.05, -0.2, -2.0))
+    }
+    if c.whole < 1.0 {
+        dial_cut_end(mut m, c, rim, -0.5 * pitch)
+        dial_cut_end(mut m, c, rim, (kept.to_f64() - 0.5) * pitch)
+    }
+    if c.spokes == 0 { return }
+    dial_spokes(mut m, c)
+}
+
+/// The broken end of a rim.
+priv fn dial_cut_end(mut m: Model, c: DialCut, rim: [DialEdge], a: f64) {
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    m.paint(0x6d5630)
+    let mid = c.at(c.size * 0.975 - 6.1, a, -0.5 * DIAL_THICK)
+    for i in 1..rim.len() { m.tri(mid, c.at(rim[i - 1].r, a, rim[i - 1].y), c.at(rim[i].r, a, rim[i].y)) }
+}
+
+priv fn dial_spokes(mut m: Model, c: DialCut) {
+    let n = c.spokes.to_f64()
+    let deep = if c.loose { -0.5 * DIAL_THICK } else { -DIAL_THICK }
+    let hub = c.size * 0.15
+    let far = c.size * 0.95 - 7.9
+    let wide = dial_spoke(c.size)
+    // across a spoke: how far to the side, in halves of its width, and how high
+    let line: Vec<(f64, f64, u32)> = []
+    if !c.loose {
+        line.push((-0.78, -20.0, DIAL_CHALK))
+        line.push((-0.78, deep, DIAL_OLD_BRASS))
+    }
+    for e in [(-1.0f64, deep, DIAL_BRASS), (-1.0, -0.3, 0xc9a055), (-0.9, 0.12, DIAL_BRASS), (-0.66, 0.12, DIAL_BRASS), (-0.6, 0.0, DIAL_OLD_BRASS), (0.6, 0.0, DIAL_BRASS), (0.66, 0.12, DIAL_BRASS), (0.9, 0.12, 0xc9a055), (1.0, -0.3, DIAL_BRASS), (1.0, deep, DIAL_OLD_BRASS)] { line.push(e) }
+    if !c.loose {
+        line.push((0.78, deep, DIAL_CHALK))
+        line.push((0.78, -20.0, DIAL_CHALK))
+    }
+    let steps = 12u64
+    for j in 0..(n * c.whole + 0.5).to_u64() {
+        for s in 0..steps {
+            let r0 = mix(hub - 0.6, far, s.to_f64() / steps.to_f64())
+            let r1 = mix(hub - 0.6, far, (s + 1).to_f64() / steps.to_f64())
+            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            for i in 1..line.len() {
+                let (f, y, color) = line[i - 1]
+                let (g, z, _) = line[i]
+                m.paint(if y == 0.0 && z == 0.0 && (s + j) % 4 == 1 { 0x7d8f72 } else { color })
+                m.quad(c.at(r0, dial_on_spoke(c, j, r0, f * wide), y), c.at(r1, dial_on_spoke(c, j, r1, f * wide), y), c.at(r1, dial_on_spoke(c, j, r1, g * wide), z), c.at(r0, dial_on_spoke(c, j, r0, g * wide), z))
+            }
+            if c.bored && s > 0 {
+                // lamps lead in along both edges of it
+                for f in [-0.78f64, 0.78] {
+                    let at = c.seat(r1, dial_on_spoke(c, j, r1, f * wide), 0.1)
+                    m.paint(DIAL_BONE)
+                    m.frame(at.mul(Xf.of(math.DVec3.ZERO, math.DQuat.IDENTITY, v3(0.5, 5.4, 0.5))))
+                    m.prism(5, 0.5)
+                    m.light(0xff7a5a, 2.6)
+                    m.frame(at.mul(Xf.of(v3(0.0, 5.9, 0.0), math.DQuat.IDENTITY, v3(0.55, 0.75, 0.55))))
+                    m.gem()
+                }
+            }
+        }
+    }
+    // the ring half way out, and the hub
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    let band = dial_band(c.size)
+    let r = c.size * 0.5
+    let ring: Vec<DialEdge> = []
+    if !c.loose { ring.push(DialEdge { r: r - band + 0.8, y: -20.0, color: DIAL_CHALK }) }
+    for e in [DialEdge { r: r - band, y: deep }, DialEdge { r: r - band, y: -0.2 }, DialEdge { r: r - band + 0.35, y: 0.2, color: 0xc9a055 }, DialEdge { r: r - band + 1.0, y: 0.2 }, DialEdge { r: r - band + 1.15, y: 0.06, color: 0 },
+        DialEdge { r: r + band - 1.15, y: 0.06 }, DialEdge { r: r + band - 1.0, y: 0.2, color: 0xc9a055 }, DialEdge { r: r + band - 0.35, y: 0.2 }, DialEdge { r: r + band, y: -0.2 }, DialEdge { r: r + band, y: deep, color: DIAL_CHALK }] { ring.push(e) }
+    if !c.loose { ring.push(DialEdge { r: r + band - 0.8, y: -20.0 }) }
+    let around = if c.loose { 28u64 } else { 60 }
+    for k in 0..(around.to_f64() * c.whole).to_u64() {
+        c.sweep(mut m, ring, k.to_f64() / around.to_f64() * std.f64.TAU, (k + 1).to_f64() / around.to_f64() * std.f64.TAU, if k % 4 == 1 { DIAL_STEEL } else { DIAL_OLD_BRASS })
+    }
+    let boss: Vec<DialEdge> = []
+    if !c.loose { boss.push(DialEdge { r: hub - 0.8, y: -20.0, color: DIAL_CHALK }) }
+    for e in [DialEdge { r: hub, y: deep }, DialEdge { r: hub, y: -0.2 }, DialEdge { r: hub - 0.5, y: 0.28, color: 0xc9a055 }, DialEdge { r: hub - 1.9, y: 0.28 }, DialEdge { r: hub - 2.2, y: 0.08, color: 0 }] { boss.push(e) }
+    let s = c.size
+    if c.bored {
+        for e in [DialEdge { r: 12.8, y: 0.08 }, DialEdge { r: 12.5, y: 0.3, color: 0xc9a055 }, DialEdge { r: 11.2, y: 0.3 }, DialEdge { r: 10.7, y: -0.2, color: DIAL_OLD_BRASS }, DialEdge { r: 10.7, y: -5.0, color: DIAL_CHALK }, DialEdge { r: 10.7, y: -16.0 }] { boss.push(e) }
+    } else {
+        // the arbor it turned on stands out of the sand, for a key that is gone
+        for e in [DialEdge { r: s * 0.085, y: 0.08 }, DialEdge { r: s * 0.08, y: 0.7, color: DIAL_VERDIGRIS }, DialEdge { r: s * 0.062, y: 1.1 }, DialEdge { r: s * 0.05, y: 2.4, color: DIAL_STEEL }, DialEdge { r: s * 0.042, y: s * 0.13 }, DialEdge { r: s * 0.055, y: s * 0.133, color: DIAL_VERDIGRIS }
+            DialEdge { r: s * 0.055, y: s * 0.143, color: DIAL_VERDIGRIS }, DialEdge { r: s * 0.036, y: s * 0.147, color: DIAL_STEEL }, DialEdge { r: s * 0.03, y: s * 0.185, color: DIAL_STEEL }, DialEdge { r: 0.0, y: s * 0.2 }] { boss.push(e) }
+    }
+    let sides = if c.loose { 20u64 } else { 32 }
+    for k in 0..sides { c.sweep(mut m, boss, k.to_f64() / sides.to_f64() * std.f64.TAU, (k + 1).to_f64() / sides.to_f64() * std.f64.TAU, if k % 4 < 2 { DIAL_BRASS } else { DIAL_OLD_BRASS }) }
+}
+
+/// The angle of a line along spoke `j`, `off` km to one side of its middle.
+priv fn dial_on_spoke(c: DialCut, j: u64, r: f64, off: f64) -> f64 {
+    let half = c.spokes.to_f64() * 0.5
+    j.to_f64() * std.f64.TAU / c.spokes.to_f64() - 0.5 * r / c.size + std.f64.clamp(off * half / r, -1.0, 1.0).asin() / half
+}
+
+/// The five that lie on the world, by `DialWheel.shape`.
+const DIAL_CUTS: [DialCut; 5] = [
+    DialCut { size: 128.0, teeth: 60, spokes: 0 }, DialCut { size: 92.0, teeth: 43, spokes: 5 }, DialCut { size: 72.0, teeth: 34, spokes: 6 }
+    DialCut { size: 56.0, teeth: 26, spokes: 4 }, DialCut { size: 150.0, teeth: 70, spokes: 3, bored: true },
+]
+/// A loose one, and as the ground knows it, to keep the ship out of it.
+const DIAL_LOOSE: DialCut = DialCut { size: 56.0, teeth: 26, spokes: 4, loose: true }
+const DIAL_LOOSE_WHEEL: DialWheel = DialWheel { at: math.DVec3 { x: 0.0, y: 1.0, z: 0.0 }, size: 56.0, turn: 0.0, teeth: 26.0, spokes: 4.0, top: 0.0, rise: 0.0, toward: 0.0, shape: 3 }
+
+/// A loose wheel or what is left of one, 1 km in radius, facing Z.
+priv fn dial_loose_wheel(seed: u32, whole: f64) -> Model {
+    let m = Model.new(seed)
+    dial_cog(mut m, DialCut { whole, ..DIAL_LOOSE })
+    dial_cog(mut m, DialCut { whole, under: -1.0, ..DIAL_LOOSE })
+    let out = Model.new(seed)
+    // its face was up; stand it on edge
+    let i: u64 = 0
+    while i < m.verts.len() {
+        out.verts.push(m.verts[i] / 56.0)
+        out.verts.push(-m.verts[i + 2] / 56.0)
+        out.verts.push(m.verts[i + 1] / 56.0)
+        for k in 3..8u64 { out.verts.push(m.verts[i + k]) }
+        i += 8
+    }
+    out.top = 1.0
+    out
+}
+
+/// Where a wheel that lies on the world is drawn.
+priv fn DialWheel.frame(w: DialWheel) -> Xf {
+    let up = w.axle()
+    let north = north_of(up)
+    let east = north.cross(up)
+    let k = 1.0 + w.top / DIAL_R
+    let x = east.scale(w.turn.cos()).add(north.scale(w.turn.sin()))
+    let y = north.scale(w.turn.cos()).sub(east.scale(w.turn.sin()))
+    Xf { x: x.scale(k), y: up.scale(k), z: y.scale(-k), t: w.at.scale(DIAL_R).add(up.scale(w.top)) }
+}
+
+// ---- what lies about, far from the spire ----
+
+/// A hand of some great dial, dropped point down: the sand is at y = 0.
+priv fn dial_fallen_hand() -> Model {
+    let m = Model.new(21)
+    // a blade with a ridge down it, from the point up to the moon
+    let blade = [(-9.0f64, 0.05f64), (-4.0, 0.5), (2.0, 0.85), (5.6, 1.05), (6.4, 0.7)]
+    for i in 1..5u64 {
+        let (y0, w0) = blade[i - 1]
+        let (y1, w1) = blade[i]
+        for s in [-1.0f64, 1.0] { for z in [-1.0f64, 1.0] {
+            m.paint(if s * z > 0.0 { DIAL_STEEL } else { 0x2c4a80 })
+            m.quad(v3(0.0, y0, z * w0 * 0.42), v3(s * w0, y0, 0.0), v3(s * w1, y1, 0.0), v3(0.0, y1, z * w1 * 0.42))
+        } }
+    }
+    m.paint(DIAL_STEEL)
+    m.put(v3(0.0, 8.4, 0.0), math.DVec3.ZERO, v3(1.9, 1.9, 1.0))
+    m.arc(0.0, std.f64.TAU, 0.42, 0.62, 28)
+    m.paint(DIAL_BRASS)
+    m.put(v3(0.0, 8.4, 0.0), math.DVec3.ZERO, v3(1.55, 1.55, 1.0))
+    m.arc(0.0, std.f64.TAU, 0.08, 0.8, 28)
+    m.paint(0x34548c)
+    m.put(v3(0.0, 10.2, 0.0), math.DVec3.ZERO, v3(0.72, 4.6, 0.36))
+    m.prism(4, 0.8)
+    m.paint(DIAL_BRASS)
+    m.put(v3(0.0, 15.6, 0.0), math.DVec3.ZERO, v3(1.5, 1.5, 1.0))
+    m.arc(0.0, std.f64.TAU, 0.55, 1.1, 24)
+    m.paint(DIAL_STEEL)
+    m.put(v3(0.0, 17.0, 0.0), math.DVec3.ZERO, v3(0.5, 2.6, 0.3))
+    m.prism(4, 0.3)
+    m
+}
+
+/// A length of a mainspring, half out of the sand like a serpent's back.
+priv fn dial_spring() -> Model {
+    let m = Model.new(22)
+    let n = 76u64
+    for k in 0..n {
+        // the coils open toward the end that broke
+        let u = k.to_f64() / n.to_f64()
+        let v = (k + 1).to_f64() / n.to_f64()
+        let c: [math.DVec3; 8] = [math.DVec3.ZERO; 8]
+        for i in 0..2u64 {
+            let t = if i == 0 { u } else { v }
+            let a = t * 4.75 * std.f64.TAU - 0.4
+            let r = 4.4 + 3.4 * t * t
+            let x = -11.0 + 25.0 * t * (0.6 + 0.4 * t)
+            for j in 0..4u64 {
+                let wide = if j == 0 || j == 3 { -1.05 } else { 1.05 }
+                let out = r + (if j < 2 { 0.2 } else { -0.2 })
+                c[i * 4 + j] = v3(x + wide, a.sin() * out + 0.4, a.cos() * out)
+            }
+        }
+        m.light(if k % 9 == 4 { 0x5f8d80 } else if k % 2 == 0 { DIAL_BRASS } else { 0xa5803f }, 0.0)
+        for j in 0..4u64 { m.quad(c[j], c[(j + 1) % 4], c[4 + (j + 1) % 4], c[4 + j]) }
+    }
+    m
+}
+
+/// A stone with an hour cut in it. The strokes still hold a little of the light.
+priv fn dial_hour_stone(strokes: u64) -> Model {
+    let m = Model.new(23 + strokes.to_u32())
+    let ring = [(-9.0f64, 2.9f64, 1.9f64), (0.9, 2.8, 1.8), (1.4, 2.3, 1.35), (2.2, 2.1, 1.15), (9.6, 1.75, 0.9), (10.2, 2.1, 1.2), (10.9, 2.0, 1.1), (12.6, 0.12, 0.1)]
+    for i in 1..8u64 {
+        let (y0, x0, z0) = ring[i - 1]
+        let (y1, x1, z1) = ring[i]
+        for k in 0..8u64 {
+            // a slab with its corners taken off
+            let px = [1.0f64, 1.0, 0.78, -0.78, -1.0, -1.0, -0.78, 0.78]
+            let pz = [-0.7f64, 0.7, 1.0, 1.0, 0.7, -0.7, -1.0, -1.0]
+            let j = (k + 1) % 8
+            m.paint(if i == 5 || i == 6 { DIAL_CHALK } else if (i + k) % 3 == 0 { 0xdccfb0 } else { DIAL_BONE })
+            m.quad(v3(px[k] * x0, y0, pz[k] * z0), v3(px[j] * x0, y0, pz[j] * z0), v3(px[j] * x1, y1, pz[j] * z1), v3(px[k] * x1, y1, pz[k] * z1))
+        }
+    }
+    for s in [-1.0f64, 1.0] {
+        for k in 0..strokes {
+            let x = (k.to_f64() - 0.5 * (strokes - 1).to_f64()) * 0.95
+            m.light(0xf0b35a, 0.7)
+            m.put(v3(x, 6.0, s * 1.01), v3(-s * 0.034, 0.0, 0.0), v3(0.36, 4.2, 0.12))
+            m.box()
+        }
+        m.light(0xf0b35a, 0.7)
+        for y in [3.6f64, 8.4] {
+            m.put(v3(0.0, y, s * (1.1 - 0.033 * (y - 2.2))), math.DVec3.ZERO, v3(0.7 + 0.95 * strokes.to_f64() * 0.8, 0.26, 0.12))
+            m.box()
+        }
+    }
+    m
+}
+
+/// Five arches of an old road for the town, the last one broken. It runs
+/// along X, 7 km an arch, and bends with the world.
+priv fn dial_arcade() -> Model {
+    let m = Model.new(27)
+    for k in 0..6u64 {
+        let x = -17.5 + 7.0 * k.to_f64()
+        let drop = -x * x / (2.0 * DIAL_R)
+        let base = Xf.of(v3(x, drop, 0.0), math.DQuat.from_rotation_z(if k == 5 { 0.16 } else { 0.0 }), math.DVec3.ONE)
+        // a pier, waisted, with a cap
+        m.frame(base)
+        dial_ringed(mut m, base, 8, [(-10.0, 1.7), (-0.5, 1.5), (0.4, 1.15), (3.2, 1.0), (3.5, 1.35), (4.0, 1.35), (4.1, 1.0), (6.9, 1.0)], DIAL_BONE, DIAL_CHALK)
+        if k == 5 { continue }
+        let half = Xf.of(v3(x + 3.5, drop, 0.0), math.DQuat.IDENTITY, math.DVec3.ONE)
+        m.paint(DIAL_BONE)
+        dial_put(mut m, half, v3(0.0, 3.8, 0.0), math.DVec3.ZERO, v3(2.75, 2.75, 1.0))
+        m.arc(0.0, if k == 4 { 1.9 } else { std.f64.PI }, 0.22, 1.7, 12)
+        if k == 4 { continue }
+        // the deck and its rails
+        m.paint(DIAL_CHALK)
+        dial_put(mut m, half, v3(0.0, 7.15, 0.0), math.DVec3.ZERO, v3(7.0, 0.55, 2.5))
+        m.box()
+        for z in [-1.15f64, 1.15] {
+            m.paint(DIAL_BONE)
+            dial_put(mut m, half, v3(0.0, 7.75, z), math.DVec3.ZERO, v3(7.0, 0.7, 0.2))
+            m.box()
+        }
+        m.paint(DIAL_BRASS)
+        for z in [-0.55f64, 0.55] {
+            dial_put(mut m, half, v3(0.0, 7.5, z), math.DVec3.ZERO, v3(7.0, 0.16, 0.1))
+            m.box()
+        }
+        m.light(DIAL_LAMP, 2.0)
+        dial_put(mut m, half, v3(0.0, 8.5, 1.15), math.DVec3.ZERO, v3(0.2, 0.28, 0.2))
+        m.gem()
+    }
+    // what fell of it
+    for k in 0..7u64 {
+        m.paint(if k % 2 == 0 { DIAL_BONE } else { DIAL_CHALK })
+        let s = m.span(0.6, 1.5)
+        m.put(v3(12.0 + m.span(0.0, 9.0), m.span(-0.6, 0.3), m.span(-4.0, 4.0)), v3(m.rand(), m.rand() * 3.0, m.rand()), v3(s, s * 0.6, s * 0.8))
+        m.box()
+    }
+    m
+}
+
+/// `dial_turned` within a frame of its own.
+priv fn dial_ringed(mut m: Model, base: Xf, n: u64, rings: [(f64, f64)], one: u32, two: u32) {
+    m.frame(base)
+    dial_turned(mut m, n, 1.0, rings, one, two)
+}
+
+// ---- the spire that fell ----
+
+/// The skin of a piece of a spire lying along Z: round (0, 0), from `z0` to
+/// `z1`, `r0` to `r1` thick, fluted like the one that stands, its ends torn. A
+/// hollow one has an inside, and `door` is how far either way along it a door
+/// is open under it.
+priv fn dial_shaft(mut m: Model, z0: f64, z1: f64, r0: f64, r1: f64, rows: u64, hollow: f64, door: f64) {
+    let n = 24u64
+    let jag: Vec<f64> = []
+    for _ in 0..n * 2 { jag.push(m.span(-1.0, 1.0)) }
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    for i in 0..rows { for k in 0..n {
+        // 0 is straight down
+        let c: [math.DVec3; 8] = [math.DVec3.ZERO; 8]
+        for j in 0..4u64 {
+            let e = (k + (if j == 1 || j == 2 { 1 } else { 0 })) % n
+            let u = (i + (if j > 1 { 1 } else { 0 })).to_f64() / rows.to_f64()
+            let tear = if i == 0 && j < 2 { jag[e] } else if i == rows - 1 && j > 1 { jag[n + e] } else { 0.0 }
+            let a = (e.to_f64() + 0.5) / n.to_f64() * std.f64.TAU
+            let r = mix(r0, r1, u) * (if e % 2 == 0 { 1.0 } else { 0.9 })
+            let z = mix(z0, z1, u) + tear * (z1 - z0) / rows.to_f64() * 0.55
+            c[j] = v3(a.sin() * r, -a.cos() * r, z)
+            c[j + 4] = v3(a.sin() * r * hollow, -a.cos() * r * hollow, z)
+        }
+        let mid = mix(z0, z1, (i.to_f64() + 0.5) / rows.to_f64())
+        let low = k < 2 || k > n - 4
+        if low && mid.abs() < door { continue }
+        m.paint(if k % 4 < 2 { DIAL_BONE } else { 0xd9c9a4 })
+        m.quad(c[0], c[1], c[2], c[3])
+        if hollow > 0.0 {
+            m.paint(if (k + i) % 3 == 0 { 0xb9a888 } else { DIAL_CHALK })
+            m.quad(c[7], c[6], c[5], c[4])
+            // the day comes in at its windows
+            if k % 3 == 1 && k > 5 && k < 19 && i % 2 == 0 {
+                m.light(0xdff0ff, 1.5)
+                let (a, b) = (c[4].lerp(c[7], 0.3), c[5].lerp(c[6], 0.3))
+                let (p, q) = (c[4].lerp(c[7], 0.7), c[5].lerp(c[6], 0.7))
+                m.quad(a.lerp(b, 0.36).scale(0.985), a.lerp(b, 0.64).scale(0.985), p.lerp(q, 0.64).scale(0.985), p.lerp(q, 0.36).scale(0.985))
+                m.paint(0x39322a)
+                let (e, f) = (c[0].lerp(c[3], 0.3), c[1].lerp(c[2], 0.3))
+                let (g, h) = (c[0].lerp(c[3], 0.7), c[1].lerp(c[2], 0.7))
+                let o = v3(0.0, 0.0, mid)
+                m.quad(dial_out(e.lerp(f, 0.36), o), dial_out(e.lerp(f, 0.64), o), dial_out(g.lerp(h, 0.64), o), dial_out(g.lerp(h, 0.36), o))
+            }
+        }
+        // the ends, where it broke
+        if i == 0 {
+            m.paint(0xc8b896)
+            m.quad(c[1], c[0], c[4], c[5])
+        }
+        if i == rows - 1 {
+            m.paint(0xc8b896)
+            m.quad(c[3], c[2], c[6], c[7])
+        }
+        if low && mid.abs() < door + (z1 - z0) / rows.to_f64() {
+            m.paint(DIAL_BRASS)
+            for e in [(0u64, 1u64), (2, 3)] { m.quad(c[e.0], c[e.1], c[e.1 + 4], c[e.0 + 4]) }
+        }
+    } }
+    for z in [-door, door] {
+        if door <= 0.0 { continue }
+        for x in [-3.6f64, -1.8, 0.0, 1.8, 3.6] {
+            m.light(DIAL_LAMP, 2.6)
+            let r = r0 * 0.5 + r1 * 0.5
+            m.put(v3(x, -(r * r * hollow * hollow - x * x).sqrt() + 0.55, z * 1.12), math.DVec3.ZERO, v3(0.24, 0.32, 0.24))
+            m.gem()
+        }
+    }
+}
+/// A hair farther from the axis of a shaft.
+priv fn dial_out(p: math.DVec3, axis: math.DVec3) -> math.DVec3 { axis.add(p.sub(axis).mul(v3(1.012, 1.012, 1.0))) }
+
+/// A gallery round a shaft that lies along Z.
+priv fn dial_collar(mut m: Model, z: f64, r: f64) {
+    m.paint(DIAL_VERDIGRIS)
+    m.put(v3(0.0, 0.0, z), math.DVec3.ZERO, v3(r + 0.7, r + 0.7, 1.0))
+    m.arc(0.3, 5.6, 1.5 / (r + 0.7), 1.1, 24)
+    m.paint(DIAL_BRASS)
+    m.put(v3(0.0, 0.0, z), math.DVec3.ZERO, v3(r + 1.5, r + 1.5, 1.0))
+    m.arc(0.3, 5.6, 0.05, 1.7, 24)
+}
+
+priv fn dial_fallen(which: u64) -> Model {
+    let m = Model.new(31 + which.to_u32())
+    match which {
+        0 => {
+            // its foot, with the roots it never put down
+            dial_shaft(mut m, -11.0, 7.0, 8.4, 9.6, 4, 0.0, 0.0)
+            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            for k in 0..12u64 {
+                let a = (k.to_f64() + 0.25) / 12.0 * std.f64.TAU
+                m.paint(if k % 3 == 0 { DIAL_CHALK } else { DIAL_BONE })
+                let o = v3(a.sin(), a.cos(), 0.0)
+                m.tube([madd(v3(0.0, 0.0, 8.6), o, 12.4), madd(v3(0.0, 0.0, 5.0), o, 11.2), madd(v3(0.0, 0.0, 0.5), o, 9.6), madd(v3(0.0, 0.0, -5.0), o, 8.3)], [2.1, 1.8, 1.3, 0.5], 6)
+            }
+            m.paint(0xb9a888)
+            m.put(v3(0.0, 0.0, 6.9), v3(std.f64.HALF_PI, 0.0, 0.0), v3(9.4, 0.5, 9.4))
+            m.prism(24, 0.96)
+            dial_collar(mut m, -7.0, 8.4)
+        }
+        1 => {
+            // the upper part, and two galleries on it
+            dial_shaft(mut m, 17.0, -17.0, 6.9, 5.4, 6, 0.0, 0.0)
+            m.paint(0x9d8d6c)
+            m.put(v3(0.0, 0.0, 15.6), v3(std.f64.HALF_PI, 0.0, 0.0), v3(6.0, 0.4, 6.0))
+            m.prism(16, 1.0)
+            m.put(v3(0.0, 0.0, -15.8), v3(-std.f64.HALF_PI, 0.0, 0.0), v3(4.8, 0.4, 4.8))
+            m.prism(16, 1.0)
+            dial_collar(mut m, 7.0, 6.4)
+            dial_collar(mut m, -11.0, 5.7)
+        }
+        _ => {
+            // its eye, on edge, and the head that never shone
+            let ring = (DIAL_EYE_OUT + DIAL_EYE_IN) * 0.5
+            let side = v3(0.0, std.f64.HALF_PI, 0.0)
+            m.put(math.DVec3.ZERO, side, v3(ring, ring, 1.0))
+            m.paint(DIAL_BRASS)
+            m.arc(0.0, std.f64.TAU, (DIAL_EYE_OUT - DIAL_EYE_IN) / ring, 1.8, 48)
+            for r in [DIAL_EYE_OUT, DIAL_EYE_IN] {
+                m.paint(DIAL_VERDIGRIS)
+                m.put(math.DVec3.ZERO, side, v3(r, r, 1.0))
+                m.arc(0.0, std.f64.TAU, 0.05, 2.3, 48)
+            }
+            for k in 0..24u64 {
+                let a = k.to_f64() / 24.0 * std.f64.TAU
+                m.paint(0x4c4536)
+                m.put(v3(0.0, a.sin() * ring, a.cos() * ring), v3(-a, 0.0, 0.0), v3(2.0, 0.2, 0.6))
+                m.box()
+            }
+            m.paint(0xb9b2a0)
+            m.put(v3(1.5, -2.0, -9.5), v3(-1.42, 0.2, 0.0), v3(1.1, 11.0, 1.1))
+            m.prism(6, 0.0)
+        }
+    }
+    m
+}
+
+/// The place itself: the length of it that can be flown through, open under
+/// its middle, and the hall it was to have stood in.
+priv fn dial_second_hand(mut m: Model) {
+    let up = v3(0.0, DIAL_HAND_UP, 0.0)
+    let shaft = Model.new(35)
+    dial_shaft(mut shaft, DIAL_HAND_LONG, -DIAL_HAND_LONG, DIAL_HAND_R + 0.6, DIAL_HAND_R - 0.6, 13, 0.84, 6.0)
+    dial_collar(mut shaft, 16.5, DIAL_HAND_R + 0.4)
+    dial_collar(mut shaft, -14.0, DIAL_HAND_R - 0.4)
+    // ribs inside it, and the stair that was to have climbed it
+    for z in [-19.5f64, -12.5, 12.5, 19.5] {
+        let r = (DIAL_HAND_R + 0.6 * z / DIAL_HAND_LONG) * 0.84
+        shaft.paint(DIAL_BRASS)
+        shaft.put(v3(0.0, 0.0, z), math.DVec3.ZERO, v3(r - 0.3, r - 0.3, 1.0))
+        shaft.arc(0.0, std.f64.TAU, 0.1, 0.7, 24)
+    }
+    let path: Vec<math.DVec3> = []
+    let thick: Vec<f64> = []
+    for i in 0..49u64 {
+        let z = 21.0 - 0.875 * i.to_f64()
+        let a = 0.35 * i.to_f64()
+        path.push(v3(a.sin() * 6.35, a.cos() * 6.35, z))
+        thick.push(0.24)
+    }
+    shaft.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    shaft.paint(DIAL_BRASS)
+    shaft.tube(path, thick, 4)
+    let i: u64 = 0
+    while i < shaft.verts.len() {
+        for k in 0..8u64 { m.verts.push(shaft.verts[i + k] + (if k == 1 { DIAL_HAND_UP.to_f32() } else { 0.0 })) }
+        i += 8
+    }
+    // piers that hold it off the hall
+    for s in [-1.0f64, 1.0] { for z in [-15.0f64, -8.5, 8.5, 15.0] {
+        m.put(v3(s * 6.6, 0.0, z), math.DVec3.ZERO, math.DVec3.ONE)
+        dial_turned(mut m, 8, 1.0, [(-14.5, 1.7), (-12.6, 1.6), (-12.2, 1.1), (-3.0, 0.95), (-2.6, 1.4), (0.6, 1.5), (0.9, 0.0)], DIAL_BONE, DIAL_CHALK)
+        m.light(DIAL_LAMP, 2.4)
+        m.put(v3(s * 5.35, -6.0, z), math.DVec3.ZERO, v3(0.22, 0.34, 0.22))
+        m.gem()
+    } }
+    // a small dial for the seconds, let into the floor
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    dial_turned(mut m, 60, 1.0, [(-13.2, 9.5), (-12.75, 9.4), (-12.7, 8.7), (-12.86, 8.6), (-12.86, 0.0)], 0xcbb98f, DIAL_BONE)
+    for k in 0..60u64 {
+        let a = k.to_f64() / 60.0 * std.f64.TAU
+        let long = k % 5 == 0
+        m.paint(if long { DIAL_STEEL } else { DIAL_VERDIGRIS })
+        m.put(v3(a.sin() * 7.7, -12.82, -a.cos() * 7.7), v3(0.0, -a, 0.0), v3(if long { 0.26 } else { 0.1 }, 0.12, if long { 1.5 } else { 0.7 }))
+        m.box()
+    }
+    for k in 0..12u64 {
+        let a = (k.to_f64() + 0.5) / 12.0 * std.f64.TAU
+        m.paint(DIAL_BRASS)
+        m.put(v3(a.sin() * 11.0, -14.0, a.cos() * 11.0), math.DVec3.ZERO, v3(0.16, 3.0, 0.16))
+        m.prism(5, 0.7)
+        m.light(DIAL_LAMP, 2.4)
+        m.put(v3(a.sin() * 11.0, -10.8, a.cos() * 11.0), math.DVec3.ZERO, v3(0.24, 0.32, 0.24))
+        m.gem()
+    }
+    // the ropes they let it down with, that did not hold
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    m.paint(0x8a6b46)
+    for s in [-1.0f64, 1.0] { for z in [-17.5f64, 17.5] {
+        let r = DIAL_HAND_R + 0.7
+        m.tube([v3(s * 0.4 * r, up.y + 0.93 * r, z), v3(s * 0.9 * r, up.y + 0.5 * r, z * 1.01), v3(s * 1.03 * r, up.y - 0.2 * r, z * 1.03), v3(s * 11.5, -0.6, z * 1.1), v3(s * 13.0, -5.0, z * 1.15)], [0.13, 0.13, 0.13, 0.13, 0.13], 5)
+    } }
+    for k in 0..16u64 {
+        m.paint(if k % 2 == 0 { DIAL_BONE } else { DIAL_CHALK })
+        let end = if k % 2 == 0 { 1.0 } else { -1.0 }
+        let s = m.span(0.5, 1.9)
+        m.put(v3(m.span(-9.0, 9.0), m.span(1.6, 3.2), end * (DIAL_HAND_LONG + m.span(1.0, 7.0))), v3(m.rand(), m.rand() * 3.0, m.rand()), v3(s * 1.3, s * 0.7, s))
+        m.box()
+    }
+}
+
+// ---- the jewel ----
+
+/// The other end of the axle: its pivot comes up out of a bored hub, through a
+/// ring of ruby, and against a second ruby held over it by three arms.
+priv fn dial_jewel(mut m: Model) {
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    // the setting of the ring, and the ring
+    dial_turned(mut m, 36, 1.0, [(-2.0, 10.9), (3.0, 10.9), (3.8, 10.4), (4.3, 9.6)], DIAL_BRASS, 0xa88446)
+    m.light(0xc2182c, 0.55)
+    dial_turned(mut m, 36, 0.985, [(4.3, 9.6), (4.9, 8.4), (4.9, 7.4), (4.2, 6.6), (2.6, 6.5), (1.6, 7.4)], 0xd01d34, 0x9c1024)
+    for k in 0..6u64 {
+        let a = k.to_f64() / 6.0 * std.f64.TAU
+        m.paint(DIAL_STEEL)
+        m.put(v3(a.sin() * 10.2, 3.6, a.cos() * 10.2), v3(0.0, a, 0.0), v3(0.9, 0.9, 0.9))
+        m.prism(8, 0.8)
+        m.light(DIAL_LAMP, 2.2)
+        m.put(v3(a.sin() * 10.2, 5.0, a.cos() * 10.2), math.DVec3.ZERO, v3(0.24, 0.34, 0.24))
+        m.gem()
+    }
+    // the throat it goes down into, lit all the way
+    for k in 0..5u64 {
+        let y = -2.5 - 2.4 * k.to_f64()
+        m.paint(if k % 2 == 0 { DIAL_VERDIGRIS } else { DIAL_BRASS })
+        dial_hoop(mut m, v3(0.0, y, 0.0), 10.2, 0.8, 0.7, 36)
+        for j in 0..9u64 {
+            let a = (j.to_f64() + 0.5 * (k % 2).to_f64()) / 9.0 * std.f64.TAU
+            m.light(0xff7a5a, 1.9)
+            m.put(v3(a.cos() * 9.7, y, a.sin() * 9.7), v3(0.0, -a, 0.0), v3(0.14, 0.4, 0.5))
+            m.box()
+        }
+    }
+    // three arms, scrolled at the foot, to the setting of the upper stone
+    for k in 0..3u64 {
+        let a = (k.to_f64() + 0.5) / 3.0 * std.f64.TAU
+        let o = v3(a.sin(), 0.0, a.cos())
+        let side = v3(a.cos(), 0.0, -a.sin())
+        for s in [-1.0f64, 1.0] {
+            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            m.paint(if s > 0.0 { DIAL_BRASS } else { 0xa88446 })
+            let path: Vec<math.DVec3> = []
+            let thick: Vec<f64> = []
+            for i in 0..13u64 {
+                let u = i.to_f64() / 12.0
+                // out of the hub, up and over
+                let r = 20.5 - 15.2 * u * u * (1.6 - 0.6 * u)
+                let y = -1.0 + 19.6 * (u * std.f64.HALF_PI).sin()
+                path.push(madd(madd(v3(0.0, y, 0.0), o, r), side, s * (1.5 - 0.8 * u)))
+                thick.push(1.0 - 0.45 * u)
+            }
+            m.tube(path, thick, 6)
+        }
+        for i in 1..6u64 {
+            let u = i.to_f64() / 6.0
+            let r = 20.5 - 15.2 * u * u * (1.6 - 0.6 * u)
+            let y = -1.0 + 19.6 * (u * std.f64.HALF_PI).sin()
+            m.paint(DIAL_VERDIGRIS)
+            m.put(madd(v3(0.0, y, 0.0), o, r), v3(0.0, a, 0.0), v3(3.4 - 1.6 * u, 0.5, 0.5))
+            m.box()
+            m.light(DIAL_LAMP, 2.4)
+            m.put(madd(v3(0.0, y + 0.95, 0.0), o, r), math.DVec3.ZERO, v3(0.24, 0.34, 0.24))
+            m.gem()
+        }
+        m.paint(DIAL_STEEL)
+        m.put(madd(v3(0.0, -0.4, 0.0), o, 20.5), v3(0.0, a, 0.0), v3(3.0, 1.4, 2.0))
+        m.prism(8, 0.85)
+    }
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    dial_turned(mut m, 24, 1.0, [(16.6, 5.0), (16.2, 5.6), (17.4, 6.1), (19.2, 6.0), (20.0, 5.0), (20.1, 3.4), (20.9, 2.6), (21.0, 0.0)], DIAL_BRASS, 0xa88446)
+    m.paint(DIAL_VERDIGRIS)
+    m.put(v3(0.0, 20.8, 0.0), math.DVec3.ZERO, v3(1.0, 6.0, 1.0))
+    m.prism(6, 0.0)
+    m.light(0xff5a48, 3.0)
+    m.put(v3(0.0, 27.0, 0.0), math.DVec3.ZERO, v3(0.55, 0.8, 0.55))
+    m.gem()
+}
+
+/// The upper stone, and the pivot that turns against it.
+priv fn dial_ruby() -> Model {
+    let m = Model.new(36)
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    let ring = [(17.0f64, 5.1f64), (15.4, 4.9), (13.7, 3.9), (12.6, 2.2), (12.35, 0.0)]
+    for i in 1..5u64 { for k in 0..16u64 {
+        let (y0, r0) = ring[i - 1]
+        let (y1, r1) = ring[i]
+        let a = (k.to_f64() + 0.5 * ((i - 1) % 2).to_f64()) / 16.0 * std.f64.TAU
+        let b = a + std.f64.TAU / 16.0
+        m.light([0xe0203au32, 0xc01830, 0xff4058, 0xa81028][(k * 3 + i) % 4], 0.8)
+        m.quad(v3(a.sin() * r0, y0, a.cos() * r0), v3(b.sin() * r0, y0, b.cos() * r0), v3(b.sin() * r1, y1, b.cos() * r1), v3(a.sin() * r1, y1, a.cos() * r1))
+    } }
+    m
+}
+priv fn dial_pivot() -> Model {
+    let m = Model.new(37)
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    dial_turned(mut m, 24, 1.0, [(-15.0, 5.6), (0.6, 5.2), (1.0, 4.4), (4.0, 3.9), (6.6, 2.4), (8.6, 1.5), (11.4, 0.9), (12.2, 0.3), (12.25, 0.0)], 0xc7ccd2, 0x8f99a8)
+    // bands and a thread of lamps, so that it is seen to turn
+    for k in 0..9u64 {
+        let a = k.to_f64() * 0.7
+        let y = -13.0 + 1.55 * k.to_f64()
+        m.light(DIAL_LAMP, 1.8)
+        m.put(v3(a.sin() * 5.5, y, a.cos() * 5.5), v3(0.0, a, 0.0), v3(1.1, 0.34, 0.24))
+        m.box()
+    }
+    for k in 0..6u64 {
+        let a = k.to_f64() / 6.0 * std.f64.TAU
+        m.paint(DIAL_STEEL)
+        m.put(v3(a.sin() * 3.6, 4.4, a.cos() * 3.6), v3(0.62, a, 0.0), v3(0.36, 3.4, 0.36))
+        m.box()
+    }
+    m
+}
+
+// ---- what shows the way to the doors ----
+
+/// The key left in the mainspring: its bow stands high out of the sand.
+priv fn dial_key() -> Model {
+    let m = Model.new(38)
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    dial_turned(mut m, 12, 1.0, [(3.4, 0.9), (3.6, 1.25), (6.0, 1.25), (6.4, 0.8), (17.0, 0.7), (17.3, 1.3), (18.3, 1.3), (18.6, 0.8), (20.0, 0.7)], DIAL_BRASS, 0xa88446)
+    for s in [-1.0f64, 1.0] {
+        // two wings, open in the middle, each with a leaf across it
+        m.paint(DIAL_BRASS)
+        m.put(v3(s * 4.3, 23.2, 0.0), v3(0.0, 0.0, s * 0.35), v3(4.1, 3.5, 1.0))
+        m.arc(0.0, std.f64.TAU, 0.3, 1.0, 28)
+        m.paint(DIAL_VERDIGRIS)
+        m.put(v3(s * 4.3, 23.2, 0.0), v3(0.0, 0.0, s * 0.35), v3(4.1, 3.5, 1.0))
+        m.arc(0.0, std.f64.TAU, 0.07, 1.35, 28)
+        m.light(DIAL_LAMP, 2.2)
+        m.put(v3(s * 8.6, 24.6, 0.0), math.DVec3.ZERO, v3(0.3, 0.42, 0.3))
+        m.gem()
+    }
+    m.paint(DIAL_BRASS)
+    m.put(v3(0.0, 19.8, 0.0), math.DVec3.ZERO, v3(1.0, 7.6, 0.8))
+    m.prism(8, 0.6)
+    m
+}
+
+/// A vane that turns of itself to the nearest shade. It points down -Z.
+priv fn dial_vane() -> Model {
+    let m = Model.new(39)
+    m.paint(DIAL_BRASS)
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, v3(0.6, 0.8, 0.6))
+    m.ball()
+    m.paint(DIAL_BONE)
+    m.put(v3(0.0, 0.0, 0.4), v3(-std.f64.HALF_PI, 0.0, 0.0), v3(0.26, 7.4, 0.26))
+    m.prism(6, 0.7)
+    m.light(0x4f8dff, 1.5)
+    m.put(v3(0.0, 0.0, -6.2), v3(-std.f64.HALF_PI, 0.0, 0.0), v3(1.9, 4.0, 0.3))
+    m.prism(4, 0.0)
+    m.paint(DIAL_BRASS)
+    m.put(v3(0.0, 0.0, 0.0), v3(std.f64.HALF_PI, 0.0, 0.0), v3(0.24, 4.4, 0.24))
+    m.prism(6, 1.0)
+    for s in [-1.0f64, 1.0] {
+        m.paint(DIAL_COBALT)
+        m.put(v3(s * 0.75, 0.0, 4.4), v3(0.0, s * 0.42, 0.0), v3(1.7, 0.16, 2.4))
+        m.box()
+    }
+    // lamps along it, to be read from far off
+    m.light(DIAL_LAMP, 2.8)
+    for k in 0..4u64 {
+        m.put(v3(0.0, 0.42, 2.2 - 2.4 * k.to_f64()), math.DVec3.ZERO, v3(0.24, 0.3, 0.24))
+        m.gem()
+    }
+    m
+}
+
+/// The hand of the small dial under the fallen spire.
+priv fn dial_seconds() -> Model {
+    let m = Model.new(40)
+    m.light(0xd8412f, 0.5)
+    m.put(v3(0.0, 0.0, -2.9), math.DVec3.ZERO, v3(0.34, 0.16, 9.0))
+    m.box()
+    m.put(v3(0.0, 0.0, 2.3), v3(std.f64.HALF_PI, 0.0, 0.0), v3(0.85, 0.85, 1.0))
+    m.arc(0.0, std.f64.TAU, 0.4, 0.18, 16)
+    m.paint(DIAL_BRASS)
+    m.put(v3(0.0, -0.4, 0.0), math.DVec3.ZERO, v3(0.7, 0.8, 0.7))
+    m.prism(10, 0.8)
+    m
+}
+
+// ---- the spire ----
+
+priv fn dial_spire() -> Model {
+    let m = Model.new(11)
+    let shaft: Vec<(f64, f64)> = [(-14.0, 11.5), (-2.0, 10.4), (3.0, 9.6), (5.0, 8.6)]
+    for i in 1..18u64 {
+        let y = 5.0 + i.to_f64() * 7.0
+        shaft.push((y, dial_wide(y)))
+    }
+    shaft.push((DIAL_EYE_TALL - DIAL_EYE_OUT + 0.6, 2.4))
+    dial_turned(mut m, 24, 0.88, shaft, DIAL_BONE, 0xd9c9a4)
+    // buttresses, like the roots of a tooth
+    for k in 0..12u64 {
+        let a = (k.to_f64() + 0.25) / 12.0 * std.f64.TAU
+        m.paint(if k % 3 == 0 { DIAL_CHALK } else { DIAL_BONE })
+        let out = v3(a.sin(), 0.0, a.cos())
+        m.tube([madd(v3(0.0, -14.0, 0.0), out, 15.0), madd(v3(0.0, 1.0, 0.0), out, 12.6), madd(v3(0.0, 7.0, 0.0), out, 9.9), madd(v3(0.0, 13.0, 0.0), out, 8.0)], [1.6, 1.3, 0.9, 0.4], 5)
+    }
+    // galleries round it, with lamps
+    for y in [15.0f64, 42.0, 78.0, 112.0] {
+        let r = dial_wide(y)
+        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        dial_turned(mut m, 24, 0.97, [(y - 2.6, r * 0.93), (y - 0.5, r + 1.5), (y, r + 1.7), (y + 0.7, r + 1.7), (y + 0.75, r + 1.2), (y + 1.6, r * 0.9)], DIAL_BRASS, DIAL_VERDIGRIS)
+        for k in 0..12u64 {
+            let a = k.to_f64() / 12.0 * std.f64.TAU
+            m.light(DIAL_LAMP, 2.0)
+            m.put(v3(a.sin() * (r + 1.75), y + 0.35, a.cos() * (r + 1.75)), v3(0.0, a, 0.0), v3(0.4, 0.3, 0.1))
+            m.box()
+        }
+        // tall windows over each
+        for k in 0..12u64 {
+            let a = (k.to_f64() + 0.5) / 12.0 * std.f64.TAU
+            m.light(DIAL_LAMP, 1.1)
+            let w = dial_wide(y + 5.0) * 0.9
+            m.put(v3(a.sin() * w, y + 5.5, a.cos() * w), v3(0.0, a, 0.0), v3(0.28, 3.4, 0.5))
+            m.box()
+        }
+    }
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    // a stair winds up between them
+    m.paint(DIAL_BRASS)
+    let path: Vec<math.DVec3> = []
+    let thick: Vec<f64> = []
+    for i in 0..161u64 {
+        let y = 6.0 + i.to_f64() * 0.78
+        let a = i.to_f64() * 0.13
+        path.push(v3(a.sin() * (dial_wide(y) + 0.1), y, a.cos() * (dial_wide(y) + 0.1)))
+        thick.push(0.42 - 0.0015 * i.to_f64())
+    }
+    m.tube(path, thick, 4)
+    // the eye the sun looks through, and the bright head over it
+    let ring = (DIAL_EYE_OUT + DIAL_EYE_IN) * 0.5
+    m.put(v3(0.0, DIAL_EYE_TALL, 0.0), math.DVec3.ZERO, v3(ring, ring, 1.0))
+    m.paint(DIAL_BRASS)
+    m.arc(0.0, std.f64.TAU, (DIAL_EYE_OUT - DIAL_EYE_IN) / ring, 1.8, 48)
+    m.paint(DIAL_VERDIGRIS)
+    m.put(v3(0.0, DIAL_EYE_TALL, 0.0), math.DVec3.ZERO, v3(DIAL_EYE_OUT, DIAL_EYE_OUT, 1.0))
+    m.arc(0.0, std.f64.TAU, 0.05, 2.4, 48)
+    m.put(v3(0.0, DIAL_EYE_TALL, 0.0), math.DVec3.ZERO, v3(DIAL_EYE_IN, DIAL_EYE_IN, 1.0))
+    m.arc(0.0, std.f64.TAU, 0.05, 2.2, 48)
+    for k in 0..24u64 {
+        let a = k.to_f64() / 24.0 * std.f64.TAU
+        m.light(DIAL_LAMP, 1.6)
+        m.put(v3(a.cos() * ring, DIAL_EYE_TALL + a.sin() * ring, 0.0), v3(0.0, 0.0, a), v3(0.6, 0.2, 2.0))
+        m.box()
+    }
+    m.light(0xfff0c8, 3.0)
+    m.put(v3(0.0, DIAL_EYE_TALL + DIAL_EYE_OUT, 0.0), math.DVec3.ZERO, v3(1.1, 11.0, 1.1))
+    m.prism(6, 0.0)
+    m
+}
+
+// ---- the places ----
+
+/// The needles of the gate: right, back, tall. web/worlds/1_dial.js has the
+/// same, for the shadows they throw.
+const DIAL_NEEDLES: [(f64, f64, f64); 10] = [
+    (-4.6, 0.0, 30.0), (4.6, 0.0, 30.0), (6.4, 17.0, 17.0), (-6.0, 15.0, 14.5), (6.8, -13.0, 22.0)
+    (-7.0, -14.0, 19.0), (-9.4, -27.0, 15.0), (9.8, -26.0, 16.0), (-18.0, -37.0, 12.0), (-28.0, -44.0, 10.0)
+]
+
+/// How high on a needle its eye is.
+priv fn dial_eye(i: u64) -> math.DVec3 {
+    let (x, z, tall) = DIAL_NEEDLES[i]
+    v3(x, tall * 0.84, z)
+}
+
+priv fn dial_needle(mut m: Model, i: u64) {
+    let (x, z, tall) = DIAL_NEEDLES[i]
+    let r = 0.3 + tall * 0.024
+    let neck = tall * 0.74
+    m.put(v3(x, 0.0, z), math.DVec3.ZERO, math.DVec3.ONE)
+    dial_turned(mut m, 12, 0.92, [(-13.0, r * 1.9), (-2.0, r * 1.5), (0.8, r * 1.2), (neck * 0.4, r * 0.95), (neck, r * 0.6)], DIAL_BONE, DIAL_CHALK)
+    // wire wound round it, low and high
+    for y in [neck * 0.16, neck * 0.92] {
+        dial_turned(mut m, 12, 1.0, [(y - 0.5, r * 0.6), (y - 0.45, r * 1.12), (y + 0.45, r * 1.1), (y + 0.5, r * 0.6)], DIAL_BRASS, DIAL_VERDIGRIS)
+    }
+    // two prongs round the eye, and the point
+    let wide = [0.42f64, 0.74, 0.9, 0.92, 0.84, 0.66, 0.4, 0.16]
+    for s in [-1.0f64, 1.0] {
+        m.paint(DIAL_BONE)
+        let path: Vec<math.DVec3> = []
+        let thick: Vec<f64> = []
+        for k in 0..8u64 {
+            path.push(v3(s * r * wide[k], neck - 0.3 + (tall * 0.2 + 0.3) * k.to_f64() / 7.0, 0.0))
+            thick.push(r * (0.3 - 0.012 * k.to_f64()))
+        }
+        m.tube(path, thick, 6)
+    }
+    dial_turned(mut m, 12, 0.92, [(tall * 0.925, r * 0.34), (tall * 0.94, r * 0.4), (tall, 0.02)], DIAL_BRASS, 0xc9a55c)
+}
+
+/// A line that sags between two points, with lamps on it, and pennants.
+priv fn dial_line(mut m: Model, a: math.DVec3, b: math.DVec3, sag: f64, r: f64, flags: bool) {
+    let n = 14u64
+    let path: Vec<math.DVec3> = []
+    let thick: Vec<f64> = []
+    for i in 0..n + 1 {
+        let u = i.to_f64() / n.to_f64()
+        path.push(madd(a.lerp(b, u), UP, -4.0 * sag * u * (1.0 - u)))
+        thick.push(r)
+    }
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    m.light(0xe8b65a, 0.5)
+    m.tube(path, thick, 4)
+    for i in 1..n {
+        if i % 3 == 0 {
+            m.light(DIAL_LAMP, 2.2)
+            m.put(madd(path[i], UP, -0.3), math.DVec3.ZERO, v3(0.14, 0.2, 0.14))
+            m.gem()
+        } else if flags {
+            m.paint(if i % 3 == 1 { DIAL_COBALT } else { 0xc8553d })
+            m.sways(0.03)
+            let along = unit(b.sub(a)).scale(0.42)
+            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            m.tri(path[i].sub(along), madd(path[i], UP, -1.1), path[i].add(along))
+            m.sways(0.0)
+        }
+    }
+}
+
+priv fn dial_gate(mut m: Model) {
+    for i in 0..10u64 { dial_needle(mut m, i) }
+    // one golden thread through all their eyes, and off toward the rails
+    let order: [u64; 9] = [2, 3, 0, 1, 4, 5, 6, 8, 9]
+    for i in 1..9u64 {
+        let a = dial_eye(order[i - 1])
+        let b = dial_eye(order[i])
+        dial_line(mut m, a, b, dist(a, b) * 0.13, 0.09, true)
+    }
+    dial_line(mut m, v3(13.0, 0.1, 30.5), dial_eye(2), 2.0, 0.09, false)
+    dial_line(mut m, dial_eye(9), v3(-42.0, 5.5, -50.0), 1.6, 0.09, false)
+    // pins of the people who came through, each with a ribbon, at the feet of the two
+    for k in 0..90u64 {
+        let side = if k % 2 == 0 { 1.0 } else { -1.0 }
+        let a = m.rand() * std.f64.TAU
+        let r = 1.7 + 3.4 * m.rand() * m.rand()
+        let tall = m.span(0.35, 1.3)
+        let at = v3(side * 4.6 + a.cos() * r, -7.0, a.sin() * r)
+        if at.x.abs() < 1.6 { continue }
+        m.paint(if k % 3 == 0 { DIAL_BRASS } else { DIAL_BONE })
+        m.put(at, v3(m.span(-0.02, 0.02), a, m.span(-0.02, 0.02)), v3(0.05, 8.2 + tall, 0.05))
+        m.prism(4, 0.3)
+        m.paint(if k % 4 == 0 { 0xc8553d } else { DIAL_COBALT })
+        m.sways(0.05)
+        m.put(v3(at.x + 0.16, 1.05 + tall, at.z), math.DVec3.ZERO, v3(0.3, 0.08, 0.01))
+        m.box()
+        m.sways(0.0)
+    }
+}
+
+/// Where the clock's hand of lamps leads: the well, straight ahead.
+const DIAL_WELL_FAR: f64 = 22.3
+
+priv fn dial_clock(mut m: Model) {
+    // the face, on the floor
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    dial_turned(mut m, 48, 1.0, [(0.0, 12.6), (0.5, 12.4), (0.55, 11.4), (0.3, 11.3), (0.3, 8.4), (0.5, 8.3), (0.5, 7.9), (0.3, 7.8), (0.3, 0.0)], 0xcbb98f, DIAL_BONE)
+    m.paint(DIAL_BRASS)
+    dial_hoop(mut m, v3(0.0, 0.5, 0.0), 11.9, 0.5, 0.5, 48)
+    dial_hoop(mut m, v3(0.0, 0.5, 0.0), 8.1, 0.2, 0.4, 48)
+    for k in 0..60u64 {
+        let a = k.to_f64() / 60.0 * std.f64.TAU
+        let long = k % 5 == 0
+        m.paint(if long { DIAL_BRASS } else { DIAL_VERDIGRIS })
+        m.put(v3(a.sin() * 9.9, 0.45, -a.cos() * 9.9), v3(0.0, -a, 0.0), v3(if long { 0.45 } else { 0.12 }, 0.4, if long { 2.4 } else { 0.8 }))
+        m.box()
+    }
+    // the long hand points at the way out, on a post beside the fall
+    m.paint(DIAL_BRASS)
+    dial_hoop(mut m, v3(0.0, 6.6, 0.0), 1.9, 0.6, 0.4, 24)
+    for s in [-1.0f64, 1.0] {
+        m.paint(DIAL_VERDIGRIS)
+        m.put(v3(s * 1.9, 0.0, 0.0), math.DVec3.ZERO, v3(0.3, 6.6, 0.3))
+        m.prism(6, 0.7)
+    }
+    m.paint(DIAL_COBALT)
+    m.put(v3(0.0, 6.6, -5.6), math.DVec3.ZERO, v3(0.75, 0.24, 7.6))
+    m.box()
+    dial_hoop(mut m, v3(0.0, 6.6, -10.9), 1.5, 0.42, 0.24, 24)
+    m.put(v3(0.0, 6.6, -12.3), v3(-std.f64.HALF_PI, 0.0, 0.0), v3(0.9, 4.6, 0.16))
+    m.prism(4, 0.0)
+    m.light(DIAL_LAMP, 1.8)
+    for k in 0..6u64 {
+        m.put(v3(0.0, 6.76, -2.8 - 1.2 * k.to_f64()), math.DVec3.ZERO, v3(0.2, 0.1, 0.5))
+        m.box()
+    }
+    // sixteen columns hold up the mountain, their ribs meeting where the sand falls
+    for k in 0..16u64 {
+        let a = (k.to_f64() + 0.5) / 16.0 * std.f64.TAU
+        let c = v3(a.sin(), 0.0, a.cos())
+        m.paint(if k % 2 == 0 { DIAL_BONE } else { DIAL_CHALK })
+        m.put(madd(v3(0.0, -0.5, 0.0), c, 15.5), v3(0.0, a, 0.0), v3(1.1, 1.4, 1.1))
+        m.prism(8, 0.85)
+        m.put(madd(v3(0.0, 0.8, 0.0), c, 15.5), v3(0.0, a, 0.0), v3(0.72, 11.0, 0.72))
+        m.prism(8, 0.86)
+        m.paint(DIAL_BRASS)
+        m.put(madd(v3(0.0, 11.6, 0.0), c, 15.5), v3(0.0, a, 0.0), v3(1.15, 0.7, 1.15))
+        m.prism(8, 1.0)
+        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        m.paint(DIAL_BONE)
+        m.tube([madd(v3(0.0, 12.0, 0.0), c, 15.5), madd(v3(0.0, 15.6, 0.0), c, 14.0), madd(v3(0.0, 18.8, 0.0), c, 10.0), madd(v3(0.0, 21.0, 0.0), c, 5.4), madd(v3(0.0, 21.8, 0.0), c, 2.2)], [0.6, 0.5, 0.45, 0.4, 0.4], 6)
+        // a lamp hangs between each pair
+        m.light(DIAL_LAMP, 2.4)
+        let b = k.to_f64() / 16.0 * std.f64.TAU
+        m.put(v3(b.sin() * 15.0, 8.5, b.cos() * 15.0), math.DVec3.ZERO, v3(0.24, 0.36, 0.24))
+        m.gem()
+        m.paint(DIAL_VERDIGRIS)
+        m.put(v3(b.sin() * 15.0, 8.8, b.cos() * 15.0), math.DVec3.ZERO, v3(0.03, 5.4, 0.03))
+        m.prism(3, 1.0)
+    }
+    m.paint(DIAL_BRASS)
+    dial_hoop(mut m, v3(0.0, 21.9, 0.0), 2.2, 0.7, 0.9, 24)
+    // a mast on the crown of them goes up through the mountain, for the vane
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    for k in 0..3u64 {
+        let a = k.to_f64() / 3.0 * std.f64.TAU
+        m.tube([v3(a.sin() * 2.2, 21.9, a.cos() * 2.2), v3(a.sin() * 1.9, 25.0, a.cos() * 1.9), v3(0.0, 28.4, 0.0)], [0.34, 0.3, 0.3], 6)
+    }
+    dial_turned(mut m, 8, 1.0, [(27.8, 0.62), (28.6, 0.7), (31.8, 0.5), (32.0, 1.5), (32.5, 1.5), (32.6, 0.42), (35.6, 0.34)], DIAL_BONE, DIAL_CHALK)
+    for k in 0..6u64 {
+        let a = k.to_f64() / 6.0 * std.f64.TAU
+        m.light(DIAL_LAMP, 2.4)
+        m.put(v3(a.sin() * 1.45, 32.9, a.cos() * 1.45), math.DVec3.ZERO, v3(0.2, 0.3, 0.2))
+        m.gem()
+    }
+    // a band about their ribs. It comes out of the sand as that sinks, right where
+    // a ship goes down to the clock: so it is thin, and no lamp
+    m.paint(DIAL_BRASS)
+    dial_hoop(mut m, v3(0.0, 18.2, 0.0), 10.4, 0.14, 0.3, 32)
+    // lamps along the floor to the well
+    for k in 0..4u64 {
+        for s in [-1.0f64, 1.0] {
+            m.paint(DIAL_BRASS)
+            m.put(v3(s * 1.6, -0.3, -13.6 - 1.7 * k.to_f64()), math.DVec3.ZERO, v3(0.12, 1.5, 0.12))
+            m.prism(5, 0.7)
+            m.light(DIAL_LAMP, 2.4)
+            m.put(v3(s * 1.6, 1.4, -13.6 - 1.7 * k.to_f64()), math.DVec3.ZERO, v3(0.22, 0.26, 0.22))
+            m.gem()
+        }
+    }
+    // the well: a brass throat through the sand, on pillars, with its gallows over it
+    let w = v3(0.0, 0.0, -DIAL_WELL_FAR)
+    for k in 0..12u64 {
+        let a = (k.to_f64() + 0.5) / 12.0 * std.f64.TAU
+        m.paint(if k % 2 == 0 { DIAL_BONE } else { DIAL_CHALK })
+        m.put(v3(a.sin() * 4.4, -0.5, w.z + a.cos() * 4.4), v3(0.0, a, 0.0), v3(0.42, 7.0, 0.42))
+        m.prism(6, 0.85)
+    }
+    for k in 0..9u64 {
+        let y = 6.5 + 1.35 * k.to_f64()
+        m.paint(if k % 3 == 1 { DIAL_VERDIGRIS } else { DIAL_BRASS })
+        dial_hoop(mut m, v3(0.0, y, w.z), 4.4, 0.5, 1.36, 28)
+        m.light(DIAL_LAMP, 1.8)
+        for j in 0..6u64 {
+            let a = (j.to_f64() + 0.5 * (k % 2).to_f64()) / 6.0 * std.f64.TAU
+            m.put(v3(a.cos() * 4.1, y, w.z + a.sin() * 4.1), v3(0.0, -a, 0.0), v3(0.12, 0.34, 0.12))
+            m.box()
+        }
+    }
+    m.paint(DIAL_BONE)
+    dial_hoop(mut m, v3(0.0, 18.9, w.z), 4.9, 1.3, 0.8, 28)
+    for k in 0..3u64 {
+        let a = k.to_f64() / 3.0 * std.f64.TAU
+        m.paint(DIAL_CHALK)
+        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        m.tube([v3(a.sin() * 5.2, 18.6, w.z + a.cos() * 5.2), v3(a.sin() * 3.6, 24.5, w.z + a.cos() * 3.6), v3(0.0, 29.4, w.z)], [0.34, 0.26, 0.2], 6)
+    }
+    m.light(DIAL_LAMP, 2.8)
+    m.put(v3(0.0, 30.0, w.z), math.DVec3.ZERO, v3(0.5, 0.8, 0.5))
+    m.gem()
+    m.paint(DIAL_BRASS)
+    m.put(v3(3.2, 3.0, w.z), math.DVec3.ZERO, v3(0.05, 21.6, 0.05))
+    m.prism(4, 1.0)
+    m.put(v3(3.2, 2.0, w.z), math.DVec3.ZERO, v3(0.5, 1.0, 0.5))
+    m.prism(8, 1.25)
+}
+
+/// The height of the stair's treads, along its way.
+priv fn dial_tread(z: f64) -> f64 { 6.0 - 0.78 * (z + 4.0) }
+
+priv fn dial_stairs(mut m: Model) {
+    // it climbs away from the spire, toward the sunrise, and breaks off once
+    for k in 0..74u64 {
+        let z = 17.0 - 0.46 * k.to_f64()
+        if z < -9.6 && z > -12.6 { continue }
+        let wide = 5.6 - 0.026 * k.to_f64()
+        let y = dial_tread(z)
+        m.paint(if k % 2 == 0 { DIAL_BONE } else { 0xddd0b2 })
+        m.put(v3(0.0, y - 0.5, z), v3(0.0, m.span(-0.006, 0.006), 0.0), v3(wide, 1.0, 0.47))
+        m.box()
+        // a sunrise on its face: each a child's, no two the same
+        let x = m.span(-0.36, 0.36) * wide
+        let r = m.span(0.07, 0.12)
+        m.light(0xf0a94a, 0.9)
+        m.put(v3(x, y - 0.33, z + 0.25), v3(0.0, 0.0, m.span(-0.12, 0.12)), v3(r, r, 1.0))
+        m.arc(0.0, std.f64.PI, 0.26, 0.03, 6)
+        for j in 0..5u64 {
+            let a = (j.to_f64() + 0.5 + m.span(-0.15, 0.15)) / 5.0 * std.f64.PI
+            let far = r * m.span(1.5, 1.9)
+            m.put(v3(x + a.cos() * far, y - 0.33 + a.sin() * far, z + 0.25), v3(0.0, 0.0, a), v3(r * 0.7, r * 0.17, 0.03))
+            m.box()
+        }
+        m.put(v3(x, y - 0.35, z + 0.25), math.DVec3.ZERO, v3(r * 4.4, r * 0.16, 0.03))
+        m.box()
+        // a low wall down either side, with a lamp now and then
+        for s in [-1.0f64, 1.0] {
+            m.paint(DIAL_CHALK)
+            m.put(v3(s * (wide * 0.5 + 0.12), y - 0.2, z), math.DVec3.ZERO, v3(0.24, 1.2, 0.47))
+            m.box()
+            if k % 9 == 4 {
+                m.light(DIAL_LAMP, 2.0)
+                m.put(v3(s * (wide * 0.5 + 0.12), y + 0.62, z), math.DVec3.ZERO, v3(0.12, 0.2, 0.12))
+                m.gem()
+            }
+        }
+    }
+    // the arches it stands on
+    for z in [8.0f64, 1.0, -6.0, -15.6] {
+        let y = dial_tread(z) - 1.0
+        for s in [-1.0f64, 1.0] {
+            m.paint(DIAL_BONE)
+            m.put(v3(s * 1.7, -13.0, z), math.DVec3.ZERO, v3(0.85, y + 11.2, 0.85))
+            m.prism(4, 0.72)
+        }
+        m.paint(DIAL_CHALK)
+        m.put(v3(0.0, y - 2.0, z), math.DVec3.ZERO, v3(1.75, 1.75, 1.0))
+        m.arc(0.0, std.f64.PI, 0.36, 1.0, 10)
+    }
+    // struts from arch to arch
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    m.paint(DIAL_BRASS)
+    for s in [-1.0f64, 1.0] {
+        m.tube([v3(s * 1.7, -6.0, 8.0), v3(s * 1.7, dial_tread(1.0) - 3.4, 1.0)], [0.16, 0.16], 4)
+        m.tube([v3(s * 1.7, -2.0, 1.0), v3(s * 1.7, dial_tread(-6.0) - 3.6, -6.0)], [0.16, 0.16], 4)
+    }
+    // at the top a door, with nothing behind it but the morning
+    let top = dial_tread(-17.0)
+    m.paint(DIAL_BONE)
+    m.put(v3(0.0, top - 0.6, -18.4), math.DVec3.ZERO, v3(4.6, 1.2, 2.6))
+    m.box()
+    for s in [-1.0f64, 1.0] {
+        m.paint(DIAL_BONE)
+        m.put(v3(s * 1.6, top, -18.6), math.DVec3.ZERO, v3(0.42, 3.4, 0.42))
+        m.prism(6, 0.82)
+        m.paint(DIAL_BRASS)
+        m.put(v3(s * 1.6, top + 3.3, -18.6), math.DVec3.ZERO, v3(0.5, 0.22, 0.5))
+        m.prism(6, 1.0)
+    }
+    m.paint(DIAL_CHALK)
+    m.put(v3(0.0, top + 3.5, -18.6), math.DVec3.ZERO, v3(1.6, 1.6, 1.0))
+    m.arc(0.0, std.f64.PI, 0.3, 0.7, 14)
+    m.light(0xffb75a, 1.6)
+    for j in 0..7u64 {
+        let a = (j.to_f64() + 0.5) / 7.0 * std.f64.PI
+        m.put(v3(a.cos() * 2.5, top + 3.5 + a.sin() * 2.5, -18.6), v3(0.0, 0.0, a), v3(0.9, 0.16, 0.16))
+        m.box()
+    }
+    // the steps that fell
+    for k in 0..12u64 {
+        m.paint(DIAL_CHALK)
+        m.put(v3(m.span(-4.0, 4.0), -3.6 + 0.3 * k.to_f64(), -11.0 + m.span(-3.0, 3.0)), v3(m.span(-0.6, 0.6), m.rand() * 3.0, m.span(-0.6, 0.6)), v3(2.2, 1.0, 0.6))
+        m.box()
+    }
+}
+
+const DIAL_RAIL: f64 = 74.0
+
+/// Along the town's own rail, `s` km on: its place and its heading.
+priv fn dial_track(s: f64) -> Xf {
+    let a = s / DIAL_RAIL
+    Xf.of(v3(DIAL_RAIL * (1.0 - a.cos()), -s * s / (2.0 * DIAL_R), -DIAL_RAIL * a.sin()), math.DQuat.from_rotation_y(-a), math.DVec3.ONE)
+}
+
+priv fn dial_house(mut m: Model, i: u64, s: f64) {
+    let at = dial_track(s)
+    let tall = m.span(0.9, 1.5)
+    // the wagon
+    m.paint(0x7c5b3a)
+    dial_put(mut m, at, v3(0.0, 0.62, 0.0), math.DVec3.ZERO, v3(1.5, 0.2, 2.1))
+    m.box()
+    for x in [-0.55f64, 0.55] { for z in [-0.7f64, 0.7] {
+        m.paint(DIAL_BRASS)
+        dial_put(mut m, at, v3(x - 0.06, 0.32, z), v3(0.0, std.f64.HALF_PI, 0.0), v3(0.32, 0.32, 1.0))
+        m.arc(0.0, std.f64.TAU, 0.3, 0.12, 12)
+        dial_put(mut m, at, v3(x, 0.32, z), math.DVec3.ZERO, v3(0.14, 0.12, 0.12))
+        m.box()
+    } }
+    let walls = [DIAL_BONE, 0xdcc79c, 0xcfd6cc, 0xe2cfae][i % 4]
+    let roofs = [DIAL_VERDIGRIS, 0xa8603f, DIAL_BRASS, DIAL_COBALT][(i * 7) % 4]
+    let floors = 1 + i % 3
+    let y = 0.72
+    for f in 0..floors {
+        let w = 1.24 - 0.2 * f.to_f64()
+        let long = 1.7 - 0.36 * f.to_f64()
+        m.paint(walls)
+        dial_put(mut m, at, v3(0.0, y + tall * 0.5, 0.0), math.DVec3.ZERO, v3(w, tall, long))
+        m.box()
+        m.paint(0x7c5b3a)
+        dial_put(mut m, at, v3(0.0, y + tall, 0.0), math.DVec3.ZERO, v3(w + 0.24, 0.07, long + 0.24))
+        m.box()
+        // windows, lit where someone would be, and their shutters
+        for side in [-1.0f64, 1.0] { for z in [-0.4f64, 0.12] {
+            if m.rand() < 0.6 { m.light(DIAL_LAMP, 1.5) } else { m.paint(0x2a3550) }
+            dial_put(mut m, at, v3(side * w * 0.5, y + tall * 0.55, z * long), math.DVec3.ZERO, v3(0.04, tall * 0.34, 0.2))
+            m.box()
+            m.paint(DIAL_COBALT)
+            dial_put(mut m, at, v3(side * (w * 0.5 + 0.03), y + tall * 0.55, z * long + 0.17), v3(0.0, side * 0.5, 0.0), v3(0.03, tall * 0.36, 0.12))
+            m.box()
+        } }
+        y += tall
+        tall *= 0.8
+    }
+    let w = 1.24 - 0.2 * (floors - 1).to_f64()
+    m.paint(roofs)
+    if i % 4 == 1 {
+        dial_put(mut m, at, v3(0.0, y, 0.0), math.DVec3.ZERO, v3(w * 0.55, w * 0.6, w * 0.55))
+        m.dome()
+    } else {
+        dial_put(mut m, at, v3(0.0, y + 0.03, 0.0), v3(0.0, 0.785, 0.0), v3(w * 0.86, 0.62, w * 0.95))
+        m.prism(4, if i % 4 == 2 { 0.45 } else { 0.0 })
+    }
+    m.paint(0x5d5348)
+    dial_put(mut m, at, v3(w * 0.3, y, 0.4), math.DVec3.ZERO, v3(0.09, 0.8, 0.09))
+    m.prism(6, 0.9)
+    // an awning on the shady side, and a ladder to a door in the sand
+    m.paint(if i % 2 == 0 { DIAL_COBALT } else { 0xc8553d })
+    dial_put(mut m, at, v3(-0.98, 1.36, 0.2), v3(0.0, 0.0, 0.35), v3(0.78, 0.03, 1.3))
+    m.box()
+    if i % 2 == 0 {
+        m.paint(DIAL_CHALK)
+        for z in [-0.75f64, -0.45] {
+            dial_put(mut m, at, v3(-0.86, -16.0, z), math.DVec3.ZERO, v3(0.035, 16.7, 0.035))
+            m.prism(4, 1.0)
+        }
+        for k in 0..28u64 {
+            dial_put(mut m, at, v3(-0.86, 0.3 - 0.42 * k.to_f64(), -0.6), math.DVec3.ZERO, v3(0.05, 0.05, 0.32))
+            m.box()
+        }
+    }
+}
+
+priv fn dial_town(mut m: Model) {
+    for i in 0..11u64 {
+        let s = -12.5 + 2.5 * i.to_f64()
+        if i == 6 { continue }
+        dial_house(mut m, i, s)
+        // washing between the roofs
+        if i % 3 != 2 && i != 5 {
+            let a = dial_track(s + 0.6).at(v3(0.3, 2.3, 0.0))
+            let b = dial_track(s + 1.9).at(v3(-0.3, 2.3, 0.0))
+            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            m.paint(DIAL_CHALK)
+            m.tube([a, a.lerp(b, 0.5).add(v3(0.0, -0.14, 0.0)), b], [0.012, 0.012, 0.012], 3)
+            for k in 1..6u64 {
+                let p = a.lerp(b, k.to_f64() / 6.0)
+                m.paint([DIAL_BONE, DIAL_COBALT, 0xc8553d][k % 3])
+                m.sways(0.12)
+                m.tri(p.add(v3(-0.02, -0.08, 0.09)), p.add(v3(0.0, -0.42, 0.0)), p.add(v3(-0.02, -0.08, -0.09)))
+                m.tri(p.add(v3(-0.02, -0.08, 0.09)), p.add(v3(0.0, -0.42, 0.09)), p.add(v3(0.0, -0.42, 0.0)))
+                m.sways(0.0)
+            }
+        }
+    }
+    // the tower in the middle, its clock stopped at noon
+    let at = dial_track(2.5)
+    m.paint(0x7c5b3a)
+    dial_put(mut m, at, v3(0.0, 0.5, 0.0), math.DVec3.ZERO, v3(1.9, 0.44, 2.2))
+    m.box()
+    m.paint(DIAL_BONE)
+    dial_put(mut m, at, v3(0.0, 0.7, 0.0), v3(0.0, 0.785, 0.0), v3(0.95, 4.6, 0.95))
+    m.prism(4, 0.72)
+    m.paint(DIAL_BRASS)
+    dial_put(mut m, at, v3(0.0, 5.2, 0.0), v3(0.0, 0.785, 0.0), v3(1.1, 0.16, 1.1))
+    m.prism(4, 1.0)
+    for x in [-1.0f64, 1.0] { for z in [-1.0f64, 1.0] {
+        dial_put(mut m, at, v3(x * 0.5, 5.3, z * 0.5), math.DVec3.ZERO, v3(0.09, 1.1, 0.09))
+        m.prism(5, 1.0)
+    } }
+    m.paint(DIAL_VERDIGRIS)
+    dial_put(mut m, at, v3(0.0, 6.4, 0.0), v3(0.0, 0.785, 0.0), v3(1.05, 1.5, 1.05))
+    m.prism(4, 0.0)
+    m.light(0xe9b567, 0.6)
+    dial_put(mut m, at, v3(0.0, 6.2, 0.0), v3(std.f64.PI, 0.0, 0.0), v3(0.3, 0.6, 0.3))
+    m.prism(10, 0.4)
+    for side in [-1.0f64, 1.0] {
+        let face = Xf.of(v3(side * 0.62, 4.1, 0.0), euler(v3(0.0, side * std.f64.HALF_PI, 0.0)), math.DVec3.ONE)
+        m.light(0xfff0d0, 0.8)
+        dial_put(mut m, at.mul(face), math.DVec3.ZERO, v3(std.f64.HALF_PI, 0.0, 0.0), v3(0.52, 0.05, 0.52))
+        m.prism(16, 1.0)
+        m.paint(DIAL_COBALT)
+        dial_put(mut m, at.mul(face), v3(0.0, 0.18, 0.08), math.DVec3.ZERO, v3(0.06, 0.38, 0.03))
+        m.box()
+        dial_put(mut m, at.mul(face), v3(0.02, 0.12, 0.1), math.DVec3.ZERO, v3(0.1, 0.24, 0.03))
+        m.box()
+    }
+    // behind it all, the bar they pushed
+    let back = dial_track(-15.2)
+    m.paint(0x7c5b3a)
+    for x in [-0.7f64, 0.7] {
+        dial_put(mut m, back, v3(x, 0.7, -0.8), math.DVec3.ZERO, v3(0.16, 0.16, 2.4))
+        m.box()
+    }
+    for k in 0..3u64 {
+        dial_put(mut m, back, v3(0.0, 0.8, 0.2 - 0.7 * k.to_f64()), math.DVec3.ZERO, v3(4.4, 0.13, 0.13))
+        m.box()
+    }
+    m.light(DIAL_LAMP, 2.2)
+    dial_put(mut m, back, v3(2.1, 1.05, 0.2), math.DVec3.ZERO, v3(0.12, 0.18, 0.12))
+    m.gem()
+}
+
+/// How far out the spring's band is after `u` radians of its turns.
+priv fn dial_coil(u: f64) -> f64 { 1.9 + 0.455 * u }
+const DIAL_COIL_END: f64 = 16.6
+
+priv fn dial_mainspring(mut m: Model) {
+    // the drum: a wall with four ways in, and teeth outside
+    for k in 0..48u64 {
+        if k % 12 < 3 { continue }
+        let a = (k.to_f64() - 1.0) / 48.0 * std.f64.TAU
+        m.paint(if k % 5 == 2 { DIAL_VERDIGRIS } else { DIAL_BRASS })
+        m.put(v3(a.sin() * 11.6, 2.4, a.cos() * 11.6), v3(0.0, a, 0.0), v3(1.56, 5.8, 0.7))
+        m.box()
+        if k % 2 == 0 {
+            m.paint(DIAL_BRASS)
+            m.put(v3(a.sin() * 12.4, 1.6, a.cos() * 12.4), v3(0.0, a, 0.0), v3(0.8, 3.0, 1.2))
+            m.box()
+        }
+        // a notch for every day it was wound
+        for row in 0..4u64 { for j in 0..5u64 {
+            let b = a + (j.to_f64() - 2.0) * 0.0205
+            m.light(0xf0a94a, 0.7)
+            m.put(v3(b.sin() * 11.22, 1.3 + 0.98 * row.to_f64(), b.cos() * 11.22), v3(0.0, b, if j == 4 { 0.9 } else { 0.0 }), v3(0.05, 0.66, 0.05))
+            m.box()
+        } }
+    }
+    // the last, half cut, by the way in
+    let last = 3.36
+    m.light(0xfff0c8, 1.5)
+    m.put(v3(last.sin() * 11.22, 4.98, last.cos() * 11.22), v3(0.0, last, 0.0), v3(0.09, 0.4, 0.09))
+    m.box()
+    // the lintels over the ways in
+    for k in 0..4u64 {
+        let a = k.to_f64() * std.f64.HALF_PI
+        m.paint(DIAL_VERDIGRIS)
+        m.put(v3(a.sin() * 11.6, 4.8, a.cos() * 11.6), v3(0.0, a, 0.0), v3(5.2, 1.0, 0.9))
+        m.box()
+    }
+    // the shaft by which it drives the clock, on trestles, with a lamp at each
+    let to = v3(0.454, 0.0, -0.891)
+    let path: Vec<math.DVec3> = []
+    let thick: Vec<f64> = []
+    for k in 0..9u64 {
+        let far = 12.6 + 2.9 * k.to_f64()
+        let p = madd(v3(0.0, 3.0 - far * far / (2.0 * DIAL_R), 0.0), to, far)
+        path.push(p)
+        thick.push(0.34)
+        m.paint(DIAL_CHALK)
+        m.put(v3(p.x, p.y - 4.0, p.z), v3(0.0, -0.471, 0.0), v3(0.6, 3.7, 0.6))
+        m.prism(4, 0.7)
+        m.paint(if k % 2 == 0 { DIAL_VERDIGRIS } else { DIAL_BRASS })
+        m.put(p, v3(-std.f64.HALF_PI, -0.471, 0.0), v3(0.62, 0.7, 0.62))
+        m.prism(10, 1.0)
+        m.light(DIAL_LAMP, 2.2)
+        m.put(v3(p.x, p.y + 0.95, p.z), math.DVec3.ZERO, v3(0.2, 0.26, 0.2))
+        m.gem()
+    }
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    m.paint(DIAL_BRASS)
+    m.tube(path, thick, 8)
+    // the band
+    let n = 92u64
+    for k in 0..n {
+        let u = k.to_f64() / n.to_f64() * DIAL_COIL_END
+        let v = (k + 1).to_f64() / n.to_f64() * DIAL_COIL_END
+        let a = v3(u.sin(), 0.0, u.cos()).scale(dial_coil(u))
+        let b = v3(v.sin(), 0.0, v.cos()).scale(dial_coil(v))
+        let mid = a.lerp(b, 0.5)
+        m.light(if k % 4 == 0 { 0xd9b068 } else { 0xc49a52 }, 0.16)
+        m.put(v3(mid.x, 2.5, mid.z), v3(0.0, std.f64.atan2(b.x - a.x, b.z - a.z), 0.0), v3(0.16, 4.2, dist(a, b) * 1.04))
+        m.box()
+    }
+    // posts round about it, whose lamps stand clear of the sand
+    for k in 0..12u64 {
+        let a = (k.to_f64() + 0.5) / 12.0 * std.f64.TAU
+        m.put(v3(a.sin() * 14.6, 0.0, a.cos() * 14.6), math.DVec3.ZERO, math.DVec3.ONE)
+        dial_turned(mut m, 6, 1.0, [(-0.4, 0.5), (0.6, 0.36), (18.6, 0.22), (18.7, 0.5), (19.0, 0.5), (19.1, 0.0)], DIAL_BONE, DIAL_CHALK)
+        m.light(DIAL_LAMP, 2.8)
+        m.put(v3(a.sin() * 14.6, 19.7, a.cos() * 14.6), math.DVec3.ZERO, v3(0.34, 0.5, 0.34))
+        m.gem()
+    }
+    // the arbor it is wound on, and the key left in it
+    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    dial_turned(mut m, 12, 0.9, [(-0.5, 1.7), (0.4, 1.7), (0.6, 1.1), (3.0, 0.9), (3.2, 1.2), (3.5, 1.2), (3.6, 0.0)], DIAL_BRASS, DIAL_VERDIGRIS)
+    m.light(DIAL_LAMP, 2.2)
+    m.put(v3(0.0, 3.7, 0.0), math.DVec3.ZERO, v3(0.3, 0.3, 0.3))
+    m.ball()
+}
+
+pub fn dial_build(i: u64, mut m: Model) {
+    match i {
+        0 => dial_gate(mut m)
+        1 => dial_clock(mut m)
+        2 => dial_stairs(mut m)
+        3 => dial_town(mut m)
+        4 => dial_mainspring(mut m)
+        5 => dial_second_hand(mut m)
+        _ => dial_jewel(mut m)
+    }
+}
+
+pub fn dial_blocks(i: u64) -> Vec<Block> {
+    let out: Vec<Block> = []
+    match i {
+        0 => for n in DIAL_NEEDLES {
+            let (x, z, tall) = n
+            out.push(Block.Rod { a: v3(x, -12.0, z), b: v3(x, tall * 0.76, z), r: 0.35 + tall * 0.026 })
+        }
+        1 => {
+            for k in 0..16u64 {
+                let a = (k.to_f64() + 0.5) / 16.0 * std.f64.TAU
+                out.push(Block.Rod { a: v3(a.sin() * 15.5, 0.0, a.cos() * 15.5), b: v3(a.sin() * 15.5, 12.0, a.cos() * 15.5), r: 0.75 })
+                out.push(Block.Rod { a: v3(a.sin() * 14.4, 14.6, a.cos() * 14.4), b: v3(a.sin() * 3.0, 21.6, a.cos() * 3.0), r: 0.5 })
+            }
+            for k in 0..16u64 {
+                let a = k.to_f64() / 16.0 * std.f64.TAU
+                out.push(Block.Rod { a: v3(a.sin() * 4.7, 6.8, a.cos() * 4.7 - DIAL_WELL_FAR), b: v3(a.sin() * 4.7, 18.6, a.cos() * 4.7 - DIAL_WELL_FAR), r: 0.95 })
+            }
+            out.push(Block.Rod { a: v3(0.0, 6.6, -2.0), b: v3(0.0, 6.6, -16.0), r: 0.4 })
+            for s in [-1.0f64, 1.0] { out.push(Block.Rod { a: v3(s * 1.9, 0.0, 0.0), b: v3(s * 1.9, 6.6, 0.0), r: 0.3 }) }
+        }
+        2 => {
+            for k in 0..16u64 {
+                let z = 16.0 - 2.2 * k.to_f64()
+                if z < -9.0 && z > -13.0 { continue }
+                out.push(Block.Slab { at: v3(0.0, dial_tread(z) - 0.75, z), half: v3(2.7, 1.0, 1.1), turn: 0.0 })
+            }
+            for z in [8.0f64, 1.0, -6.0, -15.6] { for s in [-1.0f64, 1.0] {
+                out.push(Block.Rod { a: v3(s * 1.7, -13.0, z), b: v3(s * 1.7, dial_tread(z) - 1.6, z), r: 0.7 })
+            } }
+            for s in [-1.0f64, 1.0] { out.push(Block.Rod { a: v3(s * 1.6, dial_tread(-17.0), -18.6), b: v3(s * 1.6, dial_tread(-17.0) + 3.6, -18.6), r: 0.4 }) }
+        }
+        3 => {
+            for k in 0..14u64 {
+                let p = dial_track(-14.3 + 2.2 * k.to_f64()).at(v3(0.0, 1.0, 0.0))
+                out.push(Block.Ball { at: p, r: 1.3 })
+            }
+            let p = dial_track(2.5)
+            out.push(Block.Rod { a: p.at(v3(0.0, 0.5, 0.0)), b: p.at(v3(0.0, 6.6, 0.0)), r: 0.75 })
+        }
+        4 => {
+            for k in 0..48u64 {
+                if k % 12 < 3 { continue }
+                let a = (k.to_f64() - 1.0) / 48.0 * std.f64.TAU
+                out.push(Block.Rod { a: v3(a.sin() * 11.7, 0.0, a.cos() * 11.7), b: v3(a.sin() * 11.7, 4.5, a.cos() * 11.7), r: 0.75 })
+            }
+            for k in 0..46u64 {
+                let u = (k.to_f64() + 0.5) / 46.0 * DIAL_COIL_END
+                let v = u + 0.5 * DIAL_COIL_END / 46.0
+                let c = dial_coil(u)
+                let p = v3(u.sin() * c, 0.0, u.cos() * c)
+                out.push(Block.Rod { a: v3(p.x, 0.6, p.z), b: v3(v.sin() * dial_coil(v), 4.4, v.cos() * dial_coil(v)), r: 0.25 })
+            }
+            out.push(Block.Rod { a: v3(0.0, 0.0, 0.0), b: v3(0.0, 3.4, 0.0), r: 1.0 })
+        }
+        5 => {
+            // the wall of the shaft, rod by rod, with the door left out of it
+            for k in 0..28u64 {
+                let a = k.to_f64() / 28.0 * std.f64.TAU
+                let foot = v3(a.sin() * (DIAL_HAND_R + 0.0), DIAL_HAND_UP - a.cos() * (DIAL_HAND_R + 0.0), DIAL_HAND_LONG)
+                let head = v3(a.sin() * (DIAL_HAND_R - 1.1), DIAL_HAND_UP - a.cos() * (DIAL_HAND_R - 1.1), -DIAL_HAND_LONG)
+                if a.cos() < 0.86 {
+                    out.push(Block.Rod { a: foot, b: head, r: 0.9 })
+                    continue
+                }
+                out.push(Block.Rod { a: foot, b: foot.lerp(head, 0.34), r: 0.9 })
+                out.push(Block.Rod { a: foot.lerp(head, 0.66), b: head, r: 0.9 })
+            }
+            for s in [-1.0f64, 1.0] { for z in [-15.0f64, -8.5, 8.5, 15.0] { out.push(Block.Rod { a: v3(s * 6.6, -14.0, z), b: v3(s * 6.6, -0.6, z), r: 1.2 }) } }
+        }
+        _ => {
+            for k in 0..3u64 {
+                let a = (k.to_f64() + 0.5) / 3.0 * std.f64.TAU
+                let o = v3(a.sin(), 0.0, a.cos())
+                let was = madd(v3(0.0, -1.0, 0.0), o, 20.5)
+                for n in 1..7u64 {
+                    let u = n.to_f64() / 6.0
+                    let at = madd(v3(0.0, -1.0 + 19.6 * (u * std.f64.HALF_PI).sin(), 0.0), o, 20.5 - 15.2 * u * u * (1.6 - 0.6 * u))
+                    out.push(Block.Rod { a: was, b: at, r: 2.4 - 0.9 * u })
+                    was = at
+                }
+            }
+            for k in 0..20u64 {
+                let a = k.to_f64() / 20.0 * std.f64.TAU
+                out.push(Block.Rod { a: v3(a.sin() * 9.3, 0.0, a.cos() * 9.3), b: v3(a.sin() * 8.9, 3.4, a.cos() * 8.9), r: 1.5 })
+            }
+            out.push(Block.Rod { a: v3(0.0, -14.0, 0.0), b: v3(0.0, 1.0, 0.0), r: 5.0 })
+            out.push(Block.Rod { a: v3(0.0, 1.0, 0.0), b: v3(0.0, 6.0, 0.0), r: 2.9 })
+            out.push(Block.Rod { a: v3(0.0, 6.0, 0.0), b: v3(0.0, 12.0, 0.0), r: 1.2 })
+            out.push(Block.Rod { a: v3(0.0, 17.6, 0.0), b: v3(0.0, 26.0, 0.0), r: 1.4 })
+            out.push(Block.Ball { at: v3(0.0, 17.6, 0.0), r: 5.0 })
+        }
+    }
+    out
+}
+
+// ---- what moves ----
+
+/// A gear of the clockwork: how far east and north of the spire it stands on
+/// the dial, how high its middle is, how wide it is,
+/// which way it faces (0 flat, 1 along the hand's way round, 2 across it) and
+/// how fast it turns. Those that stand on edge show above the sand.
+@derive(Copy)
+struct DialGear { x: f64, z: f64, y: f64, size: f64, way: u32, rate: f64 }
+
+const DIAL_GEARS: [DialGear; 16] = [
+    DialGear { x: -21.3, z: -85.4, y: -5.5, size: 10.5, way: 1, rate: 0.07 }
+    DialGear { x: -49.1, z: -52.7, y: -7.0, size: 9.0, way: 2, rate: -0.09 }
+    DialGear { x: -32.0, z: -55.4, y: -8.6, size: 14.0, way: 0, rate: 0.05 }
+    DialGear { x: -72.3, z: -29.2, y: -5.0, size: 11.0, way: 1, rate: -0.06 }
+    DialGear { x: -65.0, z: 11.5, y: -7.5, size: 8.6, way: 2, rate: 0.09 }
+    DialGear { x: -58.2, z: 42.3, y: -5.6, size: 10.0, way: 1, rate: 0.07 }
+    DialGear { x: -28.0, z: 48.5, y: -8.4, size: 12.0, way: 0, rate: -0.05 }
+    DialGear { x: -22.6, z: 78.8, y: -6.6, size: 9.4, way: 2, rate: 0.08 }
+    DialGear { x: 13.5, z: 84.9, y: -5.4, size: 10.4, way: 1, rate: -0.07 }
+    DialGear { x: 7.4, z: 32.2, y: -7.8, size: 7.6, way: 2, rate: 0.1 }
+    DialGear { x: 45.0, z: 53.6, y: -6.0, size: 9.8, way: 1, rate: 0.07 }
+    DialGear { x: 34.6, z: 71.0, y: -8.8, size: 7.0, way: 0, rate: -0.1 }
+    DialGear { x: 64.5, z: 40.3, y: -7.0, size: 9.0, way: 2, rate: -0.09 }
+    DialGear { x: 82.7, z: -14.6, y: -5.0, size: 11.0, way: 1, rate: 0.06 }
+    DialGear { x: 48.6, z: -50.4, y: -5.8, size: 10.0, way: 2, rate: -0.07 }
+    DialGear { x: 8.4, z: -59.4, y: -6.4, size: 9.6, way: 1, rate: 0.08 }
+]
+
+/// The frame of a point of the dial, `r` km from the spire at `az` degrees
+/// from north: right is toward the spire, ahead is the way the hand goes.
+priv fn dial_frame(az: f64, r: f64, y: f64) -> Xf {
+    let a = az * std.f64.PI / 180.0
+    let b = r / DIAL_R
+    let out = DIAL_N.scale(a.cos()).add(DIAL_E.scale(a.sin()))
+    let up = DIAL_SPIRE.scale(b.cos()).add(out.scale(b.sin()))
+    let ahead = DIAL_E.scale(a.cos()).sub(DIAL_N.scale(a.sin()))
+    Xf { x: ahead.cross(up), y: up, z: ahead.neg(), t: up.scale(DIAL_R + y) }
+}
+
+priv fn dial_gear_foot(g: DialGear, y: f64) -> Xf { dial_frame(std.f64.atan2(g.x, g.z) * 180.0 / std.f64.PI, std.f64.hypot(g.x, g.z), y) }
+
+priv fn dial_gear_frame(g: DialGear, age: f64) -> Xf {
+    let f = dial_gear_foot(g, g.y)
+    let (x, y, z) = match g.way { 0 => (f.x, f.z.neg(), f.y), 1 => (f.x, f.y, f.z), _ => (f.z.neg(), f.y, f.x) }
+    let a = age * g.rate
+    Xf { x: x.scale(a.cos()).add(y.scale(a.sin())), y: y.scale(a.cos()).sub(x.scale(a.sin())), z, t: f.t }
+}
+
+const DIAL_M_SPIRE: u64 = 0
+const DIAL_M_TRACK: u64 = 3
+const DIAL_M_HEAP: u64 = 4
+const DIAL_M_HAND: u64 = 5
+const DIAL_M_LAMP: u64 = 6
+const DIAL_M_WHOLE: u64 = 1
+const DIAL_M_PART: u64 = 2
+const DIAL_M_WHEEL: u64 = 7
+const DIAL_M_STEEL: u64 = 12
+const DIAL_M_SPRING: u64 = 13
+const DIAL_M_STONE: u64 = 14
+const DIAL_M_ARCADE: u64 = 17
+const DIAL_M_FALLEN: u64 = 18
+const DIAL_M_RUBY: u64 = 21
+const DIAL_M_PIVOT: u64 = 22
+const DIAL_M_KEY: u64 = 23
+const DIAL_M_VANE: u64 = 24
+const DIAL_M_SECONDS: u64 = 25
+
+pub fn dial_movers() -> Vec<Model> {
+    // ten degrees of the rails that go round the spire
+    let track = Model.new(14)
+    for k in 0..8u64 {
+        let at = dial_track(-6.46 + 1.615 * (k.to_f64() + 0.5))
+        track.paint(if k % 2 == 0 { DIAL_CHALK } else { 0xc4b493 })
+        dial_put(mut track, at, v3(0.0, -0.22, 0.0), math.DVec3.ZERO, v3(1.7, 0.3, 1.66))
+        track.box()
+        for x in [-0.55f64, 0.55] {
+            track.paint(DIAL_BRASS)
+            dial_put(mut track, at, v3(x, 0.0, 0.0), math.DVec3.ZERO, v3(0.09, 0.14, 1.66))
+            track.box()
+        }
+        for j in 0..3u64 {
+            track.paint(0x7c5b3a)
+            dial_put(mut track, at, v3(0.0, -0.05, -0.55 + 0.55 * j.to_f64()), math.DVec3.ZERO, v3(1.5, 0.08, 0.14))
+            track.box()
+        }
+        if k % 2 == 1 { continue }
+        for x in [-1.0f64, 1.0] {
+            track.paint(DIAL_BONE)
+            let base = at.mul(Xf.of(v3(x * 0.62, -0.3, 0.0), euler(v3(0.0, 0.0, std.f64.PI - x * 0.05)), math.DVec3.ONE))
+            dial_put(mut track, base, math.DVec3.ZERO, math.DVec3.ZERO, v3(0.2, 18.0, 0.2))
+            track.prism(5, 1.5)
+        }
+        for j in 0..4u64 {
+            track.paint(DIAL_BRASS)
+            let y = -2.4 - 3.6 * j.to_f64()
+            dial_put(mut track, at, v3(0.0, y, 0.0), v3(0.0, 0.0, if j % 2 == 0 { 0.62 } else { -0.62 }), v3(2.1 + 0.36 * j.to_f64(), 0.1, 0.1))
+            track.box()
+        }
+    }
+    let post = dial_track(0.0)
+    track.paint(DIAL_BRASS)
+    dial_put(mut track, post, v3(-1.0, -0.3, 0.0), math.DVec3.ZERO, v3(0.07, 2.0, 0.07))
+    track.prism(5, 0.7)
+    track.light(DIAL_LAMP, 2.4)
+    dial_put(mut track, post, v3(-1.0, 1.85, 0.0), math.DVec3.ZERO, v3(0.17, 0.22, 0.17))
+    track.gem()
+    // the heap the clock has counted so far, one unit wide and high
+    let heap = Model.new(15)
+    dial_turned(mut heap, 20, 0.96, [(0.0, 1.0), (0.12, 0.8), (0.5, 0.42), (0.86, 0.1), (1.0, 0.0)], 0xe0b870, 0xd3a75c)
+    let hand = Model.new(16)
+    hand.paint(DIAL_VERDIGRIS)
+    hand.put(v3(0.0, 0.0, -3.4), math.DVec3.ZERO, v3(0.9, 0.2, 4.4))
+    hand.box()
+    hand.put(v3(0.0, 0.0, -5.4), v3(-std.f64.HALF_PI, 0.0, 0.0), v3(1.3, 2.6, 0.14))
+    hand.prism(4, 0.0)
+    let lamp = Model.new(17)
+    lamp.light(DIAL_LAMP, 2.6)
+    lamp.put(math.DVec3.ZERO, math.DVec3.ZERO, v3(0.34, 0.42, 0.34))
+    lamp.gem()
+    let out = [dial_spire(), dial_loose_wheel(12, 1.0), dial_loose_wheel(13, 0.6), move track, move heap, move hand, move lamp]
+    for c in DIAL_CUTS {
+        let m = Model.new(41)
+        dial_cog(mut m, c)
+        out.push(move m)
+    }
+    out.push(dial_fallen_hand())
+    out.push(dial_spring())
+    for k in 1..4u64 { out.push(dial_hour_stone(k)) }
+    out.push(dial_arcade())
+    for k in 0..3u64 { out.push(dial_fallen(k)) }
+    out.push(dial_ruby())
+    out.push(dial_pivot())
+    out.push(dial_key())
+    out.push(dial_vane())
+    out.push(dial_seconds())
+    out
+}
+
+@derive(Keep)
+pub struct DialLife {
+    /// Seconds the nose has been held down against the sand, and how many of
+    /// them against hard sand since the ship last flew level.
+    press: f64 = 0.0
+    skid: f64 = 0.0
+    /// What was last said about why the sand is hard, and seconds until it may be
+    /// said again.
+    why: u64 = 0
+    quiet: f64 = 0.0
+    under: bool = false
+    told: [bool; 12] = [false; 12]
+    /// The great parts within sight, and where the ship was when they were looked for.
+    @Keep(skip) parts: Vec<DialPart> = []
+    @Keep(skip) looked: math.DVec3 = math.DVec3.ZERO
+}
+
+/// Something of the machine's that lies about: a model from `dial_movers`, its
+/// frame, how large it is, and from how far off it is worth drawing.
+@derive(Copy)
+struct DialPart { model: u64, at: Xf, size: f64, see: f64 }
+
+/// Lays a part on the sand, `x` km right and `z` km behind the middle of a
+/// work, its origin `y` km over the sand as it lies when a loop begins.
+priv fn dial_lay(work: Site, x: f64, z: f64, y: f64, rot: math.DVec3, size: f64, model: u64, see: f64) -> DialPart {
+    let up = unit(work.planet(v3(x, 0.0, z)))
+    let aft = unit(madd(work.aft, up, -work.aft.dot(up)))
+    let level = DIAL_R + dial_flood(0.0).level + dial_wave(up.scale(DIAL_R), 0.0, 0.0) + y
+    let f = Xf { x: up.cross(aft), y: up, z: aft, t: up.scale(level) }
+    DialPart { model, at: f.mul(Xf.of(math.DVec3.ZERO, euler(rot), math.DVec3.ONE)), size, see }
+}
+
+/// What one work is made of. Each is a scene: something great, what broke off
+/// it, and room between.
+priv fn dial_scene(w: DialWork, mut out: Vec<DialPart>) {
+    if w.size < 2 { return }
+    let r = Rng.new(w.hash ^ 0x51ab)
+    let at = unit(w.at)
+    let north = north_of(at)
+    let a = r.next() * std.f64.TAU
+    let ahead = north.scale(a.cos()).add(north.cross(at).scale(a.sin()))
+    let site = Site { up: at, right: ahead.cross(at), aft: ahead.neg(), level: DIAL_R }
+    let big = 0.8 + 0.5 * r.next()
+    let side = if r.next() < 0.5 { -1.0 } else { 1.0 }
+    match r.below(7) {
+        0 | 1 => {
+            // a wheel that rolled until the sand held it, and a small one that did not get so far
+            let size = 12.5 * big
+            out.push(dial_lay(site, 0.0, 0.0, size * 0.24, v3(side * (0.14 + 0.2 * r.next()), 0.0, r.next()), size, DIAL_M_WHOLE, 190.0))
+            out.push(dial_lay(site, side * 15.0, 9.0, 0.3, v3(side * 1.32, 0.4, r.next()), 4.6, DIAL_M_WHOLE, 90.0))
+        }
+        2 => {
+            // one that broke in falling
+            let size = 14.0 * big
+            out.push(dial_lay(site, 0.0, 0.0, -size * 0.1, v3(side * 0.2, 0.0, -0.25), size, DIAL_M_PART, 190.0))
+            out.push(dial_lay(site, 5.0 * side, 17.0, 0.2, v3(1.2, 0.3, 2.4), size * 0.62, DIAL_M_PART, 130.0))
+        }
+        3 => {
+            // three hours, side by side, that were never set up
+            for k in 0..3u64 {
+                let tall = (1.25 - 0.27 * k.to_f64()) * big
+                out.push(dial_lay(site, side * (9.5 * k.to_f64() - 6.0), 2.2 * k.to_f64() * k.to_f64(), 0.0, v3(r.mid() * 0.3, r.mid() * 0.5, r.mid() * 0.34), tall, DIAL_M_STONE + (k + w.hash.to_u64()) % 3, 170.0))
+            }
+        }
+        4 => {
+            // a hand, dropped, and a wheel of the same train
+            out.push(dial_lay(site, 0.0, 0.0, 0.0, v3(side * 0.24, r.next() * 3.0, 0.3 * side), 0.85 * big, DIAL_M_STEEL, 170.0))
+            out.push(dial_lay(site, side * -13.0, 6.0, 1.1, v3(side * 0.42, 0.9, r.next()), 5.2, DIAL_M_WHOLE, 90.0))
+        }
+        5 => {
+            out.push(dial_lay(site, 0.0, 0.0, 0.0, v3(0.0, 0.0, 0.06 * side), 1.05 * big, DIAL_M_SPRING, 160.0))
+            out.push(dial_lay(site, side * 14.0, -10.0, 0.6, v3(0.5 * side, 0.2, 1.0), 6.0, DIAL_M_PART, 100.0))
+        }
+        _ => {
+            out.push(dial_lay(site, 0.0, 0.0, -0.4, math.DVec3.ZERO, 1.0, DIAL_M_ARCADE, 170.0))
+            out.push(dial_lay(site, 24.0, side * 6.0, 0.0, v3(0.2, 0.0, side * 0.3), 0.7, DIAL_M_STONE, 120.0))
+        }
+    }
+}
+
+/// The frame of the ground `z` km along the fallen spire toward its foot.
+priv fn dial_along(z: f64) -> Xf {
+    let a = z / DIAL_R
+    let up = DIAL_HAND.scale(a.cos()).add(DIAL_HAND_Z.scale(a.sin()))
+    Xf { x: DIAL_HAND_X, y: up, z: DIAL_HAND_Z.scale(a.cos()).sub(DIAL_HAND.scale(a.sin())), t: up.scale(DIAL_R) }
+}
+
+/// Everything great within sight of `q`.
+priv fn dial_look(q: math.DVec3) -> Vec<DialPart> {
+    let out: Vec<DialPart> = []
+    let i0 = (q.x / DIAL_CELL).floor().to_i64()
+    let j0 = (q.y / DIAL_CELL).floor().to_i64()
+    let k0 = (q.z / DIAL_CELL).floor().to_i64()
+    for i in i0 - 3..i0 + 4 { for j in j0 - 3..j0 + 4 { for k in k0 - 3..k0 + 4 {
+        let w = dial_work(i, j, k)
+        if w.size == 2 && dist(w.at, q) < 230.0 { dial_scene(w, mut out) }
+    } } }
+    if q.dot(DIAL_HAND) > 0.0 {
+        let lie = [Xf.of(v3(3.4, 1.6, 45.0), euler(v3(0.05, 0.1, 0.6)), math.DVec3.ONE), Xf.of(v3(-3.6, 2.4, -44.0), euler(v3(0.02, -0.09, 1.1)), math.DVec3.ONE), Xf.of(v3(-1.0, 2.6, -74.0), euler(v3(0.0, 0.16, 0.1)), math.DVec3.ONE)]
+        for k in 0..3u64 {
+            let part = lie[k]
+            out.push(DialPart { model: DIAL_M_FALLEN + k, at: dial_along(part.t.z).mul(Xf { t: v3(part.t.x, part.t.y, 0.0), ..part }), size: 1.0, see: 400.0 })
+        }
+    }
+    out
+}
+
+/// Says something the first time only.
+priv fn DialLife.tell(mut l: DialLife, i: u64, mut out: Push, text: str) {
+    if l.told[i] { return }
+    l.told[i] = true
+    out.say = text.clone()
+}
+
+/// Draws a model that stands up out of its place as it comes into sight, over
+/// the last fifth of the way it is seen from.
+priv fn dial_rise(mut show: Show, model: u64, at: Xf, far: f64, see: f64, glow: f64) {
+    let k = 1.0 - smoothstep(far, see * 0.8, see)
+    if k > 0.01 { show.model(model, dial_scaled(at, k), glow) }
+}
+
+priv fn dial_scaled(f: Xf, k: f64) -> Xf { Xf { x: f.x.scale(k), y: f.y.scale(k), z: f.z.scale(k), t: f.t } }
+
+/// The key in the mainspring, which still turns.
+priv fn dial_key_at(g: Ground, age: f64) -> DialPart {
+    DialPart { model: DIAL_M_KEY, at: g.sites[4].frame().mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(age * 0.12), math.DVec3.ONE)), size: 1.0, see: 220.0 }
+}
+
+/// How high the vanes over the clock and the mainspring are, km over the datum.
+/// The same in web/worlds/1_dial.js, which draws their shadows from far off.
+const DIAL_VANES: [f64; 2] = [24.0, 16.7]
+
+/// The vane over a door in the sand, that of place `i` (1 or 4). It
+/// points along the ground to the nearest of the spire's shade; and down, when
+/// the shade has come to it.
+priv fn dial_vane_at(i: u64, age: f64) -> (Xf, f64) {
+    let up = DIAL_CALM[i].at
+    let sun = dial_sun(age)
+    let x = up.dot(DIAL_E) * DIAL_R
+    let z = up.dot(DIAL_N) * DIAL_R
+    let dx = -sun.dot(DIAL_E)
+    let dz = -sun.dot(DIAL_N)
+    let k = std.f64.hypot(dx, dz)
+    let long = std.f64.min(80.0, (DIAL_EYE_TALL - DIAL_EYE_OUT) * k / std.f64.max(0.05, sun.dot(DIAL_SPIRE))) - 6.0
+    let on = std.f64.clamp((x * dx + z * dz) / k, 24.0, std.f64.max(24.0, long))
+    // but not to where it lies on the mountain, which stays shut: this side of
+    // that, or beyond it if the shadow reaches so far
+    let clock = DIAL_CALM[1].at.scale(DIAL_R)
+    let (cx, cz) = (clock.dot(DIAL_E), clock.dot(DIAL_N))
+    let mid = (cx * dx + cz * dz) / k
+    let off = (cx * dz - cz * dx) / k
+    let half = std.f64.max(0.0, 676.0 - off * off).sqrt()
+    if (on - mid).abs() < half { on = if i == 4 && mid + half < long { mid + half } else { std.f64.max(24.0, mid - half) } }
+    let to = v3(on * dx / k - x, 0.0, on * dz / k - z)
+    let far = to.length()
+    let flat = DIAL_E.scale(to.x).add(DIAL_N.scale(to.z)).scale(1.0 / std.f64.max(far, 0.01))
+    let here = 1.0 - smoothstep(far, 5.0, 14.0)
+    let ahead = unit(madd(unit(madd(flat, up, -flat.dot(up))).scale(1.0 - here), up, -here))
+    // it hunts a little, as a needle does
+    let right = unit(ahead.cross(if here > 0.7 { DIAL_N } else { up }))
+    let sway = 0.04 * (age * 1.3 + i.to_f64()).sin()
+    (Xf { x: madd(right, ahead, sway), y: right.cross(ahead), z: madd(ahead.neg(), right, sway), t: up.scale(DIAL_R + (if i == 1 { DIAL_VANES[0] } else { DIAL_VANES[1] })) }, here)
+}
+
+/// What is drawn that moves, and the great parts that do not.
+priv fn dial_show(g: Ground, mut l: DialLife, e: Env, mut show: Show) {
+    if dist(l.looked, e.q) > 12.0 {
+        l.looked = e.q
+        l.parts = dial_look(e.q)
+    }
+    for p in l.parts { dial_rise(mut show, p.model, dial_scaled(p.at, p.size), dist(p.at.t, e.q), p.see, 0.0) }
+    for w in DIAL_WHEELS {
+        let far = dist(w.at.scale(DIAL_R), e.q)
+        dial_rise(mut show, DIAL_M_WHEEL + w.shape, w.frame(), far, w.size + 180.0, 0.0)
+    }
+    if g.near(5, e.q).length() < 60.0 {
+        // it goes by whole seconds, with a start
+        let beat = e.age.floor() + smoothstep(e.age - e.age.floor(), 0.0, 0.14)
+        show.model(DIAL_M_SECONDS, g.sites[5].frame().mul(Xf.of(v3(0.0, -12.2, 0.0), math.DQuat.from_rotation_y(-beat / 60.0 * std.f64.TAU), math.DVec3.ONE)), 0.0)
+    }
+    let far = dist(g.sites[6].up.scale(DIAL_R + 10.0), e.q)
+    if far < 420.0 {
+        // the stone takes light from whatever comes near it
+        let beat = (e.age * std.f64.PI * 0.5).sin()
+        let jewel = g.sites[6].frame()
+        dial_rise(mut show, DIAL_M_RUBY, jewel, far, 420.0, 0.25 + 0.5 * beat * beat * beat * beat + 1.3 * (1.0 - smoothstep(far, 6.0, 26.0)))
+        if far < 220.0 { show.model(DIAL_M_PIVOT, jewel.mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(e.age * 0.35), math.DVec3.ONE)), 0.0) }
+    }
+    let key = dial_key_at(g, e.age)
+    if dist(key.at.t, e.q) < key.see {
+        dial_rise(mut show, key.model, key.at, dist(key.at.t, e.q), key.see, 0.0)
+        for i in [1u64, 4] {
+            let (at, here) = dial_vane_at(i, e.age)
+            show.model(DIAL_M_VANE, at, 0.5 * here)
+        }
+    }
+    show.model(DIAL_M_SPIRE, Xf { x: DIAL_E, y: DIAL_SPIRE, z: DIAL_N.neg(), t: DIAL_SPIRE.scale(DIAL_R) }, 0.0)
+    let level = dial_flood(e.t).level
+    for i in 0..16u64 {
+        let gear = DIAL_GEARS[i]
+        let f = dial_gear_frame(gear, e.age)
+        let far = dist(f.t, e.q)
+        if far > 110.0 { continue }
+        show.model(DIAL_M_WHOLE, dial_scaled(f, gear.size), 0.0)
+        // sand runs down past the wheels that cut through it
+        if e.deep > 0.0 && far < 60.0 && gear.way != 0 {
+            let up = level + 0.6 - gear.y
+            let reach = std.f64.max(0.0, gear.size * gear.size - up * up).sqrt()
+            let at = dial_gear_foot(gear, 0.0)
+            let side = if gear.way == 1 { at.x } else { at.z }
+            for s in [-1.0f64, 1.0] {
+                dial_column(mut show, Xf { t: madd(madd(at.t, side, s * reach), at.y, level + 0.8), ..at }, 0.5, 0.9, 13.0 + level, 0.0)
+            }
+        }
+    }
+    for i in 0..36u64 {
+        let f = dial_frame(i.to_f64() * 10.0, DIAL_RAIL, 5.0)
+        if dist(f.t, e.q) < 90.0 { show.model(DIAL_M_TRACK, f, 0.0) }
+    }
+    let clock = g.sites[1].frame()
+    if dist(clock.t, e.q) < 60.0 {
+        // a heap that grows, a short hand that goes once round, a lamp for each twenty seconds
+        let k = clamp01(e.t / LOOP_SECONDS)
+        show.model(DIAL_M_HEAP, clock.mul(Xf.of(v3(0.0, 0.3, 0.0), math.DQuat.IDENTITY, v3(2.6 + 4.6 * k, 1.2 + 3.6 * k, 2.6 + 4.6 * k))), 0.05)
+        show.model(DIAL_M_HAND, clock.mul(Xf.of(v3(0.0, 5.7, 0.0), math.DQuat.from_rotation_y(-k * std.f64.TAU), math.DVec3.ONE)), 0.0)
+        for i in 0..(k * 12.0).to_u64() + 1 {
+            let a = (i % 12).to_f64() / 12.0 * std.f64.TAU
+            show.model(DIAL_M_LAMP, clock.mul(Xf.of(v3(a.sin() * 9.9, 1.4, -a.cos() * 9.9), math.DQuat.IDENTITY, math.DVec3.ONE)), 0.0)
+        }
+        show.model(DIAL_M_WHOLE, clock.mul(Xf.of(v3(2.3, 24.9, -DIAL_WELL_FAR), math.DQuat.from_rotation_z(e.age * 0.4), math.DVec3.splat(1.1))), 0.0)
+        // the grains it counts in, and daylight down the well
+        dial_column(mut show, clock.mul(Xf { t: v3(0.0, 27.0 + level - 3.0, 0.0), ..XF_ID }), 1.1, 0.55, 26.0 + level - 3.0 - 1.5 - 3.6 * k, 0.0)
+        dial_column(mut show, clock.mul(Xf { t: v3(0.0, 19.0, -DIAL_WELL_FAR), ..XF_ID }), 3.6, 5.0, 19.0, 1.0)
+        // the breath of the halls, and the sand it carries up
+        dial_column(mut show, clock.mul(Xf { t: v3(0.0, 40.0, -DIAL_WELL_FAR), ..XF_ID }), 4.6, 2.3, 30.0, 2.0)
+    }
+    dial_edges(e, mut show)
+    let storm = dial_storm(e.age).scale(DIAL_R + level)
+    // from however far: its shade is on the sand from space too. But not from
+    // behind the world, nor behind the ship
+    let to = storm.sub(e.q)
+    let far_off = std.f64.max(1.0, to.length())
+    let hidden = unit(storm).dot(unit(e.q)) < (std.f64.min(1.0, DIAL_R / e.q.length()).acos() + 0.38).cos()
+    let behind = far_off > 60.0 && to.dot(e.nose) / far_off < (1.85 + 40.0 / far_off).cos()
+    if e.deep == 0.0 && !hidden && !behind { show.effect(5, M_SPHERE, Xf { t: storm, ..XF_ID }, [0.0; 16]) }
+    for i in 0..DIAL_DEVILS {
+        let at = dial_devil(i, e.age)
+        if dist(at, e.q) > 160.0 { continue }
+        let up = unit(at)
+        let north = north_of(up)
+        let p: [f32; 16] = [0.0; 16]
+        p[0] = DIAL_DEVIL_WIDE.to_f32()
+        p[1] = DIAL_DEVIL_TALL.to_f32()
+        let frame = Xf { x: north.cross(up), y: up, z: north.neg(), t: up.scale(DIAL_R + level + dial_wave(at, e.t, e.age) - 0.3) }
+        for k in 0..2u64 {
+            p[2] = (i * 2 + k).to_f32()
+            show.effect(4, M_SHEET, frame, p)
+        }
+    }
+    let stairs = g.sites[2].frame()
+    if dist(stairs.t, e.q) < 90.0 {
+        for i in 0..3u64 {
+            let p: [f32; 16] = [0.0; 16]
+            p[0] = i.to_f32()
+            show.effect(3, M_SHEET, stairs, p)
+        }
+    }
+}
+
+/// A fall of sand (`kind` 0) or of light (1) from the frame's origin down, or
+/// sand blown up to it (2).
+priv fn dial_column(mut show: Show, at: Xf, top: f64, foot: f64, tall: f64, kind: f64) {
+    let p: [f32; 16] = [0.0; 16]
+    p[0] = top.to_f32()
+    p[1] = foot.to_f32()
+    p[2] = tall.to_f32()
+    p[3] = kind.to_f32()
+    show.effect(2, M_SHEET, at, p)
+}
+
+/// The grains that rise along the edges of the shadow, and, from below, fall.
+priv fn dial_edges(e: Env, mut show: Show) {
+    if e.q.dot(dial_sun(e.age)) < 0.0 { return }
+    for i in 0..3u64 {
+        let p: [f32; 16] = [0.0; 16]
+        p[0] = i.to_f32() - 1.0
+        p[1] = if e.deep > 0.0 { -9.0 } else { 2.6 }
+        show.effect(1, M_SHEET, XF_ID, p)
+    }
+}
+
+// ---- the weather, and the walls ----
+
+const DIAL_DEVILS: u64 = 5
+const DIAL_DEVIL_WIDE: f64 = 0.7
+const DIAL_DEVIL_TALL: f64 = 15.0
+
+/// Where a dust devil walks: rings of its own among the places.
+priv fn dial_devil(i: u64, age: f64) -> math.DVec3 {
+    let k = i.to_f64()
+    let a = k * 2.1 + age * (0.02 + 0.004 * k)
+    dial_frame([-128.0f64, -72.0, -12.0, 62.0, 118.0][i] + 14.0 * a.sin(), 66.0 + 24.0 * (a * 0.7 + k).cos(), 0.0).t
+}
+
+/// Turns the ship away from something solid: `out` points off it, `deep` is
+/// how far in the ship is, or will be in a moment.
+priv fn dial_off(mut vel: math.DVec3, out: math.DVec3, deep: f64) -> bool {
+    if deep <= 0.0 { return false }
+    vel = madd(vel, out, std.f64.max(0.0, -vel.dot(out)) + 6.0 * std.f64.min(deep, 1.5))
+    true
+}
+
+/// Keeps the ship out of the spire at any height, though not out of its eye.
+priv fn dial_off_spire(e: Env, mut vel: math.DVec3) -> bool {
+    // where the ship will be shortly
+    let q = madd(e.q, e.vel, 0.06)
+    let up = q.dot(DIAL_SPIRE) - DIAL_R
+    let x = q.dot(DIAL_E)
+    let z = q.dot(DIAL_N)
+    let r = std.f64.hypot(x, z)
+    if up < -14.0 || up > 164.0 || r > 24.0 { return false }
+    if up < DIAL_EYE_TALL - DIAL_EYE_OUT {
+        let foot = if up < 13.0 { 4.6 * (1.0 - smoothstep(up, -4.0, 13.0)) } else { 0.0 }
+        let out = unit(madd(q, DIAL_SPIRE, -q.dot(DIAL_SPIRE)))
+        if !dial_off(mut vel, out, dial_wide(up) + foot + 0.9 - r) { return false }
+        // and on round it, so that a ship left to itself does not hang there
+        let round = DIAL_SPIRE.cross(out)
+        vel = madd(vel, round, if e.vel.dot(round) < 0.0 { -2.5 } else { 2.5 })
+        return true
+    }
+    let ring = v3(x, up - DIAL_EYE_TALL, 0.0)
+    let out = DIAL_E.scale(ring.x).add(DIAL_SPIRE.scale(ring.y)).scale(1.0 / std.f64.max(0.1, ring.length()))
+    if z.abs() > 1.8 { return false }
+    if ring.length() < (DIAL_EYE_IN + DIAL_EYE_OUT) * 0.5 { return dial_off(mut vel, out.neg(), ring.length() - DIAL_EYE_IN + 0.5) }
+    dial_off(mut vel, out, DIAL_EYE_OUT + 0.6 - ring.length())
+}
+
+/// Off a loose wheel, though not from between its spokes. `at` is its frame,
+/// `whole` how much of it there is, 0..1.
+priv fn dial_off_loose(e: Env, mut vel: math.DVec3, at: Xf, size: f64, whole: f64) -> bool {
+    let rel = madd(e.q, e.vel, 0.05).sub(at.t)
+    if rel.length_sq() > 1.35 * size * size { return false }
+    let k = 56.0 / size
+    let x = rel.dot(at.x) * k
+    let y = rel.dot(at.y) * k
+    let z = rel.dot(at.z) * k
+    let room = 0.35 * k
+    let r = std.f64.hypot(x, y)
+    let turned = std.f64.rem_euclid(std.f64.atan2(y, x), std.f64.TAU)
+    if whole < 1.0 && turned > whole * std.f64.TAU { return false }
+    let thick = if r < 5.0 { 12.0 } else { DIAL_THICK * 0.5 }
+    let deep = thick + room - z.abs()
+    let gap = room - DIAL_LOOSE_WHEEL.gap(r, turned, true)
+    if deep <= 0.0 || gap <= 0.0 { return false }
+    if deep < gap { return dial_off(mut vel, at.z.scale(if z < 0.0 { -1.0 } else { 1.0 }), deep / k) }
+    // out of the brass the shortest way
+    let gx = DIAL_LOOSE_WHEEL.gap(std.f64.hypot(x + 0.2, y), std.f64.atan2(y, x + 0.2), true) + gap - room
+    let gy = DIAL_LOOSE_WHEEL.gap(std.f64.hypot(x, y + 0.2), std.f64.atan2(y + 0.2, x), true) + gap - room
+    let out = at.x.scale(gx).add(at.y.scale(gy))
+    if out.length_sq() < 1.0e-9 { return false }
+    dial_off(mut vel, unit(out), gap / k)
+}
+
+priv fn dial_off_gears(e: Env, mut vel: math.DVec3) -> bool {
+    let met = false
+    for g in DIAL_GEARS { if dial_off_loose(e, mut vel, dial_gear_frame(g, e.age), g.size, 1.0) { met = true } }
+    met
+}
+
+/// What is solid of a great part, in its own frame.
+priv fn dial_solids(model: u64) -> Vec<Block> {
+    let out: Vec<Block> = []
+    if model == DIAL_M_STEEL {
+        out.push(Block.Rod { a: v3(0.0, -9.0, 0.0), b: v3(0.0, 6.0, 0.0), r: 0.7 })
+        for i in 0..10u64 {
+            let a = i.to_f64() / 10.0 * std.f64.TAU
+            out.push(Block.Ball { at: v3(a.cos() * 1.9, 8.4 + a.sin() * 1.9, 0.0), r: 0.62 })
+        }
+        out.push(Block.Rod { a: v3(0.0, 10.2, 0.0), b: v3(0.0, 19.0, 0.0), r: 0.8 })
+    } else if model == DIAL_M_SPRING {
+        for i in 0..38u64 {
+            let t = (i.to_f64() + 0.5) / 38.0
+            let a = t * 4.75 * std.f64.TAU - 0.4
+            let r = 4.4 + 3.4 * t * t
+            let x = -11.0 + 25.0 * t * (0.6 + 0.4 * t)
+            out.push(Block.Rod { a: v3(x - 0.7, a.sin() * r + 0.4, a.cos() * r), b: v3(x + 0.7, a.sin() * r + 0.4, a.cos() * r), r: 0.75 })
+        }
+    } else if model >= DIAL_M_STONE && model < DIAL_M_ARCADE {
+        out.push(Block.Slab { at: v3(0.0, 1.0, 0.0), half: v3(2.0, 11.0, 1.05), turn: 0.0 })
+    } else if model == DIAL_M_ARCADE {
+        for k in 0..6u64 {
+            let x = -17.5 + 7.0 * k.to_f64()
+            let y = -x * x / (2.0 * DIAL_R)
+            out.push(Block.Rod { a: v3(x, -10.0, 0.0), b: v3(x, y + 6.4, 0.0), r: 1.3 })
+            if k > 3 { continue }
+            for i in 0..5u64 {
+                let a = (i.to_f64() + 0.5) / 5.0 * std.f64.PI
+                out.push(Block.Rod { a: v3(x + 3.5 + a.cos() * 2.9, y + 3.8 + a.sin() * 2.9, -0.4), b: v3(x + 3.5 + a.cos() * 2.9, y + 3.8 + a.sin() * 2.9, 0.4), r: 0.7 })
+            }
+            out.push(Block.Slab { at: v3(x + 3.5, y + 7.4, 0.0), half: v3(3.5, 0.5, 1.3), turn: 0.0 })
+        }
+    } else if model == DIAL_M_FALLEN {
+        out.push(Block.Rod { a: v3(0.0, 0.0, -6.0), b: v3(0.0, 0.0, 2.0), r: 9.0 })
+        for k in 0..12u64 {
+            let a = (k.to_f64() + 0.25) / 12.0 * std.f64.TAU
+            out.push(Block.Rod { a: v3(a.sin() * 9.6, a.cos() * 9.6, 0.5), b: v3(a.sin() * 12.0, a.cos() * 12.0, 7.6), r: 1.9 })
+        }
+    } else if model == DIAL_M_FALLEN + 1 {
+        out.push(Block.Rod { a: v3(0.0, 0.0, 12.0), b: v3(0.0, 0.0, 0.0), r: 6.7 })
+        out.push(Block.Rod { a: v3(0.0, 0.0, 0.0), b: v3(0.0, 0.0, -13.0), r: 5.9 })
+    } else if model == DIAL_M_FALLEN + 2 {
+        for k in 0..20u64 {
+            let a = k.to_f64() / 20.0 * std.f64.TAU
+            out.push(Block.Ball { at: v3(0.0, a.sin() * 6.25, a.cos() * 6.25), r: 1.35 })
+        }
+        out.push(Block.Rod { a: v3(1.5, -2.0, -9.5), b: v3(-0.6, -0.4, -20.0), r: 0.8 })
+    } else if model == DIAL_M_KEY {
+        out.push(Block.Rod { a: v3(0.0, 3.4, 0.0), b: v3(0.0, 27.4, 0.0), r: 1.0 })
+        for s in [-1.0f64, 1.0] { for i in 0..10u64 {
+            let a = i.to_f64() / 10.0 * std.f64.TAU
+            let p = turn(euler(v3(0.0, 0.0, s * 0.35)), v3(a.cos() * 4.1, a.sin() * 3.5, 0.0))
+            out.push(Block.Ball { at: v3(s * 4.3 + p.x, 23.2 + p.y, 0.0), r: 1.0 })
+        } }
+    }
+    out
+}
+
+/// Off everything else that stands or lies about.
+priv fn dial_off_parts(e: Env, parts: [DialPart], mut vel: math.DVec3) -> bool {
+    let met = false
+    for p in parts {
+        let rel = madd(e.q, e.vel, 0.05).sub(p.at.t)
+        if rel.length_sq() > 900.0 * std.f64.max(1.0, p.size * p.size / 400.0) { continue }
+        if p.model == DIAL_M_WHOLE || p.model == DIAL_M_PART {
+            if dial_off_loose(e, mut vel, p.at, p.size, if p.model == DIAL_M_PART { 0.58 } else { 1.0 }) { met = true }
+            continue
+        }
+        let l = v3(rel.dot(p.at.x), rel.dot(p.at.y), rel.dot(p.at.z)).scale(1.0 / p.size)
+        for b in dial_solids(p.model) {
+            let moved = l
+            if !b.clear(mut moved, 0.35 / p.size) { continue }
+            let out = moved.sub(l)
+            if dial_off(mut vel, unit(p.at.dir(out)), out.length() * p.size) { met = true }
+        }
+    }
+    met
+}
+
+/// Off the wheels the world lies on: their walls, and the teeth, which the
+/// ground under them does not know of; and the arbors.
+priv fn dial_off_wheels(e: Env, mut vel: math.DVec3) -> bool {
+    let q = madd(e.q, e.vel, 0.05)
+    let d = unit(q)
+    let met = false
+    for w in DIAL_WHEELS {
+        let reach = (w.size + 6.0) / DIAL_R
+        if d.dot(w.at) < 1.0 - 0.5 * reach * reach { continue }
+        let on = w.on(d)
+        let up = w.axle()
+        let high = q.length() - DIAL_R - on.top
+        let out = unit(d.scale(q.length()).sub(up.scale(q.dot(up))))
+        if w.spokes > 0.0 && w.shape != 4 && on.r < w.size * 0.062 + 0.5 && high < w.size * 0.2 {
+            let thick = if high < 2.4 { w.size * 0.062 } else { w.size * 0.052 }
+            if dial_off(mut vel, out, thick + 0.4 - on.r) { met = true }
+            continue
+        }
+        // over it, the ground holds the ship up; in the open under a raised
+        // tooth there is room to fly
+        let tooth = on.r > w.size - DIAL_TOOTH
+        if high > 0.45 || (tooth && high < -DIAL_THICK - 0.35) { continue }
+        let gap = w.gap(on.r, on.a, true)
+        if gap > 0.35 { continue }
+        if tooth && high > -0.7 {
+            if dial_off(mut vel, d, 0.45 - high) { met = true }
+            continue
+        }
+        if tooth && high < -DIAL_THICK + 0.7 {
+            if dial_off(mut vel, d.neg(), high + DIAL_THICK + 0.35) { met = true }
+            continue
+        }
+        if gap < -2.5 { continue }
+        let north = north_of(up)
+        let east = north.cross(up)
+        let a = w.on(unit(madd(q, east, 0.2)))
+        let b = w.on(unit(madd(q, north, 0.2)))
+        let push = east.scale(w.gap(a.r, a.a, true) - gap).add(north.scale(w.gap(b.r, b.a, true) - gap))
+        if push.length_sq() > 1.0e-9 && dial_off(mut vel, unit(push), 0.35 - gap) { met = true }
+    }
+    met
+}
+
+/// Under the sand, off the walls of the hall: the great wheel's rim, and the
+/// marks. Left to themselves they would lift the ship over them, and out.
+priv fn dial_off_walls(e: Env, mut vel: math.DVec3) -> bool {
+    let q = madd(e.q, e.vel, 0.12)
+    let c = e.up.dot(DIAL_SPIRE)
+    if c < 0.975 { return false }
+    let far = DIAL_R * (2.0 / (1.0 + c)).sqrt() / e.q.length()
+    let x = q.dot(DIAL_E) * far
+    let z = q.dot(DIAL_N) * far
+    let r = std.f64.hypot(x, z)
+    if r > 126.0 { return false }
+    let away = DIAL_E.scale(x / std.f64.max(r, 0.1)).add(DIAL_N.scale(z / std.f64.max(r, 0.1)))
+    if r > 112.0 { return dial_off(mut vel, away.neg(), r - 112.0) }
+    let high = e.q.length() - DIAL_R
+    let wall = dial_plate(x, z).height
+    if r < 76.0 || wall < -9.0 || wall < high - 0.8 { return false }
+    // down the wall's own slope
+    let gx = dial_plate(x + 0.6, z).height - wall
+    let gz = dial_plate(x, z + 0.6).height - wall
+    if std.f64.hypot(gx, gz) < 0.05 { return dial_off(mut vel, away.neg(), 1.0) }
+    dial_off(mut vel, unit(DIAL_E.scale(-gx).add(DIAL_N.scale(-gz))), 1.0)
+}
+
+/// The sand overhead is a roof wherever the sun is on it, steep where a dune is.
+priv fn dial_off_roof(e: Env, mut vel: math.DVec3) -> bool {
+    let q = madd(e.q, e.vel, 0.07)
+    let over = dial_wave(q, e.t, e.age)
+    let left = std.f64.min(e.deep, DIAL_R + dial_flood(e.t).level + over - q.length())
+    if left > 1.0 { return false }
+    let east = (dial_wave(madd(q, DIAL_E, 0.5), e.t, e.age) - over) * 2.0
+    let north = (dial_wave(madd(q, DIAL_N, 0.5), e.t, e.age) - over) * 2.0
+    let down = unit(madd(madd(e.up.neg(), DIAL_E, east), DIAL_N, north))
+    dial_off(mut vel, down, 1.0 - left)
+}
+
+/// The breath of the halls, that goes out by the well and takes a ship with
+/// it; from above there is no getting down against it.
+priv fn dial_breath(mut l: DialLife, e: Env, mut out: Push) {
+    let r = dist(e.q, DIAL_WELL.scale(e.q.length()))
+    let high = e.q.length() - DIAL_R
+    if r > 4.6 || high > 28.0 { return }
+    let near = 1.0 - smoothstep(r, 3.0, 4.6)
+    if e.deep > 0.0 {
+        out.wind = out.wind.add(e.up.scale(9.0 * near)).add(DIAL_WELL.sub(e.up).scale(DIAL_R * 1.4 * near))
+        if near > 0.6 && high > -5.0 { l.tell(7, mut out, "THE WELL TAKES YOU UP AND OUT") }
+    } else {
+        out.wind = out.wind.add(e.up.scale(16.0 * near * (1.0 - smoothstep(high, 12.0, 28.0))))
+        out.shake = std.f64.max(out.shake, 0.4 * near)
+        if near > 0.5 && !l.under && !l.told[7] { l.tell(8, mut out, "THE WELL ONLY BREATHES OUT · THE WAY IN IS THE SPIRE’S SHADOW") }
+    }
+}
+
+/// What carries the ship: devils, the storm, and the wind that climbs the stairs.
+priv fn dial_winds(g: Ground, mut l: DialLife, e: Env, mut out: Push) {
+    if e.deep > 0.0 { return }
+    let level = DIAL_R + dial_flood(e.t).level
+    for i in 0..DIAL_DEVILS {
+        let up = unit(dial_devil(i, e.age))
+        let rel = e.q.sub(up.scale(level))
+        let high = rel.dot(up)
+        let flat = madd(rel, up, -high)
+        let r = flat.length()
+        let wide = DIAL_DEVIL_WIDE * (1.0 + 1.6 * clamp01(high / DIAL_DEVIL_TALL))
+        if r > wide * 4.0 || high > DIAL_DEVIL_TALL || r < 1.0e-6 { continue }
+        let near = 1.0 - smoothstep(r, wide * 0.8, wide * 4.0)
+        let away = flat.scale(1.0 / r)
+        out.wind = out.wind.add(up.cross(away).scale(6.0 * near)).add(away.scale(-3.0 * near)).add(up.scale(7.0 * near * near))
+        out.shake = std.f64.max(out.shake, 0.7 * near)
+        if near > 0.6 { l.tell(4, mut out, "CAUGHT IN A DUST DEVIL") }
+    }
+    let storm = dial_storm(e.age)
+    let r = dist(storm.scale(e.q.length()), e.q)
+    let high = e.q.length() - level
+    if r < DIAL_STORM_TO + 2.0 && high < 26.0 {
+        let near = 1.0 - smoothstep(r, DIAL_STORM_FROM - 3.0, DIAL_STORM_TO + 2.0)
+        let gust = 0.7 + 0.3 * (e.age * 1.7).sin()
+        out.wind = out.wind.add(unit(storm.cross(DIAL_SPIRE)).scale(-4.0 * near * gust))
+        out.shake = std.f64.max(out.shake, 0.45 * near * gust)
+        if near > 0.7 { l.tell(5, mut out, "THE STORM HIDES THE SUN") }
+    }
+    let p = g.sites[2].local(e.q)
+    let over = p.y - dial_tread(p.z)
+    if p.x.abs() < 3.4 && p.z < 15.0 && p.z > -19.0 && over > -0.5 && over < 5.0 {
+        let near = 1.0 - smoothstep(p.x.abs(), 2.2, 3.4)
+        out.wind = out.wind.add(g.sites[2].up.scale(5.0 * near)).add(g.sites[2].aft.scale(-6.4 * near))
+        out.shake = std.f64.max(out.shake, 0.2 * near)
+        l.tell(6, mut out, "THE WIND CLIMBS THE STAIRS")
+    }
+}
+
+/// How far down the nose has to be for loose sand to let the ship in: from
+/// above it, and on it, where low flight keeps pulling the nose up. It is more
+/// than it takes to fly at something far off under the sand.
+const DIAL_DIVE: f64 = 0.42
+const DIAL_DIP: f64 = 0.2
+
+/// A ship against the sand: in, if it is loose; or else why not. One that has
+/// come skidding over hard sand, nose down, skids on over the loose: it must
+/// let the nose up first, or lift off. Else whoever only pushes at what is
+/// under the sand would fall in when the shadow came by, and learn nothing.
+priv fn dial_press(g: Ground, mut l: DialLife, e: Env, high: f64, loose: bool, mut out: Push) {
+    l.quiet -= e.dt
+    let on = high < 0.42
+    let nose = -e.nose.dot(e.up)
+    if on && nose > 0.12 { l.press += e.dt } else { l.press = 0.0 }
+    if nose < 0.1 || high > 4.0 { l.skid = 0.0 }
+    if l.press > 0.0 && !loose { l.skid += e.dt }
+    let skids = l.skid > 1.0
+    if loose && !skids && high < 3.0 && nose > (if on { DIAL_DIP } else { DIAL_DIVE }) { out.open = true }
+    if l.press < 0.7 { return }
+    let why: u64 = if dial_packed(e.q) { 1 } else if !loose { 2 } else if skids { 3 } else { 4 }
+    if l.quiet > (if why == l.why { 0.0 } else { 16.0 }) { return }
+    l.why = why
+    l.quiet = 20.0
+    out.say = match why {
+        1 => "THE MOUNTAIN PACKS ITS SAND HARD · GO IN BESIDE IT, BY THE SPIRE’S SHADOW"
+        2 => "${if dial_small_shade(g, l.parts, e, dial_sun(e.age)) { "THIS SHADE IS TOO SMALL" } else { "SAND IN THE SUN IS HARD" }} · ONLY THE GREAT SPIRE’S SHADOW OPENS IT"
+        3 => "YOU ARE SKIDDING · LET THE NOSE UP, THEN DIVE INTO THE SHADOW"
+        _ => "THE SAND IS LOOSE HERE · NOSE DOWN"
+    }
+}
+
+/// Whether something other than the great spire keeps the sun from the ship: a
+/// wall, a mark, the works of a place, a dune.
+priv fn dial_small_shade(g: Ground, parts: [DialPart], e: Env, sun: math.DVec3) -> bool {
+    if e.q.dot(sun) < 0.0 { return false }
+    let level = DIAL_R + dial_flood(e.t).level
+    let near = [i for i in 0..g.sites.len() if g.near(i, e.q).length() < 60.0]
+    let blocks = [dial_blocks(i) for i in near]
+    let key = dial_key_at(g, e.age)
+    let solids = [dial_solids(p.model) for p in parts]
+    let teeth = dial_solids(key.model)
+    for k in 1..48u64 {
+        let q = madd(e.q, sun, 0.7 * k.to_f64())
+        if q.length() < level + dial_wave(q, e.t, e.age) { return true }
+        let on = DIAL_R / q.length()
+        if q.dot(DIAL_SPIRE) > 0.97 * DIAL_R && q.length() - DIAL_R < dial_plate(q.dot(DIAL_E) * on, q.dot(DIAL_N) * on).height { return true }
+        for i in 0..near.len() {
+            let p = g.sites[near[i]].local(q)
+            for b in blocks[i] { if b.clear(mut p, 0.3) { return true } }
+        }
+        for i in 0..parts.len() { if dial_part_at(parts[i], solids[i], q) { return true } }
+        if dial_part_at(key, teeth, q) { return true }
+        for f in DIAL_GEARS {
+            let at = dial_gear_frame(f, e.age)
+            let rel = q.sub(at.t)
+            if rel.length_sq() < f.size * f.size && rel.dot(at.z).abs() < 0.8 { return true }
+        }
+    }
+    false
+}
+
+/// Whether a point is in what is solid of a great part.
+priv fn dial_part_at(part: DialPart, solids: [Block], q: math.DVec3) -> bool {
+    let rel = q.sub(part.at.t)
+    if rel.length_sq() > 900.0 * std.f64.max(1.0, part.size * part.size / 400.0) { return false }
+    let p = v3(rel.dot(part.at.x), rel.dot(part.at.y), rel.dot(part.at.z)).scale(1.0 / part.size)
+    for b in solids { if b.clear(mut p, 0.3 / part.size) { return true } }
+    false
+}
+
+/// At a door that only the spire's shadow opens: when it comes there. Not to
+/// whoever has been through one, nor over what was said a moment ago.
+priv fn dial_doors(g: Ground, mut l: DialLife, e: Env, high: f64, mut out: Push) {
+    for door in [(1u64, 10u64), (4, 11)] {
+        let p = g.near(door.0, e.q)
+        if l.told[door.1] || l.told[1] || l.quiet > 16.0 || out.say != "" || high > 14.0 || std.f64.hypot(p.x, p.z) > 34.0 { continue }
+        // beside the mountain, on the side of the spire; or over the door itself
+        let up = g.sites[door.0].up
+        let at = if door.0 == 1 { unit(up.lerp(DIAL_SPIRE, 26.0 / (DIAL_R * dist(up, DIAL_SPIRE)))) } else { up }
+        let place = if door.0 == 1 { "BESIDE THE MOUNTAIN" } else { "OVER THE MAINSPRING" }
+        l.tell(door.1, mut out, match dial_due(at.scale(DIAL_R), e.age, LOOP_SECONDS - e.t) {
+            .Some(t) => if t > 0.0 { "THE SPIRE’S SHADOW IS $place IN ${clock_text(t)} · THE ARROW POINTS TO IT" } else { "THE SPIRE’S SHADOW IS $place NOW" }
+            .None => "THE SPIRE’S SHADOW OPENS THE SAND · THE ARROW POINTS TO IT"
+        })
+        l.why = 0
+        l.quiet = 20.0
+    }
+}
+
+pub fn dial_step(g: Ground, mut l: DialLife, e: Env, mut show: Show) -> Push {
+    let out = Push {}
+    if !g.home { return out }
+    dial_show(g, mut l, e, mut show)
+    let top = DIAL_R + dial_flood(e.t).level + dial_wave(e.q, e.t, e.age)
+    let high = e.q.length() - top
+    let loose = dial_loose(e.q, e.age)
+    // the velocity that walls let the ship keep
+    let vel = e.vel
+    let met = dial_off_spire(e, mut vel)
+    if e.alt < 60.0 {
+        if dial_off_gears(e, mut vel) { met = true }
+        if dial_off_wheels(e, mut vel) { met = true }
+        if dial_off_parts(e, l.parts, mut vel) { met = true }
+        if g.near(4, e.q).length() < 40.0 && dial_off_parts(e, [dial_key_at(g, e.age)], mut vel) { met = true }
+    }
+    if e.deep > 0.0 && dial_off_walls(e, mut vel) { met = true }
+    if high > 0.0 {
+        dial_press(g, mut l, e, high, loose, mut out)
+        dial_doors(g, mut l, e, high, mut out)
+    }
+    if e.deep > 0.1 {
+        if !l.under { l.tell(1, mut out, if e.q.dot(dial_sun(e.age)) < 0.0 { "ALL THE SAND IS LOOSE AT NIGHT" } else { "THE SHADOW LETS YOU THROUGH" }) }
+        if !loose && dist(e.q, DIAL_WELL.scale(e.q.length())) > 4.4 && dial_off_roof(e, mut vel) {
+            met = true
+            if e.deep < 0.5 { l.tell(2, mut out, "THE SAND ABOVE IS SUNLIT · FIND THE SPIRE’S SHADOW, OR THE WELL") }
+        }
+    }
+    dial_breath(mut l, e, mut out)
+    l.under = e.deep > 0.1
+    dial_winds(g, mut l, e, mut out)
+    // through the eye of the spire
+    let eye = e.q.sub(DIAL_SPIRE.scale(DIAL_R + DIAL_EYE_TALL))
+    if eye.length() < DIAL_EYE_IN && eye.dot(DIAL_N).abs() < 1.5 { l.tell(3, mut out, "THROUGH THE EYE OF THE SPIRE") }
+    if met {
+        out.throw = .Some(vel)
+        out.free = 0.05
+    }
+    out
+}
+
+/// The point of the sand over or under `q`.
+priv fn dial_on(q: math.DVec3, age: f64) -> math.DVec3 { unit(q).scale(DIAL_R + dial_flood(age).level + dial_wave(q, age, age)) }
+
+test "the shadow is a hand: on a mark at each minute, and a door where it lies" {
+    for k in 0..5u64 {
+        let age = 60.0 * k.to_f64()
+        let sun = dial_sun(age)
+        // away from the sun, along the ground
+        let az = std.f64.atan2(-sun.dot(DIAL_E), -sun.dot(DIAL_N)) * 180.0 / std.f64.PI
+        let at = dial_frame(az, 27.0, 0.0).t
+        assert dial_shade(at, age) > 0.95 && dial_shade(dial_frame(az + 50.0, 27.0, 0.0).t, age) < 0.05
+        assert dial_open(dial_on(at, age), age, age) && !dial_open(dial_on(dial_frame(az - 50.0, 27.0, 0.0).t, age), age, age)
+        let lat = make_lattice()
+        let g = Ground.new(1, 440.0, 1, true)
+        assert g.probe(lat, unit(dial_frame(az, 95.0, 0.0).t)).land.height > 5.0
+    }
+    // the mountain over the clock never opens, whatever lies on it
+    for k in 0..24u64 { assert !dial_open(dial_on(DIAL_CALM[1].at.scale(DIAL_R), 10.0 * k.to_f64()), 10.0 * k.to_f64(), 10.0 * k.to_f64()) }
+    // the well is a way out, and no way in
+    assert !dial_open(dial_on(DIAL_WELL.scale(DIAL_R), 60.0), 60.0, 60.0)
+    // the dunes lie down where the places are
+    for i in 0..5u64 { assert dist(spot(DIAL_ROUTE.places[i].lat, DIAL_ROUTE.places[i].lon), DIAL_CALM[i].at) < 1.0e-3 }
+    assert dial_shade(dial_sun(50.0).scale(-DIAL_R), 50.0) > 0.99
+}
+
+test "sunlit sand holds a ship up, and holds it down" {
+    let g = Ground.new(1, 440.0, 1, true)
+    let l = DialLife {}
+    let show = Show { parts: [], movers: [] }
+    let up = unit(dial_frame(120.0, 60.0, 0.0).t)
+    let q = up.scale(DIAL_R + dial_flood(20.0).level + dial_wave(up.scale(DIAL_R), 20.0, 20.0) - 0.4)
+    let push = dial_step(g, mut l, Env { t: 20.0, age: 20.0, dt: 0.02, q, vel: up.scale(4.0), up, deep: 0.4 }, mut show)
+    assert match push.throw { .Some(v) => v.dot(up) < 0.0, .None => false }
+}

@@ -1,0 +1,354 @@
+/// The ground up close: a cube blown out onto the planet, split into square
+/// tiles that shrink toward the ship. All tiles share one vertex and one
+/// index buffer; where a tile meets coarser ones its border is re-stitched.
+namespace eph
+
+const N: u64 = 12
+const SIDE: u64 = N + 1
+const TILE_VERTS: u64 = SIDE * SIDE
+/// Floats in one vertex of a planet, near or far: position in planet km, then
+/// height, matter and wear, then its normal packed in one, how far the parent
+/// tile's surface is from it (planet km, along the radius), the width of its own
+/// tile on the unit cube, and the parent's normal there and its matter and wear.
+/// The shader eases a tile toward its parent as it nears the distance where the
+/// two trade places, light and all, so none of them pops.
+pub const GROUND_STRIDE: u32 = 11
+pub const TILE_FLOATS: u64 = TILE_VERTS * 11
+pub const TILE_INDEX: u64 = 6 * N * N
+pub const TILE_SLOTS: u64 = 900
+
+/// A square of the cube to be drawn.
+@derive(Copy)
+struct Leaf { key: u64, face: u64, u: f64, v: f64, width: f64 }
+
+pub struct Tiles {
+    /// The planet the tiles belong to.
+    bound: u64
+    made: Map<u64, Vec<f32>>
+    pool: Vec<Vec<f32>>
+    leaves: Vec<Leaf>
+    /// A tile keeps its place in the buffers for as long as it is drawn, so a
+    /// split uploads four tiles and no more.
+    slots: Map<u64, u64>
+    keys: Vec<u64>
+    empty: Vec<u64>
+    corners: Vec<i64>
+    masks: Vec<u64>
+    patterns: Map<u64, Vec<u32>>
+    eye: math.DVec3
+    pub min_width: f64
+    /// Slots the host has yet to upload.
+    pub fresh_tiles: Vec<u32>
+    pub fresh_index: Vec<u32>
+    pub count: u64
+}
+
+const NO_TILE: u64 = 0
+
+pub fn Tiles.new() -> Tiles {
+    Tiles {
+        bound: 0, made: [], pool: [], leaves: [], slots: [], keys: Vec.filled<u64>(TILE_SLOTS, NO_TILE)
+        empty: [TILE_SLOTS - 1 - i for i in 0..TILE_SLOTS]
+        corners: Vec.filled<i64>(TILE_SLOTS * 4, 0)
+        masks: Vec.filled<u64>(TILE_SLOTS, 999)
+        patterns: [], eye: UP, min_width: 0.0, fresh_tiles: [], fresh_index: [], count: 0
+    }
+}
+
+priv fn cube_point(face: u64, x: f64, y: f64) -> math.DVec3 {
+    let side = if face % 2 == 0 { 1.0 } else { -1.0 }
+    if face < 2 { math.DVec3.new(x * side, y, side) }
+    else if face < 4 { math.DVec3.new(side, x * side, y) }
+    else { math.DVec3.new(y, side, x * side) }
+}
+
+/// Cube corners sit on a power-of-two lattice, so an edge's points have exact
+/// integer names even where two faces of the cube meet.
+priv fn corner_name(face: u64, x: f64, y: f64) -> i64 {
+    let p = cube_point(face, x, y).scale(65536.0)
+    p.x.to_i64() * (1 << 40) + p.y.to_i64() * (1 << 20) + p.z.to_i64()
+}
+
+/// A unit vector in ten bits an axis, carried in a float's bits.
+pub fn pack_normal(n: math.DVec3) -> f32 {
+    let x = (n.x * 511.0).round().to_i32().to_u32() & 1023
+    let y = (n.y * 511.0).round().to_i32().to_u32() & 1023
+    let z = (n.z * 511.0).round().to_i32().to_u32() & 1023
+    std.f32.from_bits(x | (y << 10) | (z << 20))
+}
+
+/// What the parent tile has at a corner.
+@derive(Copy)
+pub struct Elder { pub n: math.DVec3 = math.DVec3.ZERO, pub gap: f64 = 0.0, pub matter: f64 = 0.0, pub wear: f64 = 0.0 }
+
+pub fn push_ground(mut out: Vec<f32>, at: math.DVec3, l: Land, normal: math.DVec3, parent: Elder, width: f64) {
+    push3(mut out, at)
+    out.push(l.height.to_f32())
+    out.push(l.matter.to_f32())
+    out.push(l.wear.to_f32())
+    out.push(pack_normal(normal))
+    out.push(parent.gap.to_f32())
+    out.push(width.to_f32())
+    out.push(pack_normal(parent.n))
+    out.push(std.f32.from_bits((parent.matter * 65535.0 + 0.5).to_u32() | ((parent.wear * 65535.0 + 0.5).to_u32() << 16)))
+}
+
+priv fn fill_tile(mut out: Vec<f32>, g: Ground, lat: [f32], face: u64, u: f64, v: f64, width: f64) {
+    out.clear()
+    // one ring wider than the tile, for the slopes at its border
+    let w = SIDE + 2
+    let at = Vec.with_capacity<math.DVec3>(w * w)
+    let land = Vec.with_capacity<Land>(w * w)
+    for j in 0..w {
+        let y = v + width * ((j.to_f64() - 1.0) / 12.0 - 0.5)
+        for i in 0..w {
+            let d = unit(cube_point(face, u + width * ((i.to_f64() - 1.0) / 12.0 - 0.5), y))
+            let p = g.probe(lat, d)
+            at.push(d.scale(p.height))
+            land.push(p.land)
+        }
+    }
+    // the parent has every other corner of this, and slopes twice as wide
+    let slopes = Vec.filled<math.DVec3>(w * w, math.DVec3.ZERO)
+    for y in 0..N / 2 + 1 { for x in 0..N / 2 + 1 {
+        let i = 1 + x * 2
+        let j = 1 + y * 2
+        let k = j * w + i
+        let east = at[if i < N { k + 2 } else { k + 1 }].sub(at[if i > 1 { k - 2 } else { k - 1 }])
+        let south = at[if j < N { k + 2 * w } else { k + w }].sub(at[if j > 1 { k - 2 * w } else { k - w }])
+        let n = unit(east.cross(south))
+        slopes[k] = if n.dot(at[k]) < 0.0 { n.neg() } else { n }
+    } }
+    for j in 1..SIDE + 1 {
+        for i in 1..SIDE + 1 {
+            let k = j * w + i
+            let n = unit(at[k + 1].sub(at[k - 1]).cross(at[k + w].sub(at[k - w])))
+            // where the parent has no corner it has the middle of an edge
+            let odd_x = i % 2 == 0
+            let odd_y = j % 2 == 0
+            let (a, b) = if odd_x && odd_y { (k + 1 - w, k - 1 + w) } else if odd_x { (k - 1, k + 1) } else if odd_y { (k - w, k + w) } else { (k, k) }
+            let parent = at[a].add(at[b])
+            // but the border holds still: a neighbour of another size would
+            // ease at another pace, and the seam would open
+            let border = i == 1 || i == SIDE || j == 1 || j == SIDE
+            let gap = if border { 0.0 } else { parent.length() * 0.5 - at[k].length() }
+            let elder = Elder { n: unit(slopes[a].add(slopes[b])), gap, matter: (land[a].matter + land[b].matter) * 0.5, wear: (land[a].wear + land[b].wear) * 0.5 }
+            push_ground(mut out, at[k], land[k], if n.dot(at[k]) < 0.0 { n.neg() } else { n }, elder, width)
+        }
+    }
+}
+
+/// The triangles of one tile. `mask` holds two bits an edge: its neighbour is
+/// as fine, half as fine, or a quarter.
+priv fn pattern(mask: u64) -> Vec<u32> {
+    let out = Vec.with_capacity<u32>(TILE_INDEX)
+    for y in 1..N - 1 {
+        for x in 1..N - 1 {
+            let i = (y * SIDE + x).to_u32()
+            let w = SIDE.to_u32()
+            for k in [i, i + 1, i + w, i + 1, i + w + 1, i + w] { out.push(k) }
+        }
+    }
+    let w = SIDE.to_i64()
+    let n = N.to_i64()
+    let starts: [i64; 4] = [0, n, TILE_VERTS.to_i64() - 1, n * w]
+    let alongs: [i64; 4] = [1, w, -1, -w]
+    let inwards: [i64; 4] = [w, -1, -w, 1]
+    for e in 0..4u64 {
+        let stride: i64 = 1 << ((mask >> (2 * e)) & 3).to_i64()
+        let outer: i64 = 0
+        let inner: i64 = 1
+        while outer < n || inner < n - 1 {
+            let a = starts[e] + outer * alongs[e]
+            let b = starts[e] + inner * alongs[e] + inwards[e]
+            out.push(a.to_u32())
+            if inner == n - 1 || outer + stride <= inner + 1 {
+                out.push((a + stride * alongs[e]).to_u32())
+                outer += stride
+            } else {
+                out.push((b + alongs[e]).to_u32())
+                inner += 1
+            }
+            out.push(b.to_u32())
+        }
+    }
+    // spare slots are triangles of no area, so every tile is as long
+    for _ in out.len()..TILE_INDEX { out.push(0) }
+    out
+}
+
+priv fn visit(mut t: Tiles, face: u64, key: u64, u: f64, v: f64, width: f64) {
+    let d = cube_point(face, u, v)
+    let r = d.length_sq().sqrt()
+    let dot = t.eye.dot(d) / r
+    // the far side is under the horizon
+    if dot < -0.74 * width { return }
+    let span = width / r
+    let near = 1.45 * span
+    if width > 0.5 || (span > t.min_width && 2.0 - 2.0 * dot < near * near) {
+        let q = width * 0.25
+        let half = width * 0.5
+        visit(mut t, face, key * 4, u - q, v - q, half)
+        visit(mut t, face, key * 4 + 1, u + q, v - q, half)
+        visit(mut t, face, key * 4 + 2, u - q, v + q, half)
+        visit(mut t, face, key * 4 + 3, u + q, v + q, half)
+        return
+    }
+    if t.leaves.len() < TILE_SLOTS { t.leaves.push(Leaf { key, face, u, v, width }) }
+}
+
+priv fn make(mut t: Tiles, g: Ground, lat: [f32], l: Leaf) {
+    let tile = t.pool.pop() ?? []
+    fill_tile(mut tile, g, lat, l.face, l.u, l.v, l.width)
+    let _ = t.made.insert(l.key, move tile)
+}
+
+priv fn stitch(mut t: Tiles) {
+    let split = Map.with_capacity<i64, u64>(t.leaves.len() * 16)
+    for l in t.leaves {
+        let s = t.slots.get(l.key) ?? 0
+        for i in 0..4u64 {
+            let a = t.corners[s * 4 + i]
+            let e = (t.corners[s * 4 + (i + 1) % 4] - a) / 8
+            for k in [2i64, 6] { let _ = split.insert(a + k * e, 1) }
+            for k in [1i64, 3, 5, 7] { let _ = split.insert(a + k * e, 2) }
+        }
+    }
+    for l in t.leaves {
+        let slot = t.slots.get(l.key) ?? 0
+        let mask: u64 = 0
+        for e in 0..4u64 {
+            let mid = (t.corners[slot * 4 + e] + t.corners[slot * 4 + (e + 1) % 4]) / 2
+            if split.get_view(mid) is .Some(k) { mask = mask | (k << (2 * e)) }
+        }
+        if t.masks[slot] == mask { continue }
+        t.masks[slot] = mask
+        t.fresh_index.push(slot.to_u32())
+        if !t.patterns.contains(mask) { let _ = t.patterns.insert(mask, pattern(mask)) }
+    }
+}
+
+priv fn release(mut t: Tiles, slot: u64) {
+    let _ = t.slots.remove(t.keys[slot])
+    t.keys[slot] = NO_TILE
+    t.masks[slot] = 999
+    t.empty.push(slot)
+    t.fresh_index.push(slot.to_u32())
+}
+
+/// Brings the tiles up to date under `eye`. With a `budget` it only makes
+/// tiles ahead of need, that many at most, and answers whether it is done.
+pub fn Tiles.update(mut t: Tiles, planet: u64, g: Ground, lat: [f32], eye: math.DVec3, altitude: f64, budget: i64) -> bool {
+    if t.bound != planet {
+        t.bound = planet
+        for s in 0..TILE_SLOTS { if t.keys[s] != NO_TILE { release(mut t, s) } }
+        for e in move std.mem.take(mut t.made).into_entries() { t.pool.push(e.1) }
+    }
+    t.eye = eye
+    t.min_width = std.f64.max(0.62 * g.scale, 0.36 * altitude) / g.radius
+    t.leaves.clear()
+    for f in 0..6u64 { visit(mut t, f, 8 + f, 0.0, 0.0, 2.0) }
+    if budget >= 0 {
+        let left = budget
+        for i in 0..t.leaves.len() {
+            let l = t.leaves[i]
+            if t.made.contains(l.key) { continue }
+            if left == 0 { return false }
+            make(mut t, g, lat, l)
+            left -= 1
+        }
+        return true
+    }
+    let changed = t.leaves.len() != t.slots.len()
+    for l in t.leaves { if !t.slots.contains(l.key) { changed = true } }
+    if !changed { return true }
+    let live: Set<u64> = []
+    for l in t.leaves { let _ = live.insert(l.key) }
+    for s in 0..TILE_SLOTS { if t.keys[s] != NO_TILE && !live.contains(t.keys[s]) { release(mut t, s) } }
+    for i in 0..t.leaves.len() {
+        let l = t.leaves[i]
+        if t.slots.contains(l.key) { continue }
+        if !t.made.contains(l.key) { make(mut t, g, lat, l) }
+        let s = t.empty.pop() ?? 0
+        let _ = t.slots.insert(l.key, s)
+        t.keys[s] = l.key
+        let h = l.width / 2.0
+        t.corners[s * 4] = corner_name(l.face, l.u - h, l.v - h)
+        t.corners[s * 4 + 1] = corner_name(l.face, l.u + h, l.v - h)
+        t.corners[s * 4 + 2] = corner_name(l.face, l.u + h, l.v + h)
+        t.corners[s * 4 + 3] = corner_name(l.face, l.u - h, l.v + h)
+        t.fresh_tiles.push(s.to_u32())
+    }
+    stitch(mut t)
+    let last: u64 = 0
+    for s in 0..TILE_SLOTS { if t.keys[s] != NO_TILE { last = s + 1 } }
+    t.count = last * TILE_INDEX
+    if t.made.len() > t.leaves.len() + 300 {
+        let stale = [k for k in t.made.keys_view() if !live.contains(k)]
+        for k in stale { if t.made.remove(k) is .Some(tile) { t.pool.push(tile) } }
+    }
+    true
+}
+
+/// Has the host take every tile again: it has lost them.
+pub fn Tiles.again(mut t: Tiles) {
+    t.fresh_tiles.clear()
+    t.fresh_index.clear()
+    for s in 0..TILE_SLOTS {
+        if t.keys[s] != NO_TILE { t.fresh_tiles.push(s.to_u32()) }
+        t.fresh_index.push(s.to_u32())
+    }
+}
+
+/// Writes one slot's vertices for the host. False if the slot has emptied.
+pub fn Tiles.copy_tile(t: Tiles, slot: u64, mut out: [f32]) -> bool {
+    if t.made.get_view(t.keys[slot]) is .Some(tile) {
+        for i in 0..TILE_FLOATS { out[i] = tile[i] }
+        return true
+    }
+    false
+}
+
+/// Writes its triangles. An empty slot's have no size.
+pub fn Tiles.copy_index(t: Tiles, slot: u64, mut out: [u32]) {
+    let base = (slot * TILE_VERTS).to_u32()
+    if t.keys[slot] != NO_TILE {
+        if t.patterns.get_view(t.masks[slot]) is .Some(p) {
+            for i in 0..TILE_INDEX { out[i] = p[i] + base }
+            return
+        }
+    }
+    for i in 0..TILE_INDEX { out[i] = 0 }
+}
+
+test "every stitching covers its tile exactly" {
+    // twice the area of a tile, whichever neighbours it has
+    for mask in [0u64, 1, 2, 5, 38, 85, 170, 152] {
+        let p = pattern(mask)
+        assert p.len() == TILE_INDEX
+        let area: i64 = 0
+        let i: u64 = 0
+        while i < p.len() {
+            let x = [(p[i + k] % 13).to_i64() for k in 0..3u64]
+            let y = [(p[i + k] / 13).to_i64() for k in 0..3u64]
+            let a = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0])
+            assert a >= 0
+            area += a
+            i += 3
+        }
+        assert area == 288
+    }
+}
+
+test "moving on keeps the tiles that stay, and their slots" {
+    let g = Ground.new(3, 900.0, 2, false)
+    let lat = make_lattice()
+    let t = Tiles.new()
+    let _ = t.update(1, g, lat, unit(math.DVec3.new(0.2, 0.9, 0.3)), 3.0, -1)
+    let first = t.fresh_tiles.len()
+    assert first > 60 && t.slots.len() == t.leaves.len()
+    t.fresh_tiles.clear()
+    let _ = t.update(1, g, lat, unit(math.DVec3.new(0.2005, 0.9, 0.3)), 3.0, -1)
+    assert t.fresh_tiles.len() < first / 3 && t.slots.len() == t.leaves.len()
+    assert t.slots.len() + t.empty.len() == TILE_SLOTS
+}

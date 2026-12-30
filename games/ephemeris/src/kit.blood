@@ -1,0 +1,249 @@
+/// All the models of a world: what grows there, what moves, what stands at each
+/// of its places. A worker beside the game makes them, for to make them takes tens
+/// of milliseconds; the game itself only ever says which one to draw. Each comes in
+/// a few finenesses, and whoever draws takes the one whose coarseness is less than a
+/// pixel from where it is seen (web/kits.js).
+namespace eph
+
+/// The first mesh of the first kind of world. Two bits of an id are how coarse it is.
+pub const M_KIT: u32 = 2000000
+const KIT_ROOM: u32 = 2048
+
+pub fn crop_mesh(kind: u32, bed: u64, model: u64) -> u32 { M_KIT + kind * KIT_ROOM + (bed.to_u32() * 16 + model.to_u32()) * 4 }
+pub fn mover_mesh(kind: u32, i: u64) -> u32 { M_KIT + kind * KIT_ROOM + 512 + i.to_u32() * 4 }
+pub fn place_mesh(kind: u32, i: u64) -> u32 { M_KIT + kind * KIT_ROOM + 1024 + i.to_u32() * 4 }
+/// Room for as many movers as a world may have.
+pub const MOVERS: u64 = 128
+
+/// One of them, as the host takes it: how far it reaches from its own middle, how
+/// coarse it is, and six words a corner (place, color, glow, sway).
+pub struct KitMesh { pub id: u32, pub reach: f64, pub cell: f64, pub words: Vec<u32> }
+
+/// A model is as wide as this many cells, in each of its coarser likes.
+const KIT_CELLS: [f64; 3] = [192.0, 64.0, 22.0]
+
+priv fn at_vertex(v: [f32], i: u64) -> math.DVec3 { v3(v[i * 8].to_f64(), v[i * 8 + 1].to_f64(), v[i * 8 + 2].to_f64()) }
+
+priv fn packed(v: [f32]) -> Vec<u32> {
+    let out = Vec.with_capacity<u32>(v.len() / 8 * 6)
+    for i in 0..v.len() / 8 {
+        for k in 0..3u64 { out.push(std.f32.to_bits(v[i * 8 + k])) }
+        let c: u32 = 0
+        for k in 0..3u64 { c = c | ((clamp01(v[i * 8 + 3 + k].to_f64()) * 255.0 + 0.5).to_u32() << (8 * k.to_u32())) }
+        out.push(c)
+        // (in full: some worlds write more in it than a light: see web/worlds/2_library.js)
+        out.push(std.f32.to_bits(v[i * 8 + 6]))
+        out.push(std.f32.to_bits(v[i * 8 + 7]))
+    }
+    out
+}
+
+/// What falls into one cell of a coarser model.
+@derive(Copy)
+struct KitLump {
+    at: math.DVec3 = math.DVec3.ZERO
+    weight: f64 = 0.0
+    /// What was too small to stay: its area and middle, and which face of it was the
+    /// largest, for its color and glow.
+    lost: f64 = 0.0
+    mid: math.DVec3 = math.DVec3.ZERO
+    most: f64 = 0.0
+    face: u64 = 0
+    /// Some face that stayed has a corner here, and covers it.
+    covered: bool = false
+}
+
+/// The same model, made of what is left when every corner goes to the middle of its
+/// cell. Beams that are thin but long stay as they are; leaves and rivets, of which
+/// nothing would be left, become one lump a cell, of their size and color.
+pub fn coarser(verts: [f32], cell: f64) -> Vec<f32> {
+    let n = verts.len() / 8
+    let names: Map<i64, u64> = []
+    let lumps: Vec<KitLump> = []
+    let own = Vec.with_capacity<u64>(n)
+    for i in 0..n / 3 {
+        let a = at_vertex(verts, i * 3)
+        let b = at_vertex(verts, i * 3 + 1)
+        let c = at_vertex(verts, i * 3 + 2)
+        let weight = b.sub(a).cross(c.sub(a)).length() + cell * cell * 1.0e-4
+        for p in [a, b, c] {
+            let q = p.scale(1.0 / cell).floor()
+            let name = (q.x.to_i64() + (1 << 19)) * (1 << 40) + (q.y.to_i64() + (1 << 19)) * (1 << 20) + q.z.to_i64() + (1 << 19)
+            let k = names.lookup(name) ?? lumps.len()
+            if k == lumps.len() {
+                let _ = names.insert(name, k)
+                lumps.push(KitLump {})
+            }
+            lumps[k].at = madd(lumps[k].at, p, weight)
+            lumps[k].weight += weight
+            own.push(k)
+        }
+    }
+    let out: Vec<f32> = []
+    let done: Set<i64> = []
+    for i in 0..n / 3 {
+        let (a, b, c) = (own[i * 3], own[i * 3 + 1], own[i * 3 + 2])
+        let p = [at_vertex(verts, i * 3), at_vertex(verts, i * 3 + 1), at_vertex(verts, i * 3 + 2)]
+        let area = p[1].sub(p[0]).cross(p[2].sub(p[0])).length() * 0.5
+        let v = i * 24
+        if a == b || b == c || c == a {
+            let long = std.f64.max(dist(p[0], p[1]), std.f64.max(dist(p[1], p[2]), dist(p[2], p[0])))
+            if long > cell * 2.5 {
+                if area > long * cell * 0.04 { for k in 0..24u64 { out.push(verts[v + k]) } }
+                continue
+            }
+            lumps[a].lost += area
+            lumps[a].mid = madd(lumps[a].mid, p[0].add(p[1]).add(p[2]), area / 3.0)
+            if area > lumps[a].most {
+                lumps[a].most = area
+                lumps[a].face = v
+            }
+            continue
+        }
+        // each face once, and once for each way it looks
+        let first = std.num.min(a, std.num.min(b, c))
+        let (x, y) = if first == a { (b, c) } else if first == b { (c, a) } else { (a, b) }
+        if !done.insert(first.to_i64() * (1 << 42) + x.to_i64() * (1 << 21) + y.to_i64()) { continue }
+        for k in 0..3u64 {
+            lumps[own[i * 3 + k]].covered = true
+            let l = lumps[own[i * 3 + k]]
+            push3(mut out, l.at.scale(1.0 / l.weight))
+            for j in 3..8u64 { out.push(verts[v + k * 8 + j]) }
+        }
+    }
+    let r = Rng.new(77)
+    for l in lumps {
+        // (a third of what there is of leaves faces any one way)
+        let size = std.f64.min(l.lost * 0.8, cell * cell)
+        if l.covered || size < cell * cell * 0.1 { continue }
+        let mid = l.mid.scale(1.0 / l.lost)
+        let turned = math.DQuat.from_euler(.Xyz, r.next() * 6.0, r.next() * 6.0, 0.0)
+        // four corners of a cube, whose faces cover about as much from any side
+        let half = (size * 0.42).sqrt()
+        let ends = [turn(turned, v3(half, half, half)).add(mid), turn(turned, v3(half, -half, -half)).add(mid), turn(turned, v3(-half, half, -half)).add(mid), turn(turned, v3(-half, -half, half)).add(mid)]
+        for f in [[0u64, 1, 2], [0, 3, 1], [0, 2, 3], [1, 3, 2]] { for k in f {
+            push3(mut out, ends[k])
+            for j in 3..6u64 { out.push((verts[l.face + j] + verts[l.face + 8 + j] + verts[l.face + 16 + j]) / 3.0) }
+            out.push(verts[l.face + 6])
+            out.push(verts[l.face + 7])
+        } }
+    }
+    out
+}
+
+/// What of a model stands for all of it when so many faces are left: some of them,
+/// each as much larger as there are fewer. For leaves and blades, of which there are
+/// so many that nobody misses one.
+priv fn thinned(verts: [f32], faces: u64) -> Vec<f32> {
+    let n = verts.len() / 24
+    if n <= faces { return [x for x in verts] }
+    let areas = Vec.with_capacity<f64>(n)
+    let all: f64 = 0.0
+    for i in 0..n {
+        let a = at_vertex(verts, i * 3)
+        let area = at_vertex(verts, i * 3 + 1).sub(a).cross(at_vertex(verts, i * 3 + 2).sub(a)).length()
+        areas.push(area)
+        all += area
+    }
+    let step = all / faces.to_f64()
+    let owed = step * 0.5
+    let out = Vec.with_capacity<f32>(faces * 24)
+    for i in 0..n {
+        owed += areas[i]
+        if owed < step { continue }
+        let share = std.f64.max(step, areas[i])
+        owed -= share
+        let grown = std.f64.min(2.5, (share / std.f64.max(areas[i], step * 1.0e-3)).sqrt())
+        let mid = at_vertex(verts, i * 3).add(at_vertex(verts, i * 3 + 1)).add(at_vertex(verts, i * 3 + 2)).scale(1.0 / 3.0)
+        for k in 0..3u64 {
+            push3(mut out, mid.lerp(at_vertex(verts, i * 3 + k), grown))
+            for j in 3..8u64 { out.push(verts[(i * 3 + k) * 8 + j]) }
+        }
+    }
+    out
+}
+
+/// A model and its coarser likes, as far as they are worth having. Of what `grows`
+/// there are thousands, and each likeness has only so many faces.
+/// (`room` is how far apart they stand, local km, or 0 for what does not grow)
+priv fn fan_out(mut out: Vec<KitMesh>, id: u32, m: Model, room: f64) {
+    let reach = 0.0
+    let lo = v3(1.0e9, 1.0e9, 1.0e9)
+    let hi = v3(-1.0e9, -1.0e9, -1.0e9)
+    for i in 0..m.verts.len() / 8 {
+        let p = at_vertex(m.verts, i)
+        reach = std.f64.max(reach, p.length_sq())
+        lo = v3(std.f64.min(lo.x, p.x), std.f64.min(lo.y, p.y), std.f64.min(lo.z, p.z))
+        hi = v3(std.f64.max(hi.x, p.x), std.f64.max(hi.y, p.y), std.f64.max(hi.z, p.z))
+    }
+    reach = reach.sqrt()
+    out.push(KitMesh { id, reach, cell: 0.0, words: packed(m.verts) })
+    // What lives moves by itself, and says in its corners how (`Model.corner` in
+    // src/worlds/6_reef.blood: a light below zero). A mean of two such is nonsense.
+    for i in 0..m.verts.len() / 8 { if m.verts[i * 8 + 6] < 0.0 { return } }
+    let wide = std.f64.max(hi.x - lo.x, std.f64.max(hi.y - lo.y, hi.z - lo.z))
+    if room > 0.0 {
+        // (their distances are chosen for them: src/scatter.blood). What stands far apart is
+        // large, and there are few of it: with as few faces as a fern it would be in shards
+        let few_ = room >= 10.0
+        for (l, cells, share, most) in [(2u32, if few_ { 64.0 } else { 40.0f64 }, if few_ { 1u64 } else { 3 }, if few_ { 900u64 } else { 200 }), (3, if few_ { 32.0 } else { 14.0 }, if few_ { 2 } else { 8 }, if few_ { 400 } else { 40 })] {
+            let all = m.verts.len() / 24
+            if all < 24 { return }
+            let less = coarser(m.verts, wide / cells)
+            let few = thinned(if less.len() * 10 < m.verts.len() * 7 { less } else { m.verts }, std.num.min(most, std.num.max(20, all / share)))
+            out.push(KitMesh { id: id + l, reach, cell: wide / cells, words: packed(few) })
+        }
+        return
+    }
+    let last = m.verts.len()
+    for l in 0..3u64 {
+        // (a small model needs no likeness as fine as that)
+        if last < 24 * 60 { return }
+        let cell = wide / KIT_CELLS[l]
+        let less = coarser(m.verts, cell)
+        if less.len() * 10 > last * 7 { continue }
+        last = less.len()
+        out.push(KitMesh { id: id + l.to_u32() + 1, reach, cell, words: packed(less) })
+    }
+}
+
+/// One part of a world's kit: 0 what grows, 1 what moves, from 2 on its places.
+pub fn kit_part(kind: u32, part: u64) -> Vec<KitMesh> {
+    let out: Vec<KitMesh> = []
+    if part == 0 {
+        let beds = crops_of(kind)
+        for b in 0..beds.len() { for i in 0..beds[b].models.len() { fan_out(mut out, crop_mesh(kind, b, i), beds[b].models[i], beds[b].spacing) } }
+    } else if part == 1 {
+        let all = movers_of(kind)
+        for i in 0..all.len() { fan_out(mut out, mover_mesh(kind, i), all[i], 0.0) }
+    } else if kind < 7 && part - 2 < places_of(kind.to_u64()).len() {
+        let m = Model.new(kind * 16 + part.to_u32() - 2)
+        build_place(kind, part - 2, mut m)
+        fan_out(mut out, place_mesh(kind, part - 2), m, 0.0)
+    }
+    out
+}
+
+test "a coarser model keeps its size, and is much less" {
+    let m = Model.new(3)
+    // a trunk of many small faces, eight km tall
+    let path = [v3(0.0, i.to_f64() * 0.1 - 4.0, 0.0) for i in 0..81u64]
+    m.tube(path, Vec.filled<f64>(81, 1.0), 32)
+    let less = coarser(m.verts, 0.4)
+    assert less.len() % 24 == 0 && less.len() * 3 < m.verts.len()
+    let low = 9.0
+    let high = -9.0
+    for i in 0..less.len() / 8 {
+        low = std.f64.min(low, less[i * 8 + 1].to_f64())
+        high = std.f64.max(high, less[i * 8 + 1].to_f64())
+    }
+    assert low < -3.5 && low > -4.3 && high > 3.5 && high < 4.3
+}
+
+test "a world's kit has room for all it is made of" {
+    for k in 0u32..9 {
+        let beds = crops_of(k)
+        assert beds.len() <= 8 && movers_of(k).len() <= MOVERS
+        for b in beds { assert b.models.len() <= 16 }
+    }
+}

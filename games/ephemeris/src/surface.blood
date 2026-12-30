@@ -1,0 +1,410 @@
+/// Flying near the ground. The ship shrinks into the landscape as it comes
+/// down, follows the planet as it turns, meets what stands on it, and is at
+/// the mercy of the world's own rules.
+namespace eph
+
+const CLEARANCE: f64 = 0.38
+/// How near the hull, and the camera, may come to anything built.
+const HULL_ROOM: f64 = 0.2
+const LENS_ROOM: f64 = 0.1
+const LOCAL_SIZE: f64 = 0.058
+/// The nose this far down means the pilot wants to go under.
+const DIVE: f64 = 0.3
+pub const ENTRY_HEIGHT: f64 = 23.0
+pub const ENTRY_DISTANCE: f64 = 54.0
+
+/// Which body of which place.
+@derive(Copy, Eq, Keep)
+pub struct Spot { pub uid: u32, pub body: u64 }
+
+/// A small number for it, that the host can tell planets apart by.
+pub fn Spot.tag(s: Spot) -> u32 { (s.uid * 16 + s.body.to_u32() + 1) % 16000000 }
+
+pub fn Spot.key(s: Spot) -> u64 { (s.uid.to_u64() + 1) << 8 | s.body }
+
+pub struct Surface {
+    pub spot: Option<Spot>
+    pub tiles: Tiles
+    center: math.DVec3
+    /// The planet's centre a frame ago, absolute.
+    was: math.DVec3
+    /// World to planet.
+    inverse: math.DQuat
+    pub up: math.DVec3
+    dir: math.DVec3
+    /// The ship in the planet's frame, local km.
+    pub q: math.DVec3
+    /// Planet km over the ground, or over a flood that covers it.
+    pub altitude: f64
+    pub proximity: f64
+    pub flood: Flood
+    /// Local km the ship, and the camera, are under a sea.
+    pub deep: f64
+    pub cam_deep: f64
+    /// Under a flood that is hard from above.
+    pub sunk: bool
+    launch_ready: bool
+
+    /// What grows here.
+    pub scatter: Scatter
+    /// The crops of each kind of world, once they are known: to work them out takes a while.
+    crops: Map<u64, Vec<Sown>>
+    /// The blocks of the nearest place.
+    blocks: Vec<Block>
+    blocks_of: u64
+    pub life: Life
+    pub show: Show
+    /// The world's hold on the ship: km/s in its own frame, eased.
+    wind: math.DVec3
+    pub grip: f64
+    pub shake: f64
+    /// What the ship could be in tune with, and how far off it is (see Push).
+    pub song: f64
+    pub wrong: f64
+    /// How hard it ran into something this frame, 0..1.
+    pub hit: f64
+    pub wake: Wake
+    /// Whether what is below is a sea.
+    pub over_sea: bool
+    /// How much of its arm the camera has, 0..1: less when something solid
+    /// comes between it and the ship.
+    arm: f64
+    was_deep: bool
+}
+
+pub fn Surface.new() -> Surface {
+    Surface {
+        spot: .None, tiles: Tiles.new(), center: math.DVec3.ZERO, was: math.DVec3.ZERO, inverse: math.DQuat.IDENTITY
+        up: UP, dir: UP, q: math.DVec3.ZERO, altitude: std.f64.INFINITY, proximity: 0.0, flood: Flood {}, deep: 0.0, cam_deep: 0.0, sunk: false
+        launch_ready: false, scatter: Scatter.none(), crops: [], blocks: [], blocks_of: 99, life: Life.new()
+        show: Show { parts: [], movers: [] }, wind: math.DVec3.ZERO, grip: 1.0, shake: 0.0, song: 0.0, wrong: 0.0, hit: 0.0, wake: Wake.new(), over_sea: false, arm: 1.0, was_deep: false
+    }
+}
+
+/// Leaves the ground, and gives back all that was made for it.
+pub fn Surface.reset(mut s: Surface, mut depot: Depot) {
+    if s.spot.is_some() {
+        s.scatter.free(mut depot)
+        s.show = Show { parts: [], movers: [] }
+        // what the ship has sown on the Library stays until the next start
+        s.life = Life { library: std.mem.replace(mut s.life.library, LibraryLife {}), ..Life.new() }
+    }
+    s.spot = .None
+    s.altitude = std.f64.INFINITY
+    s.proximity = 0.0
+    s.deep = 0.0
+    s.cam_deep = 0.0
+    s.sunk = false
+    s.wind = math.DVec3.ZERO
+    s.grip = 1.0
+    s.shake = 0.0
+    s.song = 0.0
+    s.arm = 1.0
+    s.blocks_of = 99
+}
+
+pub fn spin_of(m: Xf) -> math.DQuat { from_basis(m.x, m.y, m.z) }
+
+/// While the orbital mesh still fills the view, makes a few of the tiles the
+/// landing will need.
+pub fn Surface.prepare(mut s: Surface, spot: Spot, g: Ground, lat: [f32], anchor: Xf, ship: math.DVec3) {
+    if s.spot.is_some() { return }
+    let d = turn(spin_of(anchor).conjugate(), unit(ship.sub(anchor.t)))
+    let _ = s.tiles.update(spot.key(), g, lat, d, g.radius, 12)
+}
+
+/// The same behind the title, for the first planet the menu offers.
+pub fn Surface.prepare_launch(mut s: Surface, spot: Spot, g: Ground, lat: [f32]) {
+    // one kind of crop a frame, against the first landing
+    for k in 0..9u64 { if !s.crops.contains(k) { return s.learn(k) } }
+    if s.launch_ready || s.spot.is_some() || g.sites.len() == 0 { return }
+    let at = g.sites[0].planet(math.DVec3.new(0.0, ENTRY_HEIGHT, ENTRY_DISTANCE))
+    let d = unit(at)
+    let above = at.length() * g.scale - g.probe(lat, d).height
+    s.launch_ready = s.tiles.update(spot.key(), g, lat, d, above, 8)
+}
+
+pub fn Surface.learn(mut s: Surface, kind: u64) { if !s.crops.contains(kind) { let _ = s.crops.insert(kind, sown_of(kind.to_u32())) } }
+
+/// Carries the ship, its camera and its momentum with the turning planet.
+pub fn Surface.follow(mut s: Surface, anchor: Xf, origin: math.DVec3, mut rig: Rig, mut vel: math.DVec3) {
+    if s.spot.is_none() || s.proximity == 0.0 { return }
+    s.center = anchor.t
+    let motion = slerp(spin_of(anchor).mul(s.inverse), math.DQuat.IDENTITY, 1.0 - s.proximity)
+    s.was = s.was.sub(origin)
+    let moved = s.was.lerp(s.center, s.proximity)
+    rig.pos = turn(motion, rig.pos.sub(s.was)).add(moved)
+    rig.cam = turn(motion, rig.cam.sub(s.was)).add(moved)
+    vel = turn(motion, vel)
+    rig.up = turn(motion, rig.up)
+    rig.q = motion.mul(rig.q)
+    rig.cam_q = motion.mul(rig.cam_q)
+}
+
+/// The speed law near the ground, blended in with height.
+pub fn Surface.speed(s: Surface, scale: f64, limit: f64, boost: bool, approach: f64) -> f64 {
+    if s.spot.is_none() { return limit }
+    let climb = smoothstep(-approach, 0.15, 0.84)
+    let local = (if boost { 10.0 } else { 2.3 }) * scale + s.altitude * (if boost { 0.65 } else { 0.43 })
+    let leave = climb * ((if boost { 8.0 } else { 3.0 }) * scale + s.altitude * 0.7)
+    // water holds the ship back
+    let drag = if s.flood.stuff == .Liquid { 1.0 - 0.4 * clamp01(s.deep / 0.4) } else { 1.0 }
+    mix(limit, std.f64.min(limit, local + leave), s.proximity) * drag * s.grip
+}
+
+/// The flood's surface at a point, local km over the datum.
+priv fn surface_at(g: Ground, f: Flood, q: math.DVec3, t: f64, age: f64) -> f64 { f.level + wave_of(g.kind, unit(q).scale(g.stretch), t, age) }
+
+/// Which way the ground faces under `d`, in the planet's frame. Over a flood or
+/// the crown of a tree it is taken as level.
+priv fn face_of(g: Ground, lat: [f32], d: math.DVec3, level: bool) -> math.DVec3 {
+    if level { return d }
+    let e = 0.12 / g.stretch
+    let east = unit(north_of(d).cross(d))
+    let north = d.cross(east)
+    let here = d.scale(g.probe(lat, d).height)
+    let a = unit(madd(d, east, e))
+    let b = unit(madd(d, north, e))
+    let n = unit(a.scale(g.probe(lat, a).height).sub(here).cross(b.scale(g.probe(lat, b).height).sub(here)))
+    if n.dot(d) < 0.0 { n.neg() } else { n }
+}
+
+/// Keeps `q` out of the blocks of the place it is nearest to.
+priv fn clear_blocks(mut s: Surface, g: Ground, mut q: math.DVec3, margin: f64) -> bool {
+    let near: u64 = 99
+    // (some hang as high as this over the ground they are placed on)
+    let best = 75.0
+    for i in 0..g.sites.len() {
+        let d = dist(g.sites[i].up.scale(g.sites[i].level), q)
+        if d < best {
+            best = d
+            near = i
+        }
+    }
+    if near == 99 { return false }
+    if s.blocks_of != near {
+        s.blocks = blocks_of(g.kind, near)
+        s.blocks_of = near
+    }
+    let p = g.sites[near].local(q)
+    let hit = false
+    for b in s.blocks { if b.clear(mut p, margin) { hit = true } }
+    if hit { q = g.sites[near].planet(p) }
+    hit
+}
+
+pub fn Surface.step(
+    mut s: Surface, spot: Spot, g: Ground, lat: [f32], anchor: Xf, origin: math.DVec3, mut depot: Depot,
+    mut rig: Rig, mut vel: math.DVec3, clock: Env, pitch: f64, hover: bool, loose: bool,
+) -> Push {
+    let dt = clock.dt
+    s.hit = 0.0
+    if s.spot != .Some(spot) {
+        s.reset(mut depot)
+        s.learn(g.kind.to_u64())
+        if s.crops.get_view(g.kind.to_u64()) is .Some(c) { s.scatter = Scatter.new(g.kind, c, mut depot) }
+        s.show.movers = [mover_mesh(g.kind, i) for i in 0..MOVERS]
+    }
+    s.spot = .Some(spot)
+    s.center = anchor.t
+    s.was = s.center.add(origin)
+    let spin = spin_of(anchor)
+    s.inverse = spin.conjugate()
+    s.flood = flood_of(g.kind, clock.t)
+
+    // the world has its way with the ship first
+    let k = 1.0 / g.scale
+    s.q = turn(s.inverse, rig.pos.sub(s.center)).scale(k)
+    let env = Env { q: s.q, vel: turn(s.inverse, vel).scale(k), up: unit(s.q), alt: s.altitude * k, deep: s.deep, hover, ..clock }
+    s.show.parts.clear()
+    env.nose = turn(s.inverse, rig.forward())
+    let push = if s.altitude < std.f64.INFINITY { step_world(g, lat, mut s.life, env, mut s.show) } else { Push {} }
+    s.wind = s.wind.lerp(push.wind, std.f64.min(1.0, dt * 3.0))
+    s.grip = push.grip
+    s.song = push.song
+    s.wrong = push.wrong
+    s.shake += (push.shake - s.shake) * std.f64.min(1.0, dt * 6.0)
+    let carried = turn(spin, s.wind).scale(dt * g.scale)
+    rig.pos = rig.pos.add(carried)
+    rig.cam = rig.cam.add(carried)
+
+    let out = rig.pos.sub(s.center)
+    let length = out.length()
+    let up = if length < 1.0e-6 { UP } else { out.scale(1.0 / length) }
+    s.up = up
+    s.dir = turn(s.inverse, up)
+    s.q = s.dir.scale(length * k)
+    let height = length * k - g.stretch
+    let nose = rig.forward()
+    let inward = -nose.dot(up)
+
+    // what is underneath: land and what stands on it, or a flood over both
+    let land = (g.probe(lat, s.dir).height - g.radius) * k
+    s.scatter.step(g, lat, s.flood, s.q, clock.age, mut depot)
+    let floor = if height - land < 14.0 { s.scatter.over(s.q, height, land) } else { land }
+    let top = surface_at(g, s.flood, s.q, clock.t, clock.age)
+    let under = false
+    s.deep = 0.0
+    if s.flood.stuff == .Liquid || top <= floor { s.sunk = false }
+    match s.flood.stuff {
+        .Solid | .Fire => if top > floor {
+            // let through here, or already underneath: the ground is the floor
+            if push.open || open_at(g.kind, g.home, s.q, clock.t, clock.age) || s.sunk {
+                if height < top { s.deep = top - height }
+                s.sunk = height < top - 0.1
+            } else { floor = top }
+        }
+        .Liquid => if top > floor {
+            if height < top { s.deep = top - height }
+            // level flight skims the water; a nose well down goes in
+            under = s.deep > 0.0 || inward > DIVE
+            if !under { floor = top }
+        }
+        // over a deck of cloud, height is height over the cloud
+        .Vapor => {
+            s.deep = std.f64.max(0.0, top - height)
+            if height > top + CLEARANCE { floor = std.f64.max(floor, top) }
+        }
+        .None => {}
+    }
+    let above = height - floor
+    let clear = std.f64.max(above, CLEARANCE)
+    // the bed may be a long way down: neither that nor the surface is a leap from one law to another
+    if under && s.flood.close > 0.0 { above = std.f64.min(above, if height > top { height - top } else { std.f64.min(top - height, s.flood.close) }) }
+    s.altitude = std.f64.max(above, CLEARANCE) * g.scale
+    let low = s.altitude * k
+    s.proximity = 1.0 - smoothstep(low, 32.0, 112.0)
+    rig.size = mix(LOCAL_SIZE * g.scale, 1.0, smoothstep(low, 1.8, 80.0))
+    if height < floor + CLEARANCE {
+        // off the slope, not straight up it like a lift: only what goes into
+        // the ground is taken from the ship, and a hard blow gives some back
+        let slope = face_of(g, lat, s.dir, floor > land + 0.01)
+        let away = turn(spin, slope)
+        let into = -vel.dot(away)
+        if into > 0.0 {
+            let blow = into * k
+            s.hit = clamp01((blow - 2.5) / 9.0)
+            vel = madd(vel, away, into * (1.0 + 0.45 * s.hit))
+        }
+        let rise = (g.stretch + floor + CLEARANCE) - height - g.stretch
+        rig.pos = madd(rig.pos, up, rise * g.scale)
+    }
+    let q = turn(s.inverse, rig.pos.sub(s.center)).scale(k)
+    let was = q
+    if low < 75.0 && clear_blocks(mut s, g, mut q, HULL_ROOM) {
+        let off = turn(spin, unit(q.sub(was)))
+        rig.pos = s.center.add(turn(spin, q.scale(g.scale)))
+        let into = -vel.dot(off)
+        if into > 0.0 {
+            s.hit = std.f64.max(s.hit, clamp01((into * k - 1.5) / 7.0))
+            vel = madd(vel, off, into * (1.0 + 0.6 * s.hit))
+        }
+    }
+    s.q = q
+
+    // low flight follows the horizon; the pilot can still tip out of it
+    let coast = pitch.abs() < 0.08 && inward > -0.35 && s.deep == 0.0
+    let lift = 1.0 - smoothstep(clear, 0.4, 1.4 + std.f64.max(0.0, inward) * 3.6)
+    // with the stick at rest the nose keeps to the horizon well above that, so
+    // a held burn follows the land instead of leaving it off the first crest
+    if coast { lift = std.f64.max(lift, 0.45 * (1.0 - smoothstep(clear, 12.0, 34.0))) }
+    if !hover && !loose && lift > 0.0 && (inward > 0.0 || coast) {
+        let tangent = madd(nose, up, inward)
+        if tangent.length_sq() < 0.002 {
+            let crown = turn(rig.q, UP)
+            tangent = madd(crown, up, -crown.dot(up))
+        }
+        tangent = unit(madd(unit(tangent), up, -0.035))
+        let goal = arc(nose, tangent).mul(rig.q)
+        rig.q = slerp(rig.q, goal, 1.0 - (-dt * lift * 5.2).exp())
+    }
+    if s.proximity > 0.0 { rig.q = level_roll(rig.q, 0.0, dt, up, 2.5 * s.proximity) }
+    // spray and dust; a splash on the way in and out
+    s.over_sea = s.flood.stuff == .Liquid && top > land
+    let through = s.flood.stuff == .Liquid && (s.deep > 0.05) != s.was_deep
+    s.was_deep = s.deep > 0.05
+    let below = if s.over_sea { (height - top).abs() } else { height - floor }
+    let splash = if through { clamp01(vel.length() * k / 8.0) } else { s.hit * 0.6 }
+    s.wake.step(dt, s.q, turn(s.inverse, vel).scale(k), turn(s.inverse, turn(rig.q, math.DVec3.X)), below, splash)
+    let _ = s.tiles.update(spot.key(), g, lat, s.dir, s.altitude, -1)
+    push
+}
+
+/// How much of the way from the ship to `to` is open, 0..1: up to the ground, or
+/// to a block of the place at hand. Both are local km, the planet's frame.
+priv fn open_way(s: Surface, g: Ground, lat: [f32], to: math.DVec3) -> f64 {
+    let steps: u64 = 6
+    let from = s.q
+    for i in 1..steps + 1 {
+        let q = from.lerp(to, i.to_f64() / steps.to_f64())
+        // (the ground at every other step: a probe costs more than the blocks)
+        let shut = i % 2 == 0 && q.length() < g.probe(lat, unit(q)).height / g.scale + 0.03
+        if !shut && s.blocks_of < g.sites.len() {
+            let p = g.sites[s.blocks_of].local(q)
+            for b in s.blocks { if !shut && b.clear(mut p, 0.03) { shut = true } }
+        }
+        if shut { return (i.to_f64() - 1.0) / steps.to_f64() }
+    }
+    1.0
+}
+
+/// Where the camera goes: close in behind the shrunken ship, tipped down
+/// toward the ground, and never under it.
+pub fn Surface.chase(mut s: Surface, g: Ground, lat: [f32], anchor: Xf, rig: Rig, t: f64, age: f64) -> (math.DVec3, math.DQuat) {
+    let cam = rig.pos.lerp(rig.cam, rig.size * (1.0 + 0.33 * s.proximity))
+    s.cam_deep = 0.0
+    if s.proximity == 0.0 { return (cam, rig.cam_q) }
+    let k = 1.0 / g.scale
+    let look = s.proximity * (1.0 - smoothstep(s.altitude * k, 2.0, 36.0)) * (1.0 - (if s.flood.stuff == .Vapor { 0.0 } else { 0.7 }) * clamp01(s.deep))
+    cam = madd(cam, s.up, 1.6 * rig.size * look)
+    let q = rig.cam_q.mul(math.DQuat.from_rotation_x(-0.16 * look))
+    let spin = spin_of(anchor)
+    let p = turn(s.inverse, cam.sub(s.center)).scale(k)
+    // in within a few frames, and out again slowly; but never by more than two
+    // thirds, for nearer than that there is nothing to see but the ship
+    let free = std.f64.max(0.34, if s.altitude * k < 40.0 { open_way(s, g, lat, p) } else { 1.0 })
+    s.arm = if free < s.arm { mix(s.arm, free, 0.35) } else { std.f64.min(free, s.arm + 0.015) }
+    if s.arm < 1.0 { p = s.q.lerp(p, s.arm) }
+    let least = g.probe(lat, unit(p)).height * k + 0.16
+    let n = p.length()
+    if n < least { p = p.scale(least / n) }
+    let _ = clear_blocks(mut s, g, mut p, LENS_ROOM)
+    if s.flood.stuff == .Liquid {
+        // never half in: the lens keeps to the side of the surface the ship is on
+        let top = g.stretch + surface_at(g, s.flood, p, t, age)
+        let r = p.length()
+        if s.deep > 0.15 && r > top - 0.05 { p = p.scale((top - 0.05) / r) }
+        if s.deep == 0.0 && r < top + 0.05 { p = p.scale((top + 0.05) / r) }
+        s.cam_deep = std.f64.max(0.0, top - p.length())
+    }
+    if s.flood.stuff == .Vapor { s.cam_deep = std.f64.max(0.0, g.stretch + surface_at(g, s.flood, p, t, age) - p.length()) }
+    if s.flood.stuff == .Solid || s.flood.stuff == .Fire {
+        let top = g.stretch + surface_at(g, s.flood, p, t, age)
+        let r = p.length()
+        if s.deep > 0.1 {
+            if r > top - 0.05 { p = p.scale((top - 0.05) / r) }
+            s.cam_deep = std.f64.max(0.0, top - p.length())
+        } else if r < top + 0.12 { p = p.scale((top + 0.12) / r) }
+    }
+    (s.center.add(turn(spin, p.scale(g.scale))), q)
+}
+
+test "the camera comes in to the near side of a wall, and goes back out" {
+    let g = Ground.new(1, 900.0, 3, true)
+    let lat = make_lattice()
+    let s = Surface.new()
+    let site = g.sites[0]
+    // well over the ground, a slab across the way at two thirds of it
+    s.q = site.planet(v3(0.0, 60.0, 0.0))
+    let to = site.planet(v3(0.0, 60.0, 3.0))
+    s.blocks_of = 0
+    assert open_way(s, g, lat, to) == 1.0
+    s.blocks = [Block.Slab { at: v3(0.0, 60.0, 2.0), half: v3(4.0, 4.0, 0.1), turn: 0.0 }]
+    let free = open_way(s, g, lat, to)
+    assert free > 0.4 && free < 0.63
+    // and the ground stops it as well
+    s.blocks.clear()
+    let d = unit(s.q)
+    s.q = d.scale(g.probe(lat, d).height / g.scale + 1.0)
+    assert open_way(s, g, lat, d.scale(s.q.length() - 3.0)) < 0.7
+}

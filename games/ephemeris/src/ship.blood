@@ -1,0 +1,295 @@
+/// The ship: how it is built, and what comes out of the back of it. In its own
+/// units its wings are four and a quarter across; the nose is -Z.
+///
+/// Like everything out here it does not sway, so a vertex's sway says what it
+/// is made of: `web/shaders/space.js` has the other half.
+namespace eph
+
+pub const M_FIRE: u32 = 42
+pub const M_MIST: u32 = 43
+
+const SHIP_PAINT: f64 = 0.0
+const SHIP_PANE: f64 = 1.0
+/// The throat of an engine, as bright as it burns.
+const SHIP_THROAT: f64 = 2.0
+const SHIP_BARE: f64 = 3.0
+/// A lamp that blinks.
+const SHIP_BLINK: f64 = 4.0
+
+const SHIP_ENAMEL: u32 = 0x4a6a8c
+const SHIP_ENAMEL_DARK: u32 = 0x2c4058
+const SHIP_CREAM: u32 = 0xe9dfc8
+const SHIP_TRIM: u32 = 0xe2a857
+const SHIP_SOOT: u32 = 0x2a2c33
+
+/// How far to each side an engine sits, and where its flame begins.
+const SHIP_ENGINE_X: f64 = 0.86
+const SHIP_ENGINE_Z: f64 = 1.6
+
+/// Round the hull at `z`: `w` wide, from `low` to `high`.
+priv fn ship_frame_at(z: f64, w: f64, high: f64, low: f64) -> Vec<math.DVec3> {
+    let half: [(f64, f64); 5] = [(0.40, 1.0), (0.84, 0.58), (1.0, -0.04), (0.74, -0.72), (0.30, -1.0)]
+    let out: Vec<math.DVec3> = []
+    for p in half { out.push(v3(p.0 * w, if p.1 > 0.0 { p.1 * high } else { -p.1 * low }, z)) }
+    for i in 0..5u64 {
+        let p = half[4 - i]
+        out.push(v3(-p.0 * w, if p.1 > 0.0 { p.1 * high } else { -p.1 * low }, z))
+    }
+    out
+}
+
+/// Plates between one frame and the next, each side of the ring in its color.
+priv fn ship_plate(mut m: Model, a: Vec<math.DVec3>, b: Vec<math.DVec3>, colors: [u32]) {
+    let n = a.len()
+    for i in 0..n {
+        m.paint(colors[i % colors.len()])
+        m.quad(a[i], a[(i + 1) % n], b[(i + 1) % n], b[i])
+    }
+}
+
+priv fn ship_cap_off(mut m: Model, a: Vec<math.DVec3>) { for i in 1..a.len() - 1 { m.tri(a[0], a[i], a[i + 1]) } }
+
+/// The shape of a wing at one place along it: how far out, where it begins and
+/// ends fore and aft, its height and half its thickness.
+@derive(Copy)
+struct ShipRib { x: f64, fore: f64, aft: f64, y: f64, thick: f64 }
+
+priv fn ship_rib_at(r: ShipRib, side: f64, along: f64, lift: f64) -> math.DVec3 { v3(r.x * side, r.y + lift * r.thick, mix(r.fore, r.aft, along)) }
+
+/// A line of light let into the skin, or a brass one.
+priv fn ship_inlay(mut m: Model, line: Vec<math.DVec3>, r: f64) {
+    let wide = [r for _ in line]
+    m.tube(line, wide, 4)
+}
+
+pub fn ship_model() -> Vec<f32> {
+    let m = Model.new(301)
+    m.sways(SHIP_PAINT)
+    // the hull: lit from above, dark below, cream at the nose
+    let shape: [(f64, f64, f64, f64); 9] = [(-2.46, 0.015, 0.015, -0.015), (-2.2, 0.07, 0.05, -0.045), (-1.8, 0.15, 0.10, -0.08), (-1.2, 0.29, 0.19, -0.15), (-0.55, 0.42, 0.28, -0.22),
+        (0.2, 0.47, 0.31, -0.25), (0.85, 0.43, 0.28, -0.23), (1.24, 0.33, 0.21, -0.18), (1.36, 0.27, 0.16, -0.14)]
+    for i in 1..9u64 {
+        let (z, w, high, low) = shape[i]
+        let (y, v, tall, deep) = shape[i - 1]
+        let top: u32 = if i < 3 { SHIP_CREAM } else if i == 3 { SHIP_TRIM } else { SHIP_ENAMEL }
+        let flank: u32 = if i < 3 { SHIP_CREAM } else { SHIP_ENAMEL }
+        let under: u32 = if i < 3 { 0xb7ad98 } else { SHIP_ENAMEL_DARK }
+        ship_plate(mut m, ship_frame_at(y, v, tall, deep), ship_frame_at(z, w, high, low), [top, flank, under, under, under, under, under, flank, top, top])
+    }
+    m.sways(SHIP_BARE)
+    m.paint(SHIP_SOOT)
+    ship_cap_off(mut m, ship_frame_at(1.36, 0.27, 0.16, -0.14))
+    // a small motor of its own in the tail, and two lamps beside it
+    m.put(v3(0.0, 0.01, 1.32), v3(std.f64.HALF_PI, 0.0, 0.0), math.DVec3.ONE)
+    m.paint(0x8a8478)
+    m.lathe([(0.075, 0.0), (0.08, 0.05), (0.10, 0.13), (0.085, 0.13), (0.055, 0.04)], 12, all)
+    m.sways(SHIP_THROAT)
+    m.light(0xffffff, 0.6)
+    m.lathe([(0.0, 0.045), (0.056, 0.045)], 12, all)
+    whole(mut m)
+    m.sways(SHIP_PAINT)
+    m.light(0xff4a32, 1.5)
+    for s in [-1.0f64, 1.0] {
+        m.put(v3(0.17 * s, 0.02, 1.365), math.DVec3.ZERO, v3(0.05, 0.022, 0.02))
+        m.box()
+    }
+    whole(mut m)
+
+    // the glass, in a brass frame, and the spine that runs back from it
+    let hood: [(f64, f64, f64, f64); 6] = [(-1.42, 0.03, 0.15, 0.165), (-1.12, 0.14, 0.18, 0.33), (-0.66, 0.205, 0.24, 0.49), (-0.12, 0.20, 0.27, 0.52), (0.28, 0.16, 0.28, 0.45), (0.95, 0.09, 0.26, 0.32)]
+    let arch = [[v3(-w, low, z), v3(-w * 0.72, mix(low, high, 0.68), z), v3(-w * 0.26, high, z), v3(w * 0.26, high, z), v3(w * 0.72, mix(low, high, 0.68), z), v3(w, low, z)] for (z, w, low, high) in hood]
+    for i in 1..6u64 {
+        let glass = i < 4
+        m.sways(if glass { SHIP_PANE } else { SHIP_PAINT })
+        m.paint(if glass { 0x16303c } else if i == 4 { SHIP_TRIM } else { SHIP_ENAMEL_DARK })
+        for k in 0..5u64 { m.quad(arch[i - 1][k], arch[i - 1][k + 1], arch[i][k + 1], arch[i][k]) }
+    }
+    m.sways(SHIP_BARE)
+    m.paint(SHIP_TRIM)
+    for i in 1..4u64 { ship_inlay(mut m, [p for p in arch[i]], 0.013) }
+    ship_inlay(mut m, [arch[i][0] for i in 0..5u64], 0.014)
+    ship_inlay(mut m, [arch[i][5] for i in 0..5u64], 0.014)
+    // along the spine: a grille, a hatch and a whip of an aerial
+    m.paint(SHIP_SOOT)
+    for k in 0..5u64 {
+        m.put(v3(0.0, 0.445 - 0.036 * k.to_f64(), 0.42 + 0.1 * k.to_f64()), v3(0.2, 0.0, 0.0), v3(0.17 - 0.014 * k.to_f64(), 0.02, 0.05))
+        m.box()
+    }
+    whole(mut m)
+    m.tube([v3(0.0, 0.3, 0.98), v3(0.0, 0.52, 1.12), v3(0.0, 0.70, 1.34)], [0.013, 0.009, 0.003], 4)
+
+    let ribs: [ShipRib; 5] = [ShipRib { x: 0.34, fore: -1.16, aft: 0.86, y: 0.015, thick: 0.085 }, ShipRib { x: 0.62, fore: -0.86, aft: 0.90, y: 0.01, thick: 0.075 }, ShipRib { x: 1.15, fore: -0.30, aft: 1.0, y: -0.015, thick: 0.058 }
+        ShipRib { x: 1.68, fore: 0.27, aft: 1.12, y: -0.04, thick: 0.042 }, ShipRib { x: 2.1, fore: 0.72, aft: 1.22, y: -0.06, thick: 0.026 }]
+    for s in [-1.0f64, 1.0] {
+        // a wing: brass along the edge, a flap at the back, the tip in cream
+        for i in 1..5u64 {
+            let a = ribs[i - 1]
+            let b = ribs[i]
+            let skin: u32 = if i == 4 { SHIP_CREAM } else { SHIP_ENAMEL }
+            let belly: u32 = if i == 4 { 0xb7ad98 } else { SHIP_ENAMEL_DARK }
+            m.sways(SHIP_BARE)
+            m.paint(SHIP_TRIM)
+            m.quad(ship_rib_at(a, s, 0.0, 0.0), ship_rib_at(b, s, 0.0, 0.0), ship_rib_at(b, s, 0.06, 0.55), ship_rib_at(a, s, 0.035, 0.55))
+            m.quad(ship_rib_at(a, s, 0.0, 0.0), ship_rib_at(b, s, 0.0, 0.0), ship_rib_at(b, s, 0.06, -0.5), ship_rib_at(a, s, 0.035, -0.5))
+            m.sways(SHIP_PAINT)
+            m.paint(skin)
+            m.quad(ship_rib_at(a, s, 0.035, 0.55), ship_rib_at(b, s, 0.06, 0.55), ship_rib_at(b, s, 0.34, 1.0), ship_rib_at(a, s, 0.34, 1.0))
+            m.quad(ship_rib_at(a, s, 0.34, 1.0), ship_rib_at(b, s, 0.34, 1.0), ship_rib_at(b, s, 0.76, 0.55), ship_rib_at(a, s, 0.76, 0.55))
+            m.paint(belly)
+            m.quad(ship_rib_at(a, s, 0.035, -0.5), ship_rib_at(b, s, 0.06, -0.5), ship_rib_at(b, s, 0.4, -0.9), ship_rib_at(a, s, 0.4, -0.9))
+            m.quad(ship_rib_at(a, s, 0.4, -0.9), ship_rib_at(b, s, 0.4, -0.9), ship_rib_at(b, s, 1.0, -0.15), ship_rib_at(a, s, 1.0, -0.15))
+            m.paint(if i == 4 { SHIP_TRIM } else { SHIP_ENAMEL_DARK })
+            m.quad(ship_rib_at(a, s, 0.785, 0.46), ship_rib_at(b, s, 0.785, 0.46), ship_rib_at(b, s, 1.0, 0.1), ship_rib_at(a, s, 1.0, 0.1))
+            m.sways(SHIP_BARE)
+            m.paint(SHIP_SOOT)
+            m.quad(ship_rib_at(a, s, 0.76, 0.5), ship_rib_at(b, s, 0.76, 0.5), ship_rib_at(b, s, 0.785, 0.4), ship_rib_at(a, s, 0.785, 0.4))
+            m.quad(ship_rib_at(a, s, 1.0, 0.1), ship_rib_at(b, s, 1.0, 0.1), ship_rib_at(b, s, 1.0, -0.15), ship_rib_at(a, s, 1.0, -0.15))
+        }
+        // the old blue lines, let into the wing
+        m.sways(SHIP_PAINT)
+        m.light(0x7fdce8, 0.85)
+        ship_inlay(mut m, [v3(0.60 * s, 0.092, -0.34), v3(1.15 * s, 0.05, 0.12), v3(1.68 * s, 0.006, 0.55), v3(1.93 * s, -0.022, 0.86)], 0.011)
+        ship_inlay(mut m, [v3(1.93 * s, -0.022, 0.86), v3(1.5 * s, 0.01, 0.78), v3(1.24 * s, 0.03, 0.70)], 0.009)
+        // the pod at its tip, with a lamp fore and aft
+        m.sways(SHIP_BARE)
+        m.put(v3(2.13 * s, -0.06, 0.62), v3(std.f64.HALF_PI, 0.0, 0.0), math.DVec3.ONE)
+        m.paint(SHIP_TRIM)
+        m.lathe([(0.0, -0.14), (0.028, -0.06), (0.042, 0.06), (0.044, 0.5), (0.03, 0.72), (0.0, 0.78)], 8, all)
+        whole(mut m)
+        m.sways(SHIP_BLINK)
+        m.light(if s < 0.0 { 0xff5a3c } else { 0x7dffb8 }, 2.4)
+        m.put(v3(2.13 * s, -0.06, 1.42), math.DVec3.ZERO, math.DVec3.splat(0.032))
+        m.gem()
+        whole(mut m)
+
+        // an engine: lip and spike, a swelling body with bands, petals round the throat
+        m.put(v3(SHIP_ENGINE_X * s, 0.0, 0.0), v3(std.f64.HALF_PI, 0.0, 0.0), math.DVec3.ONE)
+        m.sways(SHIP_BARE)
+        m.paint(SHIP_TRIM)
+        m.lathe([(0.175, -0.40), (0.205, -0.45), (0.232, -0.40)], 16, all)
+        m.paint(SHIP_SOOT)
+        m.lathe([(0.175, -0.40), (0.16, -0.1), (0.0, -0.1)], 16, all)
+        m.paint(0x8a8478)
+        m.lathe([(0.0, -0.60), (0.05, -0.44), (0.10, -0.12)], 10, all)
+        m.sways(SHIP_PAINT)
+        m.paint(SHIP_ENAMEL)
+        m.lathe([(0.232, -0.40), (0.262, -0.16), (0.292, 0.20), (0.300, 0.56)], 16, all)
+        m.paint(SHIP_CREAM)
+        m.lathe([(0.300, 0.56), (0.299, 0.70)], 16, all)
+        m.paint(SHIP_ENAMEL_DARK)
+        m.lathe([(0.299, 0.70), (0.286, 1.02), (0.262, 1.22)], 16, all)
+        m.sways(SHIP_BARE)
+        m.paint(SHIP_TRIM)
+        for y in [0.55f64, 0.71] { m.lathe([(0.301, y - 0.012), (0.311, y), (0.301, y + 0.012)], 16, all) }
+        m.paint(0x6e6a66)
+        // the petals stand a little apart
+        m.lathe([(0.262, 1.22), (0.250, 1.27), (0.268, 1.40), (0.286, 1.60)], 32) { i, k => i < 1 || k % 4 != 3 }
+        m.paint(SHIP_SOOT)
+        m.lathe([(0.286, 1.60), (0.262, 1.60), (0.225, 1.36), (0.215, 1.30)], 32, all)
+        m.sways(SHIP_THROAT)
+        m.light(0xffffff, 1.0)
+        m.lathe([(0.0, 1.33), (0.217, 1.33)], 16, all)
+        m.light(0xffffff, 0.45)
+        m.lathe([(0.217, 1.33), (0.252, 1.575)], 32, all)
+        whole(mut m)
+        // a fin on it, leaning out
+        let foot = [v3(0.93 * s, 0.27, 0.34), v3(0.95 * s, 0.25, 1.16)]
+        let head = [v3(1.17 * s, 0.70, 1.02), v3(1.18 * s, 0.68, 1.36)]
+        let half = [foot[0].lerp(head[0], 0.72), foot[1].lerp(head[1], 0.72)]
+        for t in [-0.02f64, 0.02] {
+            let off = v3(t, 0.0, 0.0)
+            let edge = v3(0.0, 0.0, 0.0)
+            m.sways(SHIP_PAINT)
+            m.paint(SHIP_ENAMEL)
+            m.quad(foot[0].add(edge), half[0].add(edge), half[0].lerp(half[1], 0.4).add(off), foot[0].lerp(foot[1], 0.4).add(off))
+            m.quad(foot[0].lerp(foot[1], 0.4).add(off), half[0].lerp(half[1], 0.4).add(off), half[1].add(edge), foot[1].add(edge))
+            m.paint(SHIP_TRIM)
+            m.quad(half[0].add(edge), head[0].add(edge), head[0].lerp(head[1], 0.4).add(off.scale(0.5)), half[0].lerp(half[1], 0.4).add(off))
+            m.quad(half[0].lerp(half[1], 0.4).add(off), head[0].lerp(head[1], 0.4).add(off.scale(0.5)), head[1].add(edge), half[1].add(edge))
+        }
+    }
+    // a keel, for looks and for landing on
+    m.sways(SHIP_PAINT)
+    m.paint(SHIP_ENAMEL_DARK)
+    for t in [-0.03f64, 0.03] {
+        m.quad(v3(0.0, -0.20, -0.2), v3(t, -0.2, 0.5), v3(t * 0.6, -0.40, 0.95), v3(0.0, -0.37, 0.62))
+        m.quad(v3(t, -0.2, 0.5), v3(0.0, -0.18, 1.2), v3(0.0, -0.38, 1.24), v3(t * 0.6, -0.40, 0.95))
+    }
+    m.verts.clone()
+}
+
+// ---- what comes out of it ----
+
+/// How the ship stood when it let go of some of its fire.
+@derive(Copy)
+struct JetGasp { q: math.DQuat, age: f64, fire: f64, mist: f64 }
+
+/// The streamers behind the ship. They are kept as it stood, not where it was:
+/// at a thousand km a second the real ones would be gone before they were seen.
+pub struct Jets {
+    /// How hard it burns, 0 to 1, a little behind the hand.
+    pub fire: f64
+    gasps: Vec<JetGasp>
+}
+
+pub fn Jets.new() -> Jets { Jets { fire: 0.0, gasps: [] } }
+
+const SHIP_LASTS: f64 = 0.95
+/// How fast they fall behind, in the ship's units a second.
+const SHIP_FALLS: f64 = 30.0
+
+/// `burn` is how hard the engines push, 0 to 1, and `mist` how much vapour the air
+/// leaves on the wing tips.
+pub fn Jets.step(mut j: Jets, dt: f64, q: math.DQuat, burn: f64, mist: f64) {
+    j.fire += (burn - j.fire) * std.f64.min(1.0, dt * (if burn > j.fire { 7.0 } else { 3.2 }))
+    for g in mut j.gasps { g.age += dt }
+    j.gasps.retain { g => g.age < SHIP_LASTS }
+    // somebody put the ship elsewhere
+    if j.gasps.len() > 0 && turn(j.gasps[j.gasps.len() - 1].q, FORWARD).dot(turn(q, FORWARD)) < 0.7 { j.gasps.clear() }
+    if dt > 0.0 { j.gasps.push(JetGasp { q, age: 0.0, fire: j.fire, mist }) }
+}
+
+/// Two ribbons as triangles, from the camera: position, how bright, and how
+/// far across. `ship` is where it is and `size` how large; `off` where on it
+/// they begin, on the right side.
+pub fn Jets.ribbon(j: Jets, ship: math.DVec3, size: f64, off: math.DVec3, mist: bool) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for side in [-1.0f64, 1.0] {
+        let was: Option<(math.DVec3, math.DVec3, f64)> = .None
+        for i in 0..j.gasps.len() {
+            let g = j.gasps[i]
+            let much = if mist { g.mist } else { g.fire * g.fire }
+            let old = g.age / SHIP_LASTS
+            let at = ship.add(turn(g.q, v3(off.x * side, off.y, off.z + SHIP_FALLS * g.age)).scale(size))
+            // gone before it crosses the eye
+            let shine = much * (1.0 - old) * (1.0 - old) * smoothstep(at.length() / size, 1.5, 6.0) * smoothstep(old, 0.0, 0.06)
+            let along = turn(g.q, math.DVec3.Z)
+            let across = along.cross(at)
+            let half = (if mist { 0.022 + 0.16 * old } else { 0.10 + 0.13 * old }) * size
+            let wide = if across.length_sq() < 1.0e-12 { math.DVec3.ZERO } else { unit(across).scale(half) }
+            if was is .Some(w) {
+                if shine + w.2 > 0.002 {
+                    let a = [at.sub(wide), at.add(wide), w.0.sub(w.1), w.0.add(w.1)]
+                    for (k, u, b) in [(0u64, -1.0f64, shine), (1, 1.0, shine), (3, 1.0, w.2), (0, -1.0, shine), (3, 1.0, w.2), (2, -1.0, w.2)] {
+                        push3(mut out, a[k])
+                        out.push(b.to_f32())
+                        out.push(u.to_f32())
+                    }
+                }
+            }
+            was = .Some((at, wide, shine))
+        }
+    }
+    out
+}
+
+test "a burn leaves streamers that are gone in a second" {
+    let j = Jets.new()
+    for _ in 0..60 { j.step(1.0 / 60.0, math.DQuat.IDENTITY, 1.0, 0.0) }
+    assert j.fire > 0.99
+    let at = v3(0.0, -2.6, -9.0)
+    assert j.ribbon(at, 1.0, v3(SHIP_ENGINE_X, 0.0, SHIP_ENGINE_Z), false).len() > 300
+    assert j.ribbon(at, 1.0, v3(2.1, 0.0, 1.2), true).len() == 0
+    for _ in 0..120 { j.step(1.0 / 60.0, math.DQuat.IDENTITY, 0.0, 0.0) }
+    assert j.fire < 0.01 && j.ribbon(at, 1.0, v3(SHIP_ENGINE_X, 0.0, SHIP_ENGINE_Z), false).len() < 60
+}
