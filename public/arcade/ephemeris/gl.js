@@ -5,7 +5,9 @@ import { MIX, UNITS, blend, cull } from './calls.js';
 import { createChoice } from './choice.js';
 import { createLooks } from './kits.js';
 import { EXTRA, EYELET, HEAD, MESH, PLANET, PROGRAM, SIGNALS, STRIDE, TILE_FLOATS, TILE_INDEX, TILE_SLOTS } from './layout.js';
+import { createMeshes } from './meshes.js';
 import { BLOCK, LEVELS, MIPS, createNear } from './near.js';
+import { createNoise } from './noise.js';
 import { createPrograms } from './programs.js';
 import { createRehearsal } from './rehearse.js';
 import { FADE } from './skins.js';
@@ -16,12 +18,9 @@ import { worlds } from './worlds/index.js';
 const FAR = 200000, NEAR = 0.008;
 const { HOLE, GROUND, FLOOD, AIR, SKY, STARS, DOTS, WEATHER, CLOUDS, STAR, SCENERY, MOTES, EFFECT } = PROGRAM;
 const TILES = [2, 4]; // of the sheet that clouds and tails are painted on
-const GROUND_STRIDE = 11;
-const EACH_FRAME = new Set([MESH.DUST, MESH.DOTS, MESH.WAKE, MESH.FIRE, MESH.MIST]); // the game sends them afresh every frame
 // Samples to a pixel. It never changes: every shader would have to be made again for it.
 const SAMPLES = 4;
 const SHADOW = 2048, SHADOW_REACH = 16;
-const PLANTED = 7; // the stride of a list of plants
 // What a planet's programs are told of what its draw says: the uniform, its place, and how many numbers it is.
 const TOLD = Object.entries({ seed: 1, radius: 1, unit: 1, altitude: 1, skyUp: 3, lampPosition: 3, shipAt: 3, lampDirection: 3, stretch: 1, level: 1, stuff: 1, under: 1, anchor: 3, tiled: 1,
   sunWide: 1, eyeAt: 3, shipDir: 3, minWidth: 1, addGlow: 1, stands: 3, span: 2 }).map(([name, size]) => [name, PLANET[name], size]);
@@ -43,187 +42,12 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
 
   // ---- programs ----
   const { rehearse, drawnAs, strangers } = createRehearsal(gl, { depth: DEPTH, samples: SAMPLES, light: mips ? gl.RGBA16F : gl.RGBA8 });
-  const programs = createPrograms(gl, { prologue, units: UNITS, rehearse: (p) => (p.key === 'gasNoise' ? cloud(p) : rehearse(p)) });
+  const programs = createPrograms(gl, { prologue, units: UNITS, rehearse: (p) => (p.key === 'gasNoise' ? noise.paintBlock(p) : rehearse(p)) });
   const choice = createChoice(programs), { find } = choice;
 
-  // ---- meshes ----
-  const meshes = new Map();
-  const layouts = {
-    // attribute, floats, offset in floats
-    3: [[0, 3, 0]], 4: [[0, 3, 0], [1, 1, 3]], 5: [[0, 3, 0], [1, 2, 3]], 8: [[0, 3, 0], [1, 3, 3], [2, 2, 6]],
-    11: [[0, 3, 0], [1, 3, 3], [2, 'normal', 6], [3, 2, 7], [4, 'normal', 9], [5, 'pair', 10]],
-    // a model of a world's kit
-    kit: [[0, 3, 0], [1, 'color', 3], [2, 2, 4]],
-  };
-  function attributes(kept, stride = kept) {
-    for (const [at, size, from] of layouts[kept]) {
-      gl.enableVertexAttribArray(at);
-      if (size === 'normal') gl.vertexAttribPointer(at, 4, gl.INT_2_10_10_10_REV, true, stride * 4, from * 4);
-      else if (size === 'pair') gl.vertexAttribPointer(at, 2, gl.UNSIGNED_SHORT, true, stride * 4, from * 4);
-      else if (size === 'color') gl.vertexAttribPointer(at, 4, gl.UNSIGNED_BYTE, true, stride * 4, from * 4);
-      else gl.vertexAttribPointer(at, size, gl.FLOAT, false, stride * 4, from * 4);
-    }
-  }
-  /** Takes one mesh from the game; a stride of 0 frees it, 16 is a list of instances, 7 one of plants (src/scatter.blood). */
-  function upload(id, stride, verts, index, indexOf) {
-    let m = meshes.get(id);
-    if (stride === 0) {
-      kept.delete(id);
-      if (m) {
-        // what was drawn for each of a list has a vertex array for the two of
-        // them, which goes with whichever goes first
-        for (const [list, vao] of m.lists) {
-          gl.deleteVertexArray(vao);
-          meshes.get(list)?.shapes.delete(m);
-        }
-        for (const shape of m.shapes) {
-          gl.deleteVertexArray(shape.lists.get(id));
-          shape.lists.delete(id);
-        }
-        if (m.vao) gl.deleteVertexArray(m.vao);
-        gl.deleteBuffer(m.vbo);
-        if (m.own) gl.deleteBuffer(m.ibo);
-        meshes.delete(id);
-      }
-      return;
-    }
-    // how far from its middle a list of things goes
-    let reach = 0;
-    if (stride === 16) for (let i = 0; i + 11 < verts.length; i += 16) reach = Math.max(reach, Math.hypot(verts[i + 9], verts[i + 10], verts[i + 11]) + Math.max(Math.hypot(verts[i], verts[i + 1], verts[i + 2]), Math.hypot(verts[i + 3], verts[i + 4], verts[i + 5]), Math.hypot(verts[i + 6], verts[i + 7], verts[i + 8])));
-    if (!m) {
-      m = { vao: null, vbo: gl.createBuffer(), ibo: null, own: false, indexes: 0, points: 0, stride, lists: new Map(), shapes: new Set() };
-      meshes.set(id, m);
-      if (stride !== 16 && stride !== PLANTED) {
-        m.vao = gl.createVertexArray();
-        gl.bindVertexArray(m.vao);
-        gl.bindBuffer(gl.ARRAY_BUFFER, m.vbo);
-        attributes(stride);
-        if (index.length) {
-          m.ibo = gl.createBuffer();
-          m.own = true;
-          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.ibo);
-          gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW);
-          m.indexes = index.length;
-        } else if (indexOf) {
-          const from = meshes.get(indexOf);
-          m.ibo = from.ibo;
-          m.indexes = from.indexes;
-          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.ibo);
-        }
-        gl.bindVertexArray(null);
-      }
-    }
-    gl.bindBuffer(gl.ARRAY_BUFFER, m.vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, verts, gl.DYNAMIC_DRAW);
-    m.points = verts.length / (stride === PLANTED ? 8 : stride);
-    m.spread = reach;
-    if (!EACH_FRAME.has(id)) kept.set(id, [stride, verts.slice(), index.slice(), indexOf]);
-  }
-  /** Takes a piece of one of a world's models (kits.js). It is there once all of it is. */
-  function kitMesh({ id, bytes, reach, cell }, from, some, now) {
-    let m = meshes.get(id);
-    if (!m) {
-      m = { vao: gl.createVertexArray(), vbo: gl.createBuffer(), ibo: null, own: false, indexes: 0, points: bytes.byteLength / 24, stride: 'kit', lists: new Map(), shapes: new Set(), reach, cell, born: -1 };
-      meshes.set(id, m);
-      sizes.set(id, reach);
-      gl.bindVertexArray(m.vao);
-      gl.bindBuffer(gl.ARRAY_BUFFER, m.vbo);
-      gl.bufferData(gl.ARRAY_BUFFER, bytes.byteLength, gl.STATIC_DRAW);
-      attributes('kit', 6);
-      gl.bindVertexArray(null);
-    }
-    gl.bindBuffer(gl.ARRAY_BUFFER, m.vbo);
-    gl.bufferSubData(gl.ARRAY_BUFFER, from, bytes, from, some);
-    if (from + some >= bytes.byteLength) m.born = now;
-  }
-  /** Lets go of those that `which(id, whether it is the coarsest)` picks. */
-  function kitDrop(which) {
-    for (const [id, m] of [...meshes]) if (m.reach !== undefined && which(id, ![1, 2, 3].some((l) => (id % 4) + l < 4 && meshes.has(id + l)))) {
-      upload(id, 0);
-      sizes.delete(id);
-    }
-  }
-  const sizes = new Map();
-  /** A mesh drawn once for each of a list. */
-  function listed(m, id) {
-    const list = meshes.get(id);
-    if (!list) return null;
-    let vao = m.lists.get(id);
-    if (!vao) {
-      vao = gl.createVertexArray();
-      gl.bindVertexArray(vao);
-      gl.bindBuffer(gl.ARRAY_BUFFER, m.vbo);
-      attributes(m.stride, m.stride === 'kit' ? 6 : m.stride);
-      gl.bindBuffer(gl.ARRAY_BUFFER, list.vbo);
-      const wide = list.stride === PLANTED ? 32 : 64;
-      for (const [at, size, from, type = gl.FLOAT] of list.stride === PLANTED ? [[4, 3, 0], [5, 2, 3, gl.HALF_FLOAT], [6, 1, 4], [7, 4, 5, gl.SHORT], [8, 4, 7, gl.UNSIGNED_BYTE]] : [[4, 3, 0], [5, 3, 3], [6, 3, 6], [7, 3, 9], [8, 4, 12]]) {
-        gl.enableVertexAttribArray(at);
-        gl.vertexAttribPointer(at, size, type, type === gl.SHORT || type === gl.UNSIGNED_BYTE, wide, from * 4);
-        gl.vertexAttribDivisor(at, 1);
-      }
-      m.lists.set(id, vao);
-      list.shapes.add(m);
-    }
-    return vao;
-  }
-
-  // the ground: one buffer of tiles, each refilled only when it changes
-  const ground = { vao: gl.createVertexArray(), vbo: gl.createBuffer(), ibo: gl.createBuffer(), indexes: 0, points: 0, stride: GROUND_STRIDE, lists: new Map(), shapes: new Set() };
-  gl.bindVertexArray(ground.vao);
-  gl.bindBuffer(gl.ARRAY_BUFFER, ground.vbo);
-  gl.bufferData(gl.ARRAY_BUFFER, TILE_SLOTS * TILE_FLOATS * 4, gl.DYNAMIC_DRAW);
-  attributes(GROUND_STRIDE);
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ground.ibo);
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, TILE_SLOTS * TILE_INDEX * 4, gl.DYNAMIC_DRAW);
-  gl.bindVertexArray(null);
-  meshes.set(MESH.TERRAIN, ground);
-  for (const [id, [stride, verts, index, indexOf]] of [...kept]) upload(id, stride, verts, index, indexOf);
-  const tile = (slot, verts) => {
-    gl.bindBuffer(gl.ARRAY_BUFFER, ground.vbo);
-    gl.bufferSubData(gl.ARRAY_BUFFER, slot * TILE_FLOATS * 4, verts);
-  };
-  const stitch = (slot, index) => {
-    gl.bindVertexArray(ground.vao);
-    gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, slot * TILE_INDEX * 4, index);
-    gl.bindVertexArray(null);
-  };
+  const meshes = createMeshes(gl, kept), noise = createNoise(gl);
 
   // ---- textures ----
-  const atlas = gl.createTexture();
-  /** The noise every shader reads: two neighbouring slices in each texel. */
-  function noise(values) {
-    const size = 256, data = new Uint8Array(size * size * 2);
-    for (let i = 0; i < size * size; i++) data[i * 2] = values[i] * 256;
-    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) data[(y * size + x) * 2 + 1] = data[(((y + 17) % size) * size + ((x + 37) % size)) * 2];
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, atlas);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, size, size, 0, gl.RG, gl.UNSIGNED_BYTE, data);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  }
-  /** A block of noise for whatever is cloudy, painted slice by slice. */
-  function cloud(p) {
-    const size = 96, into = gl.createFramebuffer();
-    gl.activeTexture(gl.TEXTURE4);
-    const block = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_3D, block);
-    gl.texStorage3D(gl.TEXTURE_3D, 7, gl.RGBA8, size, size, size);
-    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.useProgram(p.program);
-    gl.uniform1f(p.at.across, size);
-    gl.bindVertexArray(null);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, into);
-    gl.viewport(0, 0, size, size);
-    for (let z = 0; z < size; z++) {
-      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, block, 0, z);
-      gl.uniform1f(p.at.slice, z + 0.5);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-    }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.deleteFramebuffer(into);
-    gl.generateMipmap(gl.TEXTURE_3D);
-  }
   const cube = () => {
     const t = gl.createTexture();
     gl.activeTexture(gl.TEXTURE1);
@@ -369,7 +193,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     for (let i = 0; i < count; i++) {
       const at = i * STRIDE;
       if (!isSoft(d, at)) continue;
-      const p = find(d, at), m = meshes.get(d[at + 1]);
+      const p = find(d, at);
       if (!p) continue;
       if (p !== current) {
         drawnAs(p, 'plain', MIX.VEIL);
@@ -380,7 +204,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       }
       cull(gl, d[at + HEAD.cull]);
       drawUniforms(p, d, at, s);
-      drawMesh(m, d, at);
+      meshes.draw(d, at);
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, picture.into);
     gl.viewport(0, 0, width, height);
@@ -437,7 +261,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     frameUniforms(p, s);
     cull(gl, d[at + HEAD.cull]);
     drawUniforms(p, d, at, s);
-    drawMesh(meshes.get(d[at + 1]), d, at);
+    meshes.draw(d, at);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, small.many);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, small.into);
     gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
@@ -475,7 +299,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       gl.useProgram(p.program);
       frameUniforms(p, s);
       drawUniforms(p, d, at, s);
-      drawMesh(meshes.get(d[at + 1]), d, at);
+      meshes.draw(d, at);
     }
     gl.enable(gl.DEPTH_TEST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -495,7 +319,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     frameUniforms(p, s);
     drawUniforms(p, d, at, s);
     gl.uniform2f(p.at.across, canvas.width, canvas.height);
-    drawMesh(meshes.get(d[at + 1]), d, at);
+    meshes.draw(d, at);
   }
 
   /** Which way depth runs: the sun's view keeps the usual one. */
@@ -585,20 +409,6 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       gl.uniform1f(u.moteSize, m.size ?? 0.004);
     }
   }
-  function drawMesh(m, d, at, count) {
-    const mode = [gl.TRIANGLES, gl.LINES, gl.POINTS][d[at + 2] & 3];
-    if (d[at + 6] > 0) {
-      const vao = listed(m, d[at + 6]);
-      if (!vao) return;
-      gl.bindVertexArray(vao);
-      gl.drawArraysInstanced(mode, 0, m.points, Math.min(d[at + 7], meshes.get(d[at + 6]).points));
-      return;
-    }
-    gl.bindVertexArray(m.vao);
-    if (m.ibo) gl.drawElements(mode, m.indexes, gl.UNSIGNED_INT, 0);
-    else gl.drawArrays(mode, 0, count ?? m.points);
-  }
-
   /** Draws the ground and what stands on it as the sun sees them. */
   function shadows(d, count, s) {
     const V = (k) => [d[k], d[k + 1], d[k + 2]];
@@ -627,7 +437,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     gl.enable(gl.POLYGON_OFFSET_FILL);
     gl.polygonOffset(1.5, 2);
     for (let i = 0; i < count; i++) {
-      const o = i * STRIDE, id = d[o], m = meshes.get(d[o + 1]), kind = d[o + EXTRA];
+      const o = i * STRIDE, id = d[o], m = meshes.all.get(d[o + 1]), kind = d[o + EXTRA];
       // (small things from farther off, in the cheaper of their two looks, cast none)
       if (id === SCENERY && d[o + 6] > 0 && d[o + EXTRA + 37] < 0 && d[o + EXTRA + 37] > -4) continue;
       const casts = (id === 8 && d[o + EXTRA + 21] > 0) || id === SCENERY || d[o + 1] === MESH.HULL;
@@ -646,7 +456,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       gl.useProgram(p.program);
       frameUniforms(p, s);
       drawUniforms(p, d, o, s);
-      drawMesh(m, d, o);
+      meshes.draw(d, o);
     }
     gl.disable(gl.POLYGON_OFFSET_FILL);
     depthOf(true);
@@ -723,15 +533,15 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       frameUniforms(p, mine);
       drawUniforms(p, d, o, mine);
       if (d[o] === SKY && p.at.told) gl.uniform4fv(p.at.told, sky.told);
-      drawMesh(meshes.get(d[o + 1]), d, o);
+      meshes.draw(d, o);
     }
     gl.enable(gl.DEPTH_TEST);
     let near = Infinity;
     for (const o of round) {
-      const t = d.subarray(o + 20, o + 23), away = Math.hypot(...t), wide = d[o] === GROUND || d[o] === STAR ? d[o + EXTRA + 2] || 700 : Math.max(1.1 * Math.max(d[o + 5], Math.hypot(d[o + 8], d[o + 9], d[o + 10])), d[o + 6] > 0 ? (meshes.get(d[o + 6])?.spread ?? 0) * Math.hypot(d[o + 8], d[o + 9], d[o + 10]) : 0);
+      const t = d.subarray(o + 20, o + 23), away = Math.hypot(...t), wide = d[o] === GROUND || d[o] === STAR ? d[o + EXTRA + 2] || 700 : Math.max(1.1 * Math.max(d[o + 5], Math.hypot(d[o + 8], d[o + 9], d[o + 10])), d[o + 6] > 0 ? (meshes.all.get(d[o + 6])?.spread ?? 0) * Math.hypot(d[o + 8], d[o + 9], d[o + 10]) : 0);
       // not on this side of the sky at all
       if (dot(t, ahead) < 0.57 * away - 1.3 * wide) continue;
-      const p = find(d, o), m = meshes.get(d[o + 1]);
+      const p = find(d, o), m = meshes.all.get(d[o + 1]);
       if (!p || !m) continue;
       one.set(d.subarray(o, o + STRIDE));
       if (grown < 1) for (const j of [5, 8, 9, 10, 12, 13, 14, 16, 17, 18]) one[j] *= grown;
@@ -743,7 +553,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       gl.useProgram(p.program);
       frameUniforms(p, mine);
       drawUniforms(p, one, 0, mine);
-      drawMesh(m, one, 0);
+      meshes.draw(one, 0);
       near = Math.min(near, Math.max(0.3 * away, away - wide));
     }
     gl.depthMask(true);
@@ -883,7 +693,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       frameUniforms(p, s);
       drawUniforms(p, d, i * STRIDE, s);
       gl.uniform1f(p.at.small, 1);
-      drawMesh(meshes.get(d[i * STRIDE + 1]), d, i * STRIDE);
+      meshes.draw(d, i * STRIDE);
       gl.uniform1f(p.at.small, 0);
     }
     gl.enable(gl.DEPTH_TEST);
@@ -891,7 +701,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     return tile;
   }
 
-  const looks = createLooks(meshes);
+  const looks = createLooks(meshes.all);
   const bend = createBend(gl), bloom = createBloom(gl, programs, drawnAs);
   gl.enable(gl.DEPTH_TEST);
   depthOf(true);
@@ -919,10 +729,9 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
   /** Draws `count` entries of the list. `s` holds the frame's lens, view and weather. */
   const render = (d, count, s) => timed(s.frame, () => paint(...choice.drawable(d, count), s));
   function paint(given, many, s) {
-    ground.indexes = s.terrain;
+    meshes.ground.indexes = s.terrain;
     const { list: d, count, hidden } = looks.unfold(given, many, s, canvas.height);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, atlas);
+    noise.use();
     shadows(d, count, s);
     heavens(d, count, s);
     gl.disable(gl.BLEND);
@@ -978,7 +787,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
         mixed = culled = -1;
         continue;
       }
-      const m = meshes.get(d[at + 1]), p = m && (tile.has(i) ? choice.layer(d, at) : find(d, at));
+      const m = meshes.all.get(d[at + 1]), p = m && (tile.has(i) ? choice.layer(d, at) : find(d, at));
       if (!p) continue;
       if (p !== current) {
         gl.useProgram(p.program);
@@ -1006,7 +815,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
         gl.uniform4f(p.at.tile, tile.get(i) % TILES[0], Math.floor(tile.get(i) / TILES[0]), Math.round(w * part) / w, Math.round(h * part) / h);
         gl.uniform2f(p.at.across, canvas.width, canvas.height);
       }
-      drawMesh(m, d, at, id === MOTES ? worlds[d[at + EXTRA]].motes?.count ?? 0 : undefined);
+      meshes.draw(d, at, id === MOTES ? worlds[d[at + EXTRA]].motes?.count ?? 0 : undefined);
     }
     gl.bindVertexArray(null);
     gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
@@ -1030,9 +839,9 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
   function queued() { behind(); return owed.length; }
   return {
     near, nearBlock,
-    gl, kept, picture, sizes, kitMesh, kitDrop, upload,
+    gl, kept, picture, sizes: meshes.sizes, kitMesh: meshes.kitMesh, kitDrop: meshes.kitDrop, upload: meshes.upload,
     /** Another eye on the list, for whoever measures what is put on it. */
-    looksAnew: () => createLooks(meshes), tile, stitch, noise, render, skinFace, skinDone, skins, dropSkin, lacks: choice.lacks, owe, behind, queued, strangers,
+    looksAnew: () => createLooks(meshes.all), tile: meshes.tile, stitch: meshes.stitch, noise: noise.take, render, skinFace, skinDone, skins, dropSkin, lacks: choice.lacks, owe, behind, queued, strangers,
     /** True when something large can be uploaded without the page having to wait. */
     get open() { return !programs.busy && !behind(); },
     /** Goes on with the shaders, before a frame; `most` as in programs.js. True when all are ready. */
