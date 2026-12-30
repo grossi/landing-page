@@ -125,6 +125,7 @@ pub fn Game.warp(mut g: Game, at: math.DVec3, look: Option<math.DVec3>) {
     g.vel = math.DVec3.ZERO
     g.thrust = 0.0
     g.surface.reset(mut g.depot)
+    g.surface.unsow([], mut g.depot)
     // (they are of the sectors that go now)
     g.nearest = Near {}
     g.solid = Near {}

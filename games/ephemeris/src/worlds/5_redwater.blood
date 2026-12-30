@@ -2178,6 +2178,9 @@ priv fn rw_settle(g: Ground, lat: [f32], mut p: RwPerch) {
 }
 
 
+/// How far off it is drawn, local km.
+const RW_PERCH: f64 = 160.0
+
 /// Draws what stands along the canyons near the ship.
 priv fn rw_show_perches(g: Ground, lat: [f32], mut l: RedwaterLife, e: Env, mut show: Show) {
     if l.perches.len() == 0 {
@@ -2185,23 +2188,22 @@ priv fn rw_show_perches(g: Ground, lat: [f32], mut l: RedwaterLife, e: Env, mut 
         l.vents = rw_vents(g, lat)
     }
     let here = e.up.scale(1280.0)
-    let found = false
+    let found: u64 = 0
     for i in 0..l.perches.len() {
         let far = dist(l.perches[i].near, here)
-        if far > 46.0 || l.perches[i].state == 2 { continue }
+        if far > RW_PERCH || l.perches[i].state == 2 { continue }
         if l.perches[i].state == 0 {
-            // one a frame: each asks the ground a hundred times
-            if !found { rw_settle(g, lat, mut l.perches[i]) }
-            found = true
+            // a few a frame: each asks the ground a hundred times
+            if found < 3 { rw_settle(g, lat, mut l.perches[i]) }
+            found += 1
             continue
         }
         let p = l.perches[i]
-        if show.parts.len() > 120 { return }
+        if show.parts.len() > 260 { return }
         let since = e.t - rw_arrival(p.along)
         let lit = clamp01((since - 1.5) / 2.0)
         let at = p.at
-        // out of the rock, at the edge of sight, instead of out of nothing
-        let hid = smoothstep(far, 34.0, 45.0)
+        let there = 1.0 - smoothstep(far, RW_PERCH * 0.6, RW_PERCH * 0.98)
         let q: [f32; 16] = [0.0; 16]
         q[1] = lit.to_f32()
         match p.kind {
@@ -2210,13 +2212,15 @@ priv fn rw_show_perches(g: Ground, lat: [f32], mut l: RedwaterLife, e: Env, mut 
                 let afloat = clamp01((water - p.rest) / 0.5)
                 let rock = 0.09 * afloat * (e.age * 1.3 + p.along).sin()
                 at.t = p.at.y.scale(g.stretch + std.f64.max(p.rest, water))
-                at = at.mul(Xf.of(math.DVec3.ZERO, euler(v3(rock * 0.7, p.part * 40.0, mix(0.35, rock, afloat))), math.DVec3.splat(1.0 - hid)))
+                at = at.mul(Xf.of(math.DVec3.ZERO, euler(v3(rock * 0.7, p.part * 40.0, mix(0.35, rock, afloat))), math.DVec3.ONE))
                 show.mover(RW_SKIFF, at, q)
+                show.let_in(there)
             }
             RW_WHEEL => {
-                at = at.mul(Xf.of(v3(0.0, 0.42, 0.95 - 2.6 * hid), euler(v3(l.turned, 0.0, 0.0)), math.DVec3.splat(1.35)))
-                if lit < 0.5 { at = p.at.mul(Xf.of(v3(0.0, 0.42, 0.95 - 2.6 * hid), euler(v3(p.part * 9.0, 0.0, 0.0)), math.DVec3.splat(1.35))) }
+                at = at.mul(Xf.of(v3(0.0, 0.42, 0.95), euler(v3(l.turned, 0.0, 0.0)), math.DVec3.splat(1.35)))
+                if lit < 0.5 { at = p.at.mul(Xf.of(v3(0.0, 0.42, 0.95), euler(v3(p.part * 9.0, 0.0, 0.0)), math.DVec3.splat(1.35))) }
                 show.mover(RW_WHEEL, at, q)
+                show.let_in(there)
             }
             9 => if lit > 0.0 && far < 40.0 {
                 q[2] = clamp01((since - 6.0) / 5.0).to_f32()
@@ -2224,8 +2228,8 @@ priv fn rw_show_perches(g: Ground, lat: [f32], mut l: RedwaterLife, e: Env, mut 
                 show.effect(5, M_SHEET, at, q)
             }
             _ => {
-                at.t = madd(madd(at.t, at.z, -2.6 * hid), at.y, -(if p.kind == RW_MAST { 3.2 } else { 0.0 }) * hid)
                 show.mover(p.kind, at, q)
+                show.let_in(there)
             }
         }
     }
@@ -2242,10 +2246,10 @@ priv fn rw_show_vents(g: Ground, l: RedwaterLife, e: Env, mut show: Show) -> f64
         let (hard, wet) = rw_breath(e.t - rw_arrival(v.along))
         let frame = upright(v.at, root)
         let q: [f32; 16] = [0.0; 16]
-        if far < 60.0 && v.along > 0.0 {
+        if far < 300.0 && v.along > 0.0 {
             q[1] = hard.to_f32()
-            // up out of the ground at the edge of sight
-            show.mover(RW_CHIMNEY, frame.mul(Xf.of(v3(0.0, -2.6 * v.size * smoothstep(far, 44.0, 60.0), 0.0), math.DQuat.from_rotation_y(v.own * 6.0), math.DVec3.splat(v.size))), q)
+            show.mover(RW_CHIMNEY, frame.mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(v.own * 6.0), math.DVec3.splat(v.size))), q)
+            show.let_in(1.0 - smoothstep(far, 180.0, 295.0))
         }
         if hard <= 0.0 { continue }
         let tall = 27.0 * v.size
@@ -2269,7 +2273,7 @@ priv fn rw_show_places(g: Ground, l: RedwaterLife, e: Env, mut show: Show) {
     if g.sites.len() < 5 { return }
     let harbour = g.sites[3].frame()
     let lit: [f32; 16] = [0.0; 16]
-    if dist(harbour.t, e.q) < 70.0 {
+    if dist(harbour.t, e.q) < 600.0 {
         lit[1] = clamp01((e.t - rw_arrival(RW_PLACED[3])) / 3.0).to_f32()
         for b in RW_BERTHS {
             let spot_ = harbour.at(v3(b[0], 0.0, b[1]))
@@ -2282,7 +2286,7 @@ priv fn rw_show_places(g: Ground, l: RedwaterLife, e: Env, mut show: Show) {
     }
     if g.sites.len() > 6 { rw_show_far(g, l, e, mut show) }
     let hall = g.sites[4].frame()
-    if dist(hall.t, e.q) < 90.0 {
+    if dist(hall.t, e.q) < 600.0 {
         let open = rw_door_open(e.t)
         let roll = open * 2.0 * (RW_DOOR_R + 0.3)
         let at = hall.mul(Xf.of(v3(roll, RW_DOOR_Y, 10.1), euler(v3(0.0, 0.0, -roll / (RW_DOOR_R + 0.25))), math.DVec3.ONE))
@@ -2305,11 +2309,11 @@ priv fn rw_show_far(g: Ground, l: RedwaterLife, e: Env, mut show: Show) {
     let lit: [f32; 16] = [0.0; 16]
     lit[1] = 1.0
     let sink = g.sites[5].frame()
-    if dist(sink.t, e.q) < 160.0 {
+    if dist(sink.t, e.q) < 1300.0 {
         show.mover(RW_DAYWHEEL, sink.mul(Xf.of(v3(0.0, RW_DAYWHEEL_Y, 0.0), euler(v3(0.0, rw_day_turn(e.t, e.age), 0.0)), math.DVec3.splat(RW_DAYWHEEL_R))), lit)
     }
     let pan = g.sites[6].frame()
-    if dist(pan.t, e.q) < 150.0 {
+    if dist(pan.t, e.q) < 900.0 {
         for w in RW_CART_WHEELS {
             // forward, for ever
             let at = pan.mul(Xf.of(v3(w[0], RW_CART_ROAD + RW_CART_WHEEL_R - 0.1, w[1]), euler(v3(-l.turned, 0.0, 0.0)), math.DVec3.splat(RW_CART_WHEEL_R)))
@@ -2341,7 +2345,8 @@ priv fn rw_show_crest(g: Ground, e: Env, front: f64, mut show: Show) {
             let part = (front - RW_BENDS[i][3]) / (RW_BENDS[i + 1][3] - RW_BENDS[i][3])
             let at = rw_stretch_at(i, part)
             let foot = at.mid.scale(g.stretch)
-            if dist(foot, e.q) > 110.0 { continue }
+            let far = dist(foot, e.q)
+            if far > 300.0 { continue }
             let aft = unit(madd(at.down.neg(), at.mid, at.down.dot(at.mid)))
             let right = at.mid.cross(aft)
             // the canyon bends away in front of it
@@ -2356,6 +2361,7 @@ priv fn rw_show_crest(g: Ground, e: Env, front: f64, mut show: Show) {
             p[3] = (bend.dot(right) / (run * run)).to_f32()
             let frame = Xf { x: right, y: at.mid, z: aft, t: foot }
             show.effect(1, M_SPHERE, frame, p)
+            show.let_in(1.0 - smoothstep(far, 190.0, 295.0))
         }
     }
 }

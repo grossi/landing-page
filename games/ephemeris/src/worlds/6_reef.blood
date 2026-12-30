@@ -1015,10 +1015,10 @@ const ROVER_COMES: f64 = 20.0
 const WHALE_ROOM: f64 = 4.4
 
 /// The frame of a thing that swims along `way`: -Z ahead, Y as near up as may be.
-priv fn heading_frame(at: math.DVec3, way: math.DVec3, up: math.DVec3, size: f64) -> Xf {
+priv fn heading_frame(at: math.DVec3, way: math.DVec3, up: math.DVec3) -> Xf {
     let x = unit(way.cross(up))
     let y = x.cross(way)
-    Xf { x: x.scale(size), y: y.scale(size), z: way.scale(-size), t: at }
+    Xf { x, y, z: way.neg(), t: at }
 }
 
 /// Shoals, rays and a whale. They come in out of the haze, keep pace with a ship that does
@@ -1100,7 +1100,8 @@ priv fn Swimmers.rove(mut s: Swimmers, g: Ground, lat: [f32], e: Env, mut show: 
         p[2] = (e.age + i.to_f64() * 37.0).to_f32()
         p[3] = if r.it == MOVER_SILVER { 1.0f32 } else if r.it == MOVER_GOLD { 0.7 } else if r.it == MOVER_RAYS { -1.0 } else { 9.0 }
         p[4] = (if r.it == MOVER_WHALE { std.f64.clamp(r.bent / std.f64.max(r.fast, 1.0), -0.05, 0.05) } else { std.f64.clamp(r.bent, -1.2, 1.2) }).to_f32()
-        show.mover(r.it, heading_frame(r.at, r.way, up, 1.0 - smoothstep(dist(r.at, e.q), ROVER_COMES * 0.82, ROVER_COMES)), p)
+        show.mover(r.it, heading_frame(r.at, r.way, up), p)
+        show.let_in(1.0 - smoothstep(dist(r.at, e.q), ROVER_COMES * 0.7, ROVER_COMES))
     }
 }
 
@@ -1148,7 +1149,7 @@ priv fn Swimmers.serpent(mut s: Swimmers, g: Ground, lat: [f32], e: Env, mut sho
     // its middle is at the origin of its model: the head is half of it ahead
     p[4] = (1.0 / ring).to_f32()
     p[5] = 1.0
-    show.mover(MOVER_SERPENT, heading_frame(at, way, up, 1.0), p)
+    show.mover(MOVER_SERPENT, heading_frame(at, way, up), p)
     1.0 - smoothstep(ring, SERPENT_RING, 45.0)
 }
 
@@ -1185,8 +1186,9 @@ pub fn reef_vents(g: Ground, lat: [f32], e: Env, mut show: Show) {
     let seen = 1.0 - smoothstep(away, 24.0, 28.5)
     if seen <= 0.0 { return }
     let north = north_of(up)
-    let frame = Xf { x: north.cross(up).scale(seen), y: up.scale(seen), z: north.scale(-seen), t: base }
+    let frame = Xf { x: north.cross(up), y: up, z: north.neg(), t: base }
     show.mover(MOVER_CHIMNEYS, frame, [0.0; 16])
+    show.let_in(seen)
     for k in 0..3u64 {
         let (x, z, tall) = CHIMNEYS[k]
         let u = 10.0 / 11.0

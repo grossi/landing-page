@@ -1137,9 +1137,8 @@ const GULLS: u64 = 22
 priv fn sea_gulls(g: Ground, e: Env, mut show: Show) {
     let s = g.sites[3]
     let away = dist(e.q, s.up.scale(s.level))
-    if away > 170.0 { return }
-    // (no smaller than an eye would find them)
-    let size = std.f64.clamp(away / 24.0, 1.0, 2.6)
+    if away > 600.0 { return }
+    let size = 1.4
     for k in 0..3u64 {
         let n = k.to_f64()
         let a = e.age * (0.17 - 0.03 * n) + 2.0 * n
@@ -1184,7 +1183,7 @@ priv fn sea_spouts(g: Ground, mut l: SeaLife, e: Env, level: f64, mut show: Show
         let base = d.scale(g.stretch + foot)
         let far = dist(e.q, base)
         // (from under water the surface hides them)
-        if far < 260.0 && e.deep < 0.3 {
+        if far < 1300.0 && e.deep < 0.3 {
             let frame = upright(d, base)
             let p: [f32; 16] = [0.0; 16]
             p[0] = SPOUT_WIDE.to_f32()
@@ -1234,7 +1233,7 @@ priv fn sea_spouts(g: Ground, mut l: SeaLife, e: Env, level: f64, mut show: Show
 /// breathes in at the mouth and out at the top of its head, with whatever is in it.
 priv fn sea_listens(g: Ground, mut l: SeaLife, e: Env, mut show: Show, mut out: Push) {
     let s = g.sites[5]
-    if dist(e.q, s.up.scale(s.level)) > 230.0 { return }
+    if dist(e.q, s.up.scale(s.level)) > 1500.0 { return }
     let f = s.frame()
     let p = s.local(e.q)
     for side in [-1.0f64, 1.0] {
@@ -1301,7 +1300,7 @@ priv fn sea_listens(g: Ground, mut l: SeaLife, e: Env, mut show: Show, mut out: 
 priv fn sea_hears(g: Ground, mut l: SeaLife, e: Env, mut show: Show, mut out: Push) {
     let s = g.sites[6]
     let p = s.local(e.q)
-    if p.length() > 90.0 || e.q.dot(s.up) < 0.0 { return }
+    if p.length() > 600.0 || e.q.dot(s.up) < 0.0 { return }
     let f = s.frame()
     let note = e.vel.length() * 2.3
     let near = 1.0 - smoothstep(p.length(), 14.0, 40.0)

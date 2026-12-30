@@ -1420,25 +1420,26 @@ pub fn cinder_step(g: Ground, lat: [f32], mut l: CinderLife, e: Env, mut show: S
     if !g.home { return out }
     let level = cinder_flood(e.t).level
     // bells ride the ropeway from the kilns, hot, and cool as they go
-    if dist(e.q, cinder_spot(ROPE_FROM - 48.0, 0.0, 0.0)) < 130.0 {
+    if dist(e.q, cinder_spot(ROPE_FROM - 48.0, 0.0, 0.0)) < 470.0 {
         let gap = 5.3
         let u = ROPE_FROM - std.f64.rem_euclid(e.age * 0.8, gap)
         while u > ROPE_TO {
             let at = cinder_rope(u)
-            if dist(at, e.q) < 60.0 {
+            if dist(at, e.q) < 400.0 {
                 let up = unit(at)
                 let north = unit(madd(CINDER_BACK, up, -up.dot(CINDER_BACK)))
-                // each comes out of the dark small, and grows as it nears the first pylon
-                let size = 0.62 * smoothstep(ROPE_FROM - u, 0.0, 3.0) * smoothstep(u - ROPE_TO, 0.0, 3.0)
+                // each comes out of the dark before the first pylon
+                let size = 0.62
                 let cool = clamp01((ROPE_FROM - u) / 70.0)
                 show.model(0, Xf { x: north.cross(up).scale(size), y: up.scale(size), z: north.scale(-size), t: madd(at, up, -1.95 * size) }, 1.7 * (1.0 - cool) * (1.0 - cool))
+                show.let_in(smoothstep(ROPE_FROM - u, 0.0, 3.0) * smoothstep(u - ROPE_TO, 0.0, 3.0))
             }
             u -= gap
         }
     }
     // six bells in seven moulds, hot when the lava has just left them
     let casting = g.sites[1]
-    if dist(e.q, casting.up.scale(casting.level)) < 80.0 {
+    if dist(e.q, casting.up.scale(casting.level)) < 700.0 {
         let hot = 1.5 * smoothstep(e.t, 150.0, 185.0)
         for i in 0..6u64 {
             let p = casting.planet(math.DVec3.new(CINDER_MOULDS[i].0, -1.1, CINDER_MOULDS[i].1))
@@ -1447,7 +1448,7 @@ pub fn cinder_step(g: Ground, lat: [f32], mut l: CinderLife, e: Env, mut show: S
     }
     // the clapper, on its three chains
     let throat = g.sites[4]
-    if dist(e.q, throat.up.scale(throat.level)) < 160.0 {
+    if dist(e.q, throat.up.scale(throat.level)) < 1300.0 {
         let s = std.f64.rem_euclid(e.age, CINDER_TOLL)
         let strikes = std.f64.max(level + cinder_bowl(0.0) - CINDER_ROUTE.places[4].level, -5.4)
         let foot = math.DVec3.new(0.0, strikes + cinder_lift(s), 0.0)
@@ -1472,7 +1473,7 @@ pub fn cinder_step(g: Ground, lat: [f32], mut l: CinderLife, e: Env, mut show: S
     cinder_breath(mut l, e, mut out)
     cinder_far(g, mut l, e, mut show, mut out)
     let rack = g.sites[3]
-    let ash = 1.0 - smoothstep(dist(e.q, rack.planet(CINDER_ROUTE.places[3].goal)), 88.0, 115.0)
+    let ash = 1.0 - smoothstep(dist(e.q, rack.planet(CINDER_ROUTE.places[3].goal)), 200.0, 320.0)
     if ash > 0.0 {
         let p: [f32; 16] = [0.0; 16]
         p[0] = ash.to_f32()
@@ -1492,7 +1493,7 @@ const CINDER_FAR: f64 = 1446.0
 /// on it.
 priv fn cinder_far(g: Ground, mut l: CinderLife, e: Env, mut show: Show, mut out: Push) {
     let boat = g.sites[6]
-    if dist(e.q, boat.up.scale(boat.level)) < 170.0 {
+    if dist(e.q, boat.up.scale(boat.level)) < 1300.0 {
         let f = boat.frame()
         let r = cinder_range(boat.up)
         let s = cinder_since(r, e.age)

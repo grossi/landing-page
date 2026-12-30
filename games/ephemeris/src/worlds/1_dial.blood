@@ -2497,6 +2497,18 @@ priv fn dial_along(z: f64) -> Xf {
     Xf { x: DIAL_HAND_X, y: up, z: DIAL_HAND_Z.scale(a.cos()).sub(DIAL_HAND.scale(a.sin())), t: up.scale(DIAL_R) }
 }
 
+/// What is left of the spire that fell, beside the shaft that is a place.
+priv fn dial_ruin() -> Vec<DialPart> {
+    let lie = [Xf.of(v3(3.4, 1.6, 45.0), euler(v3(0.05, 0.1, 0.6)), math.DVec3.ONE), Xf.of(v3(-3.6, 2.4, -44.0), euler(v3(0.02, -0.09, 1.1)), math.DVec3.ONE), Xf.of(v3(-1.0, 2.6, -74.0), euler(v3(0.0, 0.16, 0.1)), math.DVec3.ONE)]
+    let out: Vec<DialPart> = []
+    for k in 0..3u64 {
+        let part = lie[k]
+        out.push(DialPart { model: DIAL_M_FALLEN + k, at: dial_along(part.t.z).mul(Xf { t: v3(part.t.x, part.t.y, 0.0), ..part }), size: 1.0, see: STANDS })
+    }
+    out
+}
+priv fn dial_spire_at() -> Xf { Xf { x: DIAL_E, y: DIAL_SPIRE, z: DIAL_N.neg(), t: DIAL_SPIRE.scale(DIAL_R) } }
+
 /// Everything great within sight of `q`.
 priv fn dial_look(q: math.DVec3) -> Vec<DialPart> {
     let out: Vec<DialPart> = []
@@ -2505,30 +2517,34 @@ priv fn dial_look(q: math.DVec3) -> Vec<DialPart> {
     let k0 = (q.z / DIAL_CELL).floor().to_i64()
     for i in i0 - 3..i0 + 4 { for j in j0 - 3..j0 + 4 { for k in k0 - 3..k0 + 4 {
         let w = dial_work(i, j, k)
-        if w.size == 2 && dist(w.at, q) < 230.0 { dial_scene(w, mut out) }
+        if w.size == 2 && dist(w.at, q) < STANDS + 40.0 { dial_scene(w, mut out) }
     } } }
-    if q.dot(DIAL_HAND) > 0.0 {
-        let lie = [Xf.of(v3(3.4, 1.6, 45.0), euler(v3(0.05, 0.1, 0.6)), math.DVec3.ONE), Xf.of(v3(-3.6, 2.4, -44.0), euler(v3(0.02, -0.09, 1.1)), math.DVec3.ONE), Xf.of(v3(-1.0, 2.6, -74.0), euler(v3(0.0, 0.16, 0.1)), math.DVec3.ONE)]
-        for k in 0..3u64 {
-            let part = lie[k]
-            out.push(DialPart { model: DIAL_M_FALLEN + k, at: dial_along(part.t.z).mul(Xf { t: v3(part.t.x, part.t.y, 0.0), ..part }), size: 1.0, see: 400.0 })
-        }
-    }
+    for p in dial_ruin() { out.push(p) }
     out
 }
 
-/// Draws a model that stands up out of its place as it comes into sight, over
-/// the last fifth of the way it is seen from.
-priv fn dial_rise(mut show: Show, model: u64, at: Xf, far: f64, see: f64, glow: f64) {
-    let k = 1.0 - smoothstep(far, see * 0.8, see)
-    if k > 0.01 { show.model(model, dial_scaled(at, k), glow) }
+/// All the works there are, for whoever sees them from farther off than they are drawn here.
+pub fn dial_stands() -> Vec<Stand> {
+    let parts: Vec<DialPart> = []
+    let n = (DIAL_R / DIAL_CELL).ceil().to_i64() + 1
+    for i in -n..n { for j in -n..n { for k in -n..n {
+        let far = v3(i.to_f64() + 0.5, j.to_f64() + 0.5, k.to_f64() + 0.5).scale(DIAL_CELL).length()
+        if (far - DIAL_R).abs() > DIAL_CELL * 0.9 { continue }
+        let w = dial_work(i, j, k)
+        if w.size == 2 { dial_scene(w, mut parts) }
+    } } }
+    // (a wheel is two of its sizes wide; the rest are made as large as they are, some 14 km)
+    let out = [Stand { model: p.model, at: dial_scaled(p.at, p.size), size: (if p.model == DIAL_M_WHOLE || p.model == DIAL_M_PART { 2.0 } else { 14.0 }) * p.size } for p in parts]
+    for p in dial_ruin() { out.push(Stand { model: p.model, at: p.at, size: 40.0 }) }
+    out.push(Stand { model: DIAL_M_SPIRE, at: dial_spire_at(), size: 160.0 })
+    out
 }
 
 priv fn dial_scaled(f: Xf, k: f64) -> Xf { Xf { x: f.x.scale(k), y: f.y.scale(k), z: f.z.scale(k), t: f.t } }
 
 /// The key in the mainspring, which still turns.
 priv fn dial_key_at(g: Ground, age: f64) -> DialPart {
-    DialPart { model: DIAL_M_KEY, at: g.sites[4].frame().mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(age * 0.12), math.DVec3.ONE)), size: 1.0, see: 220.0 }
+    DialPart { model: DIAL_M_KEY, at: g.sites[4].frame().mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(age * 0.12), math.DVec3.ONE)), size: 1.0, see: 1500.0 }
 }
 
 /// How high the vanes over the clock and the mainspring are, km over the datum.
@@ -2573,40 +2589,53 @@ priv fn dial_show(g: Ground, mut l: DialLife, e: Env, mut show: Show) {
         l.looked = e.q
         l.parts = dial_look(e.q)
     }
-    for p in l.parts { dial_rise(mut show, p.model, dial_scaled(p.at, p.size), dist(p.at.t, e.q), p.see, 0.0) }
-    for w in DIAL_WHEELS {
-        let far = dist(w.at.scale(DIAL_R), e.q)
-        dial_rise(mut show, DIAL_M_WHEEL + w.shape, w.frame(), far, w.size + 180.0, 0.0)
+    for p in l.parts {
+        let there = stands_near(dist(p.at.t, e.q))
+        if there <= 0.0 { continue }
+        show.model(p.model, dial_scaled(p.at, p.size), 0.0)
+        show.let_in(there)
     }
-    if g.near(5, e.q).length() < 60.0 {
+    for w in DIAL_WHEELS {
+        // (little of one is ever out of the sand, and from space that is painted on)
+        let see = w.size + 260.0
+        let there = 1.0 - smoothstep(dist(w.at.scale(DIAL_R), e.q), see * 0.7, see)
+        if there <= 0.0 { continue }
+        show.model(DIAL_M_WHEEL + w.shape, w.frame(), 0.0)
+        show.bury()
+        show.let_in(there)
+    }
+    if g.near(5, e.q).length() < 500.0 {
         // it goes by whole seconds, with a start
         let beat = e.age.floor() + smoothstep(e.age - e.age.floor(), 0.0, 0.14)
         show.model(DIAL_M_SECONDS, g.sites[5].frame().mul(Xf.of(v3(0.0, -12.2, 0.0), math.DQuat.from_rotation_y(-beat / 60.0 * std.f64.TAU), math.DVec3.ONE)), 0.0)
+        show.bury()
     }
     let far = dist(g.sites[6].up.scale(DIAL_R + 10.0), e.q)
-    if far < 420.0 {
+    if far < 1500.0 {
         // the stone takes light from whatever comes near it
         let beat = (e.age * std.f64.PI * 0.5).sin()
         let jewel = g.sites[6].frame()
-        dial_rise(mut show, DIAL_M_RUBY, jewel, far, 420.0, 0.25 + 0.5 * beat * beat * beat * beat + 1.3 * (1.0 - smoothstep(far, 6.0, 26.0)))
-        if far < 220.0 { show.model(DIAL_M_PIVOT, jewel.mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(e.age * 0.35), math.DVec3.ONE)), 0.0) }
+        show.model(DIAL_M_RUBY, jewel, 0.25 + 0.5 * beat * beat * beat * beat + 1.3 * (1.0 - smoothstep(far, 6.0, 26.0)))
+        { show.model(DIAL_M_PIVOT, jewel.mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(e.age * 0.35), math.DVec3.ONE)), 0.0) }
     }
     let key = dial_key_at(g, e.age)
     if dist(key.at.t, e.q) < key.see {
-        dial_rise(mut show, key.model, key.at, dist(key.at.t, e.q), key.see, 0.0)
+        show.model(key.model, key.at, 0.0)
         for i in [1u64, 4] {
             let (at, here) = dial_vane_at(i, e.age)
             show.model(DIAL_M_VANE, at, 0.5 * here)
         }
     }
-    show.model(DIAL_M_SPIRE, Xf { x: DIAL_E, y: DIAL_SPIRE, z: DIAL_N.neg(), t: DIAL_SPIRE.scale(DIAL_R) }, 0.0)
+    show.model(DIAL_M_SPIRE, dial_spire_at(), 0.0)
+    show.let_in(stands_near(dist(dial_spire_at().t, e.q)))
     let level = dial_flood(e.t).level
     for i in 0..16u64 {
         let gear = DIAL_GEARS[i]
         let f = dial_gear_frame(gear, e.age)
         let far = dist(f.t, e.q)
-        if far > 110.0 { continue }
+        if far > 500.0 { continue }
         show.model(DIAL_M_WHOLE, dial_scaled(f, gear.size), 0.0)
+        show.bury()
         // sand runs down past the wheels that cut through it
         if e.deep > 0.0 && far < 60.0 && gear.way != 0 {
             let up = level + 0.6 - gear.y
@@ -2620,19 +2649,28 @@ priv fn dial_show(g: Ground, mut l: DialLife, e: Env, mut show: Show) {
     }
     for i in 0..36u64 {
         let f = dial_frame(i.to_f64() * 10.0, DIAL_RAIL, 5.0)
-        if dist(f.t, e.q) < 90.0 { show.model(DIAL_M_TRACK, f, 0.0) }
+        let far = dist(f.t, e.q)
+        if far < 600.0 {
+            show.model(DIAL_M_TRACK, f, 0.0)
+            show.bury()
+            show.let_in(1.0 - smoothstep(far, 380.0, 600.0))
+        }
     }
     let clock = g.sites[1].frame()
-    if dist(clock.t, e.q) < 60.0 {
+    if dist(clock.t, e.q) < 500.0 {
         // a heap that grows, a short hand that goes once round, a lamp for each twenty seconds
         let k = clamp01(e.t / TIDE_SECONDS)
         show.model(DIAL_M_HEAP, clock.mul(Xf.of(v3(0.0, 0.3, 0.0), math.DQuat.IDENTITY, v3(2.6 + 4.6 * k, 1.2 + 3.6 * k, 2.6 + 4.6 * k))), 0.05)
+        show.bury()
         show.model(DIAL_M_HAND, clock.mul(Xf.of(v3(0.0, 5.7, 0.0), math.DQuat.from_rotation_y(-k * std.f64.TAU), math.DVec3.ONE)), 0.0)
+        show.bury()
         for i in 0..(k * 12.0).to_u64() + 1 {
             let a = (i % 12).to_f64() / 12.0 * std.f64.TAU
             show.model(DIAL_M_LAMP, clock.mul(Xf.of(v3(a.sin() * 9.9, 1.4, -a.cos() * 9.9), math.DQuat.IDENTITY, math.DVec3.ONE)), 0.0)
+            show.bury()
         }
         show.model(DIAL_M_WHOLE, clock.mul(Xf.of(v3(2.3, 24.9, -DIAL_WELL_FAR), math.DQuat.from_rotation_z(e.age * 0.4), math.DVec3.splat(1.1))), 0.0)
+        show.bury()
         // the grains it counts in, and daylight down the well
         dial_column(mut show, clock.mul(Xf { t: v3(0.0, 27.0 + level - 3.0, 0.0), ..XF_ID }), 1.1, 0.55, 26.0 + level - 3.0 - 1.5 - 3.6 * k, 0.0)
         dial_column(mut show, clock.mul(Xf { t: v3(0.0, 19.0, -DIAL_WELL_FAR), ..XF_ID }), 3.6, 5.0, 19.0, 1.0)

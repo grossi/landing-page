@@ -521,11 +521,11 @@ vec3 litAs(vec3 color, vec3 n, vec3 up, float shine, vec3 from, float sunny) {
 #define lit litAs
 void scenery(vec3 from, inout vec3 color, inout float glow) {
   vec3 q = transpose(mat3(model)) * (from - model[3].xyz) / (unit * unit);
-  float grainy = length(fwidth(from)) / unit, tall = length(from / unit + skyUp * (stretch + high())) - stretch;
+  float grainy = length(fwidth(from)) / unit, tall = length(from / unit + eyeUp() * (stretch + high())) - stretch;
   bool hung = glow < -5.5;
   if (hung && tall > -2.) discard;
   // (the town hangs its cut lines through a hole of its own)
-  if (under > 0. || (tall < -2. && dot(normalize(anchor + eyeAt), EYE) < .99 && (hung || sinceAt(skyUp) > 0.))) {
+  if (under > 0. || (tall < -2. && dot(normalize(anchor + eyeAt), EYE) < .99 && (hung || sinceAt(eyeUp()) > 0.))) {
     vec3 at = transpose(mat3(model)) * (from - model[3].xyz) / (unit * unit);
     // (a place is drawn in a frame of its own, near its middle)
     float size = length(at);
@@ -551,7 +551,7 @@ void scenery(vec3 from, inout vec3 color, inout float glow) {
     // sailcloth: seams, stains, and the sun coming through it
     float seam = mix(.1, smoothstep(.9, 1., .5 + .5 * cos(q.y * 9.)), seen(.6, grainy));
     color *= (.74 + .5 * mist(q * 1.3 + 4.)) * (1. - .3 * seam);
-    glow = .22 * dayAt(skyUp) * smoothstep(-3., 0., high() + dot(from, skyUp) / unit);
+    glow = .22 * dayAt(skyUp) * smoothstep(-3., 0., high() + dot(from, eyeUp()) / unit);
   } else if (kind < 4.5) {
     // iron lattice: red and green are how far along and across, in bays
     vec2 bay = color.rg, f = fract(bay), w = max(fwidth(bay), 1e-4);

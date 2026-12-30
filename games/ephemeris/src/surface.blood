@@ -45,8 +45,9 @@ pub struct Surface {
     pub sunk: bool
     launch_ready: bool
 
-    /// What grows here.
-    pub scatter: Scatter
+    /// What grows on the planets that are near. It is there long before the tiles are, and
+    /// stays as long after them.
+    pub gardens: Vec<Garden>
     /// The crops of each kind of world, once they are known: to work them out takes a while.
     crops: Map<u64, Vec<Sown>>
     /// The blocks of the nearest place.
@@ -76,15 +77,14 @@ pub fn Surface.new() -> Surface {
     Surface {
         spot: .None, tiles: Tiles.new(), center: math.DVec3.ZERO, was: math.DVec3.ZERO, inverse: math.DQuat.IDENTITY
         up: UP, dir: UP, q: math.DVec3.ZERO, altitude: std.f64.INFINITY, proximity: 0.0, flood: Flood {}, deep: 0.0, cam_deep: 0.0, sunk: false
-        launch_ready: false, scatter: Scatter.none(), crops: [], blocks: [], blocks_of: 99, life: Life.new()
+        launch_ready: false, gardens: [], crops: [], blocks: [], blocks_of: 99, life: Life.new()
         show: Show { parts: [], movers: [] }, wind: math.DVec3.ZERO, grip: 1.0, shake: 0.0, song: 0.0, wrong: 0.0, hit: 0.0, wake: Wake.new(), over_sea: false, arm: 1.0, was_deep: false
     }
 }
 
-/// Leaves the ground, and gives back all that was made for it.
+/// Leaves the ground, and gives back all that was made for it but what grows (`unsow`).
 pub fn Surface.reset(mut s: Surface, mut depot: Depot) {
     if s.spot.is_some() {
-        s.scatter.free(mut depot)
         s.show = Show { parts: [], movers: [] }
         s.life.leave()
     }
@@ -111,6 +111,46 @@ pub fn Surface.prepare(mut s: Surface, spot: Spot, g: Ground, lat: [f32], anchor
     if s.spot.is_some() { return }
     let d = turn(spin_of(anchor).conjugate(), unit(ship.sub(anchor.t)))
     let _ = s.tiles.update(spot.key(), g, lat, d, g.radius, 12)
+}
+
+/// What grows on a planet, and which one that is.
+pub struct Garden { pub key: u64, pub scatter: Scatter }
+
+/// Where in `gardens` that of a planet is, if it has been made.
+pub fn Surface.garden(s: Surface, key: u64) -> Option<u64> {
+    for i in 0..s.gardens.len() { if s.gardens[i].key == key { return .Some(i) } }
+    .None
+}
+
+/// Has what grows on a planet stand there, unless it does already, and says where it is
+/// kept. `fresh`: all of it at once.
+pub fn Surface.sow(mut s: Surface, spot: Spot, g: Ground, fresh: bool, mut depot: Depot) -> u64 {
+    if s.garden(spot.key()) is .Some(i) { return i }
+    s.learn(g.kind.to_u64())
+    let scatter = if s.crops.get_view(g.kind.to_u64()) is .Some(c) { Scatter.new(g.kind, c, fresh, mut depot) } else { Scatter.none() }
+    scatter.stand(g, mut depot)
+    s.gardens.push(Garden { key: spot.key(), scatter: move scatter })
+    s.gardens.len() - 1
+}
+
+/// Gives back what was made for all planets but these.
+pub fn Surface.unsow(mut s: Surface, but: Vec<u64>, mut depot: Depot) {
+    // (from the last on: what is taken out moves up all that is after it)
+    let n = s.gardens.len()
+    for k in 0..n {
+        let i = n - 1 - k
+        if but.contains(s.gardens[i].key) { continue }
+        s.gardens[i].scatter.free(mut depot)
+        let _ = s.gardens.remove(i) ?? Garden { key: 0, scatter: Scatter.none() }
+    }
+}
+
+/// Brings what grows up to date on a planet that is still a ball, by so many tries, and
+/// answers how many are left.
+pub fn Surface.grow(mut s: Surface, spot: Spot, g: Ground, lat: [f32], anchor: Xf, ship: math.DVec3, t: f64, age: f64, tries: u64, mut depot: Depot) -> u64 {
+    let i = s.sow(spot, g, false, mut depot)
+    let q = turn(spin_of(anchor).conjugate(), ship.sub(anchor.t)).scale(1.0 / g.scale)
+    s.gardens[i].scatter.step(g, lat, flood_of(g.kind, t), q, age, tries, mut depot)
 }
 
 /// The same behind the title, for the first planet the menu offers.
@@ -203,8 +243,8 @@ pub fn Surface.step(
     s.hit = 0.0
     if s.spot != .Some(spot) {
         s.reset(mut depot)
-        s.learn(g.kind.to_u64())
-        if s.crops.get_view(g.kind.to_u64()) is .Some(c) { s.scatter = Scatter.new(g.kind, c, mut depot) }
+        // (put down here all at once, it is all wanted at once)
+        let _ = s.sow(spot, g, true, mut depot)
         s.show.movers = [mover_mesh(g.kind, i) for i in 0..MOVERS]
     }
     s.spot = .Some(spot)
@@ -242,8 +282,9 @@ pub fn Surface.step(
 
     // what is underneath: land and what stands on it, or a flood over both
     let land = (g.probe(lat, s.dir).height - g.radius) * k
-    s.scatter.step(g, lat, s.flood, s.q, clock.age, mut depot)
-    let floor = if height - land < 14.0 { s.scatter.over(s.q, height, land) } else { land }
+    let mine = s.sow(spot, g, true, mut depot)
+    let _ = s.gardens[mine].scatter.step(g, lat, s.flood, s.q, clock.age, TRIES, mut depot)
+    let floor = if height - land < 14.0 { s.gardens[mine].scatter.over(s.q, height, land) } else { land }
     let top = surface_at(g, s.flood, s.q, clock.t, clock.age)
     let under = false
     s.deep = 0.0

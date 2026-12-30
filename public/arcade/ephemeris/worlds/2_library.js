@@ -130,7 +130,7 @@ ${year}
 ${trees}
 float lift_ = -1.; // looked for once: every call in a pixel is about one spot
 float wave(vec3 q) {
-  if (lift_ < 0.) lift_ = tiled > .5 ? 0. : 54. * column(normalize(q), 0., length(q)).w;
+  if (lift_ < 0.) lift_ = tiled > .5 || length(model[3].xyz) < 5. * stretch * unit ? 0. : 54. * column(normalize(q), 0., length(q)).w;
   if (lift_ > 0.) return lift_;
   return .022 * sin(dot(q, vec3(.42, .21, -.33)) + .31 * time) + .013 * sin(dot(q, vec3(-.61, .55, .47)) + .43 * time);
 }`,
@@ -189,7 +189,7 @@ void paint(in Site s, inout Skin k) {
   float bloom = heart * smoothstep(.40, .62, some * .4 + leafy * .6) * smoothstep(.42, .54, s.matter) * smoothstep(.75, .62, s.matter);
   moss = mix(moss, live * vec3(.62, .56, .50), bloom * .72);
   // past where each tree is drawn, the crowns of the forest are one skin
-  float roof = smoothstep(17., 27., s.range) * tiled * smoothstep(.46, .54, s.matter) * smoothstep(.70, .62, s.matter) * smoothstep(.4, 1.2, dry);
+  float roof = smoothstep(17., 27., s.range) * smoothstep(.46, .54, s.matter) * smoothstep(.70, .62, s.matter) * smoothstep(.4, 1.2, dry);
   if (roof > 0.) {
     float tops = mix(.5, grain(s.q * 1.1), seen(.9, s.grainy)) * .6 + mix(.5, grain(s.q * 2.7), seen(.37, s.grainy)) * .4;
     moss = mix(moss, mix(vec3(.030, .085, .080), mix(leafy_(grove(s.q)) * .8, live, .45) * .74, .22 + .78 * smoothstep(.22, .74, tops)), roof * .9);
@@ -247,7 +247,8 @@ void paint(in Site s, inout Skin k) {
 }
 void surface(in Site s, inout Skin k) {
   vec3 p = transpose(mat3(model)) * (-eye - model[3].xyz) / unit;
-  vec4 tree = tiled < .5 ? column(s.up, 26., stretch) : vec4(0.);
+  // (nearer than this the trees themselves stand there: library_stands in Blood)
+  vec4 tree = tiled < .5 && length(p) > 5. * stretch ? column(s.up, 26., stretch) : vec4(0.);
   if (tree.w == 0. || length(p) < stretch + 3.5) { paint(s, k); return; }
   // in a great tree's column: the tree, the ground behind it, or the sky
   vec3 ray = transpose(mat3(model)) * normalize(-eye), n, at;
@@ -411,7 +412,7 @@ void dress(vec3 from, inout vec3 color, inout float glow) {
   // what shines is round, not a disc
   float round_ = .45 + .75 * pow(max(0., -dot(n, normalize(from))), 1.5);
   // where in the year it stands: a crop by where it is, a model as it was told
-  float g = own_.x > 0. ? grove(p) : params[1] > 0. ? params[1] - 1. : glow < -7. ? floor((-glow - 7.5) / 256.) / 63. : color.b;
+  float g = own_.x > 0. ? (params[1] > 99. ? lot_ : grove(p)) : params[1] > 0. ? params[1] - 1. : glow < -7. ? floor((-glow - 7.5) / 256.) / 63. : color.b;
   float close_ = 1. - smoothstep(.5, 1.7, length(from) / unit);
   if (glow < -7.) { frond(from, g, close_, day, n, color, glow); return; }
   float mid = mix(.5, grain(p * 2.9), seen(.34, px)), small = mix(.5, grain(p * 8.3 + 3.), seen(.12, px)), tiny = mix(.5, grain(p * 23.), seen(.043, px));

@@ -96,28 +96,30 @@ float script(float u, float v, float size, float seed) {
 // 0 color, how much ore; 1 the ore's color; 2 the width of a stretch of the
 // belt and how far it shows, or 0; how brightly its own breath lights it
 const rock = [vertex('place = world;', `${LISTED}
-out vec3 local, slope, place; out vec4 kind; out float pit, faint, size;
+out vec3 local, slope, place; out vec4 kind; out float pit, faint, size, come;
 vec3 placed() {
-  local = position; pit = more.x; kind = own; faint = 1.; size = length(model[0].xyz);
+  local = position; pit = more.x; kind = own; faint = 1.; come = 1.; size = length(model[0].xyz);
   if (listed < .5) { kind = vec4(.3); slope = mat3(model) * extra.xyz; return position; }
   mat3 m = mat3(ix, iy, iz), r = tumble();
   vec3 at = ip;
-  float grow = 1.;
+  float wider = 1.;
   size = length(ix);
   if (told[2].x > 0.) {
     // the belt repeats: show the stretch the camera is in
     vec3 eye = -(model[3].xyz * mat3(model));
     float a = ip.x + round((atan(eye.z, eye.x) - ip.x) / told[2].x) * told[2].x;
     at = vec3(cos(a) * ip.z, ip.y, sin(a) * ip.z);
-    grow = 1. - smoothstep(.6, 1., distance(at, eye) / told[2].y);
+    // (it is let in as large as it is: what grows as one comes near is seen to grow)
+    come = 1. - smoothstep(.6, 1., distance(at, eye) / told[2].y);
+    if (come <= 0.) return vec3(0.);
   }
   // nothing gets smaller than a pixel: it pales instead
-  float px = size * grow * lens.y * screen / length((model * vec4(at, 1.)).xyz);
-  if (px < .8 && grow > 0.) { faint = px / .8; grow *= min(.8 / max(px, 1e-3), 40.); }
+  float px = size * lens.y * screen / length((model * vec4(at, 1.)).xyz);
+  if (px < .8) { faint = px / .8; wider = min(.8 / max(px, 1e-3), 40.); }
   slope = mat3(model) * (m * (r * extra.xyz));
-  return at + m * (r * position) * grow;
+  return at + m * (r * position) * wider;
 }`, 'placed()'), fragment(`${DEPTH} ${TOLD} ${NOISE} ${GAS_IN} ${HASH} ${FINISH}
-in vec3 local, slope, place; in vec4 kind; in float pit, faint, size;
+in vec3 local, slope, place; in vec4 kind; in float pit, faint, size, come;
 uniform vec3 sun; uniform float alpha;
 // pits in the lattice: the slope they add, and how deep it is here
 vec4 pits(vec3 p, float seed) {
@@ -141,6 +143,7 @@ vec3 rough(vec3 p) {
   return vec3(texture(gas, p + vec3(e, 0., 0.)).a, texture(gas, p + vec3(0., e, 0.)).a, texture(gas, p + vec3(0., 0., e)).a) - a;
 }
 void main() {
+  if (come < 1. && fract(52.9829 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711, .00584)))) >= come) discard;
   writeDepth();
   vec3 q = local + kind.x * 17., eye = normalize(-place), n0 = normalize(slope);
   float px = length(fwidth(local)) + 1e-5;
