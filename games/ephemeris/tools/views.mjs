@@ -17,7 +17,7 @@ export const VIEWS = {
   ...Object.fromEntries(Object.entries(STRANGERS).sort().flatMap(([sort, p]) => ['low', 'near'].map((view) => [`${sort} ${view}`, { beyond: p, view }]))),
 };
 
-/** Puts the ship over a planet beyond home (planets.mjs), on its day side: `orbit`, or `down`, `low` or `near` the
+/** Puts the ship over a planet beyond home (planets.mjs), on its day side: `orbit`, its edge from `edge14`, 1.4 radii, and the like, or `down`, `low` or `near` the
  *  ground with the sun ahead and to one side. Null if it is not there. */
 export const stand = (page, p, view) => page.evaluate(([p, view]) => {
   const b = window.__EPHEMERIS_BLOOD, e = b.exports, g = b.game;
@@ -38,6 +38,15 @@ export const stand = (page, p, view) => page.evaluate(([p, view]) => {
   if (view === 'orbit') {
     e.eph_warp(g, ...at(sun.map((v, i) => v * 0.8 + side[i] * 0.6), 3 * q.radius), q.x, q.y, q.z);
     b.fly(20, [], { each: 10 });
+    return { scale };
+  }
+  // its edge against the sky, from so many tenths of a radius from its middle
+  if (view.startsWith('edge')) {
+    const far = Number(view.slice(4)) / 10, way = sun.map((v, i) => v * 0.8 + side[i] * 0.6), along = sun.map((v, i) => v * 0.6 - side[i] * 0.8), low = 1 / far, out = Math.sqrt(1 - low * low);
+    const limb = way.map((v, i) => v * low + along[i] * out), look = far > 2.5 ? limb.map((v) => v * 0.5) : limb;
+    e.eph_warp(g, ...at(way, far * q.radius), ...at(look, q.radius));
+    // (what stands there is made some thousands a frame)
+    b.fly(150, [], { each: 50, dt: 0 });
     return { scale };
   }
   // the sun some forty degrees up, ahead and to one side

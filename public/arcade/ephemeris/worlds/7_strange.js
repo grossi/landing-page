@@ -211,6 +211,11 @@ void scenery(vec3 from_, inout vec3 color, inout float glow) {
   vec3 made = color / max(own_, .01);
   other = step(.25, made.b - made.r); pale = other > .5 ? color.b : color.g;
   float n = .5 * mix(.5, grain(q * 1.3), seen(.77, px)) + .3 * mix(.5, grain(q * 5.1), seen(.2, px)) + .2 * mix(.5, grain(q * 19.), seen(.05, px));
+  // for whoever stops beside it: its grain, and cracks in it, down to a few metres
+  if (px < .012) {
+    float close = 1. - smoothstep(.004, .012, px), vein = 1. - abs(2. * grain(q * 3.3 + 1.5 * grain(q * 7.) + 50.) - 1.);
+    n += close * (.42 * (mix(.5, grain(q * 57.), seen(.018, px)) - .5) + .34 * (mix(.5, grain(q * 171.), seen(.006, px)) - .5) - .16 * smoothstep(.955 - 2. * px, .995, vein));
+  }
   vec3 stone = STONE;
   float bed = signals[28];
   if (bed > 0.) {
@@ -219,7 +224,7 @@ void scenery(vec3 from_, inout vec3 color, inout float glow) {
     stone = mix(stone, sort == LAYERED ? MOST : MARKS, smoothstep(.55, .85, t) * .6) * (.72 + .56 * t) * (.62 + .76 * thin((length(q) - stretch) / bed, q));
   }
   vec3 second = sort == GLACIERS ? ELSE_ : sort == SPRINGS ? ELSE_ : sort == SPLASHED ? MARKS : sort == FROZEN || sort == SALT ? mix(STONE, FIRE, .45) : sort == BURNING || sort == BALLS ? FIRE : MARKS;
-  color = mix(stone, second, other) * pale * (.55 + .9 * n);
+  color = mix(stone, second, other) * pale * max(.12, .55 + .9 * n);
   float shine = signals[29];
   if (shine > 0. && glow < .5) {
     vec3 m = normalize(cross(dFdx(from_), dFdy(from_))), eye = -normalize(from_);

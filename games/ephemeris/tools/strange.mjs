@@ -2,6 +2,7 @@
 // low over the ground.
 //   node tools/strange.mjs OUT_DIR [--day 20261231] [--size 1920x1080] [--each 1] [--views orbit,down,low,near] [sort ...]
 //   node tools/strange.mjs OUT_DIR --nearest 16       those nearest home instead, in their order
+//   ... --views edge14,edge20,edge30             the edge of each against the sky, without the ship
 //   ... --root FOLDER                                 as another copy of the game draws them
 // A sort is a number (src/worlds/7_strange.blood); like1, like2, like3, like6 and giant are the rest.
 // `--each` is how many planets of each. Where a planet is seen from hangs on nothing but its place.
@@ -32,6 +33,11 @@ async function tour() {
     for (const view of views) {
       const found = await stand(page, p, view);
       if (!found) { console.log(`${p.file}: not there`); break; }
+      // (of an edge nothing may hide a part)
+      await page.evaluate((hide) => {
+        const r = window.__EPHEMERIS_BLOOD.renderer, draw = (r.whole ??= r.render), SHIP = [30, 31, 32], STRIDE = 112;
+        r.render = !hide ? draw : (d, n, s) => { const kept = new Float32Array(d.length); let k = 0; for (let i = 0; i < n * STRIDE; i += STRIDE) if (!SHIP.includes(d[i])) kept.set(d.subarray(i, i + STRIDE), k++ * STRIDE); draw(kept, k, s); };
+      }, view.startsWith('edge'));
       await ripe(page).catch(() => console.log(`${p.file} ${view}: not all there`));
       await page.waitForTimeout(700);
       await page.evaluate(() => window.__EPHEMERIS_BLOOD.step(0));
