@@ -4,7 +4,7 @@ import { defineConfig, type Plugin } from 'vite';
 
 const src = fileURLToPath(new URL('./src', import.meta.url));
 
-/** The first view waits for two fonts and one painting: ask for them with the page itself. */
+/** The first view needs two fonts: ask for them with the page itself. */
 function preloadFirstView(): Plugin {
   const wanted = [
     [
@@ -50,11 +50,14 @@ export default defineConfig({
   plugins: [react(), preloadFirstView()],
   // Markdown files are imported as asset URLs and fetched at runtime.
   assetsInclude: ['**/*.md'],
+  // Only the app needs packages. The arcade pages bring their own three.js, which the
+  // dev server would look for in node_modules.
+  optimizeDeps: { entries: ['index.html'] },
   resolve: {
     // Imports are rooted at src/ (tsconfig baseUrl), e.g. `import Blog from 'pages/Blog'`.
     alias: [
       {
-        find: /^(assets|components|config|data|engine|hooks|pages)(\/.*)?$/,
+        find: /^(assets|components|config|data|hooks|pages)(\/.*)?$/,
         replacement: `${src}/$1$2`,
       },
     ],

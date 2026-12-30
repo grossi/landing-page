@@ -11,7 +11,7 @@ preview deployments for pull requests.
 
 The site uses React + TypeScript + Vite.
 The standalone arcade games live in `public/arcade/` and use their vendored
-Three.js version; the React app uses the version in `package-lock.json`.
+Three.js version; the React app does not use Three.js.
 
 EPHEMERIS has its rules in `games/ephemeris/` (Blood, compiled to WebAssembly)
 and its page and renderer in `public/arcade/ephemeris/` (plain WebGL2, no
@@ -53,10 +53,7 @@ The owner wants little text on this site. Say less than feels complete.
 ## Code Review Rules
 
 - Verify compatibility claims against the locked dependency versions and actual
-  import paths. The shared ship factory in `public/arcade/shared/ship.js` is used
-  by both the app and standalone games. Its relative source import currently
-  works in Vite dev and production builds; flag a regression with evidence,
-  rather than assuming all imports from `public/` fail.
+  import paths.
 - Check GPU resource ownership and game lifecycle changes: owned resources must
   be disposed, shared assets must survive other consumers' teardown, and input
   or animation loops must not remain active after disposal or while paused.
