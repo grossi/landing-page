@@ -451,7 +451,7 @@ priv fn sea_shade(mut m: Model, k: u64, i: u64) {
 }
 
 priv fn sea_listener(mut m: Model) {
-    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    whole(mut m)
     let round: u64 = 32
     let z: f64 = -46.0
     let i: u64 = 0
@@ -502,7 +502,7 @@ priv fn sea_listener(mut m: Model) {
                 m.put(sea_jaw(upper, (k.to_f64() + 0.5) / 14.0, side, -0.35), math.DVec3.ZERO, math.DVec3.splat(0.3))
                 m.gem()
             }
-            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            whole(mut m)
         }
     }
     // what it strains the sea with: a curtain of thin plates, hung from the upper
@@ -520,7 +520,7 @@ priv fn sea_listener(mut m: Model) {
     for k in 0..13u64 {
         let z = LISTENER_END + 1.5 + k.to_f64() * 3.2
         if (z - BLOW_AT).abs() > BLOW_WIDE + 0.4 {
-            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            whole(mut m)
             m.light(0xb8ad92, 0.3)
             m.tube([sea_hide(z - 1.2 * (j.to_f64() / 18.0 - 0.5).abs(), mix(-0.9, std.f64.PI + 0.9, j.to_f64() / 18.0), 1.5) for j in 0..19u64], [0.5 - 0.35 * (j.to_f64() / 9.0 - 1.0).abs() for j in 0..19u64], 5)
         }
@@ -534,7 +534,7 @@ priv fn sea_listener(mut m: Model) {
         }
     }
     // the back of the hall draws shut
-    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    whole(mut m)
     let (_, wide) = sea_body(LISTENER_END)
     for ring in 0..5u64 {
         let r = (wide - 1.4) * (1.0 - ring.to_f64() / 5.0)
@@ -629,7 +629,7 @@ priv fn sea_pearl(i: u64, k: u64) -> u32 {
 }
 
 priv fn sea_ear(mut m: Model) {
-    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    whole(mut m)
     let steps: u64 = 160
     let sides: u64 = 24
     for i in 0..steps {
@@ -658,12 +658,12 @@ priv fn sea_ear(mut m: Model) {
             let out = unit(math.DVec3.new(c.x, 0.0, c.z))
             let tip = unit(out.add(UP.scale(0.75)))
             m.paint(0xf1e6cd)
-            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            whole(mut m)
             m.tube([madd(c, tip, r * 0.95), madd(c, tip, r * 1.35), madd(madd(c, tip, r * 1.72), UP, r * 0.22)], [r * 0.2, r * 0.12, r * 0.015], 6)
         }
     }
     // its lip, turned back
-    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    whole(mut m)
     for k in 0..36u64 {
         let a = k.to_f64() / 36.0 * std.f64.TAU
         let b = (k + 1).to_f64() / 36.0 * std.f64.TAU
@@ -787,7 +787,7 @@ pub fn sea_build(i: u64, mut m: Model) {
             m.light(0xffb05a, 2.6)
             m.put(head.add(math.DVec3.new(0.0, 1.2, 0.0)), math.DVec3.ZERO, math.DVec3.splat(0.75))
             m.ball()
-            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            whole(mut m)
             m.paint(SLATE)
             m.tube([head, math.DVec3.new(0.0, BELL.0, 0.0)], [0.14, 0.14], 5)
             // the bell: its profile, height and width, from the crown to the lip
@@ -831,7 +831,7 @@ pub fn sea_build(i: u64, mut m: Model) {
             for k in 0..12u64 {
                 let a = k.to_f64() / 12.0 * std.f64.TAU
                 m.light(0xb98d52, 0.5)
-                m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+                whole(mut m)
                 // a leaf of the iris, set slantwise, and the rib of the bell that it is hinged on
                 m.tube([math.DVec3.new(3.6 * a.cos(), -12.7, 3.6 * a.sin()), math.DVec3.new(1.7 * (a + 0.75).cos(), -12.8, 1.7 * (a + 0.75).sin())], [0.1, 0.03], 4)
                 m.tube([math.DVec3.new(3.6 * a.cos(), -12.4, 3.6 * a.sin()), math.DVec3.new(3.72 * a.cos(), -14.6, 3.72 * a.sin()), math.DVec3.new(4.2 * a.cos(), BELL.1, 4.2 * a.sin())], [0.11, 0.09, 0.12], 5)
@@ -855,7 +855,7 @@ pub fn sea_build(i: u64, mut m: Model) {
                     m.gem()
                     if j > 0 {
                         m.light(0x5fb8d8, 0.9)
-                        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+                        whole(mut m)
                         m.tube([last, star], [0.011, 0.011], 3)
                     }
                     last = star
@@ -938,7 +938,7 @@ pub fn sea_build(i: u64, mut m: Model) {
                 m.put(at, math.DVec3.new(0.1, a, 0.1), math.DVec3.new(1.9, 2.4, 1.9))
                 m.dome()
                 m.paint(BRONZE)
-                m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+                whole(mut m)
                 m.tube([math.DVec3.new(0.0, y - 0.2, -2.8), at.sub(UP.scale(2.2))], [0.04, 0.04], 3)
             }
             // a pennant hangs from it, long enough to be read from the sea

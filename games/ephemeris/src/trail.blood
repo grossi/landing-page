@@ -84,10 +84,10 @@ priv fn lay_trail(mut g: Game, px: f64, aspect: f64, mut out: Vec<(u32, u32, f64
 pub fn draw_trail(mut g: Game, aspect: f64, mut out: Vec<Draw>) {
     let ribbons: Vec<(u32, u32, f64)> = []
     lay_trail(mut g, 0.0034, aspect, mut ribbons)
-    for r in ribbons { out.push(Draw { program: P_STREAM, mesh: r.0, mode: TRIANGLES, blend: ALPHA, cull: CULL_NONE, model: XF_ID, color: r.1, alpha: r.2, layer: 6 }) }
+    for r in ribbons { out.push(Draw { program: P_STREAM, mesh: r.0, blend: ALPHA, color: r.1, alpha: r.2, layer: 6 }) }
     for m in g.marks {
         if m.0.length() > TRAIL_REACH { continue }
         let at = m.0.sub(g.origin).sub(g.cam)
-        out.push(Draw { program: P_GLOW, mesh: M_QUAD, mode: TRIANGLES, blend: ADD, cull: CULL_NONE, model: Xf { t: at, ..XF_ID }, color: 0x9ff0e4, alpha: smoothstep(g.ended, 1.4, 3.4) * beside_words(g, at, aspect), size: at.length() * 0.045, layer: 7 })
+        out.push(Draw { program: P_GLOW, mesh: M_QUAD, blend: ADD, model: Xf { t: at, ..XF_ID }, color: 0x9ff0e4, alpha: smoothstep(g.ended, 1.4, 3.4) * beside_words(g, at, aspect), size: at.length() * 0.045, layer: 7 })
     }
 }

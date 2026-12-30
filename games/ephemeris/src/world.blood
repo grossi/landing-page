@@ -8,7 +8,6 @@ pub const SECTOR: f64 = 12000.0
 
 /// What the host draws a thing with. The numbers are the host's program ids.
 pub const P_NONE: u32 = 0
-pub const P_FLAT: u32 = 1
 pub const P_GLOW: u32 = 3
 pub const P_POINTS: u32 = 4
 pub const P_DOTS: u32 = 5
@@ -47,7 +46,6 @@ pub const P_JAR: u32 = 34
 pub const P_EFFECT: u32 = 100
 
 pub const TRIANGLES: u32 = 0
-pub const LINES: u32 = 1
 pub const POINTS: u32 = 2
 
 @derive(Copy)

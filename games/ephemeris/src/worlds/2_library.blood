@@ -554,7 +554,7 @@ priv fn lib_great_tree(seed: u32, fine: bool) -> Model {
         }
         path.push(madd(path[26], UP, 1.2))
         thick.push(0.0)
-        m.frame(XF_ID)
+        whole(mut m)
         lib_wood(mut m, path, thick, if fine { 9 } else { 5 })
         // boughs off the bough
         for f in 0..2u64 {
@@ -632,7 +632,7 @@ priv fn lib_great_tree(seed: u32, fine: bool) -> Model {
             let p = madd(e, v3(m.span(-4.0, 4.0), -0.6, m.span(-4.0, 4.0)), 1.0)
             let drop = m.span(2.0, 7.0)
             m.paint(LIB_BARK)
-            m.frame(XF_ID)
+            whole(mut m)
             m.tube([p, madd(p, v3(0.3, -drop, 0.2), 1.0)], [0.07, 0.04], 3)
             lib_bulb(mut m, XF_ID, madd(p, v3(0.3, -drop - 0.4, 0.2), 1.0), 0.34, LIB_LIVE, 1.35)
         }
@@ -649,13 +649,13 @@ priv fn lib_great_tree(seed: u32, fine: bool) -> Model {
         m.put(at, v3(0.0, -a, 0.0), v3(1.5, 0.12, 1.5))
         m.box()
         // on a strut let into the wood
-        m.frame(XF_ID)
+        whole(mut m)
         m.tube([v3(a.cos() * (r + 0.6), y, a.sin() * (r + 0.6)), v3(a.cos() * (r - 2.2), y - 1.5, a.sin() * (r - 2.2))], [0.08, 0.14], 4)
         rail.push(v3(a.cos() * (r + 0.7), y + 0.55, a.sin() * (r + 0.7)))
         if k % 3 == 0 { lib_bulb(mut m, XF_ID, rail[k], 0.15, LIB_LAMP, 1.6) }
     }
     m.paint(LIB_BRASS)
-    m.frame(XF_ID)
+    whole(mut m)
     m.tube(rail, Vec.filled<f64>(90, 0.05), 3)
     m
 }
@@ -737,13 +737,13 @@ priv fn lib_glasshouse(mut m: Model, base: Xf, n: u64, rows: u64, live: f64) {
 
 /// A post with a lamp on it, `tall` km over the land or the water, that
 /// stands on the bed.
-priv fn lib_post(mut m: Model, p: LibPlot, x: f64, z: f64, tall: f64) -> math.DVec3 {
+priv fn lib_post(mut m: Model, p: Plot, x: f64, z: f64, tall: f64) -> math.DVec3 {
     let at = p.over(x, z)
     lib_stilt(mut m, p, at, 0.10)
     let lean = m.span(-0.06, 0.06)
     let head = madd(at, v3(lean, 1.0, -lean), tall)
     m.paint(LIB_WOOD)
-    m.frame(XF_ID)
+    whole(mut m)
     m.tube([madd(at, UP, -0.8), at, head], [0.09, 0.07, 0.045], 4)
     m.put(madd(head, UP, 0.30), math.DVec3.ZERO, v3(0.20, 0.12, 0.20))
     m.prism(5, 0.1)
@@ -751,41 +751,27 @@ priv fn lib_post(mut m: Model, p: LibPlot, x: f64, z: f64, tall: f64) -> math.DV
     head
 }
 
-/// A place while it is being built, and the ground it stands on.
-struct LibPlot { g: Ground, lat: Vec<f32>, site: Site }
-
-priv fn lib_plot(i: u64) -> LibPlot {
-    let g = Ground.new(0, 524.0, 2, true)
-    let site = g.sites[i]
-    LibPlot { g: move g, lat: make_lattice(), site }
-}
-/// The ground under a point of the place, in its frame.
-priv fn LibPlot.under(p: LibPlot, x: f64, z: f64) -> math.DVec3 {
-    let d = unit(p.site.planet(v3(x, 0.0, z)))
-    let q = d.scale(p.g.stretch)
-    p.site.local(d.scale(p.g.stretch + library_land(p.g, p.lat, q, q, d).height))
-}
 /// The same, or the water over it.
-priv fn LibPlot.over(p: LibPlot, x: f64, z: f64) -> math.DVec3 {
+priv fn Plot.over(p: Plot, x: f64, z: f64) -> math.DVec3 {
     let d = unit(p.site.planet(v3(x, 0.0, z)))
     let q = d.scale(p.g.stretch)
     p.site.local(d.scale(p.g.stretch + std.f64.max(0.0, library_land(p.g, p.lat, q, q, d).height)))
 }
 /// Where another place's frame has a point, in this one's.
-priv fn LibPlot.of(p: LibPlot, i: u64, at: math.DVec3) -> math.DVec3 { p.site.local(p.g.sites[i].planet(at)) }
+priv fn Plot.of(p: Plot, i: u64, at: math.DVec3) -> math.DVec3 { p.site.local(p.g.sites[i].planet(at)) }
 
 /// Whatever stands in water: a leg from there down to the bed.
-priv fn lib_stilt(mut m: Model, p: LibPlot, at: math.DVec3, thick: f64) {
+priv fn lib_stilt(mut m: Model, p: Plot, at: math.DVec3, thick: f64) {
     let bed = p.under(at.x, at.z)
     if at.y - bed.y < 0.3 { return }
     m.paint(LIB_BARK)
-    m.frame(XF_ID)
+    whole(mut m)
     m.tube([madd(bed, UP, -0.3), at.lerp(bed, 0.45), madd(at, UP, 0.05)], [thick * 1.7, thick * 1.1, thick], 4)
 }
 
 /// Posts with a cable between them and lamps on it, from one spot toward
 /// another, over land and water alike.
-priv fn lib_cable(mut m: Model, p: LibPlot, from: math.DVec3, to: math.DVec3, posts: u64) {
+priv fn lib_cable(mut m: Model, p: Plot, from: math.DVec3, to: math.DVec3, posts: u64) {
     let was = math.DVec3.ZERO
     for k in 0..posts {
         let u = k.to_f64() / (posts - 1).to_f64()
@@ -800,7 +786,7 @@ priv fn lib_cable(mut m: Model, p: LibPlot, from: math.DVec3, to: math.DVec3, po
                 line.push(madd(was.lerp(head, v), UP, -3.6 * v * (1.0 - v)))
             }
             m.paint(LIB_BARK)
-            m.frame(XF_ID)
+            whole(mut m)
             m.tube(line, Vec.filled<f64>(7, 0.022), 3)
             for s in [1u64, 2, 4, 5] { lib_bulb(mut m, XF_ID, madd(line[s], UP, -0.13), 0.065, if s % 2 == 0 { LIB_LIVE } else { LIB_LAMP }, 1.3) }
         }
@@ -809,7 +795,7 @@ priv fn lib_cable(mut m: Model, p: LibPlot, from: math.DVec3, to: math.DVec3, po
 }
 
 /// A root as thick as a hill, laid over whatever is in its way.
-priv fn lib_root(mut m: Model, p: LibPlot, from: math.DVec3, dir: f64, steps: u64, thick: f64) {
+priv fn lib_root(mut m: Model, p: Plot, from: math.DVec3, dir: f64, steps: u64, thick: f64) {
     let path: Vec<math.DVec3> = []
     let round: Vec<f64> = []
     let x = from.x
@@ -826,7 +812,7 @@ priv fn lib_root(mut m: Model, p: LibPlot, from: math.DVec3, dir: f64, steps: u6
     }
     path.push(madd(path[steps - 1], v3(a.sin(), -0.3, a.cos()), thick))
     round.push(0.0)
-    m.frame(XF_ID)
+    whole(mut m)
     lib_wood(mut m, path, round, 8)
 }
 
@@ -840,7 +826,7 @@ priv fn lib_gate(i: u64) -> Vec<math.DVec3> {
 }
 
 priv fn lib_garden(mut m: Model) {
-    let p = lib_plot(0)
+    let p = Plot.new(2, 0)
     for i in 0..2u64 {
         lib_limb(mut m, lib_gate(i), [1.25, 1.1, 0.95, 0.85, 0.8, 0.8, 0.7], 11, 3)
     }
@@ -926,7 +912,7 @@ priv fn lib_garden(mut m: Model) {
         m.box()
     }
     m.paint(LIB_BARK)
-    m.frame(XF_ID)
+    whole(mut m)
     for k in 0..3u64 {
         let x = -2.6 + 2.3 * k.to_f64()
         lib_limb(mut m, [v3(x - 0.7, door + 4.4, -10.9), v3(x, door + 1.7, -9.4), v3(x + 0.5, door - 0.2, -9.5), v3(x + 0.2, door - 2.8, -8.6)], [0.42, 0.36, 0.27, 0.2], 7)
@@ -979,7 +965,7 @@ priv fn lib_sky(mut m: Model, sky: [f64; 6], mouth: f64) {
 priv fn lib_jar_height(i: u64) -> f64 { LIB_JARS[i][2] * (if LIB_JARS[i][3] > 0.5 { 0.86 } else { 1.12 }) }
 
 priv fn lib_nursery(mut m: Model) {
-    let p = lib_plot(1)
+    let p = Plot.new(2, 1)
     for i in 0..LIB_JARS.len() {
         let j = LIB_JARS[i]
         let r = j[2]
@@ -1078,7 +1064,7 @@ priv fn lib_nursery(mut m: Model) {
 }
 
 priv fn lib_orchard(mut m: Model) {
-    let p = lib_plot(2)
+    let p = Plot.new(2, 2)
     // set out the way seeds are in the head of a flower
     for k in 9..175u64 {
         let a = k.to_f64() * 2.399963
@@ -1123,7 +1109,7 @@ priv fn lib_orchard(mut m: Model) {
 
 /// The old wake, as points 2.7 km apart in the frame of its place: in from the
 /// orchard, twice round, and down.
-priv fn lib_old_path(p: LibPlot) -> Vec<math.DVec3> {
+priv fn lib_old_path(p: Plot) -> Vec<math.DVec3> {
     let out: Vec<math.DVec3> = []
     let gone = 2.7
     let was = v3(3.0, 0.0, 48.0)
@@ -1178,7 +1164,7 @@ priv fn lib_wreck(mut m: Model, base: Xf) {
 }
 
 priv fn lib_wake(mut m: Model) {
-    let p = lib_plot(3)
+    let p = Plot.new(2, 3)
     let path = lib_old_path(p)
     for i in 1..path.len() - 1 {
         let to = path[i + 1].sub(path[i - 1])
@@ -1259,7 +1245,7 @@ priv fn lib_ladder() -> Model {
     let m = Model.new(9)
     m.paint(LIB_WOOD)
     for x in [-0.32f64, 0.32] {
-        m.frame(XF_ID)
+        whole(mut m)
         m.tube([v3(x, 0.0, 0.75), v3(x, 1.0, 0.05)], [0.05, 0.045], 4)
     }
     for k in 0..22u64 {
@@ -1278,7 +1264,7 @@ struct LibWall { at: math.DVec3, size: math.DVec3, turn: f64 }
 
 /// Walls to keep the wind off, ring outside ring, and every one breached. The
 /// way in is on the side the old wake comes from.
-priv fn lib_walls(p: LibPlot) -> Vec<LibWall> {
+priv fn lib_walls(p: Plot) -> Vec<LibWall> {
     let r = Rng.new(404)
     let out: Vec<LibWall> = []
     for ring in 0..3u64 {
@@ -1297,13 +1283,13 @@ priv fn lib_walls(p: LibPlot) -> Vec<LibWall> {
 }
 
 priv fn lib_fallow(mut m: Model) {
-    let p = lib_plot(4)
+    let p = Plot.new(2, 4)
     // legs that hold the vault up like a bud
     for k in 0..8u64 {
         let a = (k.to_f64() + 0.5) / 8.0 * std.f64.TAU
         let foot = p.under(a.cos() * 6.0, a.sin() * 6.0)
         m.paint(0x8d8262)
-        m.frame(XF_ID)
+        whole(mut m)
         m.tube([madd(foot, UP, -0.5), v3(a.cos() * 4.9, 3.4, a.sin() * 4.9), v3(a.cos() * 2.6, 4.9, a.sin() * 2.6), v3(a.cos() * 0.6, 5.0, a.sin() * 0.6)], [0.42, 0.30, 0.26, 0.30], 6)
         lib_bulb(mut m, XF_ID, v3(a.cos() * 4.95, 3.75, a.sin() * 4.95), 0.14, LIB_LAMP, 1.3)
     }
@@ -1324,7 +1310,7 @@ priv fn lib_fallow(mut m: Model) {
         let tall = m.span(1.0, 2.3)
         let out = v3(a.cos(), 0.0, a.sin())
         m.paint(if k % 3 == 0 { 0xb0a78c } else { 0x7a725c })
-        m.frame(XF_ID)
+        whole(mut m)
         let mid = madd(madd(foot, UP, tall * 0.6), out, tall * 0.22)
         let head = madd(madd(foot, UP, tall * 0.86), out, tall * 0.85)
         m.tube([madd(foot, UP, -0.3), madd(foot, UP, tall * 0.25), mid, head], [0.10, 0.075, 0.05, 0.012], 4)
@@ -1362,8 +1348,8 @@ priv fn lib_hollow(steps: u64) -> Vec<LibHoop> {
 /// A tree that fell with its seed on: a wheel of torn roots against the sky,
 /// a hollow trunk to fly down, and at the end of it, under the lake, the crown.
 priv fn lib_drowned(mut m: Model) {
-    let p = lib_plot(5)
-    m.frame(XF_ID)
+    let p = Plot.new(2, 5)
+    whole(mut m)
     let n: u64 = 22
     let hoops = lib_hollow(26)
     // bark outside and in, with holes where boughs were
@@ -1423,7 +1409,7 @@ priv fn lib_drowned(mut m: Model) {
             m.paint(0x3d2f25)
             m.put(knee.lerp(hip, 0.5), v3(a, a * 2.0, 0.0), v3(m.span(0.9, 1.7), m.span(0.8, 1.3), m.span(0.9, 1.6)))
             m.rock(0.28)
-            m.frame(XF_ID)
+            whole(mut m)
         }
     }
     // young trees stand in a row along the back of it, where light falls
@@ -1440,12 +1426,12 @@ priv fn lib_drowned(mut m: Model) {
         for s in 0..9u64 {
             let a = (s.to_f64() + 0.5 * (k % 2).to_f64()) / 9.0 * std.f64.TAU
             let way = madd(hoop.side.scale(a.cos()), hoop.top, a.sin())
-            m.frame(XF_ID)
+            whole(mut m)
             lib_flower(mut m, madd(hoop.at, way, hoop.wide - 0.05), way.neg(), m.span(0.42, 0.75), (s + k) % 3)
         }
     }
     // the crown: boughs flung out over the bed, in full flower
-    m.frame(XF_ID)
+    whole(mut m)
     let end = hoops[hoops.len() - 1]
     let dive = unit(LIB_FELL[4].sub(LIB_FELL[3]))
     for k in 0..11u64 {
@@ -1531,7 +1517,7 @@ priv fn lib_drawers(mut m: Model, at: Xf, long: f64, foot: f64, tall: f64, half:
 /// Where the rest of the library is kept: shelves twelve km tall round a hub
 /// of snow, on the side of the world that has no day.
 priv fn lib_stacks(mut m: Model) {
-    let p = lib_plot(6)
+    let p = Plot.new(2, 6)
     let pale: u32 = 0xccd4dc
     let stone: u32 = 0xa2abb6
     for k in 0..12u64 {
@@ -1591,7 +1577,7 @@ priv fn lib_stacks(mut m: Model) {
         let (a, tall) = lib_shelf(k)
         let way = v3(a.cos(), 0.0, a.sin())
         m.paint(stone)
-        m.frame(XF_ID)
+        whole(mut m)
         m.tube([madd(way.scale(8.2), UP, tall), madd(way.scale(6.6), UP, 15.0), madd(way.scale(3.6), UP, 18.2), madd(way.scale(1.0), UP, 20.4)], [0.36, 0.28, 0.22, 0.16], 6)
         m.paint(LIB_BRASS)
         m.tube([madd(way.scale(1.0), UP, 20.4), madd(way.scale(0.35), UP, 24.0), v3(0.0, 27.5, 0.0)], [0.10, 0.08, 0.02], 4)
@@ -1638,7 +1624,7 @@ pub fn library_build(i: u64, mut m: Model) {
         5 => lib_drowned(mut m)
         _ => lib_stacks(mut m)
     }
-    lib_date(mut m, lib_plot(i).site)
+    lib_date(mut m, Plot.new(2, i).site)
 }
 
 pub fn library_blocks(i: u64) -> Vec<Block> {
@@ -1679,7 +1665,7 @@ pub fn library_blocks(i: u64) -> Vec<Block> {
             }
             out.push(Block.Rod { a: v3(0.0, 6.4, 0.0), b: v3(0.0, 9.6, 0.0), r: 1.5 })
             // the walls are round to the ship, so that it slides over them
-            for w in lib_walls(lib_plot(4)) {
+            for w in lib_walls(Plot.new(2, 4)) {
                 let along = v3(w.turn.sin(), 0.0, w.turn.cos()).scale(w.size.z * 0.5)
                 let foot = madd(w.at, UP, -w.size.y * 0.5)
                 out.push(Block.Rod { a: foot.sub(along), b: foot.add(along), r: w.size.y * 0.85 })
@@ -1731,7 +1717,7 @@ priv fn lib_elder(seed: u32) -> Model {
         }
         path.push(madd(path[10], UP, 0.03))
         thick.push(0.0)
-        m.frame(XF_ID)
+        whole(mut m)
         lib_wood(mut m, path, thick, 7)
         m.sways(0.004)
         lib_pad(mut m, LibDress { share: m.span(0.3, 0.8), both: true }, path[10], m.span(0.17, 0.24), 0.062, 10)
@@ -1740,7 +1726,7 @@ priv fn lib_elder(seed: u32) -> Model {
         for s in 0..3u64 {
             let at = madd(path[9 + s % 2], v3(m.span(-0.1, 0.1), -0.05 - 0.05 * s.to_f64(), m.span(-0.1, 0.1)), 1.0)
             m.paint(LIB_BARK)
-            m.frame(XF_ID)
+            whole(mut m)
             m.tube([madd(at, UP, 0.09), at], [0.0022, 0.0015], 3)
             lib_bulb(mut m, XF_ID, at, 0.011, LIB_LIVE, 1.35)
         }
@@ -1925,7 +1911,7 @@ priv fn lib_pod() -> Model {
         let d = v3(s * a.cos(), up, s * a.sin())
         let tip = madd(v3(0.0, 0.75, 0.0), d, 0.95)
         m.light(0xd8c98a, 0.35)
-        m.frame(XF_ID)
+        whole(mut m)
         m.tube([v3(0.0, 0.75, 0.0), tip], [0.009, 0.006], 3)
         // each ends in a tuft
         m.light(0xf6dc96, 0.9)
@@ -2196,7 +2182,7 @@ pub fn library_step(g: Ground, mut l: LibraryLife, e: Env, mut show: Show) -> Pu
         l.table = lib_table()
         l.great = [lib_grove(l.table, lib_great(i).scale(g.stretch)) for i in 0..LIB_GREAT.len()]
         if g.home {
-            let p = lib_plot(3)
+            let p = Plot.new(2, 3)
             l.old = [p.site.planet(q) for q in lib_old_path(p)]
         }
     }

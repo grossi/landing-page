@@ -539,7 +539,7 @@ const KEPT_HEAD: u64 = 32
 
 /// This flight, written down; nothing if there is none.
 pub fn Game.put_down(mut g: Game) -> Vec<u8> {
-    if g.phase != .Survey && g.phase != .Drift { return [] }
+    if !g.flies() { return [] }
     let b = Pages.new()
     g.pages(mut b)
     let head = Pages.new()
@@ -568,7 +568,7 @@ pub fn Game.take_up(mut g: Game, kept: [u8]) -> bool {
     if head[2] != g.seed.to_u64() { return false }
     g.start(false, .None)
     g.pages(mut b)
-    if b.bad || b.at != kept.len() || (g.phase != .Survey && g.phase != .Drift) || g.solid.place >= g.places.len() || g.nearest.place >= g.places.len() {
+    if b.bad || b.at != kept.len() || (!g.flies()) || g.solid.place >= g.places.len() || g.nearest.place >= g.places.len() {
         g.start(false, .None)
         g.menu()
         return false
@@ -587,7 +587,7 @@ pub fn Game.bearings(mut g: Game) {
 /// Where the ship is, for whoever is to choose whether to go back there.
 pub fn Game.whereabouts(g: Game) -> str {
     if g.hole.transit >= 0.0 { return "in the Eyelet" }
-    let mouth = g.hole.nearest(g.absolute())
+    let mouth = g.mouth()
     if mouth.home && dist(mouth.at, g.absolute()) < HOLE_REACH * mouth.radius { return "at the Eyelet" }
     if g.absolute().length() > 1.0e6 { return "beyond the Eyelet" }
     if g.landed() is .Some(at) {

@@ -78,7 +78,7 @@ let renderer;
 function openRenderer(kept) {
   renderer = createRenderer(canvas, kept, matchMedia('(pointer: coarse)').matches);
   const p = take(65536 * 8);
-  e.eph_sample(0, 0x17ea, p, 0, p, 65536);
+  e.eph_noise(0x17ea, p, 65536);
   renderer.noise(f64(p, 65536));
   e.blood_free(p, 65536 * 8);
 }

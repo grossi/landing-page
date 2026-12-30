@@ -728,7 +728,7 @@ const RIB_CUT: [[f64; 2]; 4] = [[1.0, 0.0], [0.8, 0.55], [0.34, 0.92], [0.05, 1.
 /// A great blade of ice: long flat faces from station to station, a shoulder,
 /// a cut edge, and an end as sharp as it broke.
 priv fn blade(mut m: Model, l: GemLay, ribs: [Rib], light: f64) {
-    m.frame(XF_ID)
+    whole(mut m)
     // its faces are not quite what the next one's are
     let bent: Vec<f64> = [m.span(0.93, 1.06) for _ in 0..8u64]
     let last: Vec<math.DVec3> = []
@@ -890,7 +890,7 @@ priv fn fork(mut m: Model, at: math.DVec3, v: Voice) {
         path.push(at.add(math.DVec3.new(a.cos() * half * c, rise + a.sin() * half, -a.cos() * half * s)))
         thick.push(v.thick * 0.86)
     }
-    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    whole(mut m)
     m.light(0x1c5f97, 0.12)
     m.tube(path, thick, 6)
     for side in [-1.0f64, 1.0] {
@@ -906,20 +906,18 @@ priv fn fork(mut m: Model, at: math.DVec3, v: Voice) {
 // ---- what people left ----
 
 /// The ground as it is, for standing things on: made afresh for each place.
-struct Lay { g: Ground, lat: Vec<f32>, s: Site }
+struct Lay { plot: Plot, s: Site }
 
-priv fn Lay.at(i: u64) -> Lay { Lay { g: Ground.new(1, CHOIR_R, 3, true), lat: make_lattice(), s: choir_site(i) } }
+priv fn Lay.at(i: u64) -> Lay { Lay { plot: Plot.new(3, i), s: choir_site(i) } }
 /// The point `y` km over the land, or over the sheet where that is higher.
 priv fn Lay.on(l: Lay, x: f64, y: f64, z: f64) -> math.DVec3 {
     let ice = on_ice(l.s, x, y, z)
-    let d = unit(l.s.planet(ice))
-    let land = l.s.local(d.scale(l.g.probe(l.lat, d).height))
+    let land = l.plot.land(ice)
     if land.y + y > ice.y { math.DVec3.new(x, land.y + y, z) } else { ice }
 }
 /// The same over the land alone: the floor of a hall.
 priv fn Lay.under(l: Lay, x: f64, y: f64, z: f64) -> math.DVec3 {
-    let d = unit(l.s.planet(on_ice(l.s, x, -10.0, z)))
-    let land = l.s.local(d.scale(l.g.probe(l.lat, d).height))
+    let land = l.plot.land(on_ice(l.s, x, -10.0, z))
     math.DVec3.new(x, land.y + y, z)
 }
 
@@ -947,7 +945,7 @@ priv fn lamp_line(mut m: Model, l: Lay, ax: f64, az: f64, bx: f64, bz: f64) {
         m.gem()
         if i > 0 {
             m.paint(CHOIR_IRON)
-            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            whole(mut m)
             let mid = before.lerp(top, 0.5)
             m.tube([before, before.lerp(top, 0.25).add(math.DVec3.new(0.0, -0.24, 0.0)), mid.add(math.DVec3.new(0.0, -0.32, 0.0)), before.lerp(top, 0.75).add(math.DVec3.new(0.0, -0.24, 0.0)), top], [0.018, 0.018, 0.018, 0.018, 0.018], 3)
         }
@@ -986,7 +984,7 @@ priv fn listening_post(mut m: Model, at: math.DVec3, a: f64, size: f64) {
     m.paint(0xb98a4e)
     let ahead = unit(math.DVec3.new(-s, 0.45, -c))
     let from = beside(at, a, size, 0.0, 1.3, 0.1)
-    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    whole(mut m)
     m.tube([from, from.add(ahead.scale(0.5 * size)), from.add(ahead.scale(0.95 * size)), from.add(ahead.scale(1.2 * size))], [0.05 * size, 0.1 * size, 0.24 * size, 0.55 * size], 10)
 }
 
@@ -1169,7 +1167,7 @@ priv fn frozen_wave(mut m: Model, l: Lay) {
             now.push(on_ice(l.s, x * size, if foot { -4.6 } else { std.f64.max(-1.0, y * size + ripple) }, z + 0.5 * (u * 9.0).sin()))
         }
         if j > 0 {
-            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            whole(mut m)
             for i in 0..across { shaded(mut m, last[i], now[i], now[i + 1], last[i + 1], wave_tint(i.to_f64() / across.to_f64()), wave_tint((i + 1).to_f64() / across.to_f64())) }
             // icicles off the lip
             let tip = now[across / 2]
@@ -1228,7 +1226,7 @@ priv fn ice_harp(mut m: Model, l: Lay) {
         m.put(l.on(x, -0.8, 9.0), math.DVec3.ZERO, math.DVec3.new(0.95, 19.4, 0.95))
         crystal(mut m, side * 0.03, 0x1c5f97, 0xd6f3fb, 0.18)
         cluster(mut m, l.on(x * 1.3, 0.0, 9.6), 2.6, 4.6, 7, 0.14)
-        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        whole(mut m)
         let neck: Vec<math.DVec3> = []
         let board: Vec<math.DVec3> = []
         let thin: Vec<f64> = []
@@ -1247,7 +1245,7 @@ priv fn ice_harp(mut m: Model, l: Lay) {
         for k in 0..HARP_STRINGS {
             let z = harp_string(k)
             m.light(if k % 7 == 0 { GOLD } else { 0xcdf4ff }, 0.9)
-            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            whole(mut m)
             m.tube([l.on(x, harp_board(z), z), l.on(x, harp_neck(z), z)], [0.035, 0.035], 4)
             m.light(GOLD, 1.4)
             m.put(l.on(x - side * 0.2, harp_neck(z) - 0.1, z), math.DVec3.ZERO, math.DVec3.splat(0.09))
@@ -1265,7 +1263,7 @@ priv fn ice_harp(mut m: Model, l: Lay) {
         arch.push(l.on(a.cos() * HARP_X, 6.2 + 3.4 * a.sin(), -10.4))
         thick.push(0.5)
     }
-    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    whole(mut m)
     m.light(0x8fd3ea, 0.12)
     m.tube(arch, thick, 6)
     listening_post(mut m, l.on(-9.0, 0.0, 6.0), -1.2, 0.7)
@@ -1301,7 +1299,7 @@ priv fn lamp_hall(mut m: Model, l: Lay) {
                 bow.push(on_ice(l.s, side * 7.7 * (1.0 - u.pow(1.7)), -8.6 + 5.4 * u.pow(0.62), z))
                 thick.push(0.42 - 0.16 * u)
             }
-            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            whole(mut m)
             m.light(0x4aa7cf, 0.34)
             m.tube(bow, thick, 5)
         }
@@ -1312,7 +1310,7 @@ priv fn lamp_hall(mut m: Model, l: Lay) {
         m.gem()
         for side in [-1.0f64, 1.0] {
             let hook = on_ice(l.s, side * 3.3, -4.3, z)
-            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            whole(mut m)
             m.paint(CHOIR_IRON)
             m.tube([hook, hook.add(math.DVec3.new(0.0, -1.7, 0.0))], [0.03, 0.03], 3)
             m.light(GOLD, 2.2)
@@ -1629,7 +1627,7 @@ priv fn night_organ(mut m: Model, l: Lay) {
             let a = i.to_f64() / 8.0 * std.f64.PI
             bow.push(math.DVec3.new(a.cos() * (NAVE_HALF + 1.6), high + 2.4 * a.sin(), z))
         }
-        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        whole(mut m)
         m.light(0x4aa7cf, 0.2)
         m.tube(bow, Vec.filled<f64>(9, 0.26), 6)
         m.light(GOLD, 2.4)

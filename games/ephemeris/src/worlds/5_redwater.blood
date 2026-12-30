@@ -813,7 +813,7 @@ priv fn rw_house(mut m: Model, at: math.DVec3, yaw: f64, wide: f64, tall: f64, g
 /// A wall from `a` to `b` along X with an arch through it, `deep` thick: the
 /// opening springs at `foot` and is `crown` high, the wall `top`.
 priv fn rw_arched(mut m: Model, a: f64, b: f64, foot: f64, crown: f64, top: f64, deep: f64, steps: u64) {
-    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    whole(mut m)
     let mid = (a + b) * 0.5
     let half = (b - a) * 0.5
     let f = deep * 0.5
@@ -874,7 +874,7 @@ priv fn rw_lamps(mut m: Model, a: math.DVec3, b: math.DVec3, sag: f64, n: u64, g
         thick.push(0.018)
     }
     m.paint(RW_TIMBER)
-    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    whole(mut m)
     let hung = path.clone()
     m.tube(path, thick, 3)
     for i in 1..n {
@@ -1021,7 +1021,7 @@ priv fn rw_build_aqueduct(mut m: Model) {
     m.light(0x2f9aa6, rw_waiting(0, 0.55))
     rw_slab(mut m, v3(0.0, 4.02, 0.0), 0.0, RW_DECK_HALF * 2.0, 0.1, 1.74)
     rw_boat(mut m, Xf.of(v3(-3.1, 4.1, 0.05), euler(v3(0.05, 1.5, 0.22)), math.DVec3.ONE), 1.5, rw_waiting(0, 1.6))
-    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    whole(mut m)
     // it goes on along the bench, on the left, toward the gallery
     rw_canal(mut m, 0, 1.0, 96.0, 13.4, 3.5)
     rw_telegraph(mut m, v3(12.6, 3.0, 3.0), 3.4)
@@ -1200,7 +1200,7 @@ priv fn rw_build_harbour(mut m: Model) {
         for j in 0..10u64 {
             let x = -5.0 - 1.35 * j.to_f64()
             m.paint(if j % 2 == 0 { RW_TIMBER } else { 0x6e4734 })
-            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            whole(mut m)
             for s in [-0.42f64, 0.42] { m.tube([v3(x, 0.3, z + s), v3(x, -10.4, z + s * 2.0)], [0.09, 0.14], 5) }
             if j % 3 == 0 {
                 m.tube([v3(x, -2.0, z - 0.6), v3(x, -5.4, z + 0.7)], [0.06, 0.06], 4)
@@ -1219,7 +1219,7 @@ priv fn rw_build_harbour(mut m: Model) {
         let z = b[1]
         let root = v3(x + 0.2, 0.5, if z > 6.0 { 10.2 } else if z > 0.0 { 3.4 } else if z > -6.0 { -3.4 } else { -10.2 })
         let head = v3(x, 4.1, z)
-        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        whole(mut m)
         m.paint(RW_OCHRE)
         m.tube([root, v3(root.x, 3.0, root.z)], [0.17, 0.13], 6)
         m.tube([v3(root.x, 1.9, root.z), head], [0.12, 0.07], 5)
@@ -1267,7 +1267,7 @@ priv fn rw_build_painted_sea(mut m: Model) {
         let a = k.to_f64() / around.to_f64() * std.f64.TAU
         let b = (k + 1).to_f64() / around.to_f64() * std.f64.TAU
         m.paint(RW_STONE)
-        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        whole(mut m)
         for r in 0..20u64 {
             // the door is in its front
             if a.cos() > 0.85 && b.cos() > 0.85 && rows[r][1] < 4.6 { continue }
@@ -1290,7 +1290,7 @@ priv fn rw_build_painted_sea(mut m: Model) {
         }
     }
     // the front, with a round door in it
-    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    whole(mut m)
     let n: u64 = 28
     for z in [8.2f64, 9.6] {
         for k in 0..n {
@@ -1313,7 +1313,7 @@ priv fn rw_build_painted_sea(mut m: Model) {
     // over it, the waves they were told about, in a frieze
     for k in 0..16u64 {
         let x = -5.25 + 0.7 * k.to_f64()
-        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        whole(mut m)
         m.paint(if k % 2 == 0 { RW_SEA_BLUE } else { 0x3f7f8c })
         m.tri(v3(x - 0.35, 3.6, 9.72), v3(x + 0.35, 3.6, 9.72), v3(x + 0.3, 4.45, 9.72))
         m.paint(RW_LIME)
@@ -1363,25 +1363,10 @@ priv fn rw_build_painted_sea(mut m: Model) {
         let a = k.to_f64() * 1.05 + 0.9
         let at = v3(a.sin() * 3.6, -0.02, a.cos() * 3.6)
         m.paint(RW_TIMBER)
-        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        whole(mut m)
         m.tube([v3(at.x, -6.6, at.z), at], [0.05, 0.03], 4)
         rw_boat(mut m, Xf.of(at, euler(v3(0.0, a + 1.2, 0.0)), math.DVec3.ONE), 0.9, 1.6)
     }
-}
-
-/// The ground round a place, to stand things on.
-struct RwPlot { g: Ground, lat: Vec<f32>, site: Site }
-
-priv fn RwPlot.new(i: u64) -> RwPlot {
-    let g = Ground.new(1, 1280.0, 5, true)
-    let site = g.sites[i]
-    RwPlot { g: move g, lat: make_lattice(), site }
-}
-
-/// The point of the ground `x` km to the right of the place's middle and `z` behind it.
-priv fn RwPlot.on(p: RwPlot, x: f64, z: f64) -> math.DVec3 {
-    let d = unit(p.site.planet(v3(x, 0.0, z)))
-    p.site.local(d.scale(p.g.probe(p.lat, d).height))
 }
 
 /// Where the wheel hangs that the sea turned as it went, and how far its rim
@@ -1400,13 +1385,13 @@ priv fn rw_crown_head(k: u64) -> math.DVec3 {
 }
 
 priv fn rw_build_swallow(mut m: Model) {
-    let plot = RwPlot.new(5)
+    let plot = Plot.new(5, 5)
     // nine masts lean in over the edge, and from each a cable goes down to the wheel
     for k in 0..9u64 {
         let (a, tall) = rw_crown(k)
-        let root = plot.on(a.sin() * 29.0, a.cos() * 29.0)
+        let root = plot.under(a.sin() * 29.0, a.cos() * 29.0)
         let head = rw_crown_head(k)
-        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        whole(mut m)
         m.paint(RW_VERDIGRIS)
         let knee = root.lerp(head, 0.55).add(v3(a.sin() * 1.5, 0.5, a.cos() * 1.5))
         m.tube([v3(root.x, root.y - 1.2, root.z), root.lerp(knee, 0.5).add(v3(a.sin() * 0.5, 0.0, a.cos() * 0.5)), knee, head], [1.0, 0.72, 0.5, 0.3], 7)
@@ -1417,9 +1402,9 @@ priv fn rw_build_swallow(mut m: Model) {
             m.prism(8, 1.0)
         }
         // stays, back to the ground behind
-        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        whole(mut m)
         m.paint(RW_TIMBER)
-        for s in [-0.1f64, 0.1] { m.tube([head, plot.on((a + s).sin() * 37.0, (a + s).cos() * 37.0)], [0.05, 0.05], 3) }
+        for s in [-0.1f64, 0.1] { m.tube([head, plot.under((a + s).sin() * 37.0, (a + s).cos() * 37.0)], [0.05, 0.05], 3) }
         let hub = v3(a.sin() * 1.2, RW_DAYWHEEL_Y + 1.3, a.cos() * 1.2)
         let path: Vec<math.DVec3> = []
         let thick: Vec<f64> = []
@@ -1449,7 +1434,7 @@ priv fn rw_build_swallow(mut m: Model) {
     for k in 0..22u64 {
         let a = 0.34 + 0.115 * k.to_f64() + m.span(-0.02, 0.02)
         let far = 27.4 + 1.5 * (k % 3).to_f64()
-        let at = plot.on(a.sin() * far, a.cos() * far)
+        let at = plot.under(a.sin() * far, a.cos() * far)
         rw_house(mut m, v3(at.x, at.y - 0.05, at.z), a + std.f64.PI, m.span(0.8, 1.2), m.span(0.7, 1.5), if k % 3 == 0 { 0.0 } else { 1.7 }, if k % 4 == 1 { 0.0 } else { -1.0 })
     }
     // what the water left on its way down: boats, on every ledge, and in the
@@ -1459,7 +1444,7 @@ priv fn rw_build_swallow(mut m: Model) {
         let far = if k < 17 { 11.0 + 0.88 * u } else { 33.0 + 3.1 * (u - 17.0) }
         // in the bed of a river, for those farther out
         let a = if k < 17 { u * 2.39996 } else { (0.5 + (k % 5).to_f64() - 1.7 * (far / RW_RIM).ln()) / 5.0 * std.f64.TAU }
-        let at = plot.on(a.sin() * far, a.cos() * far)
+        let at = plot.under(a.sin() * far, a.cos() * far)
         let size = if k % 5 == 0 { 3.0 } else { m.span(1.3, 2.2) }
         rw_boat(mut m, Xf.of(v3(at.x, at.y + 0.12 * size, at.z), euler(v3(m.span(-0.2, 0.2), a + 1.57 + m.span(-0.6, 0.6), m.span(0.35, 0.75) * (if k % 2 == 0 { 1.0 } else { -1.0 }))), math.DVec3.ONE), size, if k % 4 == 0 { 1.6 } else { 0.0 })
     }
@@ -1510,13 +1495,13 @@ priv fn rw_build_outrunner(mut m: Model) {
     // over the axles
     let floor_ = 3.95
     let n: u64 = 18
-    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    whole(mut m)
     for i in 0..n {
         let a = -9.2 + 18.2 * i.to_f64() / n.to_f64()
         let b = -9.2 + 18.2 * (i + 1).to_f64() / n.to_f64()
         let wa = rw_beam(a)
         let wb = rw_beam(b)
-        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        whole(mut m)
         for x in [-1.0f64, 1.0] {
             // planks from keel to rail, some of them gone
             for j in 0..6u64 {
@@ -1564,7 +1549,7 @@ priv fn rw_build_outrunner(mut m: Model) {
     for w in 0..3u64 {
         let z = RW_CART_WHEELS[w * 2][1]
         m.light(0x9a7647, RW_LAMPLIT)
-        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        whole(mut m)
         m.tube([v3(-4.9, RW_CART_ROAD + RW_CART_WHEEL_R - 0.1, z), v3(4.9, RW_CART_ROAD + RW_CART_WHEEL_R - 0.1, z)], [0.24, 0.24], 7)
         // where the wheels have dug themselves in
         for x in [-1.0f64, 1.0] {
@@ -1582,7 +1567,7 @@ priv fn rw_build_outrunner(mut m: Model) {
         let tall = if k == 1 { 13.4 } else { 10.6 }
         let top = RW_CART_DECK + tall
         m.light(RW_TIMBER, RW_LAMPLIT)
-        m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        whole(mut m)
         for x in [-1.0f64, 1.0] { m.tube([v3(x * 2.3, RW_CART_DECK - 0.4, z), v3(x * 0.25, top - 2.0, z)], [0.2, 0.13], 5) }
         m.tube([v3(0.0, RW_CART_DECK + 3.4, z), v3(0.0, top, z)], [0.22, 0.09], 6)
         for y in 0..2u64 {
@@ -1621,10 +1606,10 @@ priv fn rw_build_outrunner(mut m: Model) {
     m.light(RW_LIME, RW_LAMPLIT)
     rw_slab(mut m, v3(0.0, RW_CART_DECK + 2.1, 7.7), 0.0, 3.6, 0.2, 1.8)
     // its anchor, a long way back, and the chain that holds it
-    let plot = RwPlot.new(6)
-    let fluke = plot.on(rw_track(27.0), 27.0)
+    let plot = Plot.new(5, 6)
+    let fluke = plot.under(rw_track(27.0), 27.0)
     m.paint(0x4c4a52)
-    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    whole(mut m)
     m.tube([v3(fluke.x, fluke.y - 1.0, fluke.z + 1.2), v3(fluke.x, fluke.y + 2.6, fluke.z - 2.2)], [0.3, 0.24], 6)
     m.tube([v3(fluke.x - 2.3, fluke.y + 1.5, fluke.z + 1.6), v3(fluke.x - 1.5, fluke.y + 0.1, fluke.z + 1.9), v3(fluke.x, fluke.y - 0.7, fluke.z + 1.3), v3(fluke.x + 1.5, fluke.y + 0.1, fluke.z + 1.9), v3(fluke.x + 2.3, fluke.y + 1.5, fluke.z + 1.6)], [0.1, 0.34, 0.4, 0.34, 0.1], 6)
     m.tube([v3(fluke.x - 1.1, fluke.y + 2.2, fluke.z - 1.9), v3(fluke.x + 1.1, fluke.y + 2.2, fluke.z - 1.9)], [0.16, 0.16], 5)
@@ -1641,7 +1626,7 @@ priv fn rw_build_outrunner(mut m: Model) {
     for k in 0..15u64 {
         let z = 16.0 + 6.2 * k.to_f64()
         let side = if k % 2 == 0 { -1.0 } else { 1.0 }
-        let at = plot.on(rw_track(z) + side * 6.3, z)
+        let at = plot.under(rw_track(z) + side * 6.3, z)
         m.paint(RW_TIMBER)
         m.put(v3(at.x, at.y - 0.3, at.z), math.DVec3.ZERO, v3(0.14, 3.0, 0.14))
         m.prism(5, 0.6)
@@ -1763,7 +1748,7 @@ const RW_CHIMNEY: u64 = 11
 /// A ledge of the cliff that stands out over what is under it: `half` km either
 /// way, `out` km forward in the middle, `thick` from `y` up.
 priv fn rw_brow(mut m: Model, y: f64, half: f64, out: f64, thick: f64) {
-    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    whole(mut m)
     m.paint(RW_STONE)
     let n: u64 = 11
     let front: Vec<math.DVec3> = []
@@ -1817,7 +1802,7 @@ priv fn rw_village(seed: u32, streets: u64, rise: f64) -> Model {
         if row + 1 < streets {
             let x = m.span(-2.0, 2.0)
             m.paint(RW_TIMBER)
-            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            whole(mut m)
             for s in [-0.08f64, 0.08] { m.tube([v3(x + s, y, 1.0), v3(x + s, y + rise + 0.3, 0.55)], [0.025, 0.025], 3) }
             for j in 0..6u64 { rw_slab(mut m, v3(x, y + 0.2 * rise * (j.to_f64() + 0.8), 0.94 - 0.068 * j.to_f64()), 0.0, 0.2, 0.03, 0.03) }
         }
@@ -1880,7 +1865,7 @@ priv fn rw_chimney() -> Model {
     let m = Model.new(511)
     let rings: [[f64; 2]; 7] = [[3.1f64, -0.6], [2.3, 0.35], [1.75, 0.95], [1.45, 1.55], [1.2, 1.9], [0.86, 1.72], [0.75, 0.2]]
     let n: u64 = 14
-    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    whole(mut m)
     for r in 0..6u64 {
         for k in 0..n {
             let a = k.to_f64() / n.to_f64() * std.f64.TAU
@@ -1917,7 +1902,7 @@ priv fn rw_tender() -> Model {
         m.arc(0.0, std.f64.TAU, 0.3, 0.4, 10)
     } }
     m.light(0xe6cfae, 0.5)
-    m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    whole(mut m)
     m.tri(v3(0.0, 0.8, -0.1), v3(0.02, 0.8, 0.95), v3(0.0, 2.1, -0.05))
     m.tri(v3(0.02, 0.8, 0.95), v3(0.0, 0.8, -0.1), v3(0.0, 2.1, -0.05))
     m
@@ -1948,7 +1933,7 @@ priv fn rw_day_wheel() -> Model {
             let half_e = 0.62 / e
             let a = root + rw_swept(s)
             let c = root + rw_swept(e)
-            m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+            whole(mut m)
             // each leans, one edge high, like a sail
             for y in [0.0f64, 0.022] {
                 m.paint(if y > 0.0 { if j % 2 == 0 { 0x6faa94 } else { RW_VERDIGRIS } } else { 0x3f6a60 })
