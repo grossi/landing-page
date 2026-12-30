@@ -1,7 +1,9 @@
 // What is too bright for the screen spills over, as it does in an eye or on
 // film: the bright parts of the finished picture, blurred wide and laid back on
 // it. Only out in space. In a world's own air the haze does this already.
+import { HEAD as DRAW, PLANET, PROGRAM, STRIDE } from './layout.js';
 import { HEAD, NOISE } from './shaders/common.js';
+import { long } from './vectors.js';
 
 const WHOLE = `${HEAD}out vec2 at; void main() { at = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(at * 2. - 1., 0., 1.); }`;
 const paint = (text) => `${HEAD}in vec2 at; out vec4 pixel; uniform sampler2D from; uniform vec2 texel;\n${text}`;
@@ -67,6 +69,12 @@ void main() {
 // texture units: 13 and 14 are bend.js's too, and each binds its own when it needs them
 const LEVELS = 5, FROM = 13;
 
+/** How large the sunlit side of a planet stands in the view, about 0..1. */
+function dayside(d, at) {
+  const [x, y, z] = d.subarray(at + DRAW.place), [u, v, w] = d.subarray(at + PLANET.sunDirection), far = Math.max(1, Math.hypot(x, y, z));
+  return (d[at + PLANET.radius] / far) * Math.max(0, 0.5 - (0.5 * (x * u + y * v + z * w)) / far) ** 1.5;
+}
+
 /** `programs` has made what is in SOURCES; `drawnAs` is told how they are drawn. */
 export function createBloom(gl, programs, drawnAs) {
   const wide = gl.getExtension('EXT_color_buffer_float') ?? gl.getExtension('EXT_color_buffer_half_float');
@@ -82,17 +90,16 @@ export function createBloom(gl, programs, drawnAs) {
   const draw = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
   return {
     /** How strongly light spills in this frame, and how hot it is: from what is
-     *  drawn. 0 near the ground of a world. `glow` and `planet` are program ids,
-     *  `day` how much of the view the lit side of a planet takes. */
-    needs(d, count, stride, glow, planet, day, ground) {
+     *  drawn. 0 near the ground of a world. */
+    needs(d, count, ground) {
       const strength = ground ? Math.min(1, Math.max(0, (ground.altitude / ground.scale - 40) / 160)) : 1;
       let heat = 0, blind = 0, lit = 0;
-      for (let i = 0, at = 0; i < count; i++, at += stride) {
+      for (let i = 0, at = 0; i < count; i++, at += STRIDE) {
         // a world by day is bright, but no lamp: before one the eye shuts too
-        if (d[at] === planet) lit = Math.max(lit, day(d, at));
-        if (d[at] !== glow || d[at + 5] < 400) continue;
+        if (d[at] === PROGRAM.GROUND) lit = Math.max(lit, dayside(d, at));
+        if (d[at] !== PROGRAM.GLOW || d[at + DRAW.size] < 400) continue;
         // a glow is eight radii of its star wide
-        const away = Math.hypot(d[at + 20], d[at + 21], d[at + 22]) / (d[at + 5] / 8);
+        const away = long(d, at + DRAW.place) / (d[at + DRAW.size] / 8);
         heat = Math.max(heat, Math.min(1, Math.max(0, (1.4 - away) / 0.36)));
         blind = Math.max(blind, Math.min(1, 3 / (away * Math.sqrt(away))));
       }

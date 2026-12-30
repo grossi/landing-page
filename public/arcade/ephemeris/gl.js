@@ -7,13 +7,14 @@ import { GAS } from './shaders/deep.js';
 import { createLooks } from './kits.js';
 import { BLOCK, LEVELS, MIPS, createNear } from './near.js';
 import { createPrograms } from './programs.js';
+import { EXTRA, EYELET, HEAD as DRAW, MESH, PLANET, PROGRAM, SIGNALS, STRIDE, TILE_FLOATS, TILE_INDEX, TILE_SLOTS } from './layout.js';
 import { FADE } from './skins.js';
+import { cross, dot, long } from './vectors.js';
 import { DIVED, programsOf } from './shaders/world.js';
 import { AT_END, HEAD, fragment } from './shaders/common.js';
 import { worlds } from './worlds/index.js';
 
 const FAR = 200000, NEAR = 0.008;
-const STRIDE = 112, EXTRA = 28, SIGNALS = 80;
 // Program ids, as src/world.blood numbers them. From 8 on, each world has its own.
 const SHARED = { 1: 'flat', 3: 'glow', 4: 'points', 5: 'dots', 6: 'sky', 7: 'stars', 11: 'rings', 12: 'star', 13: 'moon',
   20: 'rock', 21: 'slab', 22: 'craft', 23: 'nebula', 24: 'tail', 25: 'beam', 26: 'flare', 27: 'ripple', 28: 'haze', 29: 'whirl', 30: 'ship', 31: 'plume', 32: 'stream', 33: 'corona', 34: 'jar', 18: 'hole', 40: 'puffs', 41: 'hush' };
@@ -25,21 +26,21 @@ const LOOKS = { flat: [0, 1], glow: [2], points: [1, 2], dots: [1], sky: [0], st
   puffs: [1], hush: [1], softly: [3], floodLaid: [3], ground: [0, 1], groundNear: [0], flood: [0, 1], air: [2], weatherLaid: [3], cloudsLaid: [3], scenery: [0], motes: [1], groundDeep: [0, 1], floodDeep: [0, 1] };
 // The sky and the clouds are painted at half size too, before the picture is, and laid into it.
 const LAID = { 14: 'weatherLaid', 15: 'cloudsLaid' };
-const HOLE = 18, GROUND = 8, FLOOD = 9, AIR = 10, SKY = 6, STARS = 7, DOTS = 5, WEATHER = 14, CLOUDS = 15, STAR = 12, SCENERY = 16;
+const { HOLE, GROUND, FLOOD, AIR, SKY, STARS, DOTS, WEATHER, CLOUDS, STAR, SCENERY, MOTES, EFFECT } = PROGRAM;
 // Clouds and tails are painted small, each on a tile of one sheet, then laid over the picture.
 const SOFT = { 23: 'nebulaLaid', 24: 'tailLaid', 25: 'beamLaid' }, TILES = [2, 4];
 // What of space is painted into the sky that the hole bends, so that a world behind the
 // eye is seen round it as well: worlds, their air and rings, suns, moons, and what is built.
 const ROUND = new Set([3, 8, 10, 11, 12, 13, 20, 21, 22, 34]);
-const M_HULL = 19, M_TERRAIN = 28, TILE_FLOATS = 1859, TILE_INDEX = 864, TILE_SLOTS = 900, GROUND_STRIDE = 11;
-const EACH_FRAME = new Set([23, 24, 41, 42, 43]); // meshes the game sends afresh every frame: dust, dots, the wake, the ship's two ribbons
+const GROUND_STRIDE = 11;
+const EACH_FRAME = new Set([MESH.DUST, MESH.DOTS, MESH.WAKE, MESH.FIRE, MESH.MIST]); // the game sends them afresh every frame
 // Samples to a pixel. It never changes: every shader would have to be made again for it.
 const SAMPLES = 4;
 const SHADOW = 2048, SHADOW_REACH = 16;
 const PLANTED = 7; // the stride of a list of plants
-// What the numbers in a planet's draw mean: name, place among its extras, size.
-const PLANET = [['seed', 1, 1], ['radius', 2, 1], ['unit', 3, 1], ['altitude', 4, 1], ['skyUp', 5, 3], ['lampPosition', 8, 3], ['shipAt', 8, 3], ['lampDirection', 11, 3],
-  ['stretch', 14, 1], ['level', 15, 1], ['stuff', 16, 1], ['under', 17, 1], ['anchor', 18, 3], ['tiled', 21, 1], ['sunWide', 23, 1], ['eyeAt', 24, 3], ['shipDir', 31, 3], ['minWidth', 34, 1], ['addGlow', 36, 1], ['stands', 31, 3], ['span', 34, 2]];
+// What a planet's programs are told of what its draw says: the uniform, its place, and how many numbers it is.
+const TOLD = Object.entries({ seed: 1, radius: 1, unit: 1, altitude: 1, skyUp: 3, lampPosition: 3, shipAt: 3, lampDirection: 3, stretch: 1, level: 1, stuff: 1, under: 1, anchor: 3, tiled: 1,
+  sunWide: 1, eyeAt: 3, shipDir: 3, minWidth: 1, addGlow: 1, stands: 3, span: 2 }).map(([name, size]) => [name, PLANET[name], size]);
 
 // dims the sky behind everything as day comes up over it
 const HUSH = [`${HEAD}layout(location = 0) in vec3 position; void main() { gl_Position = vec4(position.xy * 2., 0., 1.); ${AT_END} }`, fragment('uniform vec4 color; void main() { pixel = color; }')];
@@ -72,11 +73,11 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
   const names = new Map();
   function keyOf(id, kind, d, o) {
     // from near the hole its shadow is a window
-    if (id === HOLE && d && (d[o + EXTRA + 6] >= 0 || Math.hypot(d[o + 20], d[o + 21], d[o + 22]) < eyelet.SHOWS * d[o + EXTRA])) return 'holeNear';
+    if (id === HOLE && d && (d[o + EYELET.within] >= 0 || long(d, o + DRAW.place) < eyelet.SHOWS * d[o + EYELET.radius])) return 'holeNear';
     if (SHARED[id]) return SHARED[id];
     // within a deep sea a shader of its own, and the tiles of the world at hand have one too
-    if (d && worlds[kind]?.water && d[o + EXTRA + 17] > 0 && DIVED.includes(OWN[id])) return `${OWN[id]}Deep:${kind}`;
-    if (id === GROUND && d && d[o + EXTRA + 21] > 0) return `groundNear:${kind}`;
+    if (d && worlds[kind]?.water && d[o + PLANET.under] > 0 && DIVED.includes(OWN[id])) return `${OWN[id]}Deep:${kind}`;
+    if (id === GROUND && d && d[o + PLANET.tiled] > 0) return `groundNear:${kind}`;
     const at = id * 16 + kind;
     if (!names.has(at)) {
       const key = id > 100 ? `effect${id - 100}:${kind}` : `${OWN[id]}:${kind}`;
@@ -306,7 +307,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ground.ibo);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, TILE_SLOTS * TILE_INDEX * 4, gl.DYNAMIC_DRAW);
   gl.bindVertexArray(null);
-  meshes.set(M_TERRAIN, ground);
+  meshes.set(MESH.TERRAIN, ground);
   for (const [id, [stride, verts, index, indexOf]] of [...kept]) upload(id, stride, verts, index, indexOf);
   const tile = (slot, verts) => {
     gl.bindBuffer(gl.ARRAY_BUFFER, ground.vbo);
@@ -681,34 +682,34 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     // one look of the ground laid over the other stands a little in front of it,
     // and in a sky the sun before the planets: nothing here would dim for an eclipse
     const out = isOut(d, at);
-    depths(p, out, d[at] === GROUND || d[at] === SCENERY ? d[at + 5] : out && d[at] === STAR ? 1000 : 0);
-    if (u.model) gl.uniformMatrix4fv(u.model, false, d, at + 8, 16);
-    if (u.color) gl.uniform4fv(u.color, d, at + 24, 4);
-    if (u.alpha) gl.uniform1f(u.alpha, d[at + 27]);
-    if (u.size) gl.uniform1f(u.size, d[at] === DOTS ? d[at + 5] * s.ratio : d[at + 5]);
-    if (u.sun) gl.uniform3fv(u.sun, d, x + 28, 3);
-    if (u.listed) gl.uniform1f(u.listed, d[at + 6] > 0 ? 1 : 0);
+    depths(p, out, d[at] === GROUND || d[at] === SCENERY ? d[at + DRAW.size] : out && d[at] === STAR ? 1000 : 0);
+    if (u.model) gl.uniformMatrix4fv(u.model, false, d, at + DRAW.model, 16);
+    if (u.color) gl.uniform4fv(u.color, d, at + DRAW.color, 4);
+    if (u.alpha) gl.uniform1f(u.alpha, d[at + DRAW.alpha]);
+    if (u.size) gl.uniform1f(u.size, d[at + DRAW.size] * (d[at] === DOTS ? s.ratio : 1));
+    if (u.sun) gl.uniform3fv(u.sun, d, at + PLANET.sunDirection, 3);
+    if (u.listed) gl.uniform1f(u.listed, d[at + DRAW.list] > 0 ? 1 : 0);
     if (u.own) gl.uniform1fv(u.own, d, x, d[at] === HOLE ? 50 : 8);
     if (u.told) gl.uniform4fv(u.told, d, x, 52);
-    if (d[at] < 8 || SHARED[d[at]]) return;
-    for (const [name, k, size] of PLANET) {
+    if (d[at] < GROUND || SHARED[d[at]]) return;
+    for (const [name, k, size] of TOLD) {
       if (!u[name]) continue;
-      if (size === 3) gl.uniform3fv(u[name], d, x + k, 3);
-      else if (size === 2) gl.uniform2f(u[name], d[x + k], d[x + k + 1]);
-      else gl.uniform1f(u[name], d[x + k]);
+      if (size === 3) gl.uniform3fv(u[name], d, at + k, 3);
+      else if (size === 2) gl.uniform2f(u[name], d[at + k], d[at + k + 1]);
+      else gl.uniform1f(u[name], d[at + k]);
     }
     if (u.signals) gl.uniform1fv(u.signals, d, at + SIGNALS, 32);
-    if (u.params) gl.uniform1fv(u.params, d, x + 36, 16);
+    if (u.params) gl.uniform1fv(u.params, d, at + PLANET.params, 16);
     if (u.skinA) {
-      const k = skins.get(d[x + 22]);
+      const k = skins.get(d[at + PLANET.tag]);
       if (u.nearAt) {
-        near.told(s.plain ? null : d[x + 22], nearAxes, nearAt, nearTexel);
+        near.told(s.plain ? null : d[at + PLANET.tag], nearAxes, nearAt, nearTexel);
         gl.uniform4fv(u.nearAt, nearAt);
         gl.uniformMatrix3fv(u.nearAxes, false, nearAxes);
         gl.uniform1fv(u.nearTexel, nearTexel);
       }
       gl.uniform1f(u.skinned, k ? Math.min(1, (s.now - k.born) / 0.6) : 0);
-      gl.uniform1f(u.texel, k ? (1.5708 * d[x + 14]) / k.size : 1);
+      gl.uniform1f(u.texel, k ? (1.5708 * d[at + PLANET.stretch]) / k.size : 1);
       gl.activeTexture(gl.TEXTURE1);
       if (k) sharpen(k, s.now);
       gl.bindTexture(gl.TEXTURE_CUBE_MAP, k ? k.a : blank);
@@ -735,10 +736,9 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     else gl.drawArrays(mode, 0, count ?? m.points);
   }
 
-  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   /** Draws the ground and what stands on it as the sun sees them. */
   function shadows(d, count, s) {
-    const V = (k) => [d[k], d[k + 1], d[k + 2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const V = (k) => [d[k], d[k + 1], d[k + 2]];
     s.shade = 0;
     if (!s.ground || s.ground.altitude > 26 * s.ground.scale || s.dark > 0.96) return;
     // deep in a sea there is no sun to be in the way of
@@ -767,7 +767,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       const o = i * STRIDE, id = d[o], m = meshes.get(d[o + 1]), kind = d[o + EXTRA];
       // (small things from farther off, in the cheaper of their two looks, cast none)
       if (id === SCENERY && d[o + 6] > 0 && d[o + EXTRA + 37] < 0 && d[o + EXTRA + 37] > -4) continue;
-      const casts = (id === 8 && d[o + EXTRA + 21] > 0) || id === SCENERY || d[o + 1] === M_HULL;
+      const casts = (id === 8 && d[o + EXTRA + 21] > 0) || id === SCENERY || d[o + 1] === MESH.HULL;
       if (!casts || !m) continue;
       // (nor do plants in the likeness they have far off)
       if (id === SCENERY && d[o + 6] > 0 && d[o + EXTRA + 34] > SHADOW_REACH * 1.5) continue;
@@ -776,7 +776,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
         const off = V(o + 20).map((v, i) => v - at[i]), wide = m.reach * Math.max(Math.hypot(...V(o + 8)), Math.hypot(...V(o + 12)), Math.hypot(...V(o + 16))) + reach;
         if (Math.abs(dot(off, right)) > wide || Math.abs(dot(off, top)) > wide) continue;
       }
-      const hull = d[o + 1] === M_HULL;
+      const hull = d[o + 1] === MESH.HULL;
       const p = programs.get(hull ? 'shadow' : `${id === 8 ? 'shadowGround' : 'shadowScenery'}:${kind}`);
       if (!p) continue;
       drawnAs(p, 'shadow', 0);
@@ -867,7 +867,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     for (const o of round) {
       const t = d.subarray(o + 20, o + 23), away = Math.hypot(...t), wide = d[o] === GROUND || d[o] === STAR ? d[o + EXTRA + 2] || 700 : Math.max(1.1 * Math.max(d[o + 5], Math.hypot(d[o + 8], d[o + 9], d[o + 10])), d[o + 6] > 0 ? (meshes.get(d[o + 6])?.spread ?? 0) * Math.hypot(d[o + 8], d[o + 9], d[o + 10]) : 0);
       // not on this side of the sky at all
-      if (dot3(t, ahead) < 0.57 * away - 1.3 * wide) continue;
+      if (dot(t, ahead) < 0.57 * away - 1.3 * wide) continue;
       const p = find(d[o], d[o + EXTRA], d, o), m = meshes.get(d[o + 1]);
       if (!p || !m) continue;
       one.set(d.subarray(o, o + STRIDE));
@@ -896,7 +896,6 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
-  const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   function mipped(sky) {
     gl.activeTexture(gl.TEXTURE7);
     gl.bindTexture(gl.TEXTURE_CUBE_MAP, sky.at);
@@ -935,7 +934,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     const grown = side.some((v) => v) ? d[hole + EXTRA + 46] : 1, near = radii < 14, round = [];
     if (near && !(s.ground?.altitude < 200 * s.ground?.scale) && grown > 0.01) for (let i = 0; i < count; i++) {
       const o = i * STRIDE, t = d.subarray(o + 20, o + 23);
-      if (ROUND.has(d[o]) && (Math.hypot(...t) > off || dot3(t, c) < 0.5 * off * Math.hypot(...t))) round.push(o);
+      if (ROUND.has(d[o]) && (Math.hypot(...t) > off || dot(t, c) < 0.5 * off * Math.hypot(...t))) round.push(o);
     }
     // solid things first, for they hide the rest
     round.sort((a, b) => (d[a + 3] > 0) - (d[b + 3] > 0) || Math.hypot(...d.subarray(b + 20, b + 23)) - Math.hypot(...d.subarray(a + 20, a + 23)));
@@ -1055,11 +1054,6 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     asked.push(q);
   }
 
-  /** How large the sunlit side of a planet stands in the view, about 0..1. */
-  function dayside(d, at) {
-    const [x, y, z] = d.subarray(at + 20, at + 23), [u, v, w] = d.subarray(at + EXTRA + 28, at + EXTRA + 31), far = Math.max(1, Math.hypot(x, y, z));
-    return (d[at + EXTRA + 2] / far) * Math.max(0, 0.5 - (0.5 * (x * u + y * v + z * w)) / far) ** 1.5;
-  }
   /** Draws `count` entries of the list. `s` holds the frame's lens, view and weather. */
   /** The list without what cannot be drawn yet. */
   function drawable(d, count) {
@@ -1122,7 +1116,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       }
       if (hidden[i]) continue;
       // (a world that is behind the eye has up to 40,000 points all the same; its air goes an eighth farther out)
-      if ((id === GROUND || id === AIR) && d[at + 1] !== M_TERRAIN && !inView(d.subarray(at + 20, at + 23), d[at + EXTRA + 2] * 1.15, s)) continue;
+      if ((id === GROUND || id === AIR) && d[at + 1] !== MESH.TERRAIN && !inView(d.subarray(at + 20, at + 23), d[at + EXTRA + 2] * 1.15, s)) continue;
       if (LAID[id]) {
         const p = programs.get(`${LAID[id]}:${d[at + EXTRA]}`);
         if (!p || !find(id, d[at + EXTRA], d, at)) continue;
@@ -1164,17 +1158,17 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
         if (shared) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
         else gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
       }
-      if (id === HOLE) bend.tell(p.at, d.subarray(at + EXTRA, at + EXTRA + 8), d.subarray(at + 20, at + 23));
+      if (id === HOLE) bend.tell(p.at, d, at);
       if (tile.has(i)) {
         const part = share(d, at), { w, h } = sheet;
         gl.uniform4f(p.at.tile, tile.get(i) % TILES[0], Math.floor(tile.get(i) / TILES[0]), Math.round(w * part) / w, Math.round(h * part) / h);
         gl.uniform2f(p.at.across, canvas.width, canvas.height);
       }
-      drawMesh(m, d, at, id === 17 ? worlds[d[at + EXTRA]].motes?.count ?? 0 : undefined);
+      drawMesh(m, d, at, id === MOTES ? worlds[d[at + EXTRA]].motes?.count ?? 0 : undefined);
     }
     gl.bindVertexArray(null);
     gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
-    const light = bloom.needs(d, count, STRIDE, 3, GROUND, dayside, s.ground);
+    const light = bloom.needs(d, count, s.ground);
     if (light.strength > 0) { copyScene(); bloom.show(scene, canvas.width, canvas.height, light, s.time); } else show();
   }
   // ---- pictures handed over and not painted yet ----

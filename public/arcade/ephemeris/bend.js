@@ -7,6 +7,9 @@
 // Lengths are in radii of the hole. A path is kept as u, one over the distance
 // from the middle, against the angle gone round it: u'' = 1.5 u² - u.
 
+import { EYELET, HEAD } from './layout.js';
+import { long } from './vectors.js';
+
 /** Start angles, and steps round the hole; a path is followed for one turn. */
 const WIDE = 256, STEPS = 192, H = (2 * Math.PI) / STEPS;
 /** Where light can go round it for ever, and the way through begins: src/hole.blood. */
@@ -117,12 +120,11 @@ export function createBend(gl) {
       gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
       gl.bindFramebuffer(gl.FRAMEBUFFER, picture);
     },
-    /** Tells the hole's program the paths of the rays from here. `own` is what
-     *  its draw says of itself, `center` where it is from the camera. */
-    tell(u, own, center) {
-      const reach = own[1], far = Math.hypot(...center) / own[0];
+    /** Tells the hole's program the paths of the rays from here. */
+    tell(u, d, at) {
+      const reach = d[at + EYELET.reach], far = long(d, at + HEAD.place) / d[at + EYELET.radius];
       // in the way through, or as good as: at its mouth
-      const r0 = own[6] >= 0 ? THROAT : Math.min(reach, Math.max(far, THROAT));
+      const r0 = d[at + EYELET.within] >= 0 ? THROAT : Math.min(reach, Math.max(far, THROAT));
       const fresh = Math.abs(r0 - from) > 1e-5;
       if (from < 0) {
         door(reach, path2, turned2);
