@@ -133,7 +133,7 @@ priv fn view_state(g: Game, width: f64, height: f64, mut out: [f64]) {
     let down = kind >= 0.0
     let world = g.absolute().sub(middle)
     let right = unit(UP.cross(sun))
-    let v: [f64; 60] = [
+    let v: [f64; 58] = [
         flag(!title)
         g.rig.sees()
         // the title sets the planet off to one side of its menu
@@ -141,7 +141,6 @@ priv fn view_state(g: Game, width: f64, height: f64, mut out: [f64]) {
         if title { if tall { -0.48 } else { -0.03 } } else { 0.0 }
         x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z
         g.age()
-        clamp01(g.ping_left / 0.5)
         flag(g.marker.shown), g.marker.strength, g.marker.angle, flag(g.marker.locked), g.marker.x, g.marker.y
         g.throttle(), flag(g.boost), flag(g.hover), flag(g.radar)
         (g.surface.tiles.fresh_tiles.len() + g.surface.tiles.fresh_index.len()).to_f64()
@@ -158,7 +157,6 @@ priv fn view_state(g: Game, width: f64, height: f64, mut out: [f64]) {
         g.tide(), g.hole_near(), g.hole.heard()
         if down { g.surface.altitude / scale } else { 1.0e9 }
         g.vel.length(), g.knock, g.surface.hit
-        if g.warned() { 0.0 } else { clamp01(g.note_left / 1.5) }
         g.thrown
         if g.found_place is .Some(i) { i.to_f64() } else { -1.0 }
         if down { clamp01(0.5 - 4.0 * g.surface.up.dot(sun)) } else { 0.0 }
@@ -271,7 +269,7 @@ pub fn eph_text(h: u64, what: u32, mut out: [u8]) -> u32 {
 
 priv fn gazetteer(g: Game) -> Vec<Spotted> {
     let out: Vec<Spotted> = []
-    if g.wonder is .Some(w) { out.push(Spotted { name: std.text.upper(w.marvel().name), x: w.at.x, y: w.at.y, z: w.at.z, radius: 1100.0, solid: false }) }
+    if g.wonder is .Some(w) { out.push(Spotted { name: std.text.upper(w.name()), x: w.at.x, y: w.at.y, z: w.at.z, radius: 1100.0, solid: false }) }
     for c in g.places { for p in c.pois {
         let at = c.at(p.node).add(g.origin)
         out.push(Spotted { name: p.name.clone(), x: at.x, y: at.y, z: at.z, radius: p.radius, solid: p.solid })
@@ -345,7 +343,8 @@ pub fn eph_debug(h: u64, mut out: [f64]) {
         let v = [p.x, p.y, p.z, g.rig.sees(), g.vel.length_sq().sqrt(), g.surface.altitude, match g.charted_world() { .Some(k) => k.to_f64(), .None => -1.0 }
                  mouth.at.x, mouth.at.y, mouth.at.z, mouth.radius, if g.hole.transit >= 0.0 { 2.0 } else { flag(mouth.home) }, g.hole.transit, g.hole.lasts()
                  nose.x, nose.y, nose.z, crown.x, crown.y, crown.z
-                 g.surface.deep, flag(g.surface.sunk), flag(g.hover), g.mercy, g.tide(), g.age()]
+                 g.surface.deep, flag(g.surface.sunk), flag(g.hover), g.mercy, g.tide(), g.age()
+                 match g.charted_world() { .Some(k) => g.surface.life.trial(k), .None => 0.0 }]
         for i in 0..v.len() { out[i] = v[i] }
     }
 }

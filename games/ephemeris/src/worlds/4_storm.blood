@@ -9,17 +9,16 @@ namespace eph
 
 pub const STORM_ROUTE: Route = Route {
     name: "Storm Anchorage"
-    rule: "TURN WITH A FUNNEL TO RISE · AGAINST IT TO SINK"
     places: [
-        Place { name: "Mooring Masts", note: "The mooring lines rise into the clouds. No two knots are alike.", lat: -10.4, lon: -33.4, turn: 0.0, level: 1.0, goal: math.DVec3 { x: 0.0, y: 2.4, z: 0.0 }, reach: 3.2 }
-        Place { name: "Dry Dock", note: "Sails folded, hull patched. A line of lamps turns left out of the dock.", lat: -10.4, lon: -29.891, turn: 90.0, level: 1.0, goal: math.DVec3 { x: 0.0, y: 5.4, z: 0.0 }, reach: 3.2 }
-        Place { name: "The Last Ferry", note: "Six empty berths. On the seventh pillow, a little packet of seeds.", lat: -8.398, lon: -27.399, turn: 90.0, level: 1.0, goal: math.DVec3 { x: 4.6, y: 2.6, z: 3.4 }, reach: 3.2 }
-        Place { name: "The Hanging Fleet", note: "They turned against the wind, and it let them down here. The lightning counts them.", lat: -6.396, lon: -31.038, turn: 0.0, level: -10.0, goal: math.DVec3 { x: 0.0, y: 0.0, z: 0.0 }, reach: 3.6, gate: "UNDER THE CLOUD · GO AGAINST A FUNNEL'S SPIN" }
-        Place { name: "The Still Room", note: "A room hung in the eye of the storm. Go round with the wind, then turn in. The candle has never moved.", lat: -4.878, lon: -36.864, turn: 180.0, level: 4.0, goal: math.DVec3 { x: 0.0, y: 0.0, z: 1.9 }, reach: 2.0, gate: "IN A FUNNEL'S EYE · RIDE THE SPIN, THEN BURN INWARD" }
+        Place { name: "Mooring Masts", lat: -10.4, lon: -33.4, turn: 0.0, level: 1.0, goal: math.DVec3 { x: 0.0, y: 2.4, z: 0.0 }, reach: 3.2 }
+        Place { name: "Dry Dock", lat: -10.4, lon: -29.891, turn: 90.0, level: 1.0, goal: math.DVec3 { x: 0.0, y: 5.4, z: 0.0 }, reach: 3.2 }
+        Place { name: "The Last Ferry", lat: -8.398, lon: -27.399, turn: 90.0, level: 1.0, goal: math.DVec3 { x: 4.6, y: 2.6, z: 3.4 }, reach: 3.2 }
+        Place { name: "The Hanging Fleet", lat: -6.396, lon: -31.038, turn: 0.0, level: -10.0, goal: math.DVec3 { x: 0.0, y: 0.0, z: 0.0 }, reach: 3.6 }
+        Place { name: "The Still Room", lat: -4.878, lon: -36.864, turn: 180.0, level: 4.0, goal: math.DVec3 { x: 0.0, y: 0.0, z: 1.9 }, reach: 2.0 }
     ]
     far: [
-        Place { name: "The Cast-Off Town", note: "One night they cut every line and let the wind choose. A lamp in the highest window still asks the way home.", lat: 17.53, lon: 40.73, turn: 90.0, level: 3.0, goal: math.DVec3 { x: 0.0, y: 1.0, z: 0.0 }, reach: 4.0 }
-        Place { name: "The Lightning House", note: "They bottle lightning here for one great flash, to call the town home. The town is on the other side of the world.", lat: 19.17, lon: 172.72, turn: 0.0, level: 1.0, goal: math.DVec3 { x: 0.0, y: 4.0, z: 0.0 }, reach: 4.0 }
+        Place { name: "The Cast-Off Town", lat: 17.53, lon: 40.73, turn: 90.0, level: 3.0, goal: math.DVec3 { x: 0.0, y: 1.0, z: 0.0 }, reach: 4.0 }
+        Place { name: "The Lightning House", lat: 19.17, lon: 172.72, turn: 0.0, level: 1.0, goal: math.DVec3 { x: 0.0, y: 4.0, z: 0.0 }, reach: 4.0 }
     ]
 }
 

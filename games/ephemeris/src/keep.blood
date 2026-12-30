@@ -303,7 +303,7 @@ priv fn Pages.pick(mut b: Pages, of: u64) -> u64 {
 struct KeptSector { uid: u32, cell: (i64, i64, i64), root: math.DVec3, age: f64, turned: Vec<math.DVec3> }
 
 @derive(Keep)
-struct KeptMarvel { kind: u64, at: math.DVec3, told: bool, ways: Vec<math.DVec3>, was: Option<math.DVec3> }
+struct KeptMarvel { kind: u64, at: math.DVec3, seen: bool, ways: Vec<math.DVec3>, was: Option<math.DVec3> }
 
 priv fn sector_kept(c: Content) -> KeptSector {
     let turned: Vec<math.DVec3> = []
@@ -398,7 +398,7 @@ priv fn Game.pages(mut g: Game, mut b: Pages) {
     b.both(mut g.cell)
     b.both(mut g.hole)
     let marvel: Option<KeptMarvel> = .None
-    if !b.reading { if g.wonder is .Some(w) { marvel = .Some(KeptMarvel { kind: w.kind, at: w.at, told: w.told, ways: w.ways.clone(), was: w.was }) } }
+    if !b.reading { if g.wonder is .Some(w) { marvel = .Some(KeptMarvel { kind: w.kind, at: w.at, seen: w.seen, ways: w.ways.clone(), was: w.was }) } }
     b.both(mut marvel)
     // the ship
     b.both(mut g.rig)
@@ -417,37 +417,20 @@ priv fn Game.pages(mut g: Game, mut b: Pages) {
     b.both(mut g.nearest)
     b.both(mut g.solid)
     b.both(mut g.drag)
-    b.both(mut g.announced)
     b.both(mut g.radar)
     b.both(mut g.hover)
     b.both(mut g.mercy)
     b.both(mut g.stun)
     b.both(mut g.heat)
-    b.both(mut g.heat_told)
-    b.both(mut g.heat_aim)
-    b.both(mut g.slipped)
     b.both(mut g.aside)
     b.both(mut g.aside_left)
-    // what was seen and said
-    b.both(mut g.arrived)
-    let seen: Vec<str> = if b.reading { [] } else { [s.clone() for s in g.discovered.items_view()] }
-    b.both(mut seen)
     b.both(mut g.hud)
     b.both(mut g.hud_left)
-    b.both(mut g.ping_left)
-    b.both(mut g.ping_stood)
-    b.both(mut g.ping_weight)
-    b.both(mut g.ping_rule)
-    b.both(mut g.pings)
-    b.both(mut g.hushed)
-    b.both(mut g.note_left)
     if !b.reading || b.bad { return }
 
-    g.discovered.clear()
-    for s in seen { let _ = g.discovered.insert(s.clone()) }
     if marvel is .Some(m) {
         let w = Wonder.new(m.kind, g.seed, m.at, mut g.depot)
-        w.told = m.told
+        w.seen = m.seen
         if m.ways.len() == w.ways.len() { w.ways = m.ways.clone() }
         let _ = w.step(0.0, g.time, w.at.sub(g.origin), g.rig.pos)
         w.was = m.was

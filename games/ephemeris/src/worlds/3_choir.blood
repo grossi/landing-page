@@ -8,17 +8,16 @@ namespace eph
 
 pub const CHOIR_ROUTE: Route = Route {
     name: "The Blue Choir"
-    rule: "YOUR SPEED IS A NOTE · THE RIGHT ONE OPENS THE ICE"
     places: [
-        Place { name: "Tuning Forks", note: "When the glacier moves, the tallest spires sing first.", lat: 43.815, lon: 12.826, turn: -66.6, level: 1.338, goal: math.DVec3 { x: 0.0, y: 3.0, z: 0.0 }, reach: 3.4 }
-        Place { name: "Ice Harp", note: "There is a voice between the strings. The echo carries to the right of the far mouth.", lat: 40.985, lon: 8.508, turn: -119.6, level: 1.637, goal: math.DVec3 { x: 0.0, y: 2.6, z: 0.0 }, reach: 3.0 }
-        Place { name: "Frozen Wave", note: "A message caught in the ice, waiting for someone to thaw it out. “We made it.”", lat: 42.689, lon: 3.143, turn: -43.3, level: 1.773, goal: math.DVec3 { x: 0.0, y: 4.0, z: 0.0 }, reach: 3.2 }
-        Place { name: "Three Hundred Lamps", note: "They moved under the ice and hung a lamp for every voice. All of them are lit. One seat in the front row is empty.", lat: 45.568, lon: 6.454, turn: -71.1, level: 0.151, goal: math.DVec3 { x: 0.0, y: -9.0, z: 0.0 }, reach: 3.4, gate: "UNDER THE ICE · FLY AT THE SPIRE’S OWN SPEED", until: 230.0 }
-        Place { name: "The Held Fleet", note: "Nineteen ships, still in formation. Every clock on board stopped on the same high note.", lat: 50.003, lon: 6.255, turn: -2.2, level: 2.664, goal: math.DVec3 { x: 0.0, y: -7.0, z: 0.0 }, reach: 3.4, gate: "UNDER THE ICE · FLY AT THE SPIRE’S OWN SPEED", until: 230.0 }
+        Place { name: "Tuning Forks", lat: 43.815, lon: 12.826, turn: -66.6, level: 1.338, goal: math.DVec3 { x: 0.0, y: 3.0, z: 0.0 }, reach: 3.4 }
+        Place { name: "Ice Harp", lat: 40.985, lon: 8.508, turn: -119.6, level: 1.637, goal: math.DVec3 { x: 0.0, y: 2.6, z: 0.0 }, reach: 3.0 }
+        Place { name: "Frozen Wave", lat: 42.689, lon: 3.143, turn: -43.3, level: 1.773, goal: math.DVec3 { x: 0.0, y: 4.0, z: 0.0 }, reach: 3.2 }
+        Place { name: "Three Hundred Lamps", lat: 45.568, lon: 6.454, turn: -71.1, level: 0.151, goal: math.DVec3 { x: 0.0, y: -9.0, z: 0.0 }, reach: 3.4, until: 230.0 }
+        Place { name: "The Held Fleet", lat: 50.003, lon: 6.255, turn: -2.2, level: 2.664, goal: math.DVec3 { x: 0.0, y: -7.0, z: 0.0 }, reach: 3.4, until: 230.0 }
     ]
     far: [
-        Place { name: "The Unfallen", note: "The high note came through the world and out here. Nothing that it lifted has been told to come down.", lat: -5.38, lon: -32.44, turn: 24.0, level: -9.9, goal: math.DVec3 { x: 0.0, y: 8.0, z: 0.0 }, reach: 3.6 }
-        Place { name: "Night Organ", note: "It played the ships in out of the dark. For the last of them the organist reached for a note nobody had held before.", lat: 14.0, lon: 112.43, turn: 90.0, level: -9.9, goal: math.DVec3 { x: 0.0, y: 6.0, z: -12.0 }, reach: 3.6 }
+        Place { name: "The Unfallen", lat: -5.38, lon: -32.44, turn: 24.0, level: -9.9, goal: math.DVec3 { x: 0.0, y: 8.0, z: 0.0 }, reach: 3.6 }
+        Place { name: "Night Organ", lat: 14.0, lon: 112.43, turn: 90.0, level: -9.9, goal: math.DVec3 { x: 0.0, y: 6.0, z: -12.0 }, reach: 3.6 }
     ]
 }
 

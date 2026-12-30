@@ -7,17 +7,16 @@ namespace eph
 
 pub const LIBRARY_ROUTE: Route = Route {
     name: "The Seed Library"
-    rule: "TAKE SEED FROM A POD · IT GROWS WHERE YOU FLY LOW"
     places: [
-        Place { name: "Garden Canopy", note: "The trees here all lean toward the dark. Their roots wind into the cliff.", lat: 12.066, lon: -41.453, turn: -35.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 2.3, z: 0.0 }, reach: 3.0 }
-        Place { name: "The Nursery", note: "Tiny forests under glass, each with a sky of its own. The open jars face left.", lat: 15.907, lon: -39.488, turn: 35.0, level: 0.9, goal: math.DVec3 { x: 0.6, y: 3.7, z: 0.0 }, reach: 2.6 }
-        Place { name: "Wild Orchard", note: "One seed made it out. Every tree on this shore is the same age.", lat: 18.3, lon: -43.005, turn: -55.0, level: 1.0, goal: math.DVec3 { x: 0.0, y: 2.2, z: 0.0 }, reach: 3.0 }
-        Place { name: "The First Wake", note: "Only a ship could have planted this row. It circles twice, lower each time, and stops.", lat: 14.983, lon: -47.81, turn: -125.0, level: 0.8, goal: math.DVec3 { x: 0.0, y: 2.4, z: 0.0 }, reach: 2.6 }
-        Place { name: "The Fallow", note: "No tree they planted here could stand the wind. It lets in only what is still being sown.", lat: 9.807, lon: -46.34, turn: 165.0, level: 3.0, goal: math.DVec3 { x: 0.0, y: 2.2, z: 0.0 }, reach: 3.0, gate: "BEHIND THE GALE · SOW A RING ROUND THE HILL, FLYING LOW" }
+        Place { name: "Garden Canopy", lat: 12.066, lon: -41.453, turn: -35.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 2.3, z: 0.0 }, reach: 3.0 }
+        Place { name: "The Nursery", lat: 15.907, lon: -39.488, turn: 35.0, level: 0.9, goal: math.DVec3 { x: 0.6, y: 3.7, z: 0.0 }, reach: 2.6 }
+        Place { name: "Wild Orchard", lat: 18.3, lon: -43.005, turn: -55.0, level: 1.0, goal: math.DVec3 { x: 0.0, y: 2.2, z: 0.0 }, reach: 3.0 }
+        Place { name: "The First Wake", lat: 14.983, lon: -47.81, turn: -125.0, level: 0.8, goal: math.DVec3 { x: 0.0, y: 2.4, z: 0.0 }, reach: 2.6 }
+        Place { name: "The Fallow", lat: 9.807, lon: -46.34, turn: 165.0, level: 3.0, goal: math.DVec3 { x: 0.0, y: 2.2, z: 0.0 }, reach: 3.0 }
     ]
     far: [
-        Place { name: "The Drowned Crown", note: "The tallest of them came down in one night, and the land still shows it in rings. Nobody has told the flowers.", lat: -24.0, lon: 18.0, turn: -20.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: -11.0, z: -17.5 }, reach: 3.4 }
-        Place { name: "The Night Stacks", note: "Every seed they had, kept in the cold. This is what the trees lean toward. They are bred to wake when the sun goes out.", lat: 14.0, lon: 150.0, turn: 25.0, level: 3.0, goal: math.DVec3 { x: 0.0, y: 3.2, z: 0.0 }, reach: 3.0 }
+        Place { name: "The Drowned Crown", lat: -24.0, lon: 18.0, turn: -20.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: -11.0, z: -17.5 }, reach: 3.4 }
+        Place { name: "The Night Stacks", lat: 14.0, lon: 150.0, turn: 25.0, level: 3.0, goal: math.DVec3 { x: 0.0, y: 3.2, z: 0.0 }, reach: 3.0 }
     ]
 }
 

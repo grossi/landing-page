@@ -7,17 +7,16 @@ namespace eph
 
 pub const DIAL_ROUTE: Route = Route {
     name: "The Sunken Dial"
-    rule: "THE SPIRE’S SHADOW OPENS THE SAND"
     places: [
-        Place { name: "Needle Gate", note: "Even at noon these needles throw a second shadow. The bright head of the spire casts it.", lat: 21.837, lon: -26.865, turn: 27.9, level: 0.0, goal: math.DVec3 { x: 0.0, y: 7.0, z: 0.0 }, reach: 3.4 }
-        Place { name: "Sand Clock", note: "A dial under a mountain, counting in grains. Its long hand points right at the exit.", lat: 34.561, lon: -21.594, turn: 92.95, level: -12.0, goal: math.DVec3 { x: 0.0, y: 4.0, z: 5.0 }, reach: 3.6, gate: "UNDER THE SAND · GO IN BY THE SPIRE’S SHADOW" }
-        Place { name: "Wind Stairs", note: "A child has scratched a sunrise on every step. There are thousands.", lat: 30.403, lon: -15.419, turn: 85.3, level: 0.0, goal: math.DVec3 { x: 0.0, y: 9.0, z: -4.0 }, reach: 3.4 }
-        Place { name: "The Following Town", note: "It rolled after the great shadow, so that its doors in the sand stayed open. One noon nobody pushed.", lat: 35.56, lon: -26.324, turn: 56.7, level: 5.0, goal: math.DVec3 { x: -2.2, y: 1.6, z: 0.0 }, reach: 3.2 }
-        Place { name: "The Mainspring", note: "It still drives the wheels. There is a notch in the wall for every day someone wound it. The last one is half cut.", lat: 37.012, lon: -16.248, turn: -144.8, level: -12.5, goal: math.DVec3 { x: 0.0, y: 6.0, z: 0.0 }, reach: 3.4, gate: "UNDER THE SAND · GO IN BY THE SPIRE’S SHADOW" }
+        Place { name: "Needle Gate", lat: 21.837, lon: -26.865, turn: 27.9, level: 0.0, goal: math.DVec3 { x: 0.0, y: 7.0, z: 0.0 }, reach: 3.4 }
+        Place { name: "Sand Clock", lat: 34.561, lon: -21.594, turn: 92.95, level: -12.0, goal: math.DVec3 { x: 0.0, y: 4.0, z: 5.0 }, reach: 3.6 }
+        Place { name: "Wind Stairs", lat: 30.403, lon: -15.419, turn: 85.3, level: 0.0, goal: math.DVec3 { x: 0.0, y: 9.0, z: -4.0 }, reach: 3.4 }
+        Place { name: "The Following Town", lat: 35.56, lon: -26.324, turn: 56.7, level: 5.0, goal: math.DVec3 { x: -2.2, y: 1.6, z: 0.0 }, reach: 3.2 }
+        Place { name: "The Mainspring", lat: 37.012, lon: -16.248, turn: -144.8, level: -12.5, goal: math.DVec3 { x: 0.0, y: 6.0, z: 0.0 }, reach: 3.4 }
     ]
     far: [
-        Place { name: "The Second Hand", note: "They raised another spire, to count the seconds, and it fell the same day. Down here its hand still goes round.", lat: -34.162, lon: 13.077, turn: 45.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: -8.6, z: 0.0 }, reach: 3.8 }
-        Place { name: "The Jewel", note: "The spire goes right through the world, and this is its other end. It turns on a ruby, like the pin of any good clock.", lat: -29.76818, lon: 157.99918, turn: 0.0, level: 1.8, goal: math.DVec3 { x: 4.6, y: 10.4, z: 0.0 }, reach: 3.6 }
+        Place { name: "The Second Hand", lat: -34.162, lon: 13.077, turn: 45.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: -8.6, z: 0.0 }, reach: 3.8 }
+        Place { name: "The Jewel", lat: -29.76818, lon: 157.99918, turn: 0.0, level: 1.8, goal: math.DVec3 { x: 4.6, y: 10.4, z: 0.0 }, reach: 3.6 }
     ]
 }
 

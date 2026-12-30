@@ -8,17 +8,16 @@ namespace eph
 
 pub const CINDER_ROUTE: Route = Route {
     name: "Cinder Sound"
-    rule: "IT TOLLS EVERY THIRTY SECONDS · THE FIRE THROWS WHAT IS OVER THE LAVA"
     places: [
-        Place { name: "Kiln Towers", note: "The chimneys are cold. Something below them is still casting bells.", lat: 7.354, lon: 34.288, turn: -78.3, level: 0.0, goal: math.DVec3 { x: 0.0, y: 8.5, z: 0.0 }, reach: 5.0 }
-        Place { name: "The Furnace", note: "Seven molds, one empty. A trail of slag bends left beyond the tunnel.", lat: 8.205, lon: 30.088, turn: -78.6, level: 0.0, goal: math.DVec3 { x: 0.0, y: 5.0, z: 0.0 }, reach: 3.4 }
-        Place { name: "First Cast", note: "The missing bell has no clapper. The wind supplies the note.", lat: 7.81, lon: 24.687, turn: -101.7, level: 0.0, goal: math.DVec3 { x: 0.0, y: 11.0, z: 0.0 }, reach: 3.6 }
-        Place { name: "The High Rack", note: "No crane reached this far. They waited for the toll, and let go.", lat: 3.031, lon: 24.343, turn: -102.1, level: 0.0, goal: math.DVec3 { x: 0.0, y: 56.0, z: 0.0 }, reach: 5.0, gate: "OVER THE POOL · LET THE TOLL THROW YOU UP", until: 212.0 }
-        Place { name: "The Clapper", note: "First Cast gave it up so that the world could ring. When the lava drains, you can see what it strikes.", lat: 9.0, lon: 12.0, turn: -81.0, level: -32.0, goal: math.DVec3 { x: 0.0, y: 2.0, z: 0.0 }, reach: 5.4 }
+        Place { name: "Kiln Towers", lat: 7.354, lon: 34.288, turn: -78.3, level: 0.0, goal: math.DVec3 { x: 0.0, y: 8.5, z: 0.0 }, reach: 5.0 }
+        Place { name: "The Furnace", lat: 8.205, lon: 30.088, turn: -78.6, level: 0.0, goal: math.DVec3 { x: 0.0, y: 5.0, z: 0.0 }, reach: 3.4 }
+        Place { name: "First Cast", lat: 7.81, lon: 24.687, turn: -101.7, level: 0.0, goal: math.DVec3 { x: 0.0, y: 11.0, z: 0.0 }, reach: 3.6 }
+        Place { name: "The High Rack", lat: 3.031, lon: 24.343, turn: -102.1, level: 0.0, goal: math.DVec3 { x: 0.0, y: 56.0, z: 0.0 }, reach: 5.0, until: 212.0 }
+        Place { name: "The Clapper", lat: 9.0, lon: 12.0, turn: -81.0, level: -32.0, goal: math.DVec3 { x: 0.0, y: 2.0, z: 0.0 }, reach: 5.4 }
     ]
     far: [
-        Place { name: "The Stopped Mouth", note: "There were two mouths once. They stopped this one with a bell, and the world found its voice. It still hums when the rings meet here.", lat: -9.0, lon: -168.0, turn: 30.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 9.0, z: 0.0 }, reach: 5.0 }
-        Place { name: "The Patience", note: "A foundry with paddles. Each toll turns the wheels a quarter, toward the kilns. The crew did the sum, and walked.", lat: 11.27, lon: -63.273, turn: 105.9, level: 0.0, goal: math.DVec3 { x: 0.0, y: 5.2, z: 0.0 }, reach: 3.6 }
+        Place { name: "The Stopped Mouth", lat: -9.0, lon: -168.0, turn: 30.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 9.0, z: 0.0 }, reach: 5.0 }
+        Place { name: "The Patience", lat: 11.27, lon: -63.273, turn: 105.9, level: 0.0, goal: math.DVec3 { x: 0.0, y: 5.2, z: 0.0 }, reach: 3.6 }
     ]
 }
 

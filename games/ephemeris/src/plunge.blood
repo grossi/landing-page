@@ -50,12 +50,7 @@ priv fn step_hole(mut g: Game, dt: f64) {
         g.hole.caught = false
         g.hole.leaving = false
         g.hole.spun = 0.0
-        g.hole.fate = .Free
-        g.hole.aims = 0.0
         g.hole.flung = std.f64.max(0.0, g.hole.flung - dt)
-        // told in time to read it, however fast the ship comes
-        let sinks = !g.boost && !g.hover && g.vel.dot(unit(to)) > 150.0
-        if !g.hole.told && m.home && (sinks || r < HOLE_REACH + std.f64.clamp(g.vel.dot(unit(to)) * 3.0 / m.radius, 0.0, 5.0)) && r < 16.0 { tell_pull(mut g) }
         // far out it draws only who does nothing against it
         if r < m.draws_from() && !g.boost { g.vel = madd(g.vel, unit(to), m.pull(r) * dt) }
         if g.hover && r < m.holds_from() { hold_orbit(mut g, m, to, dt) }
@@ -95,14 +90,10 @@ priv fn step_hole(mut g: Game, dt: f64) {
         if speed - bare > 900.0 {
             g.hole.flung = 12.0
             g.thrown = clamp01(speed / 9000.0)
-            g.tell(1, 3.0, "THROWN CLEAR BY THE SPIN · ${speed.to_u64()} KM/S")
-        } else if bare - speed > 500.0 { g.tell(1, 3.0, "THE SPIN HELD YOU BACK · PASS ON ITS OTHER SIDE") }
+        }
         g.hole.spun = 0.0
     }
     if r < 9.0 { g.hole.flung = 0.0 }
-    g.hole.aims = if g.boost && g.rig.forward().dot(along) > 0.8 { g.hole.aims + dt } else { 0.0 }
-    // what is not read by now is said after the passage
-    if g.hole.caught { ping_hush(mut g) }
     // it takes the eye along with the ship; only a burn leaves that behind
     let nose = g.rig.forward()
     g.rig.cam = madd(g.rig.cam, madd(g.vel, nose, -std.f64.max(0.0, g.vel.dot(nose))), dt * (1.0 - grip(r)))
@@ -131,12 +122,6 @@ priv fn step_hole(mut g: Game, dt: f64) {
         go_through(mut g, m, along, (THROAT - r) / THROAT)
         return
     }
-    if !g.hole.told && m.home {
-        tell_pull(mut g)
-    } else if haste(r) > 1.3 && g.slipped < 1.0 && (g.hover || m.course(to, g.vel).0 > NO_RETURN) {
-        // to whoever circles it; one who falls is told of it on the far side
-        g.ping(3.0, "TIME RUNS FASTER OUT THERE")
-    }
 }
 
 /// Keeps the ship on its circle, with the nose along that and a little inward, so
@@ -144,11 +129,6 @@ priv fn step_hole(mut g: Game, dt: f64) {
 priv fn hold_orbit(mut g: Game, m: Mouth, to: math.DVec3, dt: f64) {
     g.vel = m.hold(to, g.vel, disc_normal(m.home, m.at, g.hole.view), g.hole.held_at, dt)
     if !steers(g) && g.vel.length() > 100.0 { g.turn_nose(unit(madd(unit(g.vel), unit(to), 0.75)), 1.4 * dt) }
-}
-
-priv fn tell_pull(mut g: Game) {
-    g.hole.told = true
-    g.tell(1, 5.0, "IT PULLS · BURN AWAY TO CLIMB · PRESS H TO HOLD AN ORBIT")
 }
 
 /// Whether there is a hand on the stick.
@@ -212,8 +192,6 @@ const HOME_VIEW: math.DVec3 = math.DVec3 { x: 0.0, y: 3600.0, z: 0.0 }
 /// One frame of the way through. `m` is the mouth it leads out of.
 priv fn step_through(mut g: Game, m: Mouth, dt: f64) {
     g.hole.transit += dt
-    // it is quiet in there
-    ping_hush(mut g)
     let ahead = way_out(m.home, m.at, g.hole.view)
     let done = g.hole.transit >= g.hole.lasts()
     let over = std.f64.max(0.0, g.hole.transit - g.hole.lasts())
@@ -232,9 +210,6 @@ priv fn step_through(mut g: Game, m: Mouth, dt: f64) {
     g.hole.leaving = true
     g.loose = 2.4
     g.thrown = 0.3
-    let away = g.absolute().length()
-    g.slipped = 0.0
-    if away > 1.0e6 { g.tell(2, 6.0, "${std.text.fmt_f64_fixed(away / 1.0e6, 1)} MILLION KM FROM HOME") } else { g.tell(2, 5.0, "HOME") }
 }
 
 /// The sky here: of the region, or of the marvel at the far end of a fall.
@@ -244,7 +219,7 @@ pub fn Game.mood(g: Game) -> Mood {
     mood_at(at)
 }
 
-/// What stands at the far end: it moves, and is told of once it is reached.
+/// What stands at the far end: it moves, and counts as seen once it is reached.
 priv fn step_wonder(mut g: Game, dt: f64) {
     if !g.beyond() { return }
     let w = std.mem.take(mut g.wonder) ?? return
@@ -254,80 +229,21 @@ priv fn step_wonder(mut g: Game, dt: f64) {
         g.rig.pos = g.rig.pos.add(moved)
         g.rig.cam = g.rig.cam.add(moved)
     }
-    if !w.told && g.hole.transit < 0.0 && dist(middle, g.rig.pos) < MARVEL_REACH {
-        w.told = true
-        let m = w.marvel()
-        g.hud.found = m.name.clone()
-        g.hud.note = m.note.clone()
-        g.note_left = 9.0
-        g.hud_changed = true
+    if !w.seen && g.hole.transit < 0.0 && dist(middle, g.rig.pos) < MARVEL_REACH {
+        w.seen = true
         g.found_place = .Some(w.kind)
     }
     g.wonder = .Some(move w)
 }
 
-/// The marvel out here, from the render origin, as long as it has not been told of.
-priv fn untold(g: Game) -> Option<math.DVec3> {
-    if g.wonder is .Some(w) { if !w.told && g.beyond() { return .Some(w.c.nodes[0].pos) } }
+/// The marvel out here, from the render origin, as long as it has not been reached.
+priv fn unseen(g: Game) -> Option<math.DVec3> {
+    if g.wonder is .Some(w) { if !w.seen && g.beyond() { return .Some(w.c.nodes[0].pos) } }
     .None
 }
 
 /// How far off the marvel's edge is.
 priv fn marvel_range(g: Game, middle: math.DVec3) -> f64 { std.f64.max(0.0, dist(middle, g.rig.pos) - 200.0 * MARVEL_SIZE) }
-
-/// The marvel's own line in the readouts, while nothing else is nearer.
-priv fn wonder_hud(mut g: Game, nearest: f64) {
-    if !g.beyond() { return }
-    if g.wonder is .Some(w) {
-        let far = marvel_range(g, w.c.nodes[0].pos)
-        // anything else is only a neighbour of it, unless the ship is there
-        if far > nearest && nearest < 700.0 || far > 9000.0 { return }
-        g.hud.body = if w.told { std.text.upper(w.marvel().name) } else { "NOT ON ANY CHART" }
-        g.hud.dist = format_distance(far)
-    }
-}
-
-/// Near the hole the page says how the ship is falling. In the passage there is
-/// nowhere to be, so it names no place until the far side can be seen.
-priv fn hole_hud(mut g: Game) {
-    if g.hole.transit >= 0.0 {
-        g.hud.speed = "${g.hole.dial().to_u64()} km/s"
-        if g.hole.opens() > 0.85 { return }
-        g.hud.sector = ""
-        g.hud.body = ""
-        g.hud.dist = ""
-        g.hud.label = ""
-        return
-    }
-    let m = g.mouth()
-    let to = m.at.sub(g.absolute())
-    let r = to.length() / m.radius
-    // (further out only for whoever is told of it, or holds an orbit there)
-    let minds = m.home && r < m.holds_from() && !g.boost && (g.hover || g.hole.told)
-    if r > 10.5 && !minds || g.hole.leaving || g.phase == .Title || g.hole_open() < 0.5 { return }
-    g.hud.body = "THE EYELET"
-    let nose = g.rig.forward()
-    let f = if g.hole.caught { Fate.Lost } else { m.fate(to, g.vel, nose, disc_normal(m.home, m.at, g.hole.view), g.hover && r < m.holds_from()) }
-    // who goes in on purpose is not warned of it: home from the far side, or with the
-    // nose on it and at a burn
-    let meant = !m.home || g.hole.aims > 0.6
-    let going = f == .Falls || f == .LastTurn || f == .LastHold || f == .Lost
-    if f != g.hole.fate && !meant {
-        if f == .LastTurn { g.tell(3, 1.6, "LAST CHANCE · TURN AWAY AND BURN, OR PRESS H") }
-        if f == .LastHold { g.tell(3, 1.6, "TOO LATE TO BURN · PRESS H TO HOLD AN ORBIT") }
-    }
-    // what no longer helps is not left standing
-    if (going && f != .Falls) && g.hud.ping.starts_with("IT PULLS") && ping_is_read(g) { g.ping_left = 0.0 }
-    if f != .LastTurn && g.hud.ping.starts_with("LAST CHANCE ·") || f != .LastHold && g.hud.ping.starts_with("TOO LATE TO BURN") { g.ping_left = std.f64.min(g.ping_left, 0.3) }
-    if g.hole.caught { g.hud.label = "" }
-    g.hole.fate = f
-    let says = if g.hole.caught && m.home { "NO WAY BACK" } else if meant && going { if m.home { "GOING IN" } else { "GOING HOME" } } else { f.says() }
-    // the side to pass it on is the one that turns the ship's way
-    let round = g.vel.dot(spin_way(to, disc_normal(m.home, m.at, g.hole.view))) / std.f64.max(1.0, g.vel.length())
-    if r < 8.5 && f == .Past && round.abs() > 0.3 { says = if round > 0.0 { "PASSING WITH THE SPIN" } else { "PASSING AGAINST THE SPIN" } }
-    let pace = if haste(r) >= 1.5 && !g.hole.caught { " · TIME ×${std.text.fmt_f64_fixed(haste(r), 1)}" } else { "" }
-    g.hud.dist = "${std.text.fmt_f64_fixed(r, 1)} RADII · $says$pace"
-}
 
 /// 0..1: how near the hole is, for what is heard of it.
 pub fn Game.hole_near(g: Game) -> f64 {

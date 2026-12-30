@@ -9,17 +9,16 @@ namespace eph
 
 pub const SEA_ROUTE: Route = Route {
     name: "The Listening Sea"
-    rule: "THE TIDE FALLS ALL DAY · NOSE DOWN TO DIVE"
     places: [
-        Place { name: "Twin Lights", note: "The two lamps flash in turn, then wait a beat, as if for a third. The tide flows out between them.", lat: 8.0, lon: -8.0, turn: 0.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 2.6, z: 0.0 }, reach: 3.2 }
-        Place { name: "Echo Chamber", note: "A map of the sky hums in the salt air. Every sound the ship makes comes back a little later, and a little lower.", lat: 10.0, lon: -8.6, turn: -15.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 2.4, z: 0.0 }, reach: 3.4 }
-        Place { name: "Starwell", note: "The lens is aimed down. On a still night the sea holds every star, twice.", lat: 10.4, lon: -5.8, turn: 60.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: -13.8, z: 0.0 }, reach: 3.0, gate: "UNDER WATER · COME UP INSIDE THE BELL" }
-        Place { name: "Low Town", note: "They built on the sea bed and kept a boat on every roof. At low tide the streets drain, and the bell can be heard from the air.", lat: 7.2, lon: -4.4, turn: 100.0, level: -2.2, goal: math.DVec3 { x: 0.0, y: 1.6, z: 0.0 }, reach: 3.6 }
-        Place { name: "The Highest Buoy", note: "It rode a waterspout up and never came down. The log inside says only: “Worth it.”", lat: 8.8, lon: -6.6, turn: 0.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 46.0, z: 0.0 }, reach: 5.0 }
+        Place { name: "Twin Lights", lat: 8.0, lon: -8.0, turn: 0.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 2.6, z: 0.0 }, reach: 3.2 }
+        Place { name: "Echo Chamber", lat: 10.0, lon: -8.6, turn: -15.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 2.4, z: 0.0 }, reach: 3.4 }
+        Place { name: "Starwell", lat: 10.4, lon: -5.8, turn: 60.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: -13.8, z: 0.0 }, reach: 3.0 }
+        Place { name: "Low Town", lat: 7.2, lon: -4.4, turn: 100.0, level: -2.2, goal: math.DVec3 { x: 0.0, y: 1.6, z: 0.0 }, reach: 3.6 }
+        Place { name: "The Highest Buoy", lat: 8.8, lon: -6.6, turn: 0.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 46.0, z: 0.0 }, reach: 5.0 }
     ]
     far: [
-        Place { name: "The Listener", note: "There were three lamps once. It came up to listen to the third, and has carried it ever since. The waterspouts are its breath.", lat: -14.0, lon: 152.0, turn: -84.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 2.4, z: -1.2 }, reach: 3.4 }
-        Place { name: "The Ear", note: "Cut into the reef to hear who else was out here. Each hair answers one note; one has never stopped, since a lamp went to sea.", lat: 14.0, lon: -72.0, turn: 0.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 3.6, z: 0.0 }, reach: 3.2 }
+        Place { name: "The Listener", lat: -14.0, lon: 152.0, turn: -84.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 2.4, z: -1.2 }, reach: 3.4 }
+        Place { name: "The Ear", lat: 14.0, lon: -72.0, turn: 0.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: 3.6, z: 0.0 }, reach: 3.2 }
     ]
 }
 
