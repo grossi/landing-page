@@ -470,6 +470,10 @@ pub fn eph_land(h: u64, x: [f64], mut out: [f64]) {
 @export("eph_make")
 pub fn eph_make(seed: u32, x: i32, y: i32, z: i32, i: u32, radius: f64) -> u32 { strange_make(seed, (x.to_i64(), y.to_i64(), z.to_i64()), i.to_u64(), radius) }
 
+/// 1 for a cell that nothing is built in, whatever `eph_cell` says would be there: home's, and those round the Eyelet.
+@export("eph_kept")
+pub fn eph_kept(x: i32, y: i32, z: i32) -> u32 { if is_kept((x.to_i64(), y.to_i64(), z.to_i64())) { 1 } else { 0 } }
+
 /// What one cell holds, as JSON, half a second old at world time 100.
 @export("eph_cell")
 pub fn eph_cell(seed: u32, x: i32, y: i32, z: i32, mut out: [u8]) -> u32 {

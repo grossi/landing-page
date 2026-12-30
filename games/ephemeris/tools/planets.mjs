@@ -16,6 +16,6 @@ export function planetsOf(day, x, y, z) {
 /** All those up to `reach` cells from home, the nearest first. */
 export function near(day, reach = 3) {
   const out = [];
-  for (let x = -reach; x <= reach; x++) for (let y = -reach; y <= reach; y++) for (let z = -reach; z <= reach; z++) if (Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) > 1) out.push(...planetsOf(day, x, y, z));
+  for (let x = -reach; x <= reach; x++) for (let y = -reach; y <= reach; y++) for (let z = -reach; z <= reach; z++) if (!e.eph_kept(x, y, z)) out.push(...planetsOf(day, x, y, z));
   return out.sort((a, b) => a.far - b.far);
 }

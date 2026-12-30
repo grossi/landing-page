@@ -7,19 +7,24 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { launch, openGame, serve } from '../tools/browser.mjs';
 import { args, finish, say } from '../tools/common.mjs';
+import { near } from '../tools/planets.mjs';
 import { turn } from '../tools/turn.mjs';
 
-// by name: where the ship is, and what it looks at
+const DAY = '20261230', SUN = [-0.790231, 0.597492, 0.134917];
+// by name: where the ship is, what it looks at, and the kind and radius of what has to be there.
+// (Planets that are alone, for those of a star move. The bare ones are of sorts that are each painted in a way of their own)
+const alone = near(DAY, 5).filter((p) => !p.star), one = (sort, n = 0) => alone.filter((p) => p.sort === sort)[n];
+const of = (p) => ({ at: [p.x, p.y, p.z].map((c, i) => c + SUN[i] * p.radius * 3).concat(p.x, p.y, p.z), kind: p.make % 16, radius: p.radius });
 const SPOTS = {
-  'a giant': [2400, 9000, 24000, 6482, 6535, 27995],
-  'another': [-14300, 23600, 8100, -18769, 20615, 3584],
-  'the edge of the sun': [0, 1500, 0, 830, 0, 0],
+  'a giant': of(one('giant')), 'another giant': of(one('giant', 1)),
+  'a struck one': of(one('sort00')), 'a frozen one': of(one('sort01')), 'a burning one': of(one('sort02')), 'a layered one': of(one('sort03')), 'one with springs': of(one('sort09')), 'one of glass': of(one('sort10')),
+  'the edge of the sun': { at: [0, 1500, 0, 830, 0, 0] },
 };
 const [out] = args;
 await turn(1);
 const browser = await launch(), url = await serve();
 async function pictures(other) {
-  const page = await openGame(browser, url, { size: [640, 360], seed: '20261230', before: (page) => page.addInitScript((other) => {
+  const page = await openGame(browser, url, { size: [640, 360], seed: DAY, before: (page) => page.addInitScript((other) => {
     // no time goes by, or the two would not be of the same moment
     const next = window.requestAnimationFrame;
     window.requestAnimationFrame = (then) => next(() => then(0));
@@ -38,11 +43,12 @@ async function pictures(other) {
     e.eph_start(game, 1, -1);
     const all = [];
     for (const spot of spots) {
-      e.eph_warp(game, ...spot);
-      for (let i = 0; i < 6; i++) { drawn = null; b.step(0); }
+      e.eph_warp(game, ...spot.at);
+      // (a ball is made a few thousand points a frame, the largest first)
+      for (let i = 0; i < 40; i++) { drawn = null; b.step(0); }
       // what the picture shows, if there is one
-      const shows = { giant: false, star: false };
-      for (let at = 0; at < (drawn?.length ?? 0); at += STRIDE) { if (drawn[at] === PROGRAM.GROUND && drawn[at + EXTRA] === 8) shows.giant = true; if (drawn[at] === PROGRAM.CORONA) shows.star = true; }
+      let shows = false;
+      for (let at = 0; at < (drawn?.length ?? 0); at += STRIDE) shows ||= spot.kind ? drawn[at] === PROGRAM.GROUND && drawn[at + EXTRA] === spot.kind && Math.abs(drawn[at + EXTRA + 2] - spot.radius) < 1 : drawn[at] === PROGRAM.CORONA;
       const px = new Uint8Array(view.width * view.height * 4);
       gl.readPixels(0, 0, view.width, view.height, gl.RGBA, gl.UNSIGNED_BYTE, px);
       all.push({ shows, px: Array.from(px), url: view.toDataURL() });
@@ -55,10 +61,10 @@ async function pictures(other) {
 const [mine, theirs] = [await pictures(false), await pictures(true)];
 if (out) mkdirSync(out, { recursive: true });
 Object.keys(SPOTS).forEach((name, i) => {
-  const a = mine[i].px, b = theirs[i].px, there = [mine, theirs].every((of) => of[i].shows[name.includes('sun') ? 'star' : 'giant']);
+  const a = mine[i].px, b = theirs[i].px, there = [mine, theirs].every((of) => of[i].shows);
   let far = 0, lit = 0;
   for (let k = 0; k < a.length; k += 4) {
-    // (of a giant only the giant, in the middle: what else is there has a line of its own, or none yet)
+    // (of a planet only the planet, in the middle: what else is there has a line of its own, or none yet)
     const x = (k / 4) % 640;
     if (!name.includes('sun') && (x < 220 || x > 420)) continue;
     if (a[k] + a[k + 1] + a[k + 2] > 60) lit++;
