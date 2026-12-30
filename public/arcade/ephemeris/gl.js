@@ -208,6 +208,8 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       if (hidden[at / STRIDE]) continue;
       // (a world that is behind the eye has up to 40,000 points all the same; its air goes an eighth farther out)
       if ((id === GROUND || id === AIR) && d[at + HEAD.mesh] !== MESH.TERRAIN && !inView(d.subarray(at + HEAD.place, at + HEAD.place + 3), d[at + PLANET.radius] * 1.15, s)) continue;
+      // (nor what stands on it, all of it in a few lists: the highest is a spire of a quarter of a radius)
+      if (id === SCENERY && d[at + HEAD.list] > 0 && !inView(d.subarray(at + HEAD.place, at + HEAD.place + 3), d[at + PLANET.radius] * 1.3, s)) continue;
       if (id === WEATHER || id === CLOUDS) {
         const p = choice.layer(d, at);
         if (!p || !choice.find(d, at)) continue;

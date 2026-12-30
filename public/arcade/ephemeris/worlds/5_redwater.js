@@ -271,8 +271,9 @@ uniform vec3 eyeAt;
 float heightAt(vec3 from) {
   vec3 f = from / unit;
   // the ship's 'up' does for the camera's: they are a km apart at most
-  float r = length(anchor + eyeAt), up = dot(skyUp, f);
-  return r - stretch + up + (dot(f, f) - up * up) / (2. * r);
+  // (as good a thousand km off as at hand, and in no steps there)
+  float r = length(anchor + eyeAt), more = 2. * r * dot(eyeUp(), f) + dot(f, f);
+  return r - stretch + more / (r + sqrt(max(0., r * r + more)));
 }
 #endif`;
 

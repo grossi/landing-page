@@ -2088,6 +2088,7 @@ priv fn lib_step_pods(g: Ground, lat: [f32], mut l: LibraryLife, e: Env, mut sho
         let at = upright(up, madd(p.at, up, 0.25 * (e.age * 0.45 + p.phase).sin()))
         let turned = Xf.of(math.DVec3.ZERO, euler(v3(sway, 0.12 * e.age + p.phase, sway * 0.7)), math.DVec3.splat(1.25 * size))
         lib_show(mut show, LIB_POD, at.mul(turned), 0.15 + 0.1 * (e.age * 1.4 + p.phase).sin(), p.grove)
+        show.let_in(1.0 - smoothstep(far, 48.0, 70.0))
         if far < 45.0 { lib_halo(mut show, at.at(v3(0.0, -0.6, 0.0)), v3(0.95, 0.75, 0.35), 4.2 * size, 0.34) }
     }
     hit
@@ -2185,6 +2186,7 @@ pub fn library_step(g: Ground, lat: [f32], mut l: LibraryLife, e: Env, mut show:
         let up = lib_grown(t)
         let at = Xf { x: s.at.x.scale(0.35 + 0.65 * up), y: s.at.y.scale(std.f64.max(0.02, up)), z: s.at.z.scale(0.3 + 0.7 * up), t: s.at.t }
         lib_show(mut show, LIB_ARCHES + i % 3, at, 0.5 * (1.0 - smoothstep(t, 1.5, 7.0)), s.grove)
+        show.let_in(1.0 - smoothstep(far, 130.0, 190.0))
         if far < 26.0 { lib_glow(mut show, s.path, far, t) }
         if i == 0 || !s.follows || t < 5.0 { continue }
         if lib_carry(l.wake[i - 1].path, s.path, e, 2.3) is .Some(c) {
@@ -2204,6 +2206,17 @@ pub fn library_step(g: Ground, lat: [f32], mut l: LibraryLife, e: Env, mut show:
     out
 }
 
+/// Where one of the great trees stands.
+priv fn lib_great_at(g: Ground, i: u64) -> Xf {
+    let d = lib_great(i)
+    upright(d, d.scale(g.stretch + lib_foot(g, i))).mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(i.to_f64() * 1.3), math.DVec3.splat(LIB_GREAT[i][3])))
+}
+/// All of them, for whoever sees them from farther off than they are drawn here.
+pub fn library_stands(g: Ground) -> Vec<Stand> { 
+    let table = lib_table()
+    [Stand { model: i % 2 + LIB_AFAR, at: lib_great_at(g, i), size: 60.0 * LIB_GREAT[i][3], own: lib_grove(table, lib_great(i).scale(g.stretch)) } for i in 0..LIB_GREAT.len()]
+}
+
 /// The great trees: drawn whole, solid to the ship, and warm along the bark.
 priv fn lib_step_trees(g: Ground, mut l: LibraryLife, e: Env, mut show: Show, mut out: Push) {
     let lifted = false
@@ -2217,8 +2230,11 @@ priv fn lib_step_trees(g: Ground, mut l: LibraryLife, e: Env, mut show: Show, mu
         let base = d.scale(g.stretch + foot)
         let far = dist(base, e.q)
         if d.dot(e.up) < edge { continue }
-        let at = upright(d, base).mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(i.to_f64() * 1.3), math.DVec3.splat(s)))
-        lib_show(mut show, i % 2 + (if far > 110.0 { LIB_AFAR } else { 0 }), at, 0.0, l.great[i])
+        let there = stands_near(far)
+        if there > 0.0 {
+            lib_show(mut show, i % 2 + (if far > 110.0 { LIB_AFAR } else { 0 }), lib_great_at(g, i), 0.0, l.great[i])
+            show.let_in(there)
+        }
         if far > 230.0 { continue }
         lib_halo(mut show, madd(base, d, 44.6 * s), v3(1.0, 0.80, 0.42), 30.0 * s, 0.55)
         let q: [f32; 16] = [0.0; 16]
@@ -2349,7 +2365,7 @@ priv fn lib_step_places(g: Ground, lat: [f32], mut l: LibraryLife, e: Env, mut s
     lib_step_far(g, mut l, e, mut show, mut out)
     let p = g.near(4, e.q)
     let far = p.length()
-    if far > 170.0 { return }
+    if far > 900.0 { return }
     // A gale goes round and round the hill, and turns back whatever comes to it
     // by land or from above. Trees in its way take some of it; with enough of
     // them all round, there is no gale.

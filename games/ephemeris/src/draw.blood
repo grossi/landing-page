@@ -44,6 +44,8 @@ struct Draw {
     /// Out in space, seen from under a world's sky: behind all that is that
     /// world's own, whichever of the two is nearer.
     out: bool = false
+    /// Mostly in the ground: drawn after that, which hides it before it costs anything.
+    buried: bool = false
     /// Drawn once for each of these, if there is a mesh of them.
     list: u32 = 0
     count: u64 = 0
@@ -126,21 +128,16 @@ priv fn draw_places(gr: Ground, m: Xf, extra: [f32; 52], signals: [f32; 32], nea
     }
 }
 
-/// Everything a world draws while the ship is near its ground. `seen` is how much of
-/// it shows, where it takes over from the ball, and `nearer` how far that is brought
-/// before it: what stands on the ground goes with it.
-priv fn draw_world(g: Game, gr: Ground, m: Xf, extra: [f32; 52], signals: [f32; 32], seen: f64, nearer: f64, mut out: Vec<Draw>) {
-    let s = g.surface
-    let low = s.altitude / gr.scale
-    let local = Xf { x: m.x.scale(gr.scale), y: m.y.scale(gr.scale), z: m.z.scale(gr.scale), t: m.t }
-    for bed in s.scatter.beds {
+/// What grows on a world, from a few radii over it on.
+priv fn draw_growth(s: Scatter, m: Xf, extra: [f32; 52], signals: [f32; 32], up: math.DVec3, nearer: f64, mut out: Vec<Draw>) {
+    for bed in s.beds {
         for i in 0..bed.meshes.len() {
             if bed.counts[i] == 0 { continue }
             // (through the surface of a sea the cheaper of two looks will do, near and far)
             let dim = bed.above && bed.crop.swap > 0.0
             if dim && i < bed.meshes.len() / 2 { continue }
             let e = extra
-            put3(mut e, 31, s.up)
+            put3(mut e, 31, up)
             // from how far off to how far this likeness of it is drawn
             let (from, until) = bed.span(i)
             e[34] = from.to_f32()
@@ -152,17 +149,39 @@ priv fn draw_world(g: Game, gr: Ground, m: Xf, extra: [f32; 52], signals: [f32; 
             out.push(Draw { program: P_SCENERY, mesh: bed.meshes[i], cull: if bed.crop.wet { CULL_NONE } else { CULL_BACK }, model: m, list: bed.lists[i], count: bed.counts[i], size: nearer, extra: e, signals })
         }
     }
+    for t in s.stands { for l in 0..3u64 {
+        if t.counts[l] == 0 { continue }
+        let (from, until) = t.span(l)
+        let e = extra
+        put3(mut e, 31, up)
+        e[34] = from.to_f32()
+        e[35] = until.to_f32()
+        // (by this a shader tells them from a crop: `params[1]`)
+        e[37] = 100.0
+        out.push(Draw { program: P_SCENERY, mesh: t.meshes[l], model: m, list: t.lists[l], count: t.counts[l], size: nearer, extra: e, signals })
+    } }
+}
+
+/// Everything a world draws while the ship is near its ground. `seen` is how much of
+/// it shows, where it takes over from the ball, and `nearer` how far that is brought
+/// before it: what stands on the ground goes with it.
+priv fn draw_world(g: Game, gr: Ground, m: Xf, extra: [f32; 52], signals: [f32; 32], seen: f64, nearer: f64, mut out: Vec<Draw>) {
+    let s = g.surface
+    let low = s.altitude / gr.scale
+    let local = Xf { x: m.x.scale(gr.scale), y: m.y.scale(gr.scale), z: m.z.scale(gr.scale), t: m.t }
+    if s.spot is .Some(spot) { if s.garden(spot.key()) is .Some(i) { draw_growth(s.gardens[i].scatter, m, extra, signals, s.up, nearer, mut out) } }
     draw_places(gr, m, extra, signals, nearer, if s.flood.close > 0.0 && s.cam_deep > 0.0 { .Some(s.q) } else { .None }, mut out)
     if seen > 0.0 { for p in s.show.parts {
+        if p.seen <= 0.0 { continue }
         let e = extra
         for i in 0..16u64 { e[36 + i] = p.params[i] }
         if p.effect == 0 {
             put3(mut e, 31, if p.at.t.length_sq() > 1.0 { m.dir(unit(p.at.t)) } else { s.up })
-            out.push(Draw { program: P_SCENERY, mesh: p.mesh, model: local.mul(p.at), alpha: seen, size: nearer, extra: e, signals })
+            out.push(Draw { program: P_SCENERY, mesh: p.mesh, model: local.mul(p.at), alpha: seen * p.seen, size: if p.buried { 0.0 } else { nearer }, buried: p.buried, extra: e, signals })
         } else {
             // a ball about the middle of the world is a sky of its own
             let layer = if p.mesh == M_SPHERE && p.at.t == math.DVec3.ZERO { L_SKY } else { L_EFFECT }
-            out.push(Draw { program: P_EFFECT + p.effect, mesh: p.mesh, blend: ALPHA, model: local.mul(p.at), alpha: seen, layer, extra: e, signals })
+            out.push(Draw { program: P_EFFECT + p.effect, mesh: p.mesh, blend: ALPHA, model: local.mul(p.at), alpha: seen * p.seen, layer, extra: e, signals })
         }
     } }
     // (from the bottom of a deep sea nothing is seen of its surface)
@@ -195,7 +214,8 @@ priv fn ball_left(g: Game, at: (u64, u64)) -> f64 {
         edge = std.f64.min(edge, dist(g.rig.pos, c.at(p.node)) - p.radius)
     } }
     let low = up / ground_scale(g, at)
-    smoothstep(up / edge, 0.80, 0.94) * smoothstep(low, SKY_TOP, SKY_TOP * 1.2)
+    // (slowly: the two are not alike to the last grain)
+    smoothstep(up / edge, 0.66, 0.96) * smoothstep(low, SKY_TOP, SKY_TOP * 1.2)
 }
 
 /// Radians across half the star of place `p`, as the ship sees it.
@@ -311,6 +331,7 @@ priv fn draw_bodies(mut g: Game, p: u64, aspect: f64, mut rings: u32, mut out: V
                 out.push(Draw { program: P_GROUND, mesh: b.mesh, blend: solid, cull: CULL_BACK, model: m, alpha: seen, extra, signals })
                 // (from farther than this no place on a world is as much as a dot)
                 if b.pixels > 30.0 { draw_places(gr, m, extra, signals, 0.0, .None, mut out) }
+                if g.surface.garden(Spot { uid: c.uid, body: i }.key()) is .Some(k) { draw_growth(g.surface.gardens[k].scatter, m, extra, signals, unit(m.t.neg()), 0.0, mut out) }
             }
             let shell = m.mul(around(b.radius * 1.125))
             // seen from inside there is nothing of it
@@ -612,7 +633,7 @@ pub fn Game.draw(mut g: Game, aspect: f64, mut out: Vec<f32>) -> u64 {
         // how far off its middle is, but for what is of the world at hand
         let own = d.program == P_SCENERY || d.mesh == M_TERRAIN
         // sand and ice before the ground that lies under them
-        solid.push((if d.program == P_SCENERY { 0 } else if d.program == P_FLOOD { 1 } else if own { 2 } else { 3 }, if own { 0.0 } else { d.model.t.length_sq() }, i))
+        solid.push((if d.buried { 2 } else if d.program == P_SCENERY { 0 } else if d.program == P_FLOOD { 1 } else if own { 2 } else { 3 }, if own { 0.0 } else { d.model.t.length_sq() }, i))
     }
     solid.sort_by { a, b => if a.0 != b.0 { a.0.cmp(b.0) } else if a.1 < b.1 { .Less } else if a.1 > b.1 { .Greater } else { a.2.cmp(b.2) } }
     for o in solid { write(mut out, list[o.2]) }

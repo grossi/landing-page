@@ -126,6 +126,10 @@ pub struct Part {
     /// Local km, the planet's frame.
     pub at: Xf = XF_ID
     pub params: [f32; 16] = [0.0; 16]
+    /// How much of it is there, 0..1: see `Show.let_in`.
+    pub seen: f64 = 1.0
+    /// Most of it lies in the ground: see `Show.bury`.
+    pub buried: bool = false
 }
 
 pub struct Show {
@@ -147,6 +151,35 @@ pub fn Show.mover(mut s: Show, i: u64, at: Xf, params: [f32; 16]) {
 /// Draws effect `n` (1 is the first in the world's `effects`) on a mesh:
 /// `M_SHEET` (a 0..1 grid), `M_SPHERE`, `M_QUAD`, `M_DISC`.
 pub fn Show.effect(mut s: Show, n: u32, mesh: u32, at: Xf, params: [f32; 16]) { s.parts.push(Part { effect: n, mesh, at, params }) }
+
+/// Lets the part that was put on the list last be there only so far, 0..1: a grain at a time.
+/// This is the one way for a thing to come and go. Nothing is made smaller for it, and nothing
+/// sinks into the ground: that is seen to grow. Best is a thing that needs no such help: the
+/// host lets in by itself whatever begins no more than a few pixels large (web/kits.js).
+pub fn Show.let_in(mut s: Show, seen: f64) { if s.parts.len() > 0 { s.parts[s.parts.len() - 1].seen = clamp01(seen) } }
+
+/// Says that most of the part put on the list last lies under the sand. While the ball that a
+/// world is from space gives way to its tiles, what stands on it is drawn before both, and all
+/// that is buried would be seen: this one is not, and the ball has to have it painted on.
+pub fn Show.bury(mut s: Show) { if s.parts.len() > 0 { s.parts[s.parts.len() - 1].buried = true } }
+
+/// Something that stands still, and that a world draws by itself as `Show.model` when the ship is
+/// nearer than `STANDS`, local km, as it is seen from farther off, from space on: with all others
+/// of its model in one go.
+/// `own`, 0..1, is a number of its own for the shader (`lot_`).
+pub struct Stand { pub model: u64, pub at: Xf, pub size: f64, pub own: f64 = 0.0 }
+pub const STANDS: f64 = 200.0
+/// Everything of the kind on a world.
+pub fn stands_of(g: Ground) -> Vec<Stand> {
+    match g.kind {
+        1 => if g.home { dial_stands() } else { [] }
+        2 => library_stands(g)
+        3 => choir_stands(g)
+        _ => []
+    }
+}
+/// How much of one that is so far off its world still draws itself.
+pub fn stands_near(far: f64) -> f64 { 1.0 - smoothstep(far, STANDS * 0.93, STANDS * 0.99) }
 
 /// The numbers of a part, as a shader reads them; what is not said is 0.
 pub fn params(v: [f64]) -> [f32; 16] {

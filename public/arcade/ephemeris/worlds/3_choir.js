@@ -69,6 +69,8 @@ float stepAt(vec3 d) {
 // The blades of the fans as they look from space, where they are no models:
 // how high they stand here, and which way the face looks (in w and xyz).
 vec4 bladeAt(vec3 d) {
+  // (nearer than this the models stand there: choir_stands in Blood)
+  if (length(model[3].xyz) < 5. * stretch * unit) return vec4(d, 0.);
   for (int i = 0; i < 15; i++) {
     if (dot(d, ROOTS[i]) < .984) continue;
     vec3 side = cross(ROOTS[i], OPENS[i]);
@@ -657,7 +659,7 @@ void scenery(vec3 from, inout vec3 color, inout float glow) {
   if (dot(n, eye) > 0.) n = -n;
   float grainy = max(length(dFdx(from)), length(dFdy(from))) / unit;
   // some of it stands over the horizon, where it is another hour
-  vec3 here = normalize(from + skyUp * (radius + altitude));
+  vec3 here = skyUp;
   bool blue = glow < .55 && color.b > color.r, roofed = under > 0. || color.r < .004;
   if (blue) {
     // ice: what is seen in a face is the light bent round inside, old
@@ -675,9 +677,9 @@ void scenery(vec3 from, inout vec3 color, inout float glow) {
     // thin ice with the sun behind it lights up
     body += vec3(.2, .62, .62) * pow(max(0., dot(eye, sun)), 4.) * (.25 + value) * day;
     color = body; glow = glow * .6 + .1 + .12 * pressure();
-    if (params[1] > 0.) color += sounding(q) * (.35 + .65 * value);
+    if (params[1] > 0. && params[1] < 99.) color += sounding(q) * (.35 + .65 * value);
   }
-  color *= mix(1., .16 + .84 * dayAt(here), dayAt(skyUp));
+  color *= mix(1., .16 + .84 * dayAt(here), dayAt(eyeUp()));
   // rime settles on whatever faces up
   float settled = smoothstep(.55, .8, dot(n, here)) * (blue || glow < .1 ? 1. : 0.) * (roofed ? .12 : 1.);
   color = mix(color, vec3(.92, .94, .95) * mix(.55, 1., pressure()), settled * .88);

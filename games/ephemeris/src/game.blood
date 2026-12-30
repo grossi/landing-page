@@ -181,6 +181,7 @@ priv fn set_phase(mut g: Game, p: Phase) {
     g.knock = 0.0
     g.rig.wide = 0.0
     g.surface.reset(mut g.depot)
+    g.surface.unsow([], mut g.depot)
     g.rig.size = 1.0
     g.phase = p
     g.title_time = 0.0
@@ -643,6 +644,35 @@ priv fn step_speed(mut g: Game, dt: f64, flown: bool) {
     g.rig.pos = madd(g.rig.pos, g.vel, dt)
 }
 
+
+/// Has what grows on the planets that are near stand there while they are still balls, or the
+/// one beside the nearest would be bare until it is the nearest itself.
+priv fn sow_ahead(mut g: Game) {
+    // by how large they are seen: the largest is not kept waiting for the others
+    let near: Vec<(f64, u64, (u64, u64))> = []
+    if g.flies() { for p in 0..g.places.len() { for i in 0..g.places[p].bodies.len() {
+        let b = g.places[p].bodies[i]
+        let spot = Spot { uid: g.places[p].uid, body: i }
+        if b.ground is .Some(gr) {
+            let anchor = g.anchor((p, i))
+            let high = dist(g.rig.pos, anchor.t) - gr.radius
+            // (it goes a little farther off than it comes, so that nobody can hover between the two)
+            if high > gr.radius * (if g.surface.garden(spot.key()).is_some() { SOWN_FROM * 1.1 } else { SOWN_FROM }) { continue }
+            near.push((high / gr.radius, spot.key(), (p, i)))
+        }
+    } } }
+    near.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } }
+    let left = if g.surface.spot.is_some() { TRIES / 3 } else { TRIES }
+    for n in near {
+        let (p, i) = n.2
+        let spot = Spot { uid: g.places[p].uid, body: i }
+        if g.surface.spot == .Some(spot) { continue }
+        let anchor = g.anchor((p, i))
+        if g.places[p].bodies[i].ground is .Some(gr) { left = g.surface.grow(spot, gr, g.lat, anchor, g.rig.pos, g.tide(), g.age(), left, mut g.depot) }
+    }
+    g.surface.unsow([n.1 for n in near], mut g.depot)
+}
+
 /// The ground of the world at hand, if the ship is near enough for it. Answers
 /// whether it is.
 priv fn step_ground(mut g: Game, dt: f64, pitch: f64) -> bool {
@@ -667,6 +697,7 @@ priv fn step_ground(mut g: Game, dt: f64, pitch: f64) -> bool {
             }
         }
     }
+    sow_ahead(mut g)
     down
 }
 
