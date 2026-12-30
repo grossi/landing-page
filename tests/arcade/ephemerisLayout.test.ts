@@ -2,7 +2,8 @@
 // both sides. This reads the sources, and compares.
 import { readdirSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { HEAD, KIT, PLANET, PROGRAM, STRIDE, TILE_SLOTS } from '../../public/arcade/ephemeris/layout.js';
+import { HEAD, KIT, MESH, PLANET, PROGRAM, STRIDE, TILE_SLOTS } from '../../public/arcade/ephemeris/layout.js';
+import { ROWS } from '../../public/arcade/ephemeris/table.js';
 
 const src = new URL('../../games/ephemeris/src/', import.meta.url);
 const blood = readdirSync(src).filter((file) => file.endsWith('.blood')).map((file) => readFileSync(new URL(file, src), 'utf8')).join('\n');
@@ -11,6 +12,13 @@ const constant = (name: string) => Number(new RegExp(`^(?:pub )?const ${name}: \
 it('numbers the programs as the game does', () => {
   const here = Object.fromEntries(Object.keys(PROGRAM).map((name) => [name, constant(`P_${name}`)]));
   expect(here).toEqual(PROGRAM);
+  // the renderer knows what to do with each (an effect says it of itself)
+  const unknown = Object.entries(PROGRAM).filter(([name, id]) => name !== 'EFFECT' && !(ROWS as object[])[id]);
+  expect(unknown).toEqual([]);
+});
+
+it('numbers the meshes that it knows as the game does', () => {
+  expect(Object.fromEntries(Object.keys(MESH).map((name) => [name, constant(`M_${name}`)]))).toEqual(MESH);
 });
 
 it('has the sizes of the game', () => {

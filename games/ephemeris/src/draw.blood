@@ -77,7 +77,7 @@ priv fn from_camera(g: Game, m: Xf) -> Xf { Xf { x: m.x, y: m.y, z: m.z, t: m.t.
 priv fn around(size: f64) -> Xf { Xf.of(math.DVec3.ZERO, math.DQuat.IDENTITY, math.DVec3.splat(size)) }
 
 /// What a planet's shaders need to know about it and the ship over it. The
-/// host reads these by position: see `PLANET` in web/gl.js.
+/// host reads these by position: see `PLANET` in web/layout.js.
 priv fn ground_extra(g: Game, p: u64, i: u64, gr: Ground, anchor: Xf, here: bool) -> [f32; 52] {
     let c = g.places[p]
     let b = c.bodies[i]

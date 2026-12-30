@@ -13,7 +13,7 @@ namespace eph
 /// in two halves, how far off it comes in (local km), how it is turned in four parts
 /// of sixteen bits, then a tint and a number of its own for its sway.
 pub const INSTANCE: u64 = 8
-/// How the host knows a list of them (web/gl.js).
+/// How the host knows a list of them (web/meshes.js).
 const PLANTED: u32 = 7
 /// The bands: how far each reaches, in reaches of its crop, and how many cells wide
 /// its patches are.

@@ -530,7 +530,7 @@ pub fn eph_solids(h: u64, mut out: [f64]) -> u32 {
     }
 }
 
-/// The stream of a seed, 0..1: the noise that every shader reads (web/gl.js).
+/// The stream of a seed, 0..1: the noise that every shader reads (web/noise.js).
 @export("eph_noise")
 pub fn eph_noise(seed: u32, mut out: [f64]) {
     let r = Rng.new(seed)

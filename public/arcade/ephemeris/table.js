@@ -10,7 +10,6 @@ const { NONE, OVER, ADD, LAID, COVER, VEIL, SUM } = MIX;
 // Laid after its name. `bent`: it stands in the sky that the hole bends, so that a world behind the
 // eye is seen round it as well: worlds, their air and rings, suns, moons, and what is built.
 const SHARED = [
-  { name: 'flat', picture: [NONE, OVER] },
   { id: P.GLOW, name: 'glow', bent: true, picture: [ADD] },
   { id: P.POINTS, name: 'points', picture: [OVER, ADD] },
   { id: P.DOTS, name: 'dots', picture: [OVER] },

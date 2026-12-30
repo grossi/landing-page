@@ -345,7 +345,6 @@ export const SOURCES = {
   ship, plume, stream, corona, jar,
   // the ship, as the sun sees it
   shadow: [vertex('', 'uniform mat4 sunMatrix;').replace('gl_Position = project(world);', 'gl_Position = sunMatrix * vec4(world, 1.);'), fragment('in float reach; void main() { pixel = vec4(1.); }')],
-  flat: [vertex(''), plain('pixel = vec4(color.rgb * clearAir(), color.a);')],
   // the light about a star, or an engine: `size` is eight times the star's radius
   glow: [vertex('spot = position.xy * 2.; vec3 v = view * model[3].xyz + vec3(position.xy * size, 0.); gl_Position = vec4(v.x * lens.x + v.z * lens.z, v.y * lens.y + v.z * lens.w, v.z * depth.x + depth.y, -v.z); away = 1. + length(model[3].xyz);', 'out vec2 spot; out float away; uniform float size;'),
     plain(`gl_FragDepth = depthAt(away - 1.);
