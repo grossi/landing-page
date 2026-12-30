@@ -392,12 +392,44 @@ priv fn lit_by(g: Game) -> u64 {
     if g.absolute().length() < 45000.0 { 0 } else { g.nearest.place }
 }
 
+/// The star that lights the ship is another one all of a sudden: over the ground of a planet it is
+/// that planet's. The light does not jump there, it swings over, in so many seconds.
+const SWINGS_IN: f64 = 3.0
+
+/// `by` is whose star it is, the place's own number; `now` where the light comes from, and
+/// `left` how many seconds it still has to swing. None of it is kept with a flight: who takes one
+/// up in the middle of a swing finds it done.
+@derive(Copy)
+pub struct Sunlight { by: Option<u32> = .None, now: math.DVec3 = math.DVec3.ZERO, left: f64 = 0.0 }
+
+pub fn step_sunlight(mut g: Game, dt: f64) {
+    // (the way through the hole has a dark of its own between the two)
+    if g.hole.transit >= 0.0 {
+        g.sunlight = Sunlight {}
+        return
+    }
+    let by = g.places[lit_by(g)].uid
+    let s = g.sunlight
+    if s.by is .Some(last) { if last != by { s.left = SWINGS_IN } }
+    s.by = .Some(by)
+    let sun = g.sun_over(lit_by(g), g.rig.pos)
+    // (a share of what is left of the way at a time, each from where the light is: between two
+    // stars that are opposite each other the way round is chosen once)
+    let before = smoothstep(s.left, 0.0, SWINGS_IN)
+    s.left = std.f64.max(0.0, s.left - dt)
+    s.now = if s.left <= 0.0 { sun } else { turn(slerp(math.DQuat.IDENTITY, arc(unit(s.now), unit(sun)), 1.0 - smoothstep(s.left, 0.0, SWINGS_IN) / before), s.now) }
+    g.sunlight = s
+}
+
+/// Where the light on the ship comes from.
+priv fn sun_on_ship(g: Game) -> math.DVec3 { if g.sunlight.left > 0.0 { g.sunlight.now } else { g.sun_over(lit_by(g), g.rig.pos) } }
+
 /// The light on the ship where it is.
 pub fn hull_light(g: Game) -> HullLight {
-    let sun = g.sun_over(lit_by(g), g.rig.pos)
+    let sun = sun_on_ship(g)
     // the ground hides the sun from whoever is behind it
     let near = g.surface.proximity
-    let day = mix(1.0, smoothstep(g.surface.up.dot(sun), -0.12, 0.12), near)
+    let day = mix(1.0, smoothstep(g.surface.up.dot(g.sun_over(lit_by(g), g.rig.pos)), -0.12, 0.12), near)
     // and a deep sea takes it away by and by
     if g.surface.flood.close > 0.0 { day *= (-0.035 * g.surface.deep).exp() * (1.0 - smoothstep(g.surface.deep, 40.0, 70.0)) }
     let mood = g.mood()
