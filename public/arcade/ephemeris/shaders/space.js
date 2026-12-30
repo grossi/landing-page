@@ -197,9 +197,8 @@ void main() {
   // the light above the limb, thin and even, with streamers in it further out
   float above = max(0., (mid > 0. ? b : far) - 1.);
   vec3 at = normalize(from + dir * max(mid, 0.));
-  float rays = grain(at * 3.2 + vec3(0., time * .02, own[2])) * .65 + grain(at * 9. + own[2]) * .35;
-  float air = b < 1. ? 0. : exp(-above * 8.) * .30 + exp(-above * 60.) * .5 + .13 * smoothstep(.32, .75, rays) * exp(-above * 2.4);
   int sort = int(own[3] + .5);
+  float air = 0.;
   // a great one has an air as deep as itself, and shreds of it that go; a small one has next to none
   if (sort == 1) {
     float torn = mist(at * 2.3 + vec3(own[2] * 9., time * .012 - above * .7, 0.));
@@ -208,19 +207,27 @@ void main() {
     air = exp(-above * 2.6) * (.20 + .75 * smoothstep(.34, .70, torn)) + exp(-above * 9.) * .40;
     if (b < 1.) { air *= exp((b - 1.) * 7.) * smoothstep(.45, .95, b); }
     if (b2 < 1.2) before = mid - sqrt(1.2 - b2);
-  } else if (sort == 2) air = b < 1. ? 0. : exp(-above * 26.) * .7 + exp(-above * 3.) * .16;
-  air *= 1. - smoothstep(own[1] * .62, own[1] * .97, b);
+  } else if (b >= 1.) {
+    if (sort == 2) air = exp(-above * 26.) * .7 + exp(-above * 3.) * .16;
+    else {
+      float rays = grain(at * 3.2 + vec3(0., time * .02, own[2])) * .65 + grain(at * 9. + own[2]) * .35;
+      air = exp(-above * 8.) * .30 + exp(-above * 60.) * .5 + .13 * smoothstep(.32, .75, rays) * exp(-above * 2.4);
+    }
+  }
+  // where one is drawn out, on its X, it has no limb: the air of a ball would lie across its neck
+  float neck = sort == 3 ? smoothstep(.25, .70, at.x) : 0.;
+  air *= (1. - neck) * (1. - smoothstep(own[1] * .62, own[1] * .97, b));
   // (and none of it is on the side away from the star: the ball is about the eye there)
   air *= smoothstep(0., .6, mid / far);
   // tongues all along the edge
   if (b >= 1. && above < .16 && sort != 2 && sort != 1) {
     float px = length(fwidth(at));
     float t = grain(at * 26. + vec3(0., above * -9., time * .16)) * .6 + mix(.5, grain(at * 74. + vec3(above * -30., 0., time * .3)), 1. - smoothstep(.2, .8, px * 74.)) * .4;
-    air += smoothstep(.012 + .11 * t * t * t, 0., above) * .55;
+    air += smoothstep(.012 + .11 * t * t * t, 0., above) * .55 * (1. - neck);
   }
   float fire = 0.;
   // they are worth looking for only about the limb
-  float limb = smoothstep(.80, .90, b);
+  float limb = smoothstep(.80, .90, b) * (1. - neck);
   for (int i = 0; i < (limb > 0. && above < .40 && sort != 2 ? 12 : 0); i++) {
     uint k = uint(own[2] * 97. + .5) * 12u + uint(i);
     // one stands for a minute or so, then another somewhere else
@@ -510,7 +517,7 @@ void main() {
   int sort = int(own[0] + .5);
   float px = length(fwidth(n)), near_ = 1. - smoothstep(.1, .6, px * 40.), mid_ = 1. - smoothstep(.1, .6, px * 9.);
   // cells that boil, bright threads between them, and a few small spots
-  vec3 q = n * 7. + (vec3(grain(n * 4. + time * .012), grain(n * 4. + 7.), grain(n * 4. - time * .01)) * .7 + vec3(grain(n * 9. + 3.), grain(n * 9. + 17.), grain(n * 9. + 31.)) * .3 - .5) * 2.2;
+  vec3 wide = vec3(grain(n * 4. + time * .012), grain(n * 4. + 7.), grain(n * 4. - time * .01)), q = n * 7. + (wide * .7 + vec3(grain(n * 9. + 3.), grain(n * 9. + 17.), grain(n * 9. + 31.)) * .3 - .5) * 2.2;
   float cell = mist(q + time * .03);
   float thread = pow(1. - abs(2. * grain(n * 13. + cell * 3. - time * .03) - 1.), 6.);
   float field = grain(n * 7.4 + 11.), belt = smoothstep(.55, .3, abs(n.y)) * smoothstep(.04, .14, abs(n.y));
@@ -538,13 +545,14 @@ void main() {
   plasma += color.rgb * pow(1. - face, 5.) * .5;
   if (sort == 1) {
     // a few great cells, each as wide as a world, and an edge one can nearly see through
-    vec3 g = n * 2.1 + own[1] + (vec3(grain(n * 2.6 + time * .008), grain(n * 2.6 + 9.), grain(n * 2.6 + 21. - time * .006)) - .5) * 1.7;
+    // (they bend by what bends the small ones, which is paid for)
+    vec3 g = n * 2.1 + own[1] + (wide - .5) * 1.3;
     float big = mist(g + time * .010), seam = pow(1. - abs(2. * grain(g * 1.9 + 5. - time * .012) - 1.), 5.);
     float h = .16 + .95 * smoothstep(.30, .74, big) - .20 * seam + .22 * (heat - .4);
     h *= .52 + .55 * pow(face, .85);
     plasma = mix(mix(low * .55, color.rgb * .95, smoothstep(.04, .42, h)), mix(color.rgb, vec3(1., .88, .62), .62), smoothstep(.42, .95, h));
     // it has no edge: it goes dark there, unevenly, and the air before it takes over
-    float fray = grain(n * 6. + own[1] + time * .02) * .6 + grain(n * 19. - time * .03) * .4;
+    float fray = wide.y * .6 + cell * .4;
     plasma *= mix(mix(1., .10, own[4]), 1., smoothstep(0., .30 + .45 * smoothstep(.25, .75, fray), face));
   } else if (sort == 2) {
     // smooth, and too bright to have a face: only its limb and a slow shimmer tell that it is a ball

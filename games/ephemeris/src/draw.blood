@@ -310,6 +310,10 @@ priv fn draw_pieces(mut g: Game, ring: Ring, told: [f32; 52], aspect: f64, mut r
     if any { rings += 1 }
 }
 
+/// How far a body beyond home has come in: out of the distance, not out of nothing, for
+/// sectors stream in past 24,000 km.
+priv fn let_in(away: f64) -> f64 { 1.0 - smoothstep(away, 20000.0, 26500.0) }
+
 priv fn draw_bodies(mut g: Game, p: u64, aspect: f64, mut rings: u32, mut out: Vec<Draw>, mut dots: Vec<f32>) {
     let c = g.places[p]
     let turned = sun_turn(g, p)
@@ -319,8 +323,7 @@ priv fn draw_bodies(mut g: Game, p: u64, aspect: f64, mut rings: u32, mut out: V
         if n.hidden { continue }
         let m = from_camera(g, n.world)
         if b.ground.is_none() { m.t = turn(turned, m.t) }
-        // out of the distance, not out of nothing: sectors stream in past 24,000 km
-        let seen = if p == 0 { 1.0 } else { 1.0 - smoothstep(m.t.length(), 20000.0, 26500.0) }
+        let seen = if p == 0 { 1.0 } else { let_in(m.t.length()) }
         if seen <= 0.0 { continue }
         let solid = if seen < 1.0 { ALPHA } else { OPAQUE }
         if b.level == 0 {
@@ -361,6 +364,8 @@ priv fn draw_bodies(mut g: Game, p: u64, aspect: f64, mut rings: u32, mut out: V
             // from afar a star is a glow; near by it has an air of its own, and fire
             // standing in it
             let near = 1.0 - smoothstep(m.t.length() / b.radius, 9.0, 16.0)
+            // (first: a star that has only come in half covers half of it, and one that has all of it)
+            out.push(Draw { program: P_GLOW, mesh: M_QUAD, blend: ADD, model: m, color: star_color(b, p == 0), alpha: (if b.sort == STAR_GIANT && p != 0 { 0.6 } else { 0.82 }) * seen * (1.0 - 0.75 * near), size: b.radius * (if b.sort == STAR_DWARF && p != 0 { 6.5 } else { 8.0 }) })
             // it is let in as large as it is: what grows as one comes near is seen to grow
             if b.mesh != 0 { out.push(Draw { program: P_STAR, mesh: b.mesh, blend: solid, cull: CULL_BACK, model: m.mul(around(size)), color: star_color(b, p == 0), alpha: seen, extra: star_told(b, p == 0, near) }) }
             if near > 0.0 {
@@ -371,7 +376,6 @@ priv fn draw_bodies(mut g: Game, p: u64, aspect: f64, mut rings: u32, mut out: V
                 e[3] = (if p == 0 { STAR_USUAL } else { b.sort }).to_f32()
                 out.push(Draw { program: P_CORONA, mesh: M_SPHERE, blend: ADD, cull: CULL_FRONT, model: m.mul(around(b.radius * size * 3.5)), color: star_color(b, p == 0), alpha: near * seen, extra: e })
             }
-            out.push(Draw { program: P_GLOW, mesh: M_QUAD, blend: ADD, model: m, color: star_color(b, p == 0), alpha: (if b.sort == STAR_GIANT && p != 0 { 0.6 } else { 0.82 }) * seen * (1.0 - 0.75 * near), size: b.radius * (if b.sort == STAR_DWARF && p != 0 { 6.5 } else { 8.0 }) })
         }
         if ring_of(c, p == 0, i) is .Some(ring) {
             let e = ring_told(ring, g.cam, g.sun_over(p, n.world.t))
@@ -387,10 +391,18 @@ priv fn draw_nodes(g: Game, c: Content, mood: Mood, mut out: Vec<Draw>) {
     let near = if c.uid == 0 { 0u64 } else { g.index_of(c.uid) ?? 0 }
     // a sector fades up from black as it streams in
     let shown = smooth(clamp01(c.age / 1.4))
+    // what goes round a sun with planets comes in with it, and stands by it where it is drawn
+    let aside = math.DVec3.ZERO
+    let whole = 1.0
+    if c.kind == SUN_KIND && c.uid != 0 {
+        let to = c.at(c.bodies[0].node).sub(g.cam)
+        aside = turn(sun_turn(g, near), to).sub(to)
+        whole = let_in(to.length())
+    }
     for n in c.nodes {
         let p = n.paint
         if p.program == P_NONE || n.hidden || (n.parent > 0 && c.nodes[n.parent.to_u64()].hidden) { continue }
-        let alpha = p.alpha * (if p.program == P_MOON { 1.0 } else { shown })
+        let alpha = p.alpha * whole * (if p.program == P_MOON { 1.0 } else { shown })
         if alpha <= 0.0 || !shows_from(p, dist(g.cam, n.world.t)) { continue }
         let blend = if p.additive { ADD } else if is_solid(p.program) { OPAQUE } else if alpha < 1.0 || is_volume(p.program) { ALPHA } else { OPAQUE }
         let cull = if is_volume(p.program) { CULL_FRONT } else if p.program == P_ROCK || p.program == P_MOON { CULL_BACK } else { CULL_NONE }
@@ -399,7 +411,9 @@ priv fn draw_nodes(g: Game, c: Content, mood: Mood, mut out: Vec<Draw>) {
         let size = if p.program == P_FLARE && n.parent > 0 { p.size * c.nodes[n.parent.to_u64()].world.x.length() } else { p.size }
         // a moon is round however near it is
         let mesh = if p.mesh == M_ROCK && n.world.x.length() > 0.04 * dist(g.cam, n.world.t) { M_MOON } else { p.mesh }
-        out.push(Draw { program: p.program, mesh, mode: p.mode, blend, cull, model: from_camera(g, n.world), color: p.color, alpha, size, list: p.list, count: p.count, extra })
+        let m = from_camera(g, n.world)
+        m.t = m.t.add(aside)
+        out.push(Draw { program: p.program, mesh, mode: p.mode, blend, cull, model: m, color: p.color, alpha, size, list: p.list, count: p.count, extra })
     }
 }
 

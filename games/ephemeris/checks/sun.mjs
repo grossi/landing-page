@@ -1,10 +1,11 @@
 // Low over a world the sun stands where its light comes from, higher up where it is. Here a
 // player flies up from each home world and on to the next, and the sun may not be seen to
-// slide from the one place to the other, nor jump. No GPU, some seconds.
+// slide from the one place to the other, nor jump. Beyond home a sun has company, which has
+// to stay by it where it is drawn. No GPU, some seconds.
 //   node checks/sun.mjs
 import { WORLDS, finish, say } from '../tools/common.mjs';
-import { HEAD, PLANET, PROGRAM, STRIDE } from '../web/layout.js';
-import { Game, e } from './core.mjs';
+import { EXTRA, HEAD, PLANET, PROGRAM, STRIDE } from '../web/layout.js';
+import { Game, e, seedOf, string } from './core.mjs';
 import { toward } from './gates.mjs';
 
 // degrees a second that the sun may move beyond what the ship's own way explains, and
@@ -60,4 +61,34 @@ for (const [k, name] of WORLDS.entries()) {
   const slide = Math.max(...all.map((f) => f.slide)), apart = Math.max(...all.map((f) => f.apart));
   say(all.every((f) => f.frames > 200) && slide < SLIDE && apart < APART, `${name}: the sun slides by ${slide.toFixed(1)} degrees a second at most, and is ${apart.toFixed(2)} from where its light comes from`);
 }
+// beyond home: up from the planets of a white dwarf, of a star that is eaten, and of one with a
+// dark companion. What each has round it is as far from it in the picture as in the sector
+const BY = { 2: [PROGRAM.ROCK, 0, 'white dwarf'], 3: [PROGRAM.WHIRL, 2.15, 'star that is eaten'], 4: [PROGRAM.MOON, 1.85, 'star with a companion'] };
+const DRAWN = { 2: 0.44, 3: 0.94, 4: 1 }, found = { 2: 0, 3: 0, 4: 0 }, worst = { 2: 0, 3: 0, 4: 0 };
+const seed = seedOf('20261127');
+for (let x = -4; x <= 4; x++) for (let y = -4; y <= 4; y++) for (let z = -4; z <= 4; z++) {
+  if (Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) < 2 || Math.min(...Object.values(found)) >= 12) continue;
+  const { pois } = JSON.parse(string((o, n) => e.eph_cell(seed, x, y, z, o, n)));
+  if (pois[1]?.name !== `${pois[0].name}-1` || pois[0].name.includes('·')) continue;
+  g.start();
+  e.eph_warp(g.h, pois[0].x + 6000, pois[0].y, pois[0].z, pois[0].x, pois[0].y, pois[0].z);
+  g.frame(1 / 60, 0, 0, false);
+  for (const up of [0.05, 0.3, 1, 2]) {
+    // (they go round: where the planet is now)
+    const now = g.text(2), planet = now.find((q) => q.name === pois[1].name), sun = now.find((q) => q.name === pois[0].name);
+    if (!planet || !sun) break;
+    const at = [planet.x, planet.y, planet.z], out = unit(sub(at, [sun.x, sun.y, sun.z])), side = unit([out[2], 0, -out[0]]);
+    e.eph_warp(g.h, ...at.map((v, i) => v + side[i] * planet.radius * (1 + up)), sun.x, sun.y, sun.z);
+    for (let i = 0; i < 3; i++) g.frame(1 / 60, 0, 0, false);
+    const list = g.list(), eye = long(sub(g.debug().p, [sun.x, sun.y, sun.z]));
+    const all = [];
+    for (let k = 0; k < g.draws * STRIDE; k += STRIDE) all.push([list[k], [...list.slice(k + HEAD.place, k + HEAD.place + 3)], [...list.slice(k + EXTRA, k + EXTRA + 3)]]);
+    const star = all.filter(([id]) => id === PROGRAM.STAR).sort((a, b) => Math.abs(long(a[1]) - eye) - Math.abs(long(b[1]) - eye))[0], sort = star?.[2][0];
+    if (!BY[sort]) break;
+    const R = star[2][2] / DRAWN[sort], far = all.filter(([id]) => id === BY[sort][0]).map(([, to]) => Math.abs(long(sub(to, star[1])) / R - BY[sort][1]));
+    found[sort]++;
+    worst[sort] = Math.max(worst[sort], far.length ? Math.min(...far) : Infinity);
+  }
+}
+for (const [sort, [, , name]] of Object.entries(BY)) say(found[sort] >= 12 && worst[sort] < 0.03, `beyond home, over the planet of a ${name}: what is round it stands by it to ${worst[sort].toFixed(3)} of its radius, in ${found[sort]} looks`);
 finish();
