@@ -27,6 +27,8 @@
 //   roofed   true if no sun falls on the ground under its flood
 //   gapless  true if its flood closes the gaps to the sky that would be near the edge of the world,
 //            where hills stand out of it that the mesh far off does not have
+//   last     true if `surface` may turn the spot it was given into another one, that is seen past
+//            something, and `vec3 last(vec3 color)` has a say in what comes of that
 //   scenery  GLSL: `void scenery(vec3 from, inout vec3 color, inout float glow)`, or
 //            nothing: a last word on what stands about. It is seen from space on, all round
 //            the world: `skyUp` is straight up where it stands here, `eyeUp()` where the eye is.
@@ -463,7 +465,7 @@ ${w.water ? `  // what the water has closed over is water
   vec3 up = turn * s.up, from = -eye;
   Skin k = Skin(vec3(.5), vec3(0.), 0., 0.);
   surface(s, k);
-  vec3 n = turn * s.n;
+${w.last ? '  up = turn * s.up; // (it may have looked past what stands there)\n' : ''}  vec3 n = turn * s.n;
   if (s.range < 40.) n = normalize(mix(n, bumped(n, from / unit, k.bump), 1. - smoothstep(16., 40., s.range)));
   float sunny = tiled > .5 ? ${w.roofed ? 'under > 0. ? 0. : ' : ''}shadow(from, n) : 1.;
   vec3 color = lit(k.color, n, up, k.shine, from, sunny) + k.glow;
@@ -478,7 +480,7 @@ ${w.water ? `  // what the water has closed over is water
       color = mix(color, f.rgb + nightly(up), f.a);
     }
   }
-  color = tiled < .5 ? aloft(color, up, from, s.range) : aired(color, up, normalize(from), s.range);
+${w.last ? '  color = last(color);\n  up = turn * normalize(local);\n' : ''}  color = tiled < .5 ? aloft(color, up, from, s.range) : aired(color, up, normalize(from), s.range);
   pixel = vec4(${drowned(w, 'color', 's.range', 'normalize(from)')}, alpha);
 }`)],
     flood: [vertex(groundMain, `${groundDecl(w)}
