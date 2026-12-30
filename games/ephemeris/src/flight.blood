@@ -21,6 +21,11 @@
 ///   on and goes off again over some tenths of a second. A burn can be felt to
 ///   build, for ten seconds in the open, and be let go at any moment of it; a short
 ///   one is a small correction.
+///
+/// Whoever slows the ship by hand goes below all of that, down to a stop, and stays
+/// there until the next burn. How far below is `calm`, 0 in ordinary flight and 1 at a
+/// stop, and as it grows one way to steer passes into another: from a mouse that says
+/// how fast to turn by where it is, to one that turns the ship as far as it is moved.
 namespace eph
 
 const SWELL: f64 = 0.11
@@ -79,7 +84,7 @@ pub struct Brake { most: f64, soft: f64 }
 pub const COASTING: Brake = Brake { most: 1000.0, soft: 1.6 }
 /// For a world that is near, whatever the hands do.
 pub const HELD_BACK: Brake = Brake { most: 1500.0, soft: 3.0 }
-/// To hold still, or not to miss what lies right ahead.
+/// To come to a stop, or not to miss what lies right ahead.
 pub const FULL_STOP: Brake = Brake { most: 2400.0, soft: 7.0 }
 
 pub fn Brake.at(b: Brake, speed: f64) -> f64 { b.most * speed / (speed + b.most / b.soft) }
@@ -157,6 +162,16 @@ pub fn Rig.steer(mut r: Rig, x: f64, y: f64, dt: f64) {
     r.bank += (-x * 0.9 - r.bank) * std.f64.min(1.0, dt * 8.0)
 }
 
+/// Turns the ship by so many radians, right and down, as one turns one's head: level all
+/// the while, and short of straight up and straight down.
+pub fn Rig.look(mut r: Rig, x: f64, y: f64) {
+    if x == 0.0 && y == 0.0 { return }
+    let high = std.f64.clamp(r.forward().dot(r.up), -1.0, 1.0).asin()
+    let rise = std.f64.clamp(-y, std.f64.min(0.0, -LOOK_HIGH - high), std.f64.max(0.0, LOOK_HIGH - high))
+    r.q = qnorm(math.DQuat.from_axis_angle(r.up, -x).mul(r.q).mul(math.DQuat.from_rotation_x(rise)))
+}
+const LOOK_HIGH: f64 = 1.45
+
 priv fn chase_point(r: Rig) -> math.DVec3 { turn(r.q, v3(0.0, 2.6, 9.0)).add(r.pos) }
 
 /// Points the ship and puts the camera where it would have settled.
@@ -196,6 +211,11 @@ pub struct Hands {
     pub tx: f64 = 0.0
     pub ty: f64 = 0.0
     pub burn: bool = false
+    pub slow: bool = false
+    /// How far the mouse or the thumb has moved since the last frame, heights of the
+    /// picture. Positive y is down.
+    pub lx: f64 = 0.0
+    pub ly: f64 = 0.0
 }
 
 @derive(Copy, Keep)
@@ -216,11 +236,32 @@ pub struct Stick {
     parked_y: f64 = 0.0
     ax: Axis = Axis {}
     ay: Axis = Axis {}
+    /// Where the mouse or the thumb is, and where it is in the middle: not where the
+    /// screen has its middle after one has looked about with it, or going on would turn
+    /// the ship away from what was looked at.
+    at_x: f64 = 0.0
+    at_y: f64 = 0.0
+    rest_x: f64 = 0.0
+    rest_y: f64 = 0.0
+    /// What is still to be turned of a look, radians.
+    owed_x: f64 = 0.0
+    owed_y: f64 = 0.0
+    /// How far the nose has been turned by hand since the ship was slowed, radians.
+    looked: f64 = 0.0
 }
 
+/// Whether whoever slowed the ship has looked about since: then nothing else is to turn it.
+pub fn Stick.has_looked(s: Stick) -> bool { s.looked > 0.02 }
+
+/// Radians for a move as long as the picture is high.
+const LOOK: f64 = 2.6
+/// How much of their say the keys keep at a stop.
+const KEYS_CALM: f64 = 0.45
+
 /// Keys keep the stick until the mouse moves again. Whoever steers, the
-/// steer moves at most five units a second.
-pub fn Stick.read(mut s: Stick, h: Hands, dt: f64) {
+/// steer moves at most five units a second. Answers how far to turn the ship besides,
+/// right and down, for a hand that looks about.
+pub fn Stick.read(mut s: Stick, h: Hands, calm: f64, dt: f64) -> (f64, f64) {
     let step = std.f64.max(0.0, std.f64.min(dt, 0.1))
     if h.kx != 0.0 || h.ky != 0.0 {
         s.keys = true
@@ -231,16 +272,53 @@ pub fn Stick.read(mut s: Stick, h: Hands, dt: f64) {
     }
     s.ax = ramp(s.ax, h.kx, step)
     s.ay = ramp(s.ay, h.ky, step)
+    let (x, y) = if h.touch { (std.f64.clamp(h.tx, -1.0, 1.0), std.f64.clamp(h.ty, -1.0, 1.0)) } else { (std.f64.clamp(h.px, -1.0, 1.0), std.f64.clamp(-h.py, -1.0, 1.0)) }
+    // the slower the ship, the less it matters where the hand is, and the more how it moves
+    let steers = smoothstep(1.0 - calm, 0.0, 0.8)
+    let looks = 1.0 - smoothstep(1.0 - calm, 0.0, 0.4)
+    s.settle(x, y, looks)
     let (gx, gy) = if s.keys {
-        (s.ax.side * s.ax.ramp * 0.7, s.ay.side * s.ay.ramp * 0.7)
-    } else if h.touch {
-        (std.f64.clamp(h.tx, -1.0, 1.0), std.f64.clamp(h.ty, -1.0, 1.0))
+        let say = mix(KEYS_CALM, 1.0, steers)
+        (s.ax.side * s.ax.ramp * 0.7 * say, s.ay.side * s.ay.ramp * 0.7 * say)
     } else {
-        (std.f64.clamp(h.px, -1.0, 1.0), std.f64.clamp(-h.py, -1.0, 1.0))
+        (std.f64.clamp(x - s.rest_x, -1.0, 1.0) * steers, std.f64.clamp(y - s.rest_y, -1.0, 1.0) * steers)
     }
     let most = 5.0 * step
     s.x += std.f64.clamp(gx - s.x, -most, most)
     s.y += std.f64.clamp(gy - s.y, -most, most)
+
+    // (while time stands still nothing is owed)
+    if step > 0.0 {
+        s.owed_x += h.lx * LOOK * looks
+        s.owed_y += h.ly * LOOK * looks
+        s.looked = if calm == 0.0 { 0.0 } else { s.looked + std.f64.hypot(h.lx, h.ly) * LOOK * looks + std.f64.hypot(h.kx, h.ky) * step }
+    }
+    // over some hundredths of a second, or the ship would twitch with every move
+    let part = std.f64.min(1.0, step * 16.0)
+    let turned = (s.owed_x * part, s.owed_y * part)
+    s.owed_x = if s.owed_x.abs() < 1.0e-5 { 0.0 } else { s.owed_x - turned.0 }
+    s.owed_y = if s.owed_y.abs() < 1.0e-5 { 0.0 } else { s.owed_y - turned.1 }
+    turned
+}
+
+/// Finds the middle for a hand that has come to `x`, `y`. As far as a move is a look the
+/// middle goes with it, but never past the hand or the screen's own: a hand that is in the
+/// middle of the screen turns nothing. At a stop it is where the hand is, and in flight the
+/// screen's own comes back, bit by bit, as the hand moves.
+priv fn Stick.settle(mut s: Stick, x: f64, y: f64, looks: f64) {
+    let (dx, dy) = (x - s.at_x, y - s.at_y)
+    s.at_x = x
+    s.at_y = y
+    if looks > 0.0 {
+        s.rest_x = if looks >= 1.0 { x } else { std.f64.clamp(s.rest_x + dx * looks, std.f64.min(0.0, x), std.f64.max(0.0, x)) }
+        s.rest_y = if looks >= 1.0 { y } else { std.f64.clamp(s.rest_y + dy * looks, std.f64.min(0.0, y), std.f64.max(0.0, y)) }
+        return
+    }
+    let off = std.f64.hypot(s.rest_x, s.rest_y)
+    // (a thumb that is lifted, or a mouse that has gone elsewhere, is in the middle)
+    let left = if (x == 0.0 && y == 0.0) || off == 0.0 { 0.0 } else { std.f64.max(0.0, 1.0 - 0.5 * std.f64.hypot(dx, dy) / off) }
+    s.rest_x *= left
+    s.rest_y *= left
 }
 
 /// A ship that leaves a body, or comes to it, as fast as it is let: the most its
@@ -324,10 +402,10 @@ test "ten seconds up to full speed, six down again, and a touch of the burn is a
 
 test "a tapped key is a nudge and a flicked mouse is a ramp" {
     let s = Stick {}
-    s.read(Hands { kx: 1.0 }, 0.1)
+    let _ = s.read(Hands { kx: 1.0 }, 0.0, 0.1)
     assert s.x > 0.1 && s.x < 0.2
     let m = Stick {}
-    m.read(Hands { px: 1.0 }, 0.1)
+    let _ = m.read(Hands { px: 1.0 }, 0.0, 0.1)
     assert m.x == 0.5
 }
 
@@ -337,4 +415,49 @@ test "the leveler rights an idle ship and leaves a steered one alone" {
     for _ in 0..600 { idle = level_roll(idle, 0.0, 0.0166, UP, 1.2) }
     assert turn(idle, v3(1.0, 0.0, 0.0)).y.abs() < 0.01
     assert level_roll(tilted, 0.7, 0.0166, UP, 1.2) == tilted
+}
+
+test "at a stop the ship turns as far as the mouse is moved, and no further, wherever the mouse is" {
+    let s = Stick {}
+    let r = Rig {}
+    let turned = 0.0
+    for i in 0..240u64 {
+        // off to the right in a third of a second, and left there
+        let px = std.f64.min(0.5, i.to_f64() * 0.025)
+        let (x, y) = s.read(Hands { px, lx: if i > 0 && i <= 20 { 0.02 } else { 0.0 } }, 1.0, 1.0 / 60.0)
+        r.steer(s.x, s.y, 1.0 / 60.0)
+        r.look(x, y)
+        turned += x
+    }
+    assert (turned - 0.4 * LOOK).abs() < 1.0e-3 && s.x == 0.0 && s.has_looked()
+    let nose = r.forward()
+    assert (std.f64.atan2(nose.x, -nose.z) - 0.4 * LOOK).abs() < 1.0e-3
+    // and as it goes on it goes straight on, though the mouse is still off to the side
+    for i in 0..120u64 { let _ = s.read(Hands { px: 0.5 }, std.f64.max(0.0, 1.0 - i.to_f64() / 60.0), 1.0 / 60.0) }
+    assert s.x.abs() < 1.0e-6 && !s.has_looked()
+    // from there it steers either way at once, and has its middle back before long
+    let _ = s.read(Hands { px: 0.4 }, 0.0, 0.1)
+    assert s.x < -0.04
+    for i in 0..20u64 { let _ = s.read(Hands { px: if i % 2 == 0 { 0.5 } else { 0.4 } }, 0.0, 0.1) }
+    assert s.rest_x == 0.0 && s.x > 0.3
+}
+
+test "at a crawl a hand held aside goes on turning the ship, and one brought back stops it" {
+    for calm in [0.3f64, 0.65, 0.75, 0.85] {
+        let s = Stick {}
+        for i in 0..180u64 { let _ = s.read(Hands { px: std.f64.min(0.7, i.to_f64() * 0.05) }, calm, 1.0 / 60.0) }
+        let held = s.x
+        for _ in 0..180 { let _ = s.read(Hands { px: 0.7 }, calm, 1.0 / 60.0) }
+        assert s.x == held && held > 0.0
+        for i in 0..60u64 { let _ = s.read(Hands { px: std.f64.max(0.001, 0.7 - i.to_f64() * 0.05) }, calm, 1.0 / 60.0) }
+        assert s.x.abs() < 0.12 * held
+    }
+}
+
+test "who looks about can look nearly straight down, and never over backwards" {
+    let r = Rig {}
+    for _ in 0..200 { r.look(0.05, 0.05) }
+    assert r.forward().y < -0.98 && turn(r.q, UP).y > 0.0
+    for _ in 0..400 { r.look(-0.03, -0.05) }
+    assert r.forward().y > 0.98 && turn(r.q, UP).y > 0.0
 }

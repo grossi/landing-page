@@ -13,7 +13,6 @@ run 2-universe node checks/universe.mjs
 run 2-fall node checks/fall.mjs --numbers
 run 2-sky node checks/sky.mjs
 run 2-sun node checks/sun.mjs
-run 3-radar node checks/radar.mjs
 run 4-gates-a node checks/gates.mjs 0. 1. 2.
 run 4-gates-b node checks/gates.mjs 3. 4. 6.
 run 4-gates-c node checks/gates.mjs 5.

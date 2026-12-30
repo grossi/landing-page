@@ -51,7 +51,7 @@ function open(g, w = 1280, h = 720) {
   return { r,
     /** One frame of game and picture, as host.js does. */
     step(dt, x = 0, y = 0, burn = false) {
-      const s = g.frame(dt, x, y, burn, w, h);
+      const s = g.frame(dt, x, y, burn, { w, h });
       frames++;
       r.render(g.list(), g.draws, sceneOf(read(s), w, h, { ratio: 1, now: frames / 60, frame: frames }));
       return s;

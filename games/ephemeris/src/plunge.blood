@@ -17,7 +17,10 @@ pub fn Game.hole_grip(g: Game) -> f64 {
     if r >= HOLE_REACH {
         // a throw wears off, it does not end; and who drifts near is let fall
         let carried = if g.loose > 0.0 && g.hole.flung > 0.0 { 0.25 } else { 1.0 - 0.94 * smoothstep(g.hole.flung, 0.0, 5.0) }
-        if g.hover { return if r < m.holds_from() { 0.0 } else { carried } }
+        if g.pace < std.f64.INFINITY {
+            if r >= m.holds_from() { return carried }
+            if g.stands() { return 0.0 }
+        }
         return if g.boost || g.hole.leaving { carried } else { std.f64.min(carried, m.brakes(r)) }
     }
     // a ship that comes out is let go some way off
@@ -28,7 +31,7 @@ pub fn Game.hole_grip(g: Game) -> f64 {
 
 /// 1 where the hole has the ship to itself, 0 near the ground of a planet: there
 /// it lets go, so that one can land on what stands beside the far mouth.
-priv fn Game.hole_open(g: Game) -> f64 {
+pub fn Game.hole_open(g: Game) -> f64 {
     let s = g.solid
     if s.planet && s.dist < std.f64.INFINITY { smoothstep(s.dist / s.radius, 0.6, 1.6) } else { 1.0 }
 }
@@ -53,7 +56,7 @@ priv fn step_hole(mut g: Game, dt: f64) {
         g.hole.flung = std.f64.max(0.0, g.hole.flung - dt)
         // far out it draws only who does nothing against it
         if r < m.draws_from() && !g.boost { g.vel = madd(g.vel, unit(to), m.pull(r) * dt) }
-        if g.hover && r < m.holds_from() { hold_orbit(mut g, m, to, dt) }
+        if g.stands() && r < m.holds_from() { hold_orbit(mut g, m, to, dt) }
         return
     }
     if m.home && g.hole.next.is_none() { g.hole.next = .Some(next_fall(g)) }
@@ -61,7 +64,7 @@ priv fn step_hole(mut g: Game, dt: f64) {
     let along = unit(to)
     if g.hole.leaving && g.hole.wish && r >= 3.2 {
         g.hole.wish = false
-        g.toggle_hover()
+        g.hold_here()
     }
     if g.hole.leaving {
         g.hole_eye(r)
@@ -99,10 +102,12 @@ priv fn step_hole(mut g: Game, dt: f64) {
     g.rig.cam = madd(g.rig.cam, madd(g.vel, nose, -std.f64.max(0.0, g.vel.dot(nose))), dt * (1.0 - grip(r)))
     if r < NO_RETURN && !g.hole.caught {
         g.hole.caught = true
-        g.hover = false
+        g.pace = std.f64.INFINITY
     }
+    // (a pace is nothing to it: a ship here is on a circle, or it falls)
+    if !g.stands() && g.hole_open() > 0.0 { g.pace = std.f64.INFINITY }
     // (whoever is held has engines that see to the spin as well)
-    let held = g.hover
+    let held = g.stands()
     if held { g.hole.spun = 0.0 } else if !g.hole.caught { g.hole.spun += m.spin(to, normal).dot(g.vel) * dt }
     let open = g.hole_open()
     let before = g.vel
@@ -125,10 +130,18 @@ priv fn step_hole(mut g: Game, dt: f64) {
 }
 
 /// Keeps the ship on its circle, with the nose along that and a little inward, so
-/// that the hole is in sight.
+/// that the hole is in sight. Whoever has looked about sees it go by no more than it
+/// does then: what is before the ship stays there all the way round.
 priv fn hold_orbit(mut g: Game, m: Mouth, to: math.DVec3, dt: f64) {
     g.vel = m.hold(to, g.vel, disc_normal(m.home, m.at, g.hole.view), g.hole.held_at, dt)
-    if !steers(g) && g.vel.length() > 100.0 { g.turn_nose(unit(madd(unit(g.vel), unit(to), 0.75)), 1.4 * dt) }
+    // (over the ground of a planet beside the far mouth it is on no circle)
+    let open = g.hole_open()
+    if g.stick.has_looked() {
+        let on = arc(unit(to), unit(madd(to, g.vel, -dt * open)))
+        g.rig.q = qnorm(on.mul(g.rig.q))
+        g.rig.cam_q = qnorm(on.mul(g.rig.cam_q))
+        g.rig.cam = g.rig.pos.add(turn(on, g.rig.cam.sub(g.rig.pos)))
+    } else if !steers(g) && g.vel.length() > 100.0 { g.turn_nose(unit(madd(unit(g.vel), unit(to), 0.75)), 1.4 * dt * open) }
 }
 
 /// Whether there is a hand on the stick.
@@ -155,7 +168,7 @@ priv fn Game.hole_eye(mut g: Game, r: f64) { g.rig.wide = g.hole.wide(r) }
 priv fn go_through(mut g: Game, m: Mouth, along: math.DVec3, past: f64) {
     let speed = std.f64.max(500.0, g.vel.dot(along))
     let lit = hull_light(g)
-    g.hover = false
+    g.pace = std.f64.INFINITY
     if m.home {
         let b = g.hole.next ?? next_fall(g)
         g.hole.trips = b.trip
@@ -175,8 +188,6 @@ priv fn go_through(mut g: Game, m: Mouth, along: math.DVec3, past: f64) {
     g.hole.wish = false
     let (q, eye_q, eye) = (across.mul(g.rig.q), across.mul(g.rig.cam_q), turn(across, g.rig.cam.sub(g.rig.pos)))
     let fire = std.mem.replace(mut g.jets, Jets.new())
-    // nobody knows the way about out there: the radar is on until it is turned off
-    if m.home { g.radar = true }
     g.warp(madd(mouth, ahead, THROAT * (if m.home { MOUTH_FAR } else { MOUTH_HOME })), .None)
     g.jets.fire = fire.fire
     g.rig.up = UP

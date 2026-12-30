@@ -21,12 +21,9 @@ export function createMenu({ flights, on }) {
   }
 
   const click = (id, fn) => $(id).addEventListener('click', (ev) => { ev.currentTarget.blur(); fn(); });
-  // (on the burn the mouse is the stick, wherever it is: an instrument it happens to be on is not meant)
-  const instrument = (id, fn) => click(id, () => { if (!on.steering()) fn(); });
   click('play', on.play);
   click('afresh', on.afresh);
-  instrument('menuback', pause);
-  instrument('throttle', on.hover);
+  click('menuback', pause);
   click('goon', () => $('pause').close());
   click('controls', () => $('how').showModal());
   click('back', () => $('how').close());

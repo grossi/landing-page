@@ -20,17 +20,9 @@
   <div class="eph-shade"></div>
 
   <div class="eph-flight" id="flight" hidden>
-    <div class="eph-scope" id="scope">
-      <svg viewBox="0 0 132 132" aria-hidden="true"><g fill="none" stroke="currentColor">
-        <circle cx="66" cy="66" r="58" stroke-dasharray="1 7.1" stroke-width="4" opacity=".55"/>
-        <circle cx="66" cy="66" r="63" stroke-dasharray="80 19" stroke-dashoffset="-9" opacity=".65"/>
-        <path d="M60 66h12 M66 60v12"/>
-      </g></svg>
-      <div class="eph-tick" id="tick"><i></i></div>
-    </div>
-    <div class="eph-marker" id="marker"><span>◇</span></div>
-    <button class="eph-speed" id="throttle" aria-label="Hold still"><span id="speed"></span></button>
+    <div class="eph-speed" id="throttle"><span id="speed"></span></div>
     <div class="eph-burn" id="burn" hidden>Burn</div>
+    <div class="eph-burn eph-slow" id="slow" role="img" aria-label="Slow down" hidden><svg viewBox="0 0 24 24" width="26" aria-hidden="true"><path d="M5 5l7 6 7-6M5 13l7 6 7-6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></div>
     <div class="eph-stick" id="stick" hidden></div>
     <button class="eph-stop" id="menuback">Pause</button>
   </div>

@@ -4,13 +4,16 @@ const STICK_RADIUS = 56, BURN_SLOP = 12;
 const PASSIVE = /^(Tab|Escape|CapsLock|NumLock|ScrollLock|ContextMenu|Shift|Control|Alt|Meta|OS|F\d+)/;
 const unit = (v) => Math.max(-1, Math.min(1, v));
 
-export function createInput(area, { burnZone, indicator, enabled, press, command }) {
+export function createInput(area, { burnZone, slowZone, indicator, enabled, press, command }) {
   const keys = new Set();
   // held when the game last let go: they count again only once pressed afresh
   const stale = new Set();
   const mouse = { x: 0, y: 0, down: false };
   const touches = new Map();
-  let anchor = null, stick = { x: 0, y: 0 }, burnTouch = null, touching = false;
+  let anchor = null, stick = { x: 0, y: 0 }, burnTouch = null, slowTouch = null, touching = false;
+  // how far the mouse, or the thumb that steers, has gone since the game last asked, pixels;
+  // and where the mouse was seen last, if it is here
+  let gone = { x: 0, y: 0 }, seen = null;
 
   const drawStick = () => {
     indicator.hidden = !anchor;
@@ -25,13 +28,14 @@ export function createInput(area, { burnZone, indicator, enabled, press, command
     keys.clear();
     touches.clear();
     Object.assign(mouse, { x: 0, y: 0, down: false });
-    anchor = burnTouch = null;
+    anchor = burnTouch = slowTouch = seen = null;
     stick = { x: 0, y: 0 };
+    gone = { x: 0, y: 0 };
     touching = false;
     drawStick();
   }
-  const inBurn = (e) => {
-    const r = burnZone.getBoundingClientRect();
+  const on = (zone, e) => {
+    const r = zone.getBoundingClientRect();
     return r.width > 0 && e.clientX >= r.left - BURN_SLOP && e.clientX <= r.right + BURN_SLOP && e.clientY >= r.top - BURN_SLOP && e.clientY <= r.bottom + BURN_SLOP;
   };
 
@@ -45,8 +49,12 @@ export function createInput(area, { burnZone, indicator, enabled, press, command
     // (a tap that was for the menu does not steer)
     if (spent) return;
     touching = true;
-    if (burnTouch === null && inBurn(e)) {
+    if (burnTouch === null && on(burnZone, e)) {
       burnTouch = e.pointerId;
+      return;
+    }
+    if (slowTouch === null && on(slowZone, e)) {
+      slowTouch = e.pointerId;
       return;
     }
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -56,7 +64,7 @@ export function createInput(area, { burnZone, indicator, enabled, press, command
       drawStick();
     }
   });
-  // from the window: full down is where the readouts are, and they must not
+  // from the window: full down is where the speed is, and it must not
   // take the stick out of the hand
   addEventListener('pointermove', (e) => {
     if (!enabled()) return;
@@ -64,11 +72,14 @@ export function createInput(area, { burnZone, indicator, enabled, press, command
       const r = area.getBoundingClientRect();
       mouse.x = unit(((e.clientX - r.left) / r.width) * 2 - 1);
       mouse.y = unit(1 - ((e.clientY - r.top) / r.height) * 2);
+      if (seen) gone = { x: gone.x + e.clientX - seen.x, y: gone.y + e.clientY - seen.y };
+      seen = { x: e.clientX, y: e.clientY };
       touching = false;
       return;
     }
     const t = touches.get(e.pointerId);
     if (!t) return;
+    if (anchor?.id === e.pointerId) gone = { x: gone.x + e.clientX - t.x, y: gone.y + e.clientY - t.y };
     Object.assign(t, { x: e.clientX, y: e.clientY });
     if (anchor?.id === e.pointerId) {
       stick = { x: unit((e.clientX - anchor.x) / STICK_RADIUS), y: unit((e.clientY - anchor.y) / STICK_RADIUS) };
@@ -76,13 +87,17 @@ export function createInput(area, { burnZone, indicator, enabled, press, command
     }
   });
   // a mouse that has gone elsewhere leaves the ship flying straight
-  document.documentElement.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') mouse.x = mouse.y = 0; });
+  document.documentElement.addEventListener('pointerleave', (e) => {
+    if (e.pointerType === 'mouse') mouse.x = mouse.y = 0;
+    if (e.pointerType !== 'touch') seen = null;
+  });
   addEventListener('pointerup', (e) => {
     if (e.pointerType !== 'touch') {
       mouse.down = false;
       return;
     }
     if (burnTouch === e.pointerId) burnTouch = null;
+    if (slowTouch === e.pointerId) slowTouch = null;
     touches.delete(e.pointerId);
     if (anchor?.id === e.pointerId) {
       const next = touches.entries().next().value;
@@ -122,19 +137,25 @@ export function createInput(area, { burnZone, indicator, enabled, press, command
   for (const type of ['blur', 'pointercancel', 'touchcancel']) addEventListener(type, release);
   document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
 
-  const burning = () => mouse.down || burnTouch !== null || keys.has('Space');
+  const burning = () => mouse.down || burnTouch !== null || keys.has('Space') || keys.has('KeyW'), slowing = () => slowTouch !== null || keys.has('KeyS');
   const held = (...codes) => (codes.some((c) => keys.has(c)) ? 1 : 0);
-  const across = () => held('ArrowRight', 'KeyD') - held('ArrowLeft', 'KeyA'), along = () => held('ArrowDown', 'KeyS') - held('ArrowUp', 'KeyW');
+  const across = () => held('ArrowRight', 'KeyD') - held('ArrowLeft', 'KeyA'), along = () => held('ArrowDown') - held('ArrowUp');
   return {
-    release, burning,
-    /** Whether there is a hand on it at this moment: a key, a thumb or the burn, but not a mouse that looks round. */
-    held: () => anchor !== null || burning() || across() !== 0 || along() !== 0,
-    /** px, py, kx, ky, touch, tx, ty, burn: the order `eph_frame` reads. */
-    read: () => [
-      mouse.x, mouse.y,
-      across(), along(),
-      touching ? 1 : 0, stick.x, stick.y,
-      burning() ? 1 : 0,
-    ],
+    release,
+    /** Whether there is a hand on it at this moment: a key, a thumb, the burn or the brake, but not a mouse that looks round. */
+    held: () => anchor !== null || burning() || slowing() || across() !== 0 || along() !== 0,
+    /** px, py, kx, ky, touch, tx, ty, burn, slow, lx, ly: the order `eph_frame` reads. What has
+     *  been read of a move is not read again. */
+    read() {
+      const { x, y } = gone, high = area.clientHeight || 1;
+      gone = { x: 0, y: 0 };
+      return [
+        mouse.x, mouse.y,
+        across(), along(),
+        touching ? 1 : 0, stick.x, stick.y,
+        burning() ? 1 : 0, slowing() ? 1 : 0,
+        x / high, y / high,
+      ];
+    },
   };
 }

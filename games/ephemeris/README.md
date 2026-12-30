@@ -16,13 +16,11 @@ node serve.mjs          # http://127.0.0.1:4180/arcade/ephemeris/ (?seed=2026112
 
 A solar system to fly about in, with no clock and nothing to win. The seven home worlds are the same every day; the universe round them changes with the date.
 
-Every world has seven places to find, five near each other and two on other sides of it. Ten of them lie behind a gate, which opens to whoever knows how that world works. What is found stays found, and the radar leads to the rest.
+Every world has seven places to find, five near each other and two on other sides of it. Ten of them lie behind a gate, which opens to whoever knows how that world works. What is found stays found. Nothing leads there: one goes by what one sees.
 
-What fills the worlds, a sea, sand, ice or cloud, moves with a tide: four minutes one way and four back. A flood, lava, a star or a hard knock takes the hands off the ship for a moment, and throws it. `H` holds it still, `Esc` pauses.
+What fills the worlds, a sea, sand, ice or cloud, moves with a tide: four minutes one way and four back. A flood, lava, a star or a hard knock takes the hands off the ship for a moment, and throws it. `Esc` pauses.
 
 A flight can be left at any moment and gone on with later, to the last bit: it is kept when the game is paused, when the page is hidden or closed, and every few seconds. The title then has Continue where Play was, and the ship stands still until there is a hand on it. There is room for one flight for each day, in `localStorage`.
-
-The radar's bracket is what a newcomer flies by, so it leads round whatever is in the way, and to the next place to be found. `R` turns it on.
 
 In flight the speed is all there is to read, and that is on purpose: no messages, names, labels or hints. What a world does has to show in the picture and the sound. The controls are behind the pause.
 
@@ -35,7 +33,7 @@ In flight the speed is all there is to read, and that is on purpose: no messages
 | TAUALK-5, Storm Anchorage | No ground: a cloud deck, funnels that lift you, sink you or hurl you off, and a gulf underneath. |
 | MIRKHE-6, Redwater | Dry canyons, until the sea comes down them. It leaves by a hole on the far side. |
 | ORACAL-7, Listening Sea | Diving, from a shelf in the sun down two walls to a plain 78 km under and trenches below that; waterspouts, a tide that uncovers things as it falls, and something on the night side that listens. |
-| The Eyelet | A black hole 97,000 km out. Near it the ship falls: hold an orbit with `H`, pass it with the spin to be thrown, or go in. Inside its disc there is only in. Each fall leads somewhere else, where one large strange thing stands, and there is a way back. |
+| The Eyelet | A black hole 97,000 km out. Near it the ship falls: slow right down to hold an orbit, pass it with the spin to be thrown, or go in. Inside its disc there is only in. Each fall leads somewhere else, where one large strange thing stands, and there is a way back. |
 
 Beyond home there are planets without number, and no two look alike: bare ones that were struck, froze over, burn or lie in colored beds, giants of banded cloud to dive into, and likes of four of the home worlds with another face and other colors. They have no places and no rules.
 
@@ -43,13 +41,13 @@ Beyond home there are planets without number, and no two look alike: bare ones t
 
 | | |
 |---|---|
-| `src/` | The game, all of it. `game.blood` has the state, the phases and the frame; `space.blood` streams the sectors round the ship, `plunge.blood` has the way through the Eyelet, `readout.blood` the radar and the speed. Below that: `flight`, `hole` and `ship`, the ground (`ground`, `surface`, `tiles`, `scatter`), what is built (`model`, `kit`), and `draw.blood`, the list of what to draw. `root.blood` is what the page can call. |
+| `src/` | The game, all of it. `game.blood` has the state, the phases and the frame; `space.blood` streams the sectors round the ship, `plunge.blood` has the way through the Eyelet, `readout.blood` the speed. Below that: `flight`, `hole` and `ship`, the ground (`ground`, `surface`, `tiles`, `scatter`), what is built (`model`, `kit`), and `draw.blood`, the list of what to draw. `root.blood` is what the page can call. |
 | `src/worlds/` | One file for each home world (the sea has a second, for what lives in it), one for the planets beyond, and [how to make another](src/worlds/README.md). |
-| `web/` | The page. `host.js` has the day, the frame and the life of the renderer; `hud.js` the speed and the radar's marks, `menu.js` the title, the pause and the controls, `flights.js` and `shelf.js` the flights that were left, `store.js` what the browser keeps. It holds no rules, and uses no library. |
+| `web/` | The page. `host.js` has the day, the frame and the life of the renderer; `hud.js` the speed, `menu.js` the title, the pause and the controls, `flights.js` and `shelf.js` the flights that were left, `store.js` what the browser keeps. It holds no rules, and uses no library. |
 | `web/module.js`, `web/state.js`, `web/layout.js` | What the module and the page tell each other: how its exports are called, the numbers of a frame by name, and what is where in a draw. The checks use them too, and a test compares `layout.js` with the Blood sources. |
 | `web/gl.js` | The renderer: the context, the picture, and the order of a frame. `table.js` says what each program is (a new one needs a row there), `choice.js` picks one for a draw, `programs.js` and `rehearse.js` make and try them. `meshes.js` and `skinmaps.js` hold what is on the GPU. `small.js`, `shadows.js`, `heavens.js`, `bend.js` (how light goes round the hole and through it) and `bloom.js` each paint a part; `cover.js` finds the planet that stands before the sun. `calls.js` has the helpers. |
 | `web/shaders/`, `web/worlds/` | The shaders everything shares, and those of each world. |
-| `checks/` | None of these run in CI. `same.mjs OTHER.wasm` flies two builds with the same hands and compares every bit they give, for a change that is not meant to change the game: under a minute. The others: a long flight that watches memory, a record of the universe, and the page in a real browser. `sun.mjs` watches that the sun never slides or jumps on the way from one world to the next; `fall.mjs` measures that the way through the Eyelet has no cut in it, `gates.mjs` plays each gate by its world's rule, at both halves of the tide, and comes out again, and with `--without` flies straight at it, which must not work; `radar.mjs` flies as somebody who only follows the radar; `faces.mjs` draws giants and the sun as another graphics card might, and they must look the same; `seen.mjs` makes sure that what a world moves can be seen, `keep.mjs` puts a flight down at twenty odd moments and flies on beside what was taken up again. |
+| `checks/` | None of these run in CI. `same.mjs OTHER.wasm` flies two builds with the same hands and compares every bit they give, for a change that is not meant to change the game: under a minute. The others: a long flight that watches memory, a record of the universe, and the page in a real browser. `sun.mjs` watches that the sun never slides or jumps on the way from one world to the next; `fall.mjs` measures that the way through the Eyelet has no cut in it, `gates.mjs` plays each gate by its world's rule, at both halves of the tide, and comes out again, and with `--without` flies straight at it, which must not work; `faces.mjs` draws giants and the sun as another graphics card might, and they must look the same; `seen.mjs` makes sure that what a world moves can be seen, `keep.mjs` puts a flight down at twenty odd moments and flies on beside what was taken up again. |
 | `tools/` | `browser.mjs` opens the game for the others, and `common.mjs` has what they share. `shoot.mjs` puts a camera anywhere and takes pictures; `cost.mjs` and `gpu.mjs` time a frame, `versus.mjs` times two builds in turns or compares their pictures, `live.mjs` flies as a player does and counts late frames, `load.mjs` the way there; `legs.mjs` measures the way from one world to the next; `handover.mjs` watches the way down to each world for anything that pops, and `arrive.mjs` flies there as a player does and says what came into the picture by itself, and which draw it was; `listen.mjs` measures the sound. |
 
 Each frame the host calls `eph_frame` with what the hands are doing, uploads the meshes that changed, and makes the draws it gets back. Draws are relative to the camera, so float32 is enough at any distance.
@@ -57,6 +55,8 @@ Each frame the host calls `eph_frame` with what the hands are doing, uploads the
 ## How the ship flies
 
 No world opens or closes in the view by more than about six degrees a second, whichever way the ship goes and however large the world is; from far off the ship is slowed steadily, so that there is never a wall of brakes; and the engines have only so much strength, ten seconds of it from cruise to 4,000 km/s. The three rules, and why, are at the head of `src/flight.blood`. `node tools/legs.mjs` flies from the ground of one world to the next and prints what that is like, second by second.
+
+`W`, `Space` or the mouse button burn; `S` slows the ship, evenly, down to a stop, and it keeps the pace it is left with until the next burn. On a phone two buttons do that. The slower it is, the less the mouse steers by where it is and the more by how far it moves, and the less the horizon has to say about the nose: at a stop one looks about, the view stays where it is left, and a burn goes on that way. One number says how far along that is, `Game.calm`; in ordinary flight it is 0, and then none of this changes a bit of the flight. Near the Eyelet slowing means an orbit, and at the last door of Redwater the sea takes in a ship that has stopped.
 
 ## How a flight is kept
 

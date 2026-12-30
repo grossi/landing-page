@@ -35,15 +35,11 @@ pub fn eph_start(h: u64, route: i32) {
     std.hot.box_put(h, move a)
 }
 
-/// 0 menu, 1 radar, 2 hold still.
-@export("eph_act")
-pub fn eph_act(h: u64, what: u32) {
+/// Back to the title.
+@export("eph_menu")
+pub fn eph_menu(h: u64) {
     let a = std.hot.box_take<App>(h)
-    match what {
-        0 => a.game.menu()
-        1 => a.game.toggle_radar()
-        _ => a.game.toggle_hover()
-    }
+    a.game.menu()
     std.hot.box_put(h, move a)
 }
 
@@ -98,13 +94,14 @@ pub fn eph_take_up(h: u64, kept: [u8], gently: u32) -> u32 {
 
 priv fn flag(b: bool) -> f64 { if b { 1.0 } else { 0.0 } }
 
-/// One frame. `hands` is px, py, kx, ky, touch, tx, ty, burn. Returns how
+/// One frame. `hands` is px, py, kx, ky, touch, tx, ty, burn, slow, lx, ly. Returns how
 /// many draws `eph_draws` will copy.
 @export("eph_frame")
 pub fn eph_frame(h: u64, dt: f64, width: f64, height: f64, hands: [f64], mut out: [f64]) -> u32 {
     let held = Hands {
         px: hands[0], py: hands[1], kx: hands[2], ky: hands[3]
-        touch: hands[4] != 0.0, tx: hands[5], ty: hands[6], burn: hands[7] != 0.0
+        touch: hands[4] != 0.0, tx: hands[5], ty: hands[6], burn: hands[7] != 0.0, slow: hands[8] != 0.0
+        lx: hands[9], ly: hands[10]
     }
     let a = std.hot.box_take<App>(h)
     a.game.frame(dt, held, width, height)
@@ -133,7 +130,7 @@ priv fn view_state(g: Game, width: f64, height: f64, mut out: [f64]) {
     let down = kind >= 0.0
     let world = g.absolute().sub(middle)
     let right = unit(UP.cross(sun))
-    let v: [f64; 58] = [
+    let v: [f64; 51] = [
         flag(!title)
         g.rig.sees()
         // the title sets the planet off to one side of its menu
@@ -141,8 +138,7 @@ priv fn view_state(g: Game, width: f64, height: f64, mut out: [f64]) {
         if title { if tall { -0.48 } else { -0.03 } } else { 0.0 }
         x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z
         g.age()
-        flag(g.marker.shown), g.marker.strength, g.marker.angle, flag(g.marker.locked), g.marker.x, g.marker.y
-        g.throttle(), flag(g.boost), flag(g.hover), flag(g.radar)
+        g.throttle(), flag(g.boost), flag(g.slows)
         (g.surface.tiles.fresh_tiles.len() + g.surface.tiles.fresh_index.len()).to_f64()
         g.surface.tiles.count.to_f64()
         flag(g.hud_changed), flag(g.visits_changed)
@@ -343,8 +339,9 @@ pub fn eph_debug(h: u64, mut out: [f64]) {
         let v = [p.x, p.y, p.z, g.rig.sees(), g.vel.length_sq().sqrt(), g.surface.altitude, match g.charted_world() { .Some(k) => k.to_f64(), .None => -1.0 }
                  mouth.at.x, mouth.at.y, mouth.at.z, mouth.radius, if g.hole.transit >= 0.0 { 2.0 } else { flag(mouth.home) }, g.hole.transit, g.hole.lasts()
                  nose.x, nose.y, nose.z, crown.x, crown.y, crown.z
-                 g.surface.deep, flag(g.surface.sunk), flag(g.hover), g.mercy, g.tide(), g.age()
-                 match g.charted_world() { .Some(k) => g.surface.life.trial(k), .None => 0.0 }]
+                 g.surface.deep, flag(g.surface.sunk), flag(g.stands()), g.mercy, g.tide(), g.age()
+                 match g.charted_world() { .Some(k) => g.surface.life.trial(k), .None => 0.0 }
+                 flag(g.pace < g.usual)]
         for i in 0..v.len() { out[i] = v[i] }
     }
 }

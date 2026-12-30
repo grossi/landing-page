@@ -90,8 +90,8 @@ pub struct Env {
     /// How far under the flood's surface, 0 above it.
     pub deep: f64 = 0.0
     pub burn: bool = false
-    /// It holds still, because it was told to.
-    pub hover: bool = false
+    /// It has been brought to a stop.
+    pub stands: bool = false
 }
 
 /// What the world does to the ship this frame.

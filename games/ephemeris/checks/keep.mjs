@@ -11,7 +11,7 @@ const DAY = '20261127', SECONDS = 12;
 const about = (i) => [0.5 * Math.sin(i / 47), 0.35 * Math.sin(i / 31 + 1), i % 170 < 90];
 /** The same, but low: mostly off the burn, and never up for long. */
 const low = (i) => [0.4 * Math.sin(i / 53), -0.12 + 0.2 * Math.sin(i / 29), i % 220 < 30];
-const run = (g, frames, hands = about, from = 0) => { for (let i = from; i < from + frames; i++) { const [x, y, burn, act] = hands(i, g); if (act) g.act(act); g.frame(DT, x, y, burn); } };
+const run = (g, frames, hands = about, from = 0) => { for (let i = from; i < from + frames; i++) { const [x, y, burn, slow, look] = hands(i, g); g.frame(DT, x, y, burn, { slow, look }); } };
 const at = (g, name) => g.text(2).find((p) => p.name.includes(name));
 /** Down over a world of home, some seconds into the flight, and going `look` km down. */
 const over = (kind, lat, lon, high, seconds, look = 0) => (g) => {
@@ -40,11 +40,13 @@ const MOMENTS = {
   'in a canyon of Redwater as the sea comes': (g) => { over(5, 14, -58, 1.5, 58)(g); run(g, 500, low); },
   'under the Listening Sea': (g) => { over(6, 8, -8, 2, 20, -30)(g); run(g, 420, () => [0.05, -0.7, false]); },
   'burned by the sun, and thrown': (g) => { g.start(); const s = at(g, 'THE SUN'); e.eph_warp(g.h, s.x, s.y + 1400, s.z, s.x, s.y, s.z + 100); until(g, (d) => d.mercy > 0, () => [0, 0, true]); run(g, 20, () => [0, 0, true]); },
-  'holding still': (g) => { g.start(); run(g, 120); g.act(2); run(g, 90, () => [0, 0, false]); },
+  'being slowed down': (g) => { g.start(); run(g, 120); run(g, 40, () => [0, 0, false, true]); },
+  'at a slow pace': (g) => { g.start(3); run(g, 50, () => [0.2, 0, false, true]); run(g, 60, () => [0.2, 0, false]); },
+  'stopped, and looking about': (g) => { g.start(6); run(g, 180, () => [0, 0, false, true]); run(g, 40, (i) => [0.3, -0.2, false, false, [0.01, 0.004 * (i % 3)]]); },
   'where the hole pulls': (g) => { g.start(); beside(g, 6, 5); run(g, 60); },
-  'on an orbit that H holds': (g) => { g.start(); beside(g, 5); run(g, 2, () => [0, 0, false]); g.act(2); run(g, 500, () => [0, 0, false]); },
+  'on the orbit of a ship that was slowed': (g) => { g.start(); beside(g, 5); run(g, 2, () => [0, 0, false]); run(g, 25, () => [0, 0, false, true]); run(g, 500, () => [0, 0, false]); },
   'thrown by the spin, on the way out': (g) => { g.start(); beside(g, 13, -5.6); until(g, (d) => len(sub(d.p, d.mouth)) < 10.5 * 4400, () => [0, 0, true]); until(g, (d) => len(sub(d.p, d.mouth)) > 12 * 4400, () => [0, 0, false]); },
-  'just let go of, with H asked for': (g) => { g.start(); fall(g); until(g, (d) => d.side === 2); until(g, (d) => d.side !== 2); g.act(2); run(g, 3, () => [0, 0, false]); },
+  'just let go of, and slowed at once': (g) => { g.start(); fall(g); until(g, (d) => d.side === 2); until(g, (d) => d.side !== 2); run(g, 20, () => [0, 0, false, true]); },
   'at the start of the passage': (g) => { g.start(); fall(g); until(g, (d) => d.side === 2); run(g, 30, () => [0, 0, false]); },
   'in the dark of the hole': (g) => { g.start(); fall(g); until(g, (d) => d.side === 2); run(g, 215, () => [0, 0, false]); },
   'while the other side is a point': (g) => { g.start(); fall(g); until(g, (d) => d.side === 2); run(g, 310, () => [0, 0, false]); },
@@ -58,7 +60,7 @@ const MOMENTS = {
 
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i] || (Number.isNaN(v) && Number.isNaN(b[i])));
 /** What must be the same in the numbers of a frame: all but how much of the ground and the models is made, and whether the page has news. */
-const seen = (v) => [...v.slice(0, 24), ...v.slice(29)];
+const seen = (v) => [...v.slice(0, 17), ...v.slice(22)];
 let most = 0, longest = 0;
 for (const [name, go] of Object.entries(MOMENTS)) {
   if (!picked(name)) continue;
@@ -75,10 +77,9 @@ for (const [name, go] of Object.entries(MOMENTS)) {
   if (!wrong.length && !same(again.putDown(), kept)) wrong.push('not the same as it was put down');
   let apart = 0;
   for (let i = 0; i < SECONDS * 60 && !wrong.length; i++) {
-    const [x, y, burn] = hands(i);
-    if (i === 400) { g.act(2); again.act(2); }
-    const a = g.frame(DT, x, y, burn), b = again.frame(DT, x, y, burn);
-    if (!same(seen(a), seen(b))) { apart = i + 1; wrong.push(`apart after ${apart} frames, in number ${a.findIndex((v, k) => v !== b[k] && (k < 24 || k > 28))}`); }
+    const [x, y, burn] = hands(i), more = { slow: i > 400 && i < 560, look: i > 500 ? [0.002, 0.001] : [0, 0] };
+    const a = g.frame(DT, x, y, burn && (i < 400 || i > 600), more), b = again.frame(DT, x, y, burn && (i < 400 || i > 600), more);
+    if (!same(seen(a), seen(b))) { apart = i + 1; wrong.push(`apart after ${apart} frames, in number ${a.findIndex((v, k) => v !== b[k] && (k < 17 || k > 21))}`); }
     if (i % 6 === 0 && JSON.stringify(g.text(0)) !== JSON.stringify(again.text(0))) wrong.push(`says something else after ${i} frames: ${g.text(0).speed} | ${again.text(0).speed}`);
   }
   if (!wrong.length && !same(g.putDown(), again.putDown())) wrong.push('the same to see, but something kept of it is not');
