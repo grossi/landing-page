@@ -62,7 +62,8 @@ const ELSEWHERE = `
 const vec = (v) => `vec3(${v.map((x) => Number(x).toFixed(4)).join(', ')})`;
 
 const UNIFORMS = `
-uniform float radius, unit, stretch, altitude, level, stuff, under, time, tide, dark, seed, alpha, tiled, sunWide;
+uniform float radius, unit, stretch, altitude, level, stuff, under, time, tide, dark, seed, alpha, tiled, sunWide, hides;
+uniform vec4 before;
 uniform vec3 sun, skyUp, lampPosition, lampDirection, anchor;
 uniform float signals[32];
 uniform mat4 model;
@@ -142,15 +143,17 @@ vec3 risen(vec3 ray) {
 }
 // The sun in a sky that hides \`solid\` of what is behind it. Its disc is the star
 // itself, which the sky lets through there; this adds the light it throws round
-// it. One that fills the sky is dimmer for its size. (The color comes out
-// multiplied by how solid it is.)
+// it. One that fills the sky is dimmer for its size. A planet or a moon that is
+// before it hides so much of it: no disc there, and less light round it. (The color
+// comes out multiplied by how solid it is.)
 vec4 sunned(vec3 color, float solid, vec3 ray) {
   float off = 2. * asin(min(1., .5 * length(ray - sun))), soft = max(fwidth(off), .0015), high = dot(skyUp, sun) + dip();
   float inside = 1. - smoothstep(sunWide - soft, sunWide + soft, off), past = max(0., off - sunWide), large = sunWide * sunWide, low = smoothstep(-.16, -.05, dot(skyUp, ray) + dip());
+  inside *= smoothstep(before.w - soft, before.w + soft, 2. * asin(min(1., .5 * length(ray - before.xyz))));
   float strong = sunlight() * low * smoothstep(-.25, -.05, high) / (1. + large * 22.);
   vec3 burn = mix(vec3(1., .46, .16), vec3(1., .94, .82), smoothstep(-.05, .32, high)) * strong;
   solid *= 1. - .7 * inside * low / (1. + large * 3.);
-  return vec4(color * solid + burn * mix(.62 * exp(-past / (.03 + .5 * sunWide)) + .2 * exp(-past / .3), 1.2, inside), solid);
+  return vec4(color * solid + burn * mix((1. - hides) * (.62 * exp(-past / (.03 + .5 * sunWide)) + .2 * exp(-past / .3)), 1.2, inside), solid);
 }
 // How much air lies along \`range\` local km of view.
 float veil(float range) {
