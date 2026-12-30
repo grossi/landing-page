@@ -21,8 +21,6 @@ const BRASS: u32 = 0xd09a56
 const LIVERY: u32 = 0xa04a30
 const LAMP: u32 = 0xffe2a4
 
-priv fn whole(mut m: Model) { m.frame(XF_ID) }
-
 /// A square girder from `a` to `b`, `w` wide: four rods, and lattice between.
 pub fn Model.truss(mut m: Model, a: math.DVec3, b: math.DVec3, w: f64, bays: u64, thick: f64) {
     let along = unit(b.sub(a))
@@ -42,17 +40,14 @@ pub fn Model.truss(mut m: Model, a: math.DVec3, b: math.DVec3, w: f64, bays: u64
     }
 }
 
-/// A point `r` km out from the Y axis, at angle `a` round it.
-priv fn polar(a: f64, r: f64, y: f64) -> math.DVec3 { v3(a.sin() * r, y, a.cos() * r) }
-
 /// A shape turned on a lathe about Y: (radius, height) from one end to the
 /// other. Of its panels only those `keep` answers for are there.
 pub fn Model.lathe(mut m: Model, line: [(f64, f64)], n: u64, keep: (u64, u64) -> bool) {
     for i in 0..line.len() - 1 {
         for k in 0..n {
             if !keep(i, k) { continue }
-            let a = k.to_f64() / n.to_f64() * std.f64.TAU
-            let b = (k + 1).to_f64() / n.to_f64() * std.f64.TAU
+            let a = ring_at(k, n)
+            let b = ring_at(k + 1, n)
             let (r, y) = line[i]
             let (s, z) = line[i + 1]
             m.quad(polar(a, r, y), polar(b, r, y), polar(b, s, z), polar(a, s, z))
@@ -74,7 +69,7 @@ pub fn Model.lantern(mut m: Model, at: math.DVec3, r: f64, color: u32, glow: f64
         m.put(at, v3(0.0, k.to_f64() * 1.047, 0.0), math.DVec3.splat(r))
         m.arc(0.0, std.f64.TAU, 0.07, 0.07, 14)
     }
-    whole(mut m)
+    m.whole()
 }
 
 // ---- the station ----
@@ -116,8 +111,8 @@ pub fn station(mut c: Content, mut d: Depot) {
     // the wheel: a six-sided tube, plated where the plates have held
     let count: u64 = 72
     for i in 0..count {
-        let a = i.to_f64() / count.to_f64() * std.f64.TAU
-        let b = (i + 1).to_f64() / count.to_f64() * std.f64.TAU
+        let a = ring_at(i, count)
+        let b = ring_at(i + 1, count)
         let torn = a > TORN_FROM && a < TORN_TO
         // near the wound more plates are gone
         let near = std.f64.min((a - TORN_FROM).abs(), (a - TORN_TO).abs())
@@ -193,12 +188,12 @@ pub fn station(mut c: Content, mut d: Depot) {
     m.paint(IRON)
     for k in 0..3u64 {
         let a = k.to_f64() * 2.094
-        m.tube([v3(a.sin() * 40.0, 27.0, a.cos() * 40.0), v3(0.0, 62.0, 0.0)], [0.8, 0.8], 3)
+        m.tube([polar(a, 40.0, 27.0), v3(0.0, 62.0, 0.0)], [0.8, 0.8], 3)
     }
     m.light(0xff5a3a, 2.0)
     m.tube([v3(0.0, 60.0, 0.0), v3(0.0, 66.0, 0.0)], [2.4, 0.4], 5)
     // the pier, and the lamp at the end of it
-    whole(mut m)
+    m.whole()
     m.paint(DARK_HULL)
     m.truss(v3(0.0, 0.0, -36.0), v3(0.0, 0.0, -262.0), 9.0, 18, 0.8)
     m.light(0xffb45a, 1.4)
@@ -208,7 +203,7 @@ pub fn station(mut c: Content, mut d: Depot) {
             m.gem()
         }
     }
-    whole(mut m)
+    m.whole()
 
     let mesh = d.add(MODEL_STRIDE, m.verts.clone(), 0)
     c.owned.push(mesh)

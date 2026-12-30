@@ -51,12 +51,6 @@ struct Draw {
     signals: [f32; 32] = [0.0; 32]
 }
 
-priv fn put3(mut a: [f32; 52], at: u64, v: math.DVec3) {
-    a[at] = v.x.to_f32()
-    a[at + 1] = v.y.to_f32()
-    a[at + 2] = v.z.to_f32()
-}
-
 priv fn write(mut out: Vec<f32>, d: Draw) {
     // the host reads the mode's last two bits, and whether it is 8 or more
     for h in [d.program, d.mesh, d.mode + (if d.out { 8u32 } else { 0 }), d.blend, d.cull] { out.push(h.to_f32()) }

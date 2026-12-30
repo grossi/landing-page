@@ -74,13 +74,13 @@ priv fn relay() -> Vec<f32> {
     for k in 0..10u64 {
         let a = (k.to_f64() * 3.0 + 1.0) / 30.0 * std.f64.TAU
         if k == 4 { continue }
-        m.tube([v3(a.sin() * 12.0, 1.0, a.cos() * 12.0), v3(a.sin() * 58.0, 16.6, a.cos() * 58.0), v3(a.sin() * 86.0, 44.0, a.cos() * 86.0)], [1.6, 1.2, 0.5], 4)
+        m.tube([polar(a, 12.0, 1.0), polar(a, 58.0, 16.6), polar(a, 86.0, 44.0)], [1.6, 1.2, 0.5], 4)
     }
     m.tube([v3(0.0, 0.0, 0.0), v3(0.0, 74.0, 0.0)], [2.2, 0.8], 5)
     m.light(LAMP, 2.0)
     m.put(v3(0.0, 178.0, 0.0), v3(0.36, 0.0, 0.2), math.DVec3.ONE)
     m.tube([v3(0.0, 74.0, 0.0), v3(0.0, 82.0, 0.0)], [3.0, 1.0], 6)
-    whole(mut m)
+    m.whole()
 
     // the belt, as a hoop of stones, hung by wires
     m.paint(BRASS)
@@ -88,19 +88,19 @@ priv fn relay() -> Vec<f32> {
     m.put(math.DVec3.ZERO, v3(std.f64.HALF_PI, 0.0, 0.0), math.DVec3.splat(r))
     m.arc(0.0, std.f64.TAU, 0.05, 0.02, 90)
     for i in 0..120u64 {
-        let a = i.to_f64() / 120.0 * std.f64.TAU
+        let a = ring_at(i, 120)
         // one stone of it is not a stone
         if i == 71 { m.light(0x7ff0ff, 1.6) } else { m.paint(if i % 3 == 0 { 0x8d7c6c } else { 0x6a625c }) }
         m.put(v3(a.cos() * (r + m.span(-3.0, 3.0)), m.span(-1.5, 1.5), a.sin() * (r + m.span(-3.0, 3.0))), v3(a, a * 3.0, 0.0), math.DVec3.splat(m.span(1.6, 3.6)))
         m.rock(0.3)
     }
     // the comet's track, marked off like a clock
-    whole(mut m)
+    m.whole()
     m.paint(BRASS)
-    let track = [track_at(i.to_f64() / 96.0 * std.f64.TAU) for i in 0..97u64]
+    let track = [track_at(ring_at(i, 96)) for i in 0..97u64]
     m.tube(track, Vec.filled<f64>(97, 0.9), 5)
     for i in 0..48u64 {
-        let a = i.to_f64() / 48.0 * std.f64.TAU
+        let a = ring_at(i, 48)
         let p = track_at(a)
         m.tube([p.scale(1.0), p.scale(if i % 4 == 0 { 1.075 } else { 1.035 })], [0.6, 0.35], 4)
     }
@@ -115,7 +115,7 @@ priv fn relay() -> Vec<f32> {
     m.paint(BRASS)
     for k in 0..3u64 {
         let a = k.to_f64() * 2.094
-        m.tube([v3(0.0, -196.0, 0.0), v3(a.sin() * 34.0, -226.0, a.cos() * 34.0), v3(a.sin() * 40.0, -300.0, a.cos() * 40.0)], [1.4, 1.0, 0.3], 4)
+        m.tube([v3(0.0, -196.0, 0.0), polar(a, 34.0, -226.0), polar(a, 40.0, -300.0)], [1.4, 1.0, 0.3], 4)
     }
     m.sways(SCRIPT)
     m.paint(IRON)
@@ -131,7 +131,7 @@ priv fn bead() -> Vec<f32> {
     m.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.splat(6.5))
     m.rock(0.22)
     m.paint(BRASS)
-    whole(mut m)
+    m.whole()
     for k in 0..5u64 {
         let a = k.to_f64() * 1.2566
         m.tube([v3(a.cos() * 4.0, a.sin() * 4.0, 2.0), v3(a.cos() * 5.0, a.sin() * 5.0, 22.0), v3(a.cos() * 9.0, a.sin() * 9.0, 40.0 + 6.0 * (k % 2).to_f64())], [0.8, 0.6, 0.1], 4)
@@ -233,7 +233,7 @@ priv fn hull(bow: bool) -> Vec<f32> {
                 m.lathe([(0.0, 7.0), (6.6, 7.5)], 14, all)
             }
         }
-        whole(mut m)
+        m.whole()
         wreck_mast(mut m, -70.0, 150.0)
     }
     m.verts.clone()
@@ -246,7 +246,7 @@ priv fn yard_at(yard: math.DVec3, wide: f64, tilt: f64, z: f64, down: f64) -> ma
 
 /// A mast with two yards and what is left of its sails.
 priv fn wreck_mast(mut m: Model, x: f64, tall: f64) {
-    whole(mut m)
+    m.whole()
     m.sways(METAL)
     m.paint(IRON)
     m.tube([v3(x, 10.0, 0.0), v3(x + 4.0, tall * 0.6, 2.0), v3(x + 16.0, tall, 5.0)], [2.6, 1.9, 0.9], 6)
@@ -383,8 +383,8 @@ priv fn kite() -> Vec<f32> {
     let m = Model.new(89)
     let seat = v3(0.0, 6.0, 44.0)
     for g in 0..12u64 {
-        let a = g.to_f64() / 12.0 * std.f64.TAU
-        let b = (g + 1).to_f64() / 12.0 * std.f64.TAU
+        let a = ring_at(g, 12)
+        let b = ring_at(g + 1, 12)
         m.sways(CLOTH)
         for i in 1..6u64 {
             let p = i.to_f64() / 6.0
@@ -417,7 +417,7 @@ priv fn kite() -> Vec<f32> {
     m.light(LAMP, 3.0)
     m.put(seat.add(v3(3.4, -1.0, -8.0)), math.DVec3.ZERO, math.DVec3.splat(1.5))
     m.gem()
-    whole(mut m)
+    m.whole()
     // the line down to the comet, with flags on it
     m.paint(0xcbbfa6)
     m.tube([line_at(i.to_f64() / 12.0) for i in 0..13u64], Vec.filled<f64>(13, 0.45), 4)
@@ -448,7 +448,7 @@ priv fn cup() -> Vec<f32> {
     m.paint(IRON)
     for k in 0..3u64 {
         let a = k.to_f64() * 2.094
-        m.tube([v3(a.sin() * 20.0, -30.0, a.cos() * 20.0), v3(a.sin() * 26.0, -96.0, a.cos() * 26.0), v3(a.sin() * 62.0, -168.0, a.cos() * 62.0)], [1.1, 1.0, 1.4], 4)
+        m.tube([polar(a, 20.0, -30.0), polar(a, 26.0, -96.0), polar(a, 62.0, -168.0)], [1.1, 1.0, 1.4], 4)
     }
     m.verts.clone()
 }
@@ -563,7 +563,7 @@ pub fn Relics.new() -> Relics {
     leaf.told[6] = 60.0
     let petals: [u64; 9] = [0, 0, 0, 0, 0, 0, 0, 0, 0]
     for k in 0..PETALS {
-        let a = c.add(Node { parent: l, rot: v3(0.0, k.to_f64() / PETALS.to_f64() * std.f64.TAU, 0.0) })
+        let a = c.add(Node { parent: l, rot: v3(0.0, ring_at(k, PETALS), 0.0) })
         petals[k] = c.add(Node { parent: a.to_i64(), pos: v3(0.0, 0.0, 36.0), paint: leaf })
     }
     c.age = 100.0

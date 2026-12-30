@@ -81,6 +81,12 @@ pub fn spot(lat: f64, lon: f64) -> math.DVec3 {
 /// Along the ground toward the north pole.
 pub fn north_of(d: math.DVec3) -> math.DVec3 { unit(madd(UP, d, -d.y)) }
 
+/// Upright on the ground at `at`: Y is `up`, -Z the way north.
+pub fn upright(up: math.DVec3, at: math.DVec3) -> Xf {
+    let north = north_of(up)
+    Xf { x: north.cross(up), y: up, z: north.neg(), t: at }
+}
+
 pub fn Site.at(lat: f64, lon: f64, turned: f64, level: f64) -> Site {
     let up = spot(lat, lon)
     let north = unit(madd(UP, up, -up.y))
@@ -88,6 +94,12 @@ pub fn Site.at(lat: f64, lon: f64, turned: f64, level: f64) -> Site {
     let a = turned * std.f64.PI / 180.0
     let ahead = north.scale(a.cos()).add(east.scale(a.sin()))
     Site { up, right: ahead.cross(up), aft: ahead.neg(), level }
+}
+
+/// The frame of place `i` of a home world whose radius is `stretch` local km.
+pub fn site_of(kind: u64, i: u64, stretch: f64) -> Site {
+    let p = if i < 5 { ROUTES[kind].places[i].clone() } else { ROUTES[kind].far[i - 5].clone() }
+    Site.at(p.lat, p.lon, p.turn, stretch + p.level)
 }
 
 /// From the planet's frame to the place's, both local km. The planet's curve

@@ -378,13 +378,6 @@ pub fn gas(mut c: Content, lumps: Vec<Lump>, stars: Vec<Lump>, thick: f64) {
     })
 }
 
-priv fn put4(mut a: [f32; 28], at: u64, v: math.DVec3, w: f64) {
-    a[at] = v.x.to_f32()
-    a[at + 1] = v.y.to_f32()
-    a[at + 2] = v.z.to_f32()
-    a[at + 3] = w.to_f32()
-}
-
 // ---- beams ----
 
 /// Two beams along a node's Y axis, or one. `shove` is how fast it carries a
@@ -593,20 +586,13 @@ pub fn far_mood(kind: u64, ahead: math.DVec3) -> Mood {
 /// drift as the ship crosses a region.
 pub fn sky_told(m: Mood, p: math.DVec3) -> [f32; 52] {
     let e: [f32; 52] = [0.0; 52]
-    put_w(mut e, 0, m.axis, m.wide)
-    put_w(mut e, 4, m.low, m.strong)
-    put_w(mut e, 8, m.high, m.rift)
-    put_w(mut e, 12, m.cool, m.core)
-    put_w(mut e, 16, m.warm, 0.0)
-    put_w(mut e, 20, p.scale(1.0 / REGION), 0.0)
+    put4(mut e, 0, m.axis, m.wide)
+    put4(mut e, 4, m.low, m.strong)
+    put4(mut e, 8, m.high, m.rift)
+    put4(mut e, 12, m.cool, m.core)
+    put4(mut e, 16, m.warm, 0.0)
+    put4(mut e, 20, p.scale(1.0 / REGION), 0.0)
     e
-}
-
-priv fn put_w(mut e: [f32; 52], at: u64, v: math.DVec3, w: f64) {
-    e[at] = v.x.to_f32()
-    e[at + 1] = v.y.to_f32()
-    e[at + 2] = v.z.to_f32()
-    e[at + 3] = w.to_f32()
 }
 
 /// The extra floats of one thing in deep space: its own 28, then the sun, the
@@ -615,17 +601,17 @@ pub fn node_told(g: Game, c: Content, n: Node, sun: math.DVec3, mood: Mood) -> [
     let p = n.paint
     let e: [f32; 52] = [0.0; 52]
     for i in 0..28u64 { e[i] = p.told[i] }
-    put_w(mut e, 28, sun, (c.salt % 997).to_f64() / 10.0)
+    put4(mut e, 28, sun, (c.salt % 997).to_f64() / 10.0)
     let speed = g.vel.length_sq().sqrt()
-    put_w(mut e, 32, g.rig.pos.sub(g.cam), speed)
-    put_w(mut e, 36, if speed > 1.0 { g.vel.scale(1.0 / speed) } else { g.rig.forward() }, 0.0)
-    put_w(mut e, 40, mood.low.add(mood.cool.scale(0.35)), 0.0)
-    put_w(mut e, 44, mood.high.add(mood.warm.scale(0.3)), 0.0)
-    if p.program == P_SLAB { put_w(mut e, 0, c.toward, lined_up(c, g.rig.pos)) }
+    put4(mut e, 32, g.rig.pos.sub(g.cam), speed)
+    put4(mut e, 36, if speed > 1.0 { g.vel.scale(1.0 / speed) } else { g.rig.forward() }, 0.0)
+    put4(mut e, 40, mood.low.add(mood.cool.scale(0.35)), 0.0)
+    put4(mut e, 44, mood.high.add(mood.warm.scale(0.3)), 0.0)
+    if p.program == P_SLAB { put4(mut e, 0, c.toward, lined_up(c, g.rig.pos)) }
     if p.program == P_TAIL {
         let tail = tail_of(c, n, g.time)
-        put_w(mut e, 0, tail.down, tail.long)
-        put_w(mut e, 4, tail.lag, tail.bend)
+        put4(mut e, 0, tail.down, tail.long)
+        put4(mut e, 4, tail.lag, tail.bend)
     }
     if p.program == P_WHIRL {
         let at = c.nodes[c.bodies[0].node].pos

@@ -86,14 +86,14 @@ pub fn ship_model() -> Vec<f32> {
     m.sways(SHIP_THROAT)
     m.light(0xffffff, 0.6)
     m.lathe([(0.0, 0.045), (0.056, 0.045)], 12, all)
-    whole(mut m)
+    m.whole()
     m.sways(SHIP_PAINT)
     m.light(0xff4a32, 1.5)
     for s in [-1.0f64, 1.0] {
         m.put(v3(0.17 * s, 0.02, 1.365), math.DVec3.ZERO, v3(0.05, 0.022, 0.02))
         m.box()
     }
-    whole(mut m)
+    m.whole()
 
     // the glass, in a brass frame, and the spine that runs back from it
     let hood: [(f64, f64, f64, f64); 6] = [(-1.42, 0.03, 0.15, 0.165), (-1.12, 0.14, 0.18, 0.33), (-0.66, 0.205, 0.24, 0.49), (-0.12, 0.20, 0.27, 0.52), (0.28, 0.16, 0.28, 0.45), (0.95, 0.09, 0.26, 0.32)]
@@ -115,7 +115,7 @@ pub fn ship_model() -> Vec<f32> {
         m.put(v3(0.0, 0.445 - 0.036 * k.to_f64(), 0.42 + 0.1 * k.to_f64()), v3(0.2, 0.0, 0.0), v3(0.17 - 0.014 * k.to_f64(), 0.02, 0.05))
         m.box()
     }
-    whole(mut m)
+    m.whole()
     m.tube([v3(0.0, 0.3, 0.98), v3(0.0, 0.52, 1.12), v3(0.0, 0.70, 1.34)], [0.013, 0.009, 0.003], 4)
 
     let ribs: [ShipRib; 5] = [ShipRib { x: 0.34, fore: -1.16, aft: 0.86, y: 0.015, thick: 0.085 }, ShipRib { x: 0.62, fore: -0.86, aft: 0.90, y: 0.01, thick: 0.075 }, ShipRib { x: 1.15, fore: -0.30, aft: 1.0, y: -0.015, thick: 0.058 }
@@ -155,12 +155,12 @@ pub fn ship_model() -> Vec<f32> {
         m.put(v3(2.13 * s, -0.06, 0.62), v3(std.f64.HALF_PI, 0.0, 0.0), math.DVec3.ONE)
         m.paint(SHIP_TRIM)
         m.lathe([(0.0, -0.14), (0.028, -0.06), (0.042, 0.06), (0.044, 0.5), (0.03, 0.72), (0.0, 0.78)], 8, all)
-        whole(mut m)
+        m.whole()
         m.sways(SHIP_BLINK)
         m.light(if s < 0.0 { 0xff5a3c } else { 0x7dffb8 }, 2.4)
         m.put(v3(2.13 * s, -0.06, 1.42), math.DVec3.ZERO, math.DVec3.splat(0.032))
         m.gem()
-        whole(mut m)
+        m.whole()
 
         // an engine: lip and spike, a swelling body with bands, petals round the throat
         m.put(v3(SHIP_ENGINE_X * s, 0.0, 0.0), v3(std.f64.HALF_PI, 0.0, 0.0), math.DVec3.ONE)
@@ -191,7 +191,7 @@ pub fn ship_model() -> Vec<f32> {
         m.lathe([(0.0, 1.33), (0.217, 1.33)], 16, all)
         m.light(0xffffff, 0.45)
         m.lathe([(0.217, 1.33), (0.252, 1.575)], 32, all)
-        whole(mut m)
+        m.whole()
         // a fin on it, leaning out
         let foot = [v3(0.93 * s, 0.27, 0.34), v3(0.95 * s, 0.25, 1.16)]
         let head = [v3(1.17 * s, 0.70, 1.02), v3(1.18 * s, 0.68, 1.36)]

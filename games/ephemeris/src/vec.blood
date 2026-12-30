@@ -103,6 +103,13 @@ pub fn heading(dir: math.DVec3, up: math.DVec3) -> math.DQuat {
 
 pub fn euler(r: math.DVec3) -> math.DQuat { math.DQuat.from_euler(.Xyz, r.x, r.y, r.z) }
 
+/// A point `r` km out from the Y axis, at angle `a` round it.
+pub fn polar(a: f64, r: f64, y: f64) -> math.DVec3 { v3(a.sin() * r, y, a.cos() * r) }
+
+/// How far round a ring the `k`th of `n` even steps is, in radians.
+@inline
+pub fn ring_at(k: u64, n: u64) -> f64 { k.to_f64() / n.to_f64() * std.f64.TAU }
+
 /// An affine transform: three columns and a translation.
 @derive(Copy, Keep)
 pub struct Xf { pub x: math.DVec3, pub y: math.DVec3, pub z: math.DVec3, pub t: math.DVec3 }

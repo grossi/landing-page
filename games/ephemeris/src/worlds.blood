@@ -139,10 +139,13 @@ pub struct Show {
 
 /// Draws moving model `i` this frame. `glow` adds light to all of it.
 pub fn Show.model(mut s: Show, i: u64, at: Xf, glow: f64) {
-    if i >= s.movers.len() { return }
-    let p = Part { mesh: s.movers[i], at }
-    p.params[0] = glow.to_f32()
-    s.parts.push(p)
+    let p: [f32; 16] = [0.0; 16]
+    p[0] = glow.to_f32()
+    s.mover(i, at, p)
+}
+/// The same with numbers of its own for the shader.
+pub fn Show.mover(mut s: Show, i: u64, at: Xf, params: [f32; 16]) {
+    if i < s.movers.len() { s.parts.push(Part { mesh: s.movers[i], at, params }) }
 }
 /// Draws effect `n` (1 is the first in the world's `effects`) on a mesh:
 /// `M_SHEET` (a 0..1 grid), `M_SPHERE`, `M_QUAD`, `M_DISC`.
@@ -320,12 +323,12 @@ pub fn Life.new() -> Life {
 /// One frame of a world's own rules, while the ship is within a few radii.
 pub fn step_world(g: Ground, lat: [f32], mut l: Life, e: Env, mut show: Show) -> Push {
     match g.kind {
-        0 => cinder_step(g, mut l.cinder, e, mut show)
+        0 => cinder_step(g, lat, mut l.cinder, e, mut show)
         1 => dial_step(g, mut l.dial, e, mut show)
-        2 => library_step(g, mut l.library, e, mut show)
+        2 => library_step(g, lat, mut l.library, e, mut show)
         3 => choir_step(g, mut l.choir, e, mut show)
         4 => storm_step(g, mut l.storm, e, mut show)
-        5 => redwater_step(g, mut l.redwater, e, mut show)
+        5 => redwater_step(g, lat, mut l.redwater, e, mut show)
         7 | 8 => Push {}
         _ => sea_step(g, lat, mut l.sea, e, mut show)
     }

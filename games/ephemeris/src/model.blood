@@ -44,6 +44,10 @@ pub fn Model.sways(mut m: Model, km: f64) { m.sway = km.to_f32() }
 pub fn Model.put(mut m: Model, pos: math.DVec3, rot: math.DVec3, size: math.DVec3) { m.at = Xf.of(pos, euler(rot), size) }
 /// Sets the whole transform.
 pub fn Model.frame(mut m: Model, at: Xf) { m.at = at }
+/// Back to the model's own frame.
+pub fn Model.whole(mut m: Model) { m.at = XF_ID }
+/// `put`, but within a frame of its own.
+pub fn Model.put_in(mut m: Model, base: Xf, pos: math.DVec3, rot: math.DVec3, size: math.DVec3) { m.frame(base.mul(Xf.of(pos, euler(rot), size))) }
 
 /// One triangle, seen from the side its corners run anticlockwise.
 pub fn Model.tri(mut m: Model, a: math.DVec3, b: math.DVec3, c: math.DVec3) {
@@ -95,9 +99,9 @@ priv fn prism(n: u64, top: f64) -> Solid {
     let foot: Vec<math.DVec3> = []
     let head: Vec<math.DVec3> = []
     for i in 0..n {
-        let a = i.to_f64() / n.to_f64() * std.f64.TAU
+        let a = ring_at(i, n)
         foot.push(math.DVec3.new(a.sin(), 0.0, a.cos()))
-        head.push(math.DVec3.new(a.sin() * top, 1.0, a.cos() * top))
+        head.push(polar(a, top, 1.0))
     }
     for i in 0..n {
         let j = (i + 1) % n
@@ -109,6 +113,17 @@ priv fn prism(n: u64, top: f64) -> Solid {
     s
 }
 
+/// Two ways across a path at its point `i`, at right angles to it and to each other.
+/// `side` is the first of them, carried on from the point before, so that nothing twists.
+pub fn across_path(path: [math.DVec3], i: u64, mut side: math.DVec3) -> math.DVec3 {
+    let to = if i + 1 < path.len() { path[i + 1].sub(path[i]) } else { path[i].sub(path[i - 1]) }
+    let along = unit(to)
+    let flat = madd(side, along, -side.dot(along))
+    if flat.length_sq() < 1.0e-6 { flat = along.cross(math.DVec3.new(0.31, 0.83, 0.47)) }
+    side = unit(flat)
+    along.cross(side)
+}
+
 /// A tube through `path`, `r` km thick at each point, of `n` sides. It turns
 /// with the path: roots, pipes, cables, ribs.
 pub fn Model.tube(mut m: Model, path: Vec<math.DVec3>, r: Vec<f64>, n: u64) {
@@ -116,15 +131,10 @@ pub fn Model.tube(mut m: Model, path: Vec<math.DVec3>, r: Vec<f64>, n: u64) {
     let side = math.DVec3.X
     let before: Vec<math.DVec3> = []
     for i in 0..path.len() {
-        let to = if i + 1 < path.len() { path[i + 1].sub(path[i]) } else { path[i].sub(path[i - 1]) }
-        let along = unit(to)
-        let flat = madd(side, along, -side.dot(along))
-        if flat.length_sq() < 1.0e-6 { flat = along.cross(math.DVec3.new(0.31, 0.83, 0.47)) }
-        side = unit(flat)
-        let other = along.cross(side)
+        let other = across_path(path, i, mut side)
         let ring: Vec<math.DVec3> = []
         for k in 0..n {
-            let a = k.to_f64() / n.to_f64() * std.f64.TAU
+            let a = ring_at(k, n)
             ring.push(path[i].add(side.scale(a.cos() * r[i])).add(other.scale(a.sin() * r[i])))
         }
         if i > 0 {

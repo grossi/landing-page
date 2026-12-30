@@ -69,15 +69,10 @@ priv fn Model.stem(mut m: Model, path: Vec<math.DVec3>, r: Vec<f64>, loose: Vec<
     let last: Vec<math.DVec3> = []
     let many = path.len()
     for i in 0..many {
-        let to = if i + 1 < many { path[i + 1].sub(path[i]) } else { path[i].sub(path[i - 1]) }
-        let along = unit(to)
-        let level = madd(side, along, -side.dot(along))
-        if level.length_sq() < 1.0e-6 { level = along.cross(math.DVec3.new(0.31, 0.83, 0.47)) }
-        side = unit(level)
-        let other = along.cross(side)
+        let other = across_path(path, i, mut side)
         let round: Vec<math.DVec3> = []
         for k in 0..n {
-            let a = k.to_f64() / n.to_f64() * std.f64.TAU
+            let a = ring_at(k, n)
             round.push(side.scale(a.cos()).add(other.scale(a.sin())))
         }
         if i > 0 {
@@ -163,7 +158,7 @@ priv fn Model.plate(mut m: Model, at: math.DVec3, r: f64, deep: f64, n: u64, top
     let edge: Vec<math.DVec3> = []
     let lift = m.span(-0.06, 0.06)
     for k in 0..n {
-        let a = k.to_f64() / n.to_f64() * std.f64.TAU
+        let a = ring_at(k, n)
         let far = r * (0.86 + 0.09 * (a * 3.0 + r * 9.0).sin()) * m.span(0.94, 1.06)
         edge.push(at.add(math.DVec3.new(a.cos() * far, 0.05 * r + lift * r * a.cos(), a.sin() * far)))
     }
@@ -323,7 +318,7 @@ priv fn sea_pebbles(seed: u32, deep: bool, near: bool) -> Model {
     let long = if deep { 0.17 } else { 0.075 }
     let star = if deep { weave(FLESH, 1, 0xb8542e, 0xf0b070) } else { weave(FLESH, 0, 0xd0512c, 0xf0a050) }
     for k in 0..arms {
-        let a = k.to_f64() / arms.to_f64() * std.f64.TAU + 0.3
+        let a = ring_at(k, arms) + 0.3
         let bend = m.span(-0.5, 0.5)
         m.stem([math.DVec3.new(0.3, 0.025, 0.2), math.DVec3.new(0.3 + 0.6 * long * a.cos(), 0.022, 0.2 + 0.6 * long * a.sin()), math.DVec3.new(0.3 + long * (a + bend).cos(), 0.006, 0.2 + long * (a + bend).sin())], [0.02, 0.013, 0.0], [0.0, 0.0, 0.0], 4, star)
     }
@@ -518,7 +513,7 @@ priv fn sea_lilies() -> Model {
         let head = foot.add(math.DVec3.new(0.1 * a.sin(), tall, 0.1 * a.cos()))
         m.stem([foot, foot.lerp(head, 0.4).add(math.DVec3.new(0.03, 0.0, 0.0)), foot.lerp(head, 0.75), head], [0.02, 0.014, 0.012, 0.026], [0.0, 0.03, 0.09, 0.16 * tall], 4, weave(FLESH, 0, 0x6a5a48, 0xd8c090))
         for j in 0..14u64 {
-            let b = j.to_f64() / 14.0 * std.f64.TAU
+            let b = ring_at(j, 14)
             let out = if j % 2 == 0 { 0.75 } else { 1.2 }
             m.blade(head, unit(math.DVec3.new(out * b.cos(), 1.0, out * b.sin())), math.DVec3.new(-b.cos(), out, -b.sin()), tall * m.span(0.36, 0.44), 0.05 * tall, 4, if j % 2 == 0 { -0.1 } else { 0.5 }, weave(LEAF, 0, 0x8a3a4a, [0xf0d080u32, 0xf09a80, 0xe8e0c0][k]), (0.16 * tall, 0.3 * tall), 1)
         }
@@ -824,8 +819,8 @@ priv fn Model.hide(mut m: Model, long: f64, cut: [(f64, f64, f64)], n: u64, back
         let (z0, r0, y0) = cut[i - 1]
         let (z1, r1, y1) = cut[i]
         for k in 0..n {
-            let a = k.to_f64() / n.to_f64() * std.f64.TAU
-            let b = (k + 1).to_f64() / n.to_f64() * std.f64.TAU
+            let a = ring_at(k, n)
+            let b = ring_at(k + 1, n)
             let w = if ((a + b) * 0.5).sin() > -0.25 { back } else { under }
             let slope = (r0 - r1) / std.f64.max(z1 - z0, 1.0e-6)
             for (at, z, r, y) in [(a, z0, r0, y0), (b, z0, r0, y0), (b, z1, r1, y1), (a, z0, r0, y0), (b, z1, r1, y1), (a, z1, r1, y1)] {
@@ -917,8 +912,8 @@ priv fn sea_jellies() -> Model {
             let (r0, y0) = rim[i - 1]
             let (r1, y1) = rim[i]
             for j in 0..15u64 {
-                let a = j.to_f64() / 15.0 * std.f64.TAU
-                let b = (j + 1).to_f64() / 15.0 * std.f64.TAU
+                let a = ring_at(j, 15)
+                let b = ring_at(j + 1, 15)
                 for (at, r, y) in [(a, r0, y0), (b, r1, y1), (a, r1, y1), (a, r0, y0), (b, r0, y0), (b, r1, y1)] {
                     if i == 1 && r == r0 && at == b { m.corner(math.DVec3.new(0.0, y0, 0.0), UP, bell, 1.0, own, 0) } else {
                         m.corner(math.DVec3.new(at.cos() * r, y, at.sin() * r), unit(math.DVec3.new(at.cos() * r * 1.4, 0.12 + y, at.sin() * r * 1.4)), bell, clamp01(y * 2.0), own, 0)
@@ -977,10 +972,6 @@ pub fn reef_movers() -> Vec<Model> {
         sea_shoal(260, 0.05, 0x1e4a66, 0xe8f0f0, 0x6a8a98), sea_shoal(150, 0.075, 0xd8a020, 0xf8e8a0, 0xe06020), sea_rays(), sea_whale(), sea_serpent()
         sea_jellies(), sea_sparks(), sea_chimneys()
     ]
-}
-
-priv fn Show.living(mut s: Show, i: u64, at: Xf, params: [f32; 16]) {
-    if i < s.movers.len() { s.parts.push(Part { mesh: s.movers[i], at, params }) }
 }
 
 /// Something that keeps a ship company: where it is and which way it swims, local km, the
@@ -1110,7 +1101,7 @@ priv fn Swimmers.rove(mut s: Swimmers, g: Ground, lat: [f32], e: Env, mut show: 
         p[2] = (e.age + i.to_f64() * 37.0).to_f32()
         p[3] = if r.it == MOVER_SILVER { 1.0f32 } else if r.it == MOVER_GOLD { 0.7 } else if r.it == MOVER_RAYS { -1.0 } else { 9.0 }
         p[4] = (if r.it == MOVER_WHALE { std.f64.clamp(r.bent / std.f64.max(r.fast, 1.0), -0.05, 0.05) } else { std.f64.clamp(r.bent, -1.2, 1.2) }).to_f32()
-        show.living(r.it, heading_frame(r.at, r.way, up, 1.0 - smoothstep(dist(r.at, e.q), ROVER_COMES * 0.82, ROVER_COMES)), p)
+        show.mover(r.it, heading_frame(r.at, r.way, up, 1.0 - smoothstep(dist(r.at, e.q), ROVER_COMES * 0.82, ROVER_COMES)), p)
     }
 }
 
@@ -1158,7 +1149,7 @@ priv fn Swimmers.serpent(mut s: Swimmers, g: Ground, lat: [f32], e: Env, mut sho
     // its middle is at the origin of its model: the head is half of it ahead
     p[4] = (1.0 / ring).to_f32()
     p[5] = 1.0
-    show.living(MOVER_SERPENT, heading_frame(at, way, up, 1.0), p)
+    show.mover(MOVER_SERPENT, heading_frame(at, way, up, 1.0), p)
     1.0 - smoothstep(ring, SERPENT_RING, 45.0)
 }
 
@@ -1170,13 +1161,13 @@ pub fn Swimmers.step(mut s: Swimmers, g: Ground, lat: [f32], e: Env, mut show: S
         let p: [f32; 16] = [0.0; 16]
         p[1] = SWIM_STREWN
         p[2] = JELLIES.to_f32()
-        show.living(MOVER_JELLIES, XF_ID, p)
+        show.mover(MOVER_JELLIES, XF_ID, p)
     }
     if e.deep > 22.0 {
         let p: [f32; 16] = [0.0; 16]
         p[1] = SWIM_STREWN
         p[2] = -SPARKS.to_f32()
-        show.living(MOVER_SPARKS, XF_ID, p)
+        show.mover(MOVER_SPARKS, XF_ID, p)
     }
     s.rove(g, lat, e, mut show)
     s.serpent(g, lat, e, mut show)
@@ -1196,7 +1187,7 @@ pub fn reef_vents(g: Ground, lat: [f32], e: Env, mut show: Show) {
     if seen <= 0.0 { return }
     let north = north_of(up)
     let frame = Xf { x: north.cross(up).scale(seen), y: up.scale(seen), z: north.scale(-seen), t: base }
-    show.living(MOVER_CHIMNEYS, frame, [0.0; 16])
+    show.mover(MOVER_CHIMNEYS, frame, [0.0; 16])
     for k in 0..3u64 {
         let (x, z, tall) = CHIMNEYS[k]
         let u = 10.0 / 11.0

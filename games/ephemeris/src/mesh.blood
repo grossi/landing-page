@@ -60,6 +60,17 @@ pub fn push3(mut v: Vec<f32>, p: math.DVec3) {
     v.push(p.z.to_f32())
 }
 
+/// The same into floats that are there, from `at` on; and with a fourth.
+pub fn put3(mut a: [f32], at: u64, p: math.DVec3) {
+    a[at] = p.x.to_f32()
+    a[at + 1] = p.y.to_f32()
+    a[at + 2] = p.z.to_f32()
+}
+pub fn put4(mut a: [f32], at: u64, p: math.DVec3, w: f64) {
+    put3(mut a, at, p)
+    a[at + 3] = w.to_f32()
+}
+
 /// Points and faces, drawn as triangles.
 pub struct Solid { pub points: Vec<math.DVec3>, pub tris: Vec<u64> }
 

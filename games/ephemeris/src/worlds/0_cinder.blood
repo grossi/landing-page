@@ -307,7 +307,7 @@ priv fn Model.cinder_lathe(mut m: Model, shape: [f64], n: u64, a: f64, b: f64) {
         let ring: Vec<math.DVec3> = []
         for k in 0..n + 1 {
             let t = mix(a + rag, b - rag * 0.7, k.to_f64() / n.to_f64())
-            ring.push(math.DVec3.new(t.sin() * shape[i * 2], shape[i * 2 + 1], t.cos() * shape[i * 2]))
+            ring.push(polar(t, shape[i * 2], shape[i * 2 + 1]))
         }
         if i > 0 { for k in 0..n { m.quad(before[k], before[k + 1], ring[k + 1], ring[k]) } }
         before = move ring
@@ -376,7 +376,7 @@ priv fn cinder_crane(mut m: Model, foot: math.DVec3, tall: f64, long: f64, way: 
     let top = madd(foot, UP, tall)
     let tip = madd(madd(top, out, long), UP, long * 0.28)
     let tail = madd(top, out, -long * 0.42)
-    whole(mut m)
+    m.whole()
     m.paint(CINDER_IRON)
     for s in [-1.0f64, 1.0] {
         m.tube([madd(madd(foot, side, s * tall * 0.13), UP, -4.0), madd(top, side, s * 0.25)], [0.26, 0.17], 5)
@@ -407,14 +407,7 @@ priv fn cinder_spot(u: f64, v: f64, y: f64) -> math.DVec3 {
     CINDER_MOUTH.scale(a.cos() * b.cos()).add(CINDER_BACK.scale(a.sin() * b.cos())).add(CINDER_SIDE.scale(b.sin())).scale(CINDER_R + y)
 }
 
-priv fn cinder_site(i: u64) -> Site {
-    if i > 4 {
-        let f = CINDER_ROUTE.far
-        return Site.at(f[i - 5].lat, f[i - 5].lon, f[i - 5].turn, CINDER_R + f[i - 5].level)
-    }
-    let p = CINDER_ROUTE.places
-    Site.at(p[i].lat, p[i].lon, p[i].turn, CINDER_R + p[i].level)
-}
+priv fn cinder_site(i: u64) -> Site { site_of(0, i, CINDER_R) }
 
 /// The ropeway: from the kilns, through the furnace, to the first bell. It
 /// hangs from pylons `ROPE_SPAN` km apart, which stand in the lava.
@@ -430,7 +423,7 @@ priv fn cinder_rope(u: f64) -> math.DVec3 {
 }
 
 priv fn cinder_ropeway(mut m: Model, s: Site, from: f64, to: f64) {
-    whole(mut m)
+    m.whole()
     let rope: Vec<math.DVec3> = []
     let thick: Vec<f64> = []
     let u = from
@@ -447,7 +440,7 @@ priv fn cinder_ropeway(mut m: Model, s: Site, from: f64, to: f64) {
         let head = s.local(cinder_spot(u, ROPE_OUT + 0.9, 7.6))
         let arm = s.local(cinder_spot(u, ROPE_OUT - 0.4, 7.0))
         let knee = s.local(cinder_spot(u, ROPE_OUT + 0.9, 4.6))
-        whole(mut m)
+        m.whole()
         m.paint(CINDER_BASALT)
         m.tube([foot, foot.lerp(head, 0.72)], [0.95, 0.72], 6)
         m.paint(CINDER_IRON)
@@ -496,7 +489,7 @@ priv fn cinder_column(mut m: Model, x: f64, z: f64, tall: f64, tone: u32) {
         for k in 0..12u64 {
             let a = (k / 2).to_f64() * 1.0472 + (if k % 2 == 0 { -0.05 } else { 0.05 })
             low.push(math.DVec3.new(a.sin(), foot, a.cos()))
-            high.push(math.DVec3.new(a.sin() * 0.98, head, a.cos() * 0.98))
+            high.push(polar(a, 0.98, head))
         }
         for k in 0..12u64 {
             let j = (k + 1) % 12
@@ -546,12 +539,12 @@ pub fn cinder_crops() -> Vec<Crop> {
         let a = k.to_f64() * 1.13
         let tall = glass.span(0.45, 1.0)
         glass.paint(if k % 2 == 0 { 0x15161e } else { 0x2a2c3a })
-        glass.put(math.DVec3.new(a.sin() * 0.3, 0.2 * tall, a.cos() * 0.3), math.DVec3.new(a.cos() * 0.5, a, -a.sin() * 0.5), math.DVec3.new(0.16, tall * 0.8, 0.07))
+        glass.put(polar(a, 0.3, 0.2 * tall), math.DVec3.new(a.cos() * 0.5, a, -a.sin() * 0.5), math.DVec3.new(0.16, tall * 0.8, 0.07))
         glass.gem()
     }
     let vent = Model.new(16)
     vent.paint(0x4a3d3c)
-    vent.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    vent.whole()
     vent.cinder_lathe([1.0, -0.2, 0.7, 0.25, 0.42, 0.7, 0.34, 1.0], 8, 0.0, std.f64.TAU)
     vent.light(CINDER_FIRE, 1.6)
     vent.cinder_lathe([0.34, 1.0, 0.2, 0.86, 0.0, 0.84], 8, 0.0, std.f64.TAU)
@@ -560,7 +553,7 @@ pub fn cinder_crops() -> Vec<Crop> {
     cinder_bell(mut small, 0x7a6240, CINDER_PATINA, 9, 0.0, 0.0)
     let post = Model.new(18)
     post.paint(CINDER_IRON)
-    post.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    post.whole()
     post.tube([math.DVec3.new(0.0, -0.1, 0.0), math.DVec3.new(0.02, 0.8, 0.0), math.DVec3.new(0.16, 0.97, 0.0)], [0.05, 0.035, 0.025], 5)
     post.light(CINDER_LAMP, 1.25)
     post.put(math.DVec3.new(0.17, 0.88, 0.0), math.DVec3.ZERO, math.DVec3.new(0.09, 0.1, 0.09))
@@ -624,7 +617,7 @@ priv fn cinder_stopped(mut m: Model) {
             let a = 0.42 + (k.to_f64() + 0.25 * (row % 2).to_f64()) / 34.0 * 5.55
             if m.rand() < 0.14 { continue }
             m.light(0xffa04a, 1.45)
-            m.put(math.DVec3.new(a.sin() * r, y - 1.0, a.cos() * r), math.DVec3.new(0.0, a, 0.12), math.DVec3.new(0.36, 1.25, 0.3))
+            m.put(polar(a, r, y - 1.0), math.DVec3.new(0.0, a, 0.12), math.DVec3.new(0.36, 1.25, 0.3))
             m.gem()
             // and the same marks burn through on the inside
             m.put(math.DVec3.new(a.sin() * (r - 1.9), y - 1.0, a.cos() * (r - 1.9)), math.DVec3.new(0.0, a, 0.12), math.DVec3.new(0.28, 1.0, 0.2))
@@ -633,9 +626,9 @@ priv fn cinder_stopped(mut m: Model) {
     }
     // the ring of light it sits in, where the old throat leaks past it
     for k in 0..40u64 {
-        let a = k.to_f64() / 40.0 * std.f64.TAU
+        let a = ring_at(k, 40)
         m.light(0xff5a1c, 1.45)
-        m.put(math.DVec3.new(a.sin() * 17.7, 2.0 + 0.5 * m.rand(), a.cos() * 17.7), math.DVec3.new(0.3, a, 0.0), math.DVec3.new(1.5, 0.25 + 0.4 * m.rand(), 0.5))
+        m.put(polar(a, 17.7, 2.0 + 0.5 * m.rand()), math.DVec3.new(0.3, a, 0.0), math.DVec3.new(1.5, 0.25 + 0.4 * m.rand(), 0.5))
         m.rock(0.2)
     }
     // three gantries that let it down, their chains still on its crown
@@ -644,7 +637,7 @@ priv fn cinder_stopped(mut m: Model) {
         let out = math.DVec3.new(a.sin(), 0.0, a.cos())
         let side = math.DVec3.new(a.cos(), 0.0, -a.sin())
         let head = madd(out.scale(27.0), UP, 45.0)
-        whole(mut m)
+        m.whole()
         m.paint(CINDER_IRON)
         for s in [-1.0f64, 1.0] {
             m.tube([madd(out.scale(33.0), side, s * 6.0), madd(head, side, s * 0.8)], [1.0, 0.6], 6)
@@ -677,10 +670,10 @@ priv fn cinder_stopped(mut m: Model) {
     for k in 0..16u64 {
         let a = (k.to_f64() + 0.5) / 16.0 * std.f64.TAU
         m.light(CINDER_LAMP, 1.25)
-        m.put(math.DVec3.new(a.sin() * 8.2, 6.9, a.cos() * 8.2), math.DVec3.ZERO, math.DVec3.splat(0.3))
+        m.put(polar(a, 8.2, 6.9), math.DVec3.ZERO, math.DVec3.splat(0.3))
         m.gem()
         m.paint(CINDER_IRON)
-        m.put(math.DVec3.new(a.sin() * 8.2, 3.1, a.cos() * 8.2), math.DVec3.ZERO, math.DVec3.new(0.12, 3.6, 0.12))
+        m.put(polar(a, 8.2, 3.1), math.DVec3.ZERO, math.DVec3.new(0.12, 3.6, 0.12))
         m.prism(5, 0.7)
     }
     m.paint(0x4d4042)
@@ -693,9 +686,9 @@ priv fn cinder_stopped(mut m: Model) {
         let y = 24.0 - 0.5 * k.to_f64()
         let size = m.span(0.6, 1.2)
         m.paint(CINDER_IRON)
-        whole(mut m)
-        m.tube([math.DVec3.new(a.sin() * r, 27.5, a.cos() * r), math.DVec3.new(a.sin() * r, y, a.cos() * r)], [0.04, 0.04], 3)
-        m.put(math.DVec3.new(a.sin() * r, y - 1.95 * size, a.cos() * r), math.DVec3.new(0.0, a, 0.0), math.DVec3.splat(size))
+        m.whole()
+        m.tube([polar(a, r, 27.5), polar(a, r, y)], [0.04, 0.04], 3)
+        m.put(polar(a, r, y - 1.95 * size), math.DVec3.new(0.0, a, 0.0), math.DVec3.splat(size))
         cinder_bell(mut m, if k % 4 == 0 { CINDER_PATINA } else { CINDER_BRONZE }, 0xc79a58, 11, 0.0, 0.0)
     }
 }
@@ -714,7 +707,7 @@ priv fn cinder_hull(z: f64) -> (f64, f64) {
 priv fn cinder_patience(mut m: Model) {
     for s in [-1.0f64, 1.0] {
         let mid = s * SHIP_APART
-        whole(mut m)
+        m.whole()
         for i in 0..20u64 {
             let z = -SHIP_LONG + SHIP_LONG * 0.1 * i.to_f64()
             let u = z + SHIP_LONG * 0.1
@@ -736,7 +729,7 @@ priv fn cinder_patience(mut m: Model) {
                     m.light(0xffa04a, 1.3)
                     m.put(math.DVec3.new(mid + side * wa * 0.93, ha - 1.7, z), math.DVec3.new(0.0, std.f64.HALF_PI, 0.0), math.DVec3.new(0.5, 0.5, 0.35))
                     m.box()
-                    whole(mut m)
+                    m.whole()
                 }
             }
             m.paint(if i % 2 == 0 { 0x5b4a44 } else { 0x51423e })
@@ -749,7 +742,7 @@ priv fn cinder_patience(mut m: Model) {
             m.light(CINDER_LAMP, 1.25)
             m.put(math.DVec3.new(mid, 11.6, e * 19.7), math.DVec3.ZERO, math.DVec3.splat(0.55))
             m.gem()
-            whole(mut m)
+            m.whole()
         }
         // furnaces amidships, with their chimneys, and a wheelhouse
         for z in [-13.0f64, -5.0, 5.0, 13.0] {
@@ -786,7 +779,7 @@ priv fn cinder_patience(mut m: Model) {
             m.put(math.DVec3.new(mid + s * 5.2, 4.2, z), math.DVec3.new(0.0, std.f64.HALF_PI, 0.0), math.DVec3.new(6.5, 6.5, 1.0))
             m.arc(0.45, 2.7, 0.07, 3.2, 14)
             m.paint(CINDER_IRON)
-            whole(mut m)
+            m.whole()
             m.tube([math.DVec3.new(mid, 4.2, z), math.DVec3.new(mid + s * 7.2, 4.2, z)], [0.5, 0.4], 8)
         }
     }
@@ -800,7 +793,7 @@ priv fn cinder_patience(mut m: Model) {
         m.arc(0.0, std.f64.PI, 0.05, 0.6, 18)
         for j in 0..9u64 {
             let a = (j.to_f64() + 0.5) / 9.0 * std.f64.PI
-            whole(mut m)
+            m.whole()
             m.tube([math.DVec3.new(a.cos() * 6.6, 6.4 + a.sin() * 8.8, z), math.DVec3.new((a + 0.17).cos() * 8.0, 6.4 + (a + 0.17).sin() * 10.4, z)], [0.14, 0.14], 4)
             if j % 2 == 0 {
                 m.light(CINDER_LAMP, 1.25)
@@ -810,7 +803,7 @@ priv fn cinder_patience(mut m: Model) {
             }
         }
     }
-    whole(mut m)
+    m.whole()
     for x in [-0.9f64, 0.9] { m.tube([math.DVec3.new(x, 15.1, -17.0), math.DVec3.new(x, 15.1, 17.0)], [0.22, 0.22], 5) }
     // moulds on the ground between the hulls, full and empty
     for k in 0..6u64 {
@@ -827,7 +820,7 @@ priv fn cinder_patience(mut m: Model) {
         let from = math.DVec3.new(s * SHIP_APART, 9.0, e * 19.0)
         let to = math.DVec3.new(s * 27.0, 9.0, e * 30.0)
         m.paint(CINDER_IRON)
-        whole(mut m)
+        m.whole()
         m.tube([madd(from.lerp(to, k.to_f64() / 9.0), UP, -5.0 * (k.to_f64() / 9.0) * (1.0 - k.to_f64() / 9.0) * 4.0 * 0.6) for k in 0..10u64], [0.09 for _ in 0..10u64], 3)
         m.tube([madd(to, UP, -14.0), madd(to, UP, 1.0)], [0.5, 0.3], 5)
         for k in 1..9u64 {
@@ -934,7 +927,7 @@ pub fn cinder_build(i: u64, mut m: Model) {
             for k in 0..9u64 {
                 let a = 0.7 + k.to_f64() * 0.61
                 m.light(CINDER_LAMP, 1.25)
-                m.put(math.DVec3.new(a.sin() * 3.95, 11.6, a.cos() * 3.95), math.DVec3.ZERO, math.DVec3.splat(0.13))
+                m.put(polar(a, 3.95, 11.6), math.DVec3.ZERO, math.DVec3.splat(0.13))
                 m.gem()
             }
             for k in 0..3u64 {
@@ -944,11 +937,11 @@ pub fn cinder_build(i: u64, mut m: Model) {
             }
             m.paint(CINDER_IRON)
             for x in [-1.0f64, 1.0] { cinder_chain(mut m, math.DVec3.new(x * 1.2, 18.6, 0.0), math.DVec3.new(x * 4.5, 25.0, 0.0), 1.5, 0.0) }
-            whole(mut m)
+            m.whole()
             for x in [-1.0f64, 1.0] {
                 for z in [-1.0f64, 1.0] {
                     m.paint(CINDER_IRON)
-                    whole(mut m)
+                    m.whole()
                     m.tube([math.DVec3.new(x * 19.0, -2.0, z * 6.5), math.DVec3.new(x * 14.5, 26.0, z * 1.2)], [0.75, 0.5], 6)
                     m.tube([math.DVec3.new(x * 17.0, -1.0, z * 0.6), math.DVec3.new(x * 14.5, 26.0, z * 1.2)], [0.4, 0.3], 5)
                     m.tube([math.DVec3.new(x * 21.0, 25.4, z * 1.2), math.DVec3.new(0.0, 25.4, z * 1.2)], [0.36, 0.36], 5)
@@ -990,7 +983,7 @@ pub fn cinder_build(i: u64, mut m: Model) {
                 m.gem()
             }
             m.paint(CINDER_IRON)
-            whole(mut m)
+            m.whole()
             m.tube(line, thick, 3)
         }
         3 => {
@@ -1002,11 +995,11 @@ pub fn cinder_build(i: u64, mut m: Model) {
                 m.arc(0.0, std.f64.TAU, 0.05, 0.4, 36)
             }
             for k in 0..9u64 {
-                let a = k.to_f64() / 9.0 * std.f64.TAU
+                let a = ring_at(k, 9)
                 let out = math.DVec3.new(a.sin(), 0.0, a.cos())
                 let size = m.span(2.0, 2.9)
                 let foot = madd(madd(UP.scale(top + 5.0 + 3.0 * m.rand()), out, 7.6 + 1.6 * m.rand()), UP, 0.0)
-                whole(mut m)
+                m.whole()
                 m.paint(CINDER_IRON)
                 m.tube([madd(UP.scale(top - 1.0), out, 5.0), madd(UP.scale(top - 1.0), out, 7.6)], [0.12, 0.12], 4)
                 for w in [-0.3f64, 0.3] { m.tube([madd(UP.scale(top - 1.0), math.DVec3.new((a + w).sin(), 0.0, (a + w).cos()), 7.4), foot], [0.04, 0.04], 3) }
@@ -1024,9 +1017,9 @@ pub fn cinder_build(i: u64, mut m: Model) {
                 let r = if k % 2 == 0 { 7.4 } else { 5.2 }
                 let drop = 1.6 + 3.6 * m.rand()
                 let size = m.span(0.35, 0.95)
-                let at = math.DVec3.new(a.sin() * r, top - 1.0 - drop, a.cos() * r)
+                let at = polar(a, r, top - 1.0 - drop)
                 m.paint(CINDER_IRON)
-                whole(mut m)
+                m.whole()
                 m.tube([madd(at, UP, drop), at], [0.03, 0.03], 3)
                 m.put(madd(at, UP, -1.95 * size), math.DVec3.new(0.0, a, 0.0), math.DVec3.splat(size))
                 cinder_bell(mut m, if k % 5 == 0 { CINDER_PATINA } else { CINDER_BRONZE }, if k % 3 == 0 { CINDER_PATINA } else { 0xc79a58 }, 11, 0.0, 0.0)
@@ -1035,8 +1028,8 @@ pub fn cinder_build(i: u64, mut m: Model) {
             m.paint(CINDER_SOOT)
             for k in 0..3u64 {
                 let a = k.to_f64() * 2.0944 + 0.5
-                whole(mut m)
-                m.tube([math.DVec3.new(a.sin() * 5.2, top - 1.0, a.cos() * 5.2), math.DVec3.new(0.0, top - 13.0, 0.0)], [0.06, 0.06], 3)
+                m.whole()
+                m.tube([polar(a, 5.2, top - 1.0), math.DVec3.new(0.0, top - 13.0, 0.0)], [0.06, 0.06], 3)
             }
             cinder_chain(mut m, math.DVec3.new(0.0, -13.0, 0.0), math.DVec3.new(0.0, top - 13.0, 0.0), 1.1, 0.0)
             for k in 0..8u64 {
@@ -1050,14 +1043,14 @@ pub fn cinder_build(i: u64, mut m: Model) {
         _ => {
             // three towers on the lip of the throat, for the clapper's chains
             for a in CINDER_STAYS {
-                let foot = math.DVec3.new(a.sin() * 28.5, 9.0, a.cos() * 28.5)
+                let foot = polar(a, 28.5, 9.0)
                 for w in [-0.09f64, 0.09] {
-                    whole(mut m)
+                    m.whole()
                     m.paint(CINDER_IRON)
-                    let f = math.DVec3.new((a + w).sin() * 29.0, 8.0, (a + w).cos() * 29.0)
-                    m.tube([f, math.DVec3.new(a.sin() * 27.0, 27.0, a.cos() * 27.0)], [0.9, 0.5], 6)
+                    let f = polar(a + w, 29.0, 8.0)
+                    m.tube([f, polar(a, 27.0, 27.0)], [0.9, 0.5], 6)
                 }
-                m.tube([math.DVec3.new(a.sin() * 37.0, 12.0, a.cos() * 37.0), math.DVec3.new(a.sin() * 27.0, 27.0, a.cos() * 27.0)], [0.5, 0.4], 6)
+                m.tube([polar(a, 37.0, 12.0), polar(a, 27.0, 27.0)], [0.5, 0.4], 6)
                 m.put(madd(foot, UP, 18.0), math.DVec3.new(0.0, a, 0.0), math.DVec3.new(1.9, 1.9, 1.9))
                 m.paint(CINDER_SOOT)
                 m.rock(0.05)
@@ -1074,7 +1067,7 @@ pub fn cinder_build(i: u64, mut m: Model) {
                 let along = unit(b.sub(a))
                 let side = unit(along.cross(UP))
                 let half = side.scale(1.25)
-                whole(mut m)
+                m.whole()
                 m.paint(if k % 2 == 0 { 0x4a4550 } else { 0x55505b })
                 let deep = UP.scale(-0.5)
                 m.quad(a.sub(half), b.sub(half), b.add(half), a.add(half))
@@ -1111,10 +1104,10 @@ pub fn cinder_build(i: u64, mut m: Model) {
             for k in 0..14u64 {
                 let a = (k.to_f64() + 0.5) / 14.0 * std.f64.TAU
                 m.light(CINDER_LAMP, 1.25)
-                m.put(math.DVec3.new(a.sin() * 5.0, -4.9, a.cos() * 5.0), math.DVec3.ZERO, math.DVec3.splat(0.17))
+                m.put(polar(a, 5.0, -4.9), math.DVec3.ZERO, math.DVec3.splat(0.17))
                 m.gem()
                 m.paint(CINDER_IRON)
-                m.put(math.DVec3.new(a.sin() * 5.0, -6.4, a.cos() * 5.0), math.DVec3.ZERO, math.DVec3.new(0.07, 1.4, 0.07))
+                m.put(polar(a, 5.0, -6.4), math.DVec3.ZERO, math.DVec3.new(0.07, 1.4, 0.07))
                 m.prism(5, 0.8)
             }
         }
@@ -1173,8 +1166,8 @@ pub fn cinder_blocks(i: u64) -> Vec<Block> {
             // the bell is open below, and where it cracked
             for k in 0..28u64 {
                 let a = mix(0.42, std.f64.TAU - 0.42, k.to_f64() / 27.0)
-                let foot = math.DVec3.new(a.sin() * 6.0, FIRST_LIP + 0.4, a.cos() * 6.0)
-                let head = math.DVec3.new(a.sin() * 4.3, FIRST_LIP + 7.8, a.cos() * 4.3)
+                let foot = polar(a, 6.0, FIRST_LIP + 0.4)
+                let head = polar(a, 4.3, FIRST_LIP + 7.8)
                 out.push(Block.Rod { a: foot, b: head, r: 0.42 })
             }
             out.push(Block.Rod { a: math.DVec3.new(0.0, 17.4, 0.0), b: math.DVec3.new(0.0, 18.6, 0.0), r: 2.6 })
@@ -1186,12 +1179,12 @@ pub fn cinder_blocks(i: u64) -> Vec<Block> {
             // the great chain, links and all
             out.push(Block.Rod { a: math.DVec3.new(0.0, -13.0, 0.0), b: math.DVec3.new(0.0, 43.0, 0.0), r: 0.55 })
             for k in 0..9u64 {
-                let a = k.to_f64() / 9.0 * std.f64.TAU
-                out.push(Block.Ball { at: math.DVec3.new(a.sin() * 8.4, 64.5, a.cos() * 8.4), r: 2.4 })
+                let a = ring_at(k, 9)
+                out.push(Block.Ball { at: polar(a, 8.4, 64.5), r: 2.4 })
             }
             for k in 0..20u64 {
-                let a = k.to_f64() / 20.0 * std.f64.TAU
-                out.push(Block.Ball { at: math.DVec3.new(a.sin() * 7.4, 55.0, a.cos() * 7.4), r: 0.5 })
+                let a = ring_at(k, 20)
+                out.push(Block.Ball { at: polar(a, 7.4, 55.0), r: 0.5 })
             }
         }
         5 => {
@@ -1201,14 +1194,14 @@ pub fn cinder_blocks(i: u64) -> Vec<Block> {
                 for j in 0..3u64 {
                     let y = [2.0f64, 10.5, 19.5, 26.0]
                     let r = [16.0f64, 12.9, 11.1, 9.5]
-                    out.push(Block.Rod { a: math.DVec3.new(a.sin() * r[j], y[j], a.cos() * r[j]), b: math.DVec3.new(a.sin() * r[j + 1], y[j + 1], a.cos() * r[j + 1]), r: 1.35 })
+                    out.push(Block.Rod { a: polar(a, r[j], y[j]), b: polar(a, r[j + 1], y[j + 1]), r: 1.35 })
                 }
             }
             out.push(Block.Ball { at: math.DVec3.new(0.0, 37.5, 0.0), r: 8.4 })
             for k in 0..3u64 {
                 let a = 1.05 + k.to_f64() * 2.0944
-                for w in [-0.18f64, 0.18] { out.push(Block.Rod { a: math.DVec3.new((a + w).sin() * 33.5, 0.0, (a + w).cos() * 33.5), b: math.DVec3.new(a.sin() * 27.0, 45.0, a.cos() * 27.0), r: 0.9 }) }
-                out.push(Block.Rod { a: math.DVec3.new(a.sin() * 32.0, 45.0, a.cos() * 32.0), b: math.DVec3.new(a.sin() * 13.0, 45.0, a.cos() * 13.0), r: 0.8 })
+                for w in [-0.18f64, 0.18] { out.push(Block.Rod { a: polar(a + w, 33.5, 0.0), b: polar(a, 27.0, 45.0), r: 0.9 }) }
+                out.push(Block.Rod { a: polar(a, 32.0, 45.0), b: polar(a, 13.0, 45.0), r: 0.8 })
             }
         }
         6 => {
@@ -1232,7 +1225,7 @@ pub fn cinder_blocks(i: u64) -> Vec<Block> {
         _ => {
             let road = cinder_road(s)
             for k in 1..road.len() / 2 { out.push(Block.Rod { a: road[k * 2 - 2], b: road[k * 2], r: 0.8 }) }
-            for a in CINDER_STAYS { out.push(Block.Rod { a: math.DVec3.new(a.sin() * 28.5, 8.0, a.cos() * 28.5), b: math.DVec3.new(a.sin() * 27.5, 28.0, a.cos() * 27.5), r: 1.5 }) }
+            for a in CINDER_STAYS { out.push(Block.Rod { a: polar(a, 28.5, 8.0), b: polar(a, 27.5, 28.0), r: 1.5 }) }
         }
     }
     out
@@ -1243,11 +1236,11 @@ pub fn cinder_blocks(i: u64) -> Vec<Block> {
 /// slag.
 pub fn cinder_movers() -> Vec<Model> {
     let bell = Model.new(21)
-    bell.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    bell.whole()
     cinder_bell(mut bell, 0xd0803c, 0xe8a050, 18, 0.0, 0.0)
     let clapper = Model.new(22)
     clapper.paint(CINDER_IRON)
-    clapper.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    clapper.whole()
     clapper.cinder_lathe([0.0, 0.0, 1.5, 0.25, 2.5, 1.0, 3.0, 2.2], 18, 0.0, std.f64.TAU)
     clapper.paint(0x4d4042)
     clapper.cinder_lathe([3.0, 2.2, 3.1, 2.5, 3.1, 2.9, 2.8, 3.1], 18, 0.0, std.f64.TAU)
@@ -1266,25 +1259,25 @@ pub fn cinder_movers() -> Vec<Model> {
     slag.dome()
     // a paddle wheel about X, and the ladle that hangs from its trunnions
     let wheel = Model.new(26)
-    wheel.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    wheel.whole()
     for x in [-1.2f64, 1.2] {
         wheel.paint(CINDER_IRON)
         wheel.put(math.DVec3.new(x, 0.0, 0.0), math.DVec3.new(0.0, std.f64.HALF_PI, 0.0), math.DVec3.new(5.6, 5.6, 1.0))
         wheel.arc(0.0, std.f64.TAU, 0.07, 0.3, 24)
-        wheel.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        wheel.whole()
         for k in 0..12u64 {
-            let a = k.to_f64() / 12.0 * std.f64.TAU
+            let a = ring_at(k, 12)
             wheel.tube([math.DVec3.new(x, 0.0, 0.0), math.DVec3.new(x, a.sin() * 5.6, a.cos() * 5.6)], [0.22, 0.14], 4)
         }
     }
     for k in 0..12u64 {
-        let a = k.to_f64() / 12.0 * std.f64.TAU
+        let a = ring_at(k, 12)
         wheel.paint(if k % 3 == 0 { CINDER_PATINA } else { 0x7a5a42 })
         wheel.put(math.DVec3.new(0.0, a.sin() * 5.5, a.cos() * 5.5), math.DVec3.new(-a, 0.0, 0.0), math.DVec3.new(3.0, 0.22, 1.5))
         wheel.box()
     }
     let ladle = Model.new(27)
-    ladle.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    ladle.whole()
     ladle.paint(0x5a3d36)
     ladle.cinder_lathe([0.0, -2.6, 1.7, -2.4, 2.1, 0.0, 2.3, 1.6, 2.5, 1.7, 2.5, 2.1, 2.0, 2.1], 16, 0.0, std.f64.TAU)
     ladle.light(0xffa24a, 1.7)
@@ -1293,7 +1286,7 @@ pub fn cinder_movers() -> Vec<Model> {
     ladle.tube([math.DVec3.new(-3.0, 0.4, 0.0), math.DVec3.new(3.0, 0.4, 0.0)], [0.35, 0.35], 7)
     let hanger = Model.new(28)
     hanger.paint(CINDER_IRON)
-    hanger.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    hanger.whole()
     for x in [-1.0f64, 1.0] { hanger.tube([math.DVec3.new(x * 2.9, 0.0, 0.0), math.DVec3.new(x * 2.7, 3.4, 0.0), math.DVec3.new(x * 0.7, 4.6, 0.0)], [0.26, 0.24, 0.2], 5) }
     [move bell, move clapper, move stay, move hanger, move slag, move wheel, move ladle]
 }
@@ -1304,8 +1297,6 @@ struct CinderJet { at: math.DVec3, bed: f64, range: f64, own: f64 }
 
 @derive(Keep)
 pub struct CinderLife {
-    /// The lattice all noise is read from, to know where the lava is.
-    @Keep(skip) lat: Vec<f32> = []
     @Keep(skip) jets: Vec<CinderJet> = []
     /// Where the ship was when they were looked for.
     @Keep(skip) about: math.DVec3 = math.DVec3.ZERO
@@ -1330,8 +1321,7 @@ const JET_REACH: f64 = 62.0
 const JET_MOST: u64 = 44
 
 /// Looks for the jets round the ship: one to a patch, where lava ever comes.
-priv fn cinder_seek(g: Ground, mut l: CinderLife, q: math.DVec3) {
-    if l.lat.len() == 0 { l.lat = make_lattice() }
+priv fn cinder_seek(g: Ground, lat: [f32], mut l: CinderLife, q: math.DVec3) {
     l.about = q
     l.jets.clear()
     let mid = q.scale(1.0 / JET_SPACE).floor()
@@ -1344,7 +1334,7 @@ priv fn cinder_seek(g: Ground, mut l: CinderLife, q: math.DVec3) {
         let d = unit(c.add(math.DVec3.new(r.next(), r.next(), r.next())))
         let at = d.scale(CINDER_R)
         if dist(at, q) > JET_REACH { continue }
-        let bed = land_of(g, l.lat, at, at, d).height - cinder_bowl(cinder_range(d))
+        let bed = land_of(g, lat, at, at, d).height - cinder_bowl(cinder_range(d))
         if bed < 0.6 { l.jets.push(CinderJet { at: d, bed, range: cinder_range(d), own: r.next() }) }
     } } }
 }
@@ -1417,7 +1407,7 @@ priv fn cinder_lift(s: f64) -> f64 {
     15.5 * (1.0 - k * k) - 0.5
 }
 
-pub fn cinder_step(g: Ground, mut l: CinderLife, e: Env, mut show: Show) -> Push {
+pub fn cinder_step(g: Ground, lat: [f32], mut l: CinderLife, e: Env, mut show: Show) -> Push {
     let out = Push {}
     if !g.home { return out }
     let level = cinder_flood(e.t).level
@@ -1465,7 +1455,7 @@ pub fn cinder_step(g: Ground, mut l: CinderLife, e: Env, mut show: Show) -> Push
             out.free = 0.3
         }
         for a in CINDER_STAYS {
-            let from = throat.planet(math.DVec3.new(a.sin() * 27.2, 27.0, a.cos() * 27.2))
+            let from = throat.planet(polar(a, 27.2, 27.0))
             let along = throat.planet(madd(foot, UP, 10.0)).sub(from)
             let down = unit(madd(throat.up.neg(), along, throat.up.dot(along) / along.length_sq()))
             show.model(2, Xf { x: down, y: along, z: down.cross(unit(along)), t: from }, 0.0)
@@ -1480,7 +1470,7 @@ pub fn cinder_step(g: Ground, mut l: CinderLife, e: Env, mut show: Show) -> Push
         p[0] = ash.to_f32()
         show.effect(2, M_SHEET, rack.frame(), p)
     }
-    if dist(l.about, e.q) > 9.0 { cinder_seek(g, mut l, e.q) }
+    if dist(l.about, e.q) > 9.0 { cinder_seek(g, lat, mut l, e.q) }
     cinder_ring(mut l, e, mut show, level)
     cinder_throw(g, mut l, e, mut out)
     out
@@ -1678,16 +1668,16 @@ test "a toll throws a ship that is over lava, and leaves one over stone alone" {
     let top = CINDER_R + cinder_flood(60.0).level + cinder_wave(d.scale(CINDER_R), 60.0, age)
     let e = Env { t: 60.0, age, dt: 0.02, q: d.scale(top + 2.0), up: d, alt: 2.0 }
     let l = CinderLife {}
-    let push = cinder_step(g, mut l, e, mut show)
+    let push = cinder_step(g, make_lattice(), mut l, e, mut show)
     let thrown = match push.throw { .Some(v) => v.dot(d), .None => 0.0 }
     assert thrown > 15.0 && push.free > 1.0 && push.say != ""
     // fire stands round it, and a front of light goes on ahead
     assert show.parts.len() > 3
     // ten seconds later the lava is quiet; and over stone it never was not
     let still = CinderLife {}
-    assert cinder_step(g, mut still, Env { age: age + 10.0, ..e }, mut show).throw.is_none()
+    assert cinder_step(g, make_lattice(), mut still, Env { age: age + 10.0, ..e }, mut show).throw.is_none()
     let ashore = CinderLife {}
-    assert cinder_step(g, mut ashore, Env { q: d.scale(top + 9.0), ..e }, mut show).throw.is_none()
+    assert cinder_step(g, make_lattice(), mut ashore, Env { q: d.scale(top + 9.0), ..e }, mut show).throw.is_none()
 }
 
 test "the toll carries a ship from the pool to the high rack" {
@@ -1702,7 +1692,7 @@ test "the toll carries a ship from the pool to the high rack" {
     let nearest = dist(q, goal)
     assert nearest > 40.0
     for i in 0..300u64 {
-        let push = cinder_step(g, mut l, Env { t: 60.0, age: age + i.to_f64() / 60.0, dt: 1.0 / 60.0, q, up: d, alt: 1.0 }, mut show)
+        let push = cinder_step(g, make_lattice(), mut l, Env { t: 60.0, age: age + i.to_f64() / 60.0, dt: 1.0 / 60.0, q, up: d, alt: 1.0 }, mut show)
         if push.throw is .Some(v) { vel = v }
         q = madd(q, vel, 1.0 / 60.0)
         nearest = std.f64.min(nearest, dist(q, goal))

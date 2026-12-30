@@ -555,7 +555,7 @@ priv fn rw_ledgy(mut m: Model, n: u64, rows: u64) {
         let y0 = -1.0 + 2.0 * (bed.to_f64() + (if ledge { 0.9 } else { 0.0 })) / rows.to_f64()
         let y1 = -1.0 + 2.0 * (bed.to_f64() + (if ledge { 1.0 } else { 0.9 })) / rows.to_f64()
         for k in 0..n {
-            let a = k.to_f64() / n.to_f64() * std.f64.TAU
+            let a = ring_at(k, n)
             let b = ((k + 1) % n).to_f64() / n.to_f64() * std.f64.TAU
             let r0 = cut[bed]
             let r1 = if ledge { cut[bed + 1] } else { cut[bed] * 0.985 }
@@ -567,7 +567,7 @@ priv fn rw_ledgy(mut m: Model, n: u64, rows: u64) {
 priv fn rw_ledgy_at(a: f64, y: f64, cut: f64, own: f64) -> math.DVec3 {
     // widest a little under its middle, and square-shouldered
     let r = cut * (1.0 - 0.42 * (y + 0.2).abs() * (y + 0.2).abs() * (y + 0.2).abs().sqrt()) * (1.0 + 0.09 * (2.0 * a + own).sin() + 0.06 * (5.0 * a - 2.0 * own + 0.8 * y).sin() - 0.05 * (9.0 * a + own).cos().abs())
-    v3(a.sin() * r, y, a.cos() * r)
+    polar(a, r, y)
 }
 
 pub fn redwater_crops() -> Vec<Crop> {
@@ -615,17 +615,17 @@ pub fn redwater_crops() -> Vec<Crop> {
         let a = k.to_f64() * 2.4
         let up = 0.35 + 0.05 * k.to_f64()
         agave.paint(if k % 3 == 0 { 0x6f9c94 } else if k % 3 == 1 { 0x527f7c } else { 0x8ab0a0 })
-        agave.put(v3(a.sin() * 0.24, up * 0.42, a.cos() * 0.24), v3(1.15 - 0.07 * k.to_f64(), a, 0.0), v3(0.075, 0.045, 0.36))
+        agave.put(polar(a, 0.24, up * 0.42), v3(1.15 - 0.07 * k.to_f64(), a, 0.0), v3(0.075, 0.045, 0.36))
         agave.gem()
     }
     agave.paint(0x8a7a4c)
     agave.sways(0.05)
-    agave.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+    agave.whole()
     agave.tube([v3(0.0, 0.2, 0.0), v3(0.02, 1.5, 0.0)], [0.03, 0.018], 4)
     for k in 0..5u64 {
         let a = k.to_f64() * 2.1
         agave.paint(if k % 2 == 0 { 0xf0b848 } else { 0xe8794a })
-        agave.put(v3(a.sin() * 0.13, 1.05 + 0.1 * k.to_f64(), a.cos() * 0.13), math.DVec3.ZERO, v3(0.11, 0.05, 0.11))
+        agave.put(polar(a, 0.13, 1.05 + 0.1 * k.to_f64()), math.DVec3.ZERO, v3(0.11, 0.05, 0.11))
         agave.gem()
     }
     // a dead tree, silver
@@ -635,7 +635,7 @@ pub fn redwater_crops() -> Vec<Crop> {
     for k in 0..5u64 {
         let a = k.to_f64() * 1.7
         let y = 0.36 + 0.11 * k.to_f64()
-        snag.tube([v3(0.0, y, 0.03), v3(a.sin() * 0.24, y + 0.13, a.cos() * 0.24), v3(a.sin() * 0.36, y + 0.34, a.cos() * 0.4)], [0.03, 0.02, 0.006], 4)
+        snag.tube([v3(0.0, y, 0.03), polar(a, 0.24, y + 0.13), v3(a.sin() * 0.36, y + 0.34, a.cos() * 0.4)], [0.03, 0.02, 0.006], 4)
     }
     // what is green lives at the tide mark
     let cypress = Model.new(557)
@@ -813,7 +813,7 @@ priv fn rw_house(mut m: Model, at: math.DVec3, yaw: f64, wide: f64, tall: f64, g
 /// A wall from `a` to `b` along X with an arch through it, `deep` thick: the
 /// opening springs at `foot` and is `crown` high, the wall `top`.
 priv fn rw_arched(mut m: Model, a: f64, b: f64, foot: f64, crown: f64, top: f64, deep: f64, steps: u64) {
-    whole(mut m)
+    m.whole()
     let mid = (a + b) * 0.5
     let half = (b - a) * 0.5
     let f = deep * 0.5
@@ -874,7 +874,7 @@ priv fn rw_lamps(mut m: Model, a: math.DVec3, b: math.DVec3, sag: f64, n: u64, g
         thick.push(0.018)
     }
     m.paint(RW_TIMBER)
-    whole(mut m)
+    m.whole()
     let hung = path.clone()
     m.tube(path, thick, 3)
     for i in 1..n {
@@ -1021,7 +1021,7 @@ priv fn rw_build_aqueduct(mut m: Model) {
     m.light(0x2f9aa6, rw_waiting(0, 0.55))
     rw_slab(mut m, v3(0.0, 4.02, 0.0), 0.0, RW_DECK_HALF * 2.0, 0.1, 1.74)
     rw_boat(mut m, Xf.of(v3(-3.1, 4.1, 0.05), euler(v3(0.05, 1.5, 0.22)), math.DVec3.ONE), 1.5, rw_waiting(0, 1.6))
-    whole(mut m)
+    m.whole()
     // it goes on along the bench, on the left, toward the gallery
     rw_canal(mut m, 0, 1.0, 96.0, 13.4, 3.5)
     rw_telegraph(mut m, v3(12.6, 3.0, 3.0), 3.4)
@@ -1147,7 +1147,7 @@ priv fn rw_build_catchers(mut m: Model) {
     // the one that is full
     let c = v3(RW_TOWN_X, 2.9, 0.0)
     for k in 0..8u64 {
-        let a = k.to_f64() / 8.0 * std.f64.TAU
+        let a = ring_at(k, 8)
         m.paint(if k % 2 == 0 { RW_LIME } else { RW_CLAY })
         m.put(v3(c.x + a.sin() * 0.95, c.y - 0.1, c.z + a.cos() * 0.95), math.DVec3.ZERO, v3(0.16, 1.5, 0.16))
         m.prism(6, 0.8)
@@ -1200,7 +1200,7 @@ priv fn rw_build_harbour(mut m: Model) {
         for j in 0..10u64 {
             let x = -5.0 - 1.35 * j.to_f64()
             m.paint(if j % 2 == 0 { RW_TIMBER } else { 0x6e4734 })
-            whole(mut m)
+            m.whole()
             for s in [-0.42f64, 0.42] { m.tube([v3(x, 0.3, z + s), v3(x, -10.4, z + s * 2.0)], [0.09, 0.14], 5) }
             if j % 3 == 0 {
                 m.tube([v3(x, -2.0, z - 0.6), v3(x, -5.4, z + 0.7)], [0.06, 0.06], 4)
@@ -1219,7 +1219,7 @@ priv fn rw_build_harbour(mut m: Model) {
         let z = b[1]
         let root = v3(x + 0.2, 0.5, if z > 6.0 { 10.2 } else if z > 0.0 { 3.4 } else if z > -6.0 { -3.4 } else { -10.2 })
         let head = v3(x, 4.1, z)
-        whole(mut m)
+        m.whole()
         m.paint(RW_OCHRE)
         m.tube([root, v3(root.x, 3.0, root.z)], [0.17, 0.13], 6)
         m.tube([v3(root.x, 1.9, root.z), head], [0.12, 0.07], 5)
@@ -1252,7 +1252,7 @@ const RW_DOOR_R: f64 = 2.9
 /// sides are cut back alike.
 priv fn rw_crag(a: f64, row: [f64; 2], u: f64) -> math.DVec3 {
     let r = row[0] * (1.0 + 0.045 * (a * 3.0 + 0.35 * u).sin() + 0.03 * (a * 7.0 - 0.6 * u).sin() + 0.018 * (a * 13.0 + 2.0 * u).cos())
-    v3(a.sin() * r, row[1] + 0.12 * (a * 5.0 + u).sin(), a.cos() * r)
+    polar(a, r, row[1] + 0.12 * (a * 5.0 + u).sin())
 }
 
 priv fn rw_build_painted_sea(mut m: Model) {
@@ -1264,10 +1264,10 @@ priv fn rw_build_painted_sea(mut m: Model) {
     ]
     let around: u64 = 40
     for k in 0..around {
-        let a = k.to_f64() / around.to_f64() * std.f64.TAU
-        let b = (k + 1).to_f64() / around.to_f64() * std.f64.TAU
+        let a = ring_at(k, around)
+        let b = ring_at(k + 1, around)
         m.paint(RW_STONE)
-        whole(mut m)
+        m.whole()
         for r in 0..20u64 {
             // the door is in its front
             if a.cos() > 0.85 && b.cos() > 0.85 && rows[r][1] < 4.6 { continue }
@@ -1280,22 +1280,22 @@ priv fn rw_build_painted_sea(mut m: Model) {
         rw_slab(mut m, v3(s * 5.65, -1.4, 8.7), 0.0, 0.5, 14.0, 2.1)
     }
     for k in 0..16u64 {
-        let a = k.to_f64() / 16.0 * std.f64.TAU
+        let a = ring_at(k, 16)
         // steps to sit on and look at the sea, all the way round
         for t in 0..4u64 {
             let r = RW_HALL - 0.5 - 0.62 * t.to_f64()
             if a.cos() > 0.86 && a.sin().abs() < 0.5 { continue }
             m.paint(if t % 2 == 0 { 0xb98868 } else { 0xa06a50 })
-            rw_slab(mut m, v3(a.sin() * r, -5.55 - 0.42 * t.to_f64(), a.cos() * r), a, 0.415 * r, 0.44, 0.7)
+            rw_slab(mut m, polar(a, r, -5.55 - 0.42 * t.to_f64()), a, 0.415 * r, 0.44, 0.7)
         }
     }
     // the front, with a round door in it
-    whole(mut m)
+    m.whole()
     let n: u64 = 28
     for z in [8.2f64, 9.6] {
         for k in 0..n {
-            let a = k.to_f64() / n.to_f64() * std.f64.TAU
-            let b = (k + 1).to_f64() / n.to_f64() * std.f64.TAU
+            let a = ring_at(k, n)
+            let b = ring_at(k + 1, n)
             let far = 9.5
             m.paint(RW_STONE)
             m.quad(v3(a.cos() * RW_DOOR_R, RW_DOOR_Y + a.sin() * RW_DOOR_R, z), v3(b.cos() * RW_DOOR_R, RW_DOOR_Y + b.sin() * RW_DOOR_R, z)
@@ -1313,7 +1313,7 @@ priv fn rw_build_painted_sea(mut m: Model) {
     // over it, the waves they were told about, in a frieze
     for k in 0..16u64 {
         let x = -5.25 + 0.7 * k.to_f64()
-        whole(mut m)
+        m.whole()
         m.paint(if k % 2 == 0 { RW_SEA_BLUE } else { 0x3f7f8c })
         m.tri(v3(x - 0.35, 3.6, 9.72), v3(x + 0.35, 3.6, 9.72), v3(x + 0.3, 4.45, 9.72))
         m.paint(RW_LIME)
@@ -1361,9 +1361,9 @@ priv fn rw_build_painted_sea(mut m: Model) {
     }
     for k in 0..6u64 {
         let a = k.to_f64() * 1.05 + 0.9
-        let at = v3(a.sin() * 3.6, -0.02, a.cos() * 3.6)
+        let at = polar(a, 3.6, -0.02)
         m.paint(RW_TIMBER)
-        whole(mut m)
+        m.whole()
         m.tube([v3(at.x, -6.6, at.z), at], [0.05, 0.03], 4)
         rw_boat(mut m, Xf.of(at, euler(v3(0.0, a + 1.2, 0.0)), math.DVec3.ONE), 0.9, 1.6)
     }
@@ -1381,7 +1381,7 @@ priv fn rw_swept(r: f64) -> f64 { 0.09 * (r - RW_DAYWHEEL_HUB) }
 priv fn rw_crown(k: u64) -> (f64, f64) { ((k.to_f64() + 0.5) / 9.0 * std.f64.TAU, if k % 3 == 0 { 13.5 } else { 10.5 }) }
 priv fn rw_crown_head(k: u64) -> math.DVec3 {
     let (a, tall) = rw_crown(k)
-    v3(a.sin() * 25.4, tall, a.cos() * 25.4)
+    polar(a, 25.4, tall)
 }
 
 priv fn rw_build_swallow(mut m: Model) {
@@ -1391,21 +1391,21 @@ priv fn rw_build_swallow(mut m: Model) {
         let (a, tall) = rw_crown(k)
         let root = plot.under(a.sin() * 29.0, a.cos() * 29.0)
         let head = rw_crown_head(k)
-        whole(mut m)
+        m.whole()
         m.paint(RW_VERDIGRIS)
-        let knee = root.lerp(head, 0.55).add(v3(a.sin() * 1.5, 0.5, a.cos() * 1.5))
-        m.tube([v3(root.x, root.y - 1.2, root.z), root.lerp(knee, 0.5).add(v3(a.sin() * 0.5, 0.0, a.cos() * 0.5)), knee, head], [1.0, 0.72, 0.5, 0.3], 7)
+        let knee = root.lerp(head, 0.55).add(polar(a, 1.5, 0.5))
+        m.tube([v3(root.x, root.y - 1.2, root.z), root.lerp(knee, 0.5).add(polar(a, 0.5, 0.0)), knee, head], [1.0, 0.72, 0.5, 0.3], 7)
         m.paint(RW_OCHRE)
         for j in 0..4u64 {
             let at = root.lerp(knee, 0.18 + 0.24 * j.to_f64())
-            m.put(at.add(v3(a.sin() * 0.3, 0.0, a.cos() * 0.3)), v3(0.0, a, 0.0), v3(1.0 - 0.13 * j.to_f64(), 0.22, 1.0 - 0.13 * j.to_f64()))
+            m.put(at.add(polar(a, 0.3, 0.0)), v3(0.0, a, 0.0), v3(1.0 - 0.13 * j.to_f64(), 0.22, 1.0 - 0.13 * j.to_f64()))
             m.prism(8, 1.0)
         }
         // stays, back to the ground behind
-        whole(mut m)
+        m.whole()
         m.paint(RW_TIMBER)
         for s in [-0.1f64, 0.1] { m.tube([head, plot.under((a + s).sin() * 37.0, (a + s).cos() * 37.0)], [0.05, 0.05], 3) }
-        let hub = v3(a.sin() * 1.2, RW_DAYWHEEL_Y + 1.3, a.cos() * 1.2)
+        let hub = polar(a, 1.2, RW_DAYWHEEL_Y + 1.3)
         let path: Vec<math.DVec3> = []
         let thick: Vec<f64> = []
         for j in 0..9u64 {
@@ -1457,13 +1457,13 @@ priv fn rw_build_swallow(mut m: Model) {
         let far = if heap { 5.5 - 1.3 * m.rand() } else { 5.9 }
         let y = if heap { -31.2 + 0.9 * m.rand() } else { -29.4 + 0.62 * (u - 16.0) }
         let pitch = if heap { m.span(-0.5, 0.5) } else { m.span(0.8, 1.25) }
-        rw_boat(mut m, Xf.of(v3(a.sin() * far, y, a.cos() * far), euler(v3(pitch, a + (if heap { m.span(0.9, 2.2) } else { 0.0 }), m.span(-1.1, 1.1))), math.DVec3.ONE), m.span(1.5, 2.7), if k % 5 == 0 { 1.8 } else { 0.0 })
+        rw_boat(mut m, Xf.of(polar(a, far, y), euler(v3(pitch, a + (if heap { m.span(0.9, 2.2) } else { 0.0 }), m.span(-1.1, 1.1))), math.DVec3.ONE), m.span(1.5, 2.7), if k % 5 == 0 { 1.8 } else { 0.0 })
     }
     for k in 0..36u64 {
         let u = k.to_f64()
         let a = u / 12.0 * std.f64.TAU + 0.26 * (k / 12).to_f64()
         m.light(if k % 3 == 0 { 0x59d9c8 } else { RW_LAMP }, 2.0)
-        m.put(v3(a.sin() * 6.35, -29.6 + 3.0 * (k / 12).to_f64(), a.cos() * 6.35), math.DVec3.ZERO, math.DVec3.splat(0.15))
+        m.put(polar(a, 6.35, -29.6 + 3.0 * (k / 12).to_f64()), math.DVec3.ZERO, math.DVec3.splat(0.15))
         m.ball()
     }
 }
@@ -1495,13 +1495,13 @@ priv fn rw_build_outrunner(mut m: Model) {
     // over the axles
     let floor_ = 3.95
     let n: u64 = 18
-    whole(mut m)
+    m.whole()
     for i in 0..n {
         let a = -9.2 + 18.2 * i.to_f64() / n.to_f64()
         let b = -9.2 + 18.2 * (i + 1).to_f64() / n.to_f64()
         let wa = rw_beam(a)
         let wb = rw_beam(b)
-        whole(mut m)
+        m.whole()
         for x in [-1.0f64, 1.0] {
             // planks from keel to rail, some of them gone
             for j in 0..6u64 {
@@ -1549,7 +1549,7 @@ priv fn rw_build_outrunner(mut m: Model) {
     for w in 0..3u64 {
         let z = RW_CART_WHEELS[w * 2][1]
         m.light(0x9a7647, RW_LAMPLIT)
-        whole(mut m)
+        m.whole()
         m.tube([v3(-4.9, RW_CART_ROAD + RW_CART_WHEEL_R - 0.1, z), v3(4.9, RW_CART_ROAD + RW_CART_WHEEL_R - 0.1, z)], [0.24, 0.24], 7)
         // where the wheels have dug themselves in
         for x in [-1.0f64, 1.0] {
@@ -1567,7 +1567,7 @@ priv fn rw_build_outrunner(mut m: Model) {
         let tall = if k == 1 { 13.4 } else { 10.6 }
         let top = RW_CART_DECK + tall
         m.light(RW_TIMBER, RW_LAMPLIT)
-        whole(mut m)
+        m.whole()
         for x in [-1.0f64, 1.0] { m.tube([v3(x * 2.3, RW_CART_DECK - 0.4, z), v3(x * 0.25, top - 2.0, z)], [0.2, 0.13], 5) }
         m.tube([v3(0.0, RW_CART_DECK + 3.4, z), v3(0.0, top, z)], [0.22, 0.09], 6)
         for y in 0..2u64 {
@@ -1609,7 +1609,7 @@ priv fn rw_build_outrunner(mut m: Model) {
     let plot = Plot.new(5, 6)
     let fluke = plot.under(rw_track(27.0), 27.0)
     m.paint(0x4c4a52)
-    whole(mut m)
+    m.whole()
     m.tube([v3(fluke.x, fluke.y - 1.0, fluke.z + 1.2), v3(fluke.x, fluke.y + 2.6, fluke.z - 2.2)], [0.3, 0.24], 6)
     m.tube([v3(fluke.x - 2.3, fluke.y + 1.5, fluke.z + 1.6), v3(fluke.x - 1.5, fluke.y + 0.1, fluke.z + 1.9), v3(fluke.x, fluke.y - 0.7, fluke.z + 1.3), v3(fluke.x + 1.5, fluke.y + 0.1, fluke.z + 1.9), v3(fluke.x + 2.3, fluke.y + 1.5, fluke.z + 1.6)], [0.1, 0.34, 0.4, 0.34, 0.1], 6)
     m.tube([v3(fluke.x - 1.1, fluke.y + 2.2, fluke.z - 1.9), v3(fluke.x + 1.1, fluke.y + 2.2, fluke.z - 1.9)], [0.16, 0.16], 5)
@@ -1688,8 +1688,8 @@ pub fn redwater_blocks(i: u64) -> Vec<Block> {
             for k in 0..9u64 {
                 let (a, _) = rw_crown(k)
                 let head = rw_crown_head(k)
-                out.push(Block.Rod { a: v3(a.sin() * 29.4, 0.0, a.cos() * 29.4), b: v3(a.sin() * 28.6, 7.4, a.cos() * 28.6), r: 0.8 })
-                out.push(Block.Rod { a: v3(a.sin() * 28.6, 7.4, a.cos() * 28.6), b: head, r: 0.45 })
+                out.push(Block.Rod { a: polar(a, 29.4, 0.0), b: polar(a, 28.6, 7.4), r: 0.8 })
+                out.push(Block.Rod { a: polar(a, 28.6, 7.4), b: head, r: 0.45 })
             }
             out
         }
@@ -1715,11 +1715,11 @@ pub fn redwater_blocks(i: u64) -> Vec<Block> {
             // a shell with one way in, and a steep roof that nothing comes to rest on
             let out: Vec<Block> = [Block.Slab { at: v3(0.0, 7.6, 0.0), half: v3(5.6, 1.7, 5.6), turn: 0.0 }]
             for k in 0..16u64 {
-                let a = k.to_f64() / 16.0 * std.f64.TAU
+                let a = ring_at(k, 16)
                 let r = RW_HALL + 1.5
-                out.push(Block.Rod { a: v3(a.sin() * 8.3, 5.5, a.cos() * 8.3), b: v3(a.sin() * 0.5, 15.0, a.cos() * 0.5), r: 1.8 })
+                out.push(Block.Rod { a: polar(a, 8.3, 5.5), b: polar(a, 0.5, 15.0), r: 1.8 })
                 if a.cos() > 0.9 { continue }
-                out.push(Block.Slab { at: v3(a.sin() * r, -1.2, a.cos() * r), half: v3(2.2, 6.8, 1.6), turn: a })
+                out.push(Block.Slab { at: polar(a, r, -1.2), half: v3(2.2, 6.8, 1.6), turn: a })
             }
             // round the door: over it, under it, beside it
             for s in [-1.0f64, 1.0] {
@@ -1748,7 +1748,7 @@ const RW_CHIMNEY: u64 = 11
 /// A ledge of the cliff that stands out over what is under it: `half` km either
 /// way, `out` km forward in the middle, `thick` from `y` up.
 priv fn rw_brow(mut m: Model, y: f64, half: f64, out: f64, thick: f64) {
-    whole(mut m)
+    m.whole()
     m.paint(RW_STONE)
     let n: u64 = 11
     let front: Vec<math.DVec3> = []
@@ -1802,7 +1802,7 @@ priv fn rw_village(seed: u32, streets: u64, rise: f64) -> Model {
         if row + 1 < streets {
             let x = m.span(-2.0, 2.0)
             m.paint(RW_TIMBER)
-            whole(mut m)
+            m.whole()
             for s in [-0.08f64, 0.08] { m.tube([v3(x + s, y, 1.0), v3(x + s, y + rise + 0.3, 0.55)], [0.025, 0.025], 3) }
             for j in 0..6u64 { rw_slab(mut m, v3(x, y + 0.2 * rise * (j.to_f64() + 0.8), 0.94 - 0.068 * j.to_f64()), 0.0, 0.2, 0.03, 0.03) }
         }
@@ -1842,13 +1842,13 @@ priv fn rw_cart_wheel() -> Model {
         m.arc(0.0, std.f64.TAU, 0.1, 0.12, 14)
     }
     for k in 0..26u64 {
-        let a = k.to_f64() / 26.0 * std.f64.TAU
+        let a = ring_at(k, 26)
         m.light(if k % 2 == 0 { RW_TIMBER } else { 0x7a4234 }, RW_LAMPLIT)
         m.put(v3(0.0, a.sin() * 1.02, a.cos() * 1.02), v3(-a, 0.0, 0.0), v3(1.05, 0.16, 0.13))
         m.box()
     }
     for k in 0..9u64 {
-        let a = k.to_f64() / 9.0 * std.f64.TAU
+        let a = ring_at(k, 9)
         m.light(if k % 3 == 0 { RW_CLAY } else { RW_LIME }, RW_LAMPLIT)
         m.put(v3(0.0, a.sin() * 0.5, a.cos() * 0.5), v3(-a, 0.0, 0.0), v3(0.3, 0.09, 0.86))
         m.box()
@@ -1865,28 +1865,28 @@ priv fn rw_chimney() -> Model {
     let m = Model.new(511)
     let rings: [[f64; 2]; 7] = [[3.1f64, -0.6], [2.3, 0.35], [1.75, 0.95], [1.45, 1.55], [1.2, 1.9], [0.86, 1.72], [0.75, 0.2]]
     let n: u64 = 14
-    whole(mut m)
+    m.whole()
     for r in 0..6u64 {
         for k in 0..n {
-            let a = k.to_f64() / n.to_f64() * std.f64.TAU
-            let b = (k + 1).to_f64() / n.to_f64() * std.f64.TAU
+            let a = ring_at(k, n)
+            let b = ring_at(k + 1, n)
             let wa = 1.0 + 0.1 * (3.0 * a + r.to_f64()).sin() + 0.05 * (7.0 * a).cos()
             let wb = 1.0 + 0.1 * (3.0 * b + r.to_f64()).sin() + 0.05 * (7.0 * b).cos()
             let va = 1.0 + 0.1 * (3.0 * a + r.to_f64() + 1.0).sin() + 0.05 * (7.0 * a).cos()
             let vb = 1.0 + 0.1 * (3.0 * b + r.to_f64() + 1.0).sin() + 0.05 * (7.0 * b).cos()
             m.paint(if r < 1 { RW_STONE } else if r > 4 { 0x2a1210 } else if (r + k / 3) % 2 == 0 { 0xe8d3c0 } else { 0xd8a98c })
-            m.quad(v3(a.sin() * rings[r][0] * wa, rings[r][1], a.cos() * rings[r][0] * wa), v3(b.sin() * rings[r][0] * wb, rings[r][1], b.cos() * rings[r][0] * wb)
-                v3(b.sin() * rings[r + 1][0] * vb, rings[r + 1][1], b.cos() * rings[r + 1][0] * vb), v3(a.sin() * rings[r + 1][0] * va, rings[r + 1][1], a.cos() * rings[r + 1][0] * va))
+            m.quad(polar(a, rings[r][0] * wa, rings[r][1]), polar(b, rings[r][0] * wb, rings[r][1])
+                polar(b, rings[r + 1][0] * vb, rings[r + 1][1]), polar(a, rings[r + 1][0] * va, rings[r + 1][1]))
         }
     }
     for k in 0..11u64 {
         let a = 0.5 + 0.21 * k.to_f64()
         let tall = 1.5 - 0.09 * k.to_f64()
         m.paint(if k % 3 == 0 { RW_SEA_BLUE } else { RW_CLAY })
-        m.put(v3(a.sin() * 1.32, 1.55, a.cos() * 1.32), v3(0.12 * a.cos(), 0.0, -0.12 * a.sin()), v3(0.09, tall, 0.09))
+        m.put(polar(a, 1.32, 1.55), v3(0.12 * a.cos(), 0.0, -0.12 * a.sin()), v3(0.09, tall, 0.09))
         m.prism(7, 0.9)
         m.light(0x7af0dc, rw_waiting(7, 2.2))
-        m.put(v3(a.sin() * 1.5, 1.6 + tall, a.cos() * 1.5), math.DVec3.ZERO, math.DVec3.splat(0.06))
+        m.put(polar(a, 1.5, 1.6 + tall), math.DVec3.ZERO, math.DVec3.splat(0.06))
         m.gem()
     }
     m
@@ -1902,7 +1902,7 @@ priv fn rw_tender() -> Model {
         m.arc(0.0, std.f64.TAU, 0.3, 0.4, 10)
     } }
     m.light(0xe6cfae, 0.5)
-    whole(mut m)
+    m.whole()
     m.tri(v3(0.0, 0.8, -0.1), v3(0.02, 0.8, 0.95), v3(0.0, 2.1, -0.05))
     m.tri(v3(0.02, 0.8, 0.95), v3(0.0, 0.8, -0.1), v3(0.0, 2.1, -0.05))
     m
@@ -1919,13 +1919,13 @@ priv fn rw_day_wheel() -> Model {
     m.arc(0.0, std.f64.TAU, 0.035, 0.13, 48)
     // a tooth for every day
     for k in 0..40u64 {
-        let a = k.to_f64() / 40.0 * std.f64.TAU
+        let a = ring_at(k, 40)
         m.paint(if k % 5 == 0 { RW_LIME } else { 0x9a7647 })
-        m.put(v3(a.sin() * 1.1, 0.0, a.cos() * 1.1), v3(0.0, a, 0.0), v3(0.07, 0.08, 0.1))
+        m.put(polar(a, 1.1, 0.0), v3(0.0, a, 0.0), v3(0.07, 0.08, 0.1))
         m.box()
     }
     for b in 0..RW_DAYWHEEL_BLADES {
-        let root = b.to_f64() / RW_DAYWHEEL_BLADES.to_f64() * std.f64.TAU
+        let root = ring_at(b, RW_DAYWHEEL_BLADES)
         for j in 0..8u64 {
             let s = mix(RW_DAYWHEEL_HUB, r * 0.95, j.to_f64() / 8.0)
             let e = mix(RW_DAYWHEEL_HUB, r * 0.95, (j + 1).to_f64() / 8.0)
@@ -1933,16 +1933,16 @@ priv fn rw_day_wheel() -> Model {
             let half_e = 0.62 / e
             let a = root + rw_swept(s)
             let c = root + rw_swept(e)
-            whole(mut m)
+            m.whole()
             // each leans, one edge high, like a sail
             for y in [0.0f64, 0.022] {
                 m.paint(if y > 0.0 { if j % 2 == 0 { 0x6faa94 } else { RW_VERDIGRIS } } else { 0x3f6a60 })
-                m.quad(v3((a - half_s).sin() * s / r, y - 0.05, (a - half_s).cos() * s / r), v3((a + half_s).sin() * s / r, y + 0.05, (a + half_s).cos() * s / r)
-                    v3((c + half_e).sin() * e / r, y + 0.05, (c + half_e).cos() * e / r), v3((c - half_e).sin() * e / r, y - 0.05, (c - half_e).cos() * e / r))
+                m.quad(polar(a - half_s, s / r, y - 0.05), polar(a + half_s, s / r, y + 0.05)
+                    polar(c + half_e, e / r, y + 0.05), polar(c - half_e, e / r, y - 0.05))
             }
             if j == 4 {
                 m.light(0x59d9c8, 2.0)
-                m.put(v3(a.sin() * s / r, 0.05, a.cos() * s / r), math.DVec3.ZERO, math.DVec3.splat(0.022))
+                m.put(polar(a, s / r, 0.05), math.DVec3.ZERO, math.DVec3.splat(0.022))
                 m.ball()
             }
         }
@@ -1968,7 +1968,7 @@ pub fn redwater_movers() -> Vec<Model> {
         wheel.arc(0.0, std.f64.TAU, 0.1, 0.09, 24)
     }
     for k in 0..12u64 {
-        let a = k.to_f64() / 12.0 * std.f64.TAU
+        let a = ring_at(k, 12)
         wheel.paint(RW_TIMBER)
         wheel.put(v3(0.0, a.sin() * 0.5, a.cos() * 0.5), v3(-a, 0.0, 0.0), v3(0.07, 0.05, 0.95))
         wheel.box()
@@ -1993,7 +1993,7 @@ pub fn redwater_movers() -> Vec<Model> {
     door.arc(0.0, std.f64.TAU, 0.1, 0.12, 36)
     for w in 0..3u64 {
         door.paint(if w == 1 { RW_LIME } else { RW_SEA_BLUE })
-        door.put(math.DVec3.ZERO, math.DVec3.ZERO, math.DVec3.ONE)
+        door.whole()
         let path: Vec<math.DVec3> = []
         let thick: Vec<f64> = []
         for i in 0..25u64 {
@@ -2152,7 +2152,6 @@ pub struct RedwaterLife {
     @Keep(skip) perches: Vec<RwPerch> = []
     @Keep(skip) vents: Vec<RwVent> = []
     blown: bool = false
-    @Keep(skip) lat: Vec<f32> = []
 }
 
 /// Finds a perch its place on the wall.
@@ -2190,17 +2189,12 @@ priv fn rw_settle(g: Ground, lat: [f32], mut p: RwPerch) {
     p.state = 1
 }
 
-/// Draws a moving model with numbers for the shader: `p[1]` lights its lamps.
-priv fn rw_show(mut show: Show, i: u64, at: Xf, p: [f32; 16]) {
-    if i < show.movers.len() { show.parts.push(Part { mesh: show.movers[i], at, params: p }) }
-}
 
 /// Draws what stands along the canyons near the ship.
-priv fn rw_show_perches(g: Ground, mut l: RedwaterLife, e: Env, mut show: Show) {
+priv fn rw_show_perches(g: Ground, lat: [f32], mut l: RedwaterLife, e: Env, mut show: Show) {
     if l.perches.len() == 0 {
         l.perches = rw_perches()
-        l.lat = make_lattice()
-        l.vents = rw_vents(g, l.lat)
+        l.vents = rw_vents(g, lat)
     }
     let here = e.up.scale(1280.0)
     let found = false
@@ -2209,7 +2203,7 @@ priv fn rw_show_perches(g: Ground, mut l: RedwaterLife, e: Env, mut show: Show) 
         if far > 46.0 || l.perches[i].state == 2 { continue }
         if l.perches[i].state == 0 {
             // one a frame: each asks the ground a hundred times
-            if !found { rw_settle(g, l.lat, mut l.perches[i]) }
+            if !found { rw_settle(g, lat, mut l.perches[i]) }
             found = true
             continue
         }
@@ -2229,12 +2223,12 @@ priv fn rw_show_perches(g: Ground, mut l: RedwaterLife, e: Env, mut show: Show) 
                 let rock = 0.09 * afloat * (e.age * 1.3 + p.along).sin()
                 at.t = p.at.y.scale(g.stretch + std.f64.max(p.rest, water))
                 at = at.mul(Xf.of(math.DVec3.ZERO, euler(v3(rock * 0.7, p.part * 40.0, mix(0.35, rock, afloat))), math.DVec3.splat(1.0 - hid)))
-                rw_show(mut show, RW_SKIFF, at, q)
+                show.mover(RW_SKIFF, at, q)
             }
             RW_WHEEL => {
                 at = at.mul(Xf.of(v3(0.0, 0.42, 0.95 - 2.6 * hid), euler(v3(l.turned, 0.0, 0.0)), math.DVec3.splat(1.35)))
                 if lit < 0.5 { at = p.at.mul(Xf.of(v3(0.0, 0.42, 0.95 - 2.6 * hid), euler(v3(p.part * 9.0, 0.0, 0.0)), math.DVec3.splat(1.35))) }
-                rw_show(mut show, RW_WHEEL, at, q)
+                show.mover(RW_WHEEL, at, q)
             }
             9 => if lit > 0.0 && far < 40.0 {
                 q[2] = clamp01((since - 6.0) / 5.0).to_f32()
@@ -2243,7 +2237,7 @@ priv fn rw_show_perches(g: Ground, mut l: RedwaterLife, e: Env, mut show: Show) 
             }
             _ => {
                 at.t = madd(madd(at.t, at.z, -2.6 * hid), at.y, -(if p.kind == RW_MAST { 3.2 } else { 0.0 }) * hid)
-                rw_show(mut show, p.kind, at, q)
+                show.mover(p.kind, at, q)
             }
         }
     }
@@ -2258,13 +2252,12 @@ priv fn rw_show_vents(g: Ground, l: RedwaterLife, e: Env, mut show: Show) -> f64
         let far = dist(root, e.q)
         if far > 420.0 { continue }
         let (hard, wet) = rw_breath(e.t - rw_arrival(v.along))
-        let north = north_of(v.at)
-        let frame = Xf { x: north.cross(v.at), y: v.at, z: north.neg(), t: root }
+        let frame = upright(v.at, root)
         let q: [f32; 16] = [0.0; 16]
         if far < 60.0 && v.along > 0.0 {
             q[1] = hard.to_f32()
             // up out of the ground at the edge of sight
-            rw_show(mut show, RW_CHIMNEY, frame.mul(Xf.of(v3(0.0, -2.6 * v.size * smoothstep(far, 44.0, 60.0), 0.0), math.DQuat.from_rotation_y(v.own * 6.0), math.DVec3.splat(v.size))), q)
+            show.mover(RW_CHIMNEY, frame.mul(Xf.of(v3(0.0, -2.6 * v.size * smoothstep(far, 44.0, 60.0), 0.0), math.DQuat.from_rotation_y(v.own * 6.0), math.DVec3.splat(v.size))), q)
         }
         if hard <= 0.0 { continue }
         let tall = 27.0 * v.size
@@ -2296,7 +2289,7 @@ priv fn rw_show_places(g: Ground, l: RedwaterLife, e: Env, mut show: Show) {
             let water = redwater_wave(spot_, e.t, e.age)
             let sway = if water > -0.2 { 0.05 * (e.age * 1.2 + b[1]).sin() } else { 0.02 * (e.age * 0.6 + b[0]).sin() }
             let at = harbour.mul(Xf.of(v3(b[0], std.f64.max(-0.2, water), b[1]), euler(v3(sway * 0.5, b[2], sway)), math.DVec3.ONE))
-            rw_show(mut show, RW_BARGE, at, lit)
+            show.mover(RW_BARGE, at, lit)
         }
     }
     if g.sites.len() > 6 { rw_show_far(g, l, e, mut show) }
@@ -2305,8 +2298,8 @@ priv fn rw_show_places(g: Ground, l: RedwaterLife, e: Env, mut show: Show) {
         let open = rw_door_open(e.t)
         let roll = open * 2.0 * (RW_DOOR_R + 0.3)
         let at = hall.mul(Xf.of(v3(roll, RW_DOOR_Y, 10.1), euler(v3(0.0, 0.0, -roll / (RW_DOOR_R + 0.25))), math.DVec3.ONE))
-        rw_show(mut show, RW_DOOR, at, lit)
-        rw_show(mut show, RW_WHEEL, hall.mul(Xf.of(v3(-5.2, 1.2, 11.4), euler(v3(0.0, 0.3, 0.0)).mul(euler(v3(if open > 0.0 { l.turned } else { 0.3 }, 0.0, 0.0))), math.DVec3.splat(1.7))), lit)
+        show.mover(RW_DOOR, at, lit)
+        show.mover(RW_WHEEL, hall.mul(Xf.of(v3(-5.2, 1.2, 11.4), euler(v3(0.0, 0.3, 0.0)).mul(euler(v3(if open > 0.0 { l.turned } else { 0.3 }, 0.0, 0.0))), math.DVec3.splat(1.7))), lit)
         if dist(hall.t, e.q) < 40.0 { show.effect(6, M_SHEET, hall, lit) }
     }
 }
@@ -2325,14 +2318,14 @@ priv fn rw_show_far(g: Ground, l: RedwaterLife, e: Env, mut show: Show) {
     lit[1] = 1.0
     let sink = g.sites[5].frame()
     if dist(sink.t, e.q) < 160.0 {
-        rw_show(mut show, RW_DAYWHEEL, sink.mul(Xf.of(v3(0.0, RW_DAYWHEEL_Y, 0.0), euler(v3(0.0, rw_day_turn(e.t, e.age), 0.0)), math.DVec3.splat(RW_DAYWHEEL_R))), lit)
+        show.mover(RW_DAYWHEEL, sink.mul(Xf.of(v3(0.0, RW_DAYWHEEL_Y, 0.0), euler(v3(0.0, rw_day_turn(e.t, e.age), 0.0)), math.DVec3.splat(RW_DAYWHEEL_R))), lit)
     }
     let pan = g.sites[6].frame()
     if dist(pan.t, e.q) < 150.0 {
         for w in RW_CART_WHEELS {
             // forward, for ever
             let at = pan.mul(Xf.of(v3(w[0], RW_CART_ROAD + RW_CART_WHEEL_R - 0.1, w[1]), euler(v3(-l.turned, 0.0, 0.0)), math.DVec3.splat(RW_CART_WHEEL_R)))
-            rw_show(mut show, RW_CARTWHEEL, at, lit)
+            show.mover(RW_CARTWHEEL, at, lit)
         }
         for k in 0..5u64 {
             // a race that nobody wins
@@ -2340,7 +2333,7 @@ priv fn rw_show_far(g: Ground, l: RedwaterLife, e: Env, mut show: Show) {
             let far = 11.5 + 1.1 * u
             let a = e.age * (1.5 + 0.12 * (0.21 * e.age + 2.0 * u).sin()) / far + 1.2566 * u
             let at = v3(a.sin() * far, RW_CART_ROAD, -a.cos() * far * 1.25)
-            rw_show(mut show, RW_TENDER, pan.mul(Xf.of(at, euler(v3(0.0, -a - std.f64.HALF_PI, 0.05 * (3.0 * e.age + u).sin())), math.DVec3.ONE)), lit)
+            show.mover(RW_TENDER, pan.mul(Xf.of(at, euler(v3(0.0, -a - std.f64.HALF_PI, 0.05 * (3.0 * e.age + u).sin())), math.DVec3.ONE)), lit)
         }
     }
 }
@@ -2447,7 +2440,7 @@ priv fn rw_wheel_gap(p: math.DVec3, turned: f64) -> math.DVec3 {
     let pitch = std.f64.TAU / RW_DAYWHEEL_BLADES.to_f64()
     let zero = turned + rw_swept(r) + 0.5 * pitch
     let a = zero + ((std.f64.atan2(p.x, p.z) - zero) / pitch).round() * pitch
-    v3(a.sin() * r, RW_DAYWHEEL_Y, a.cos() * r)
+    polar(a, r, RW_DAYWHEEL_Y)
 }
 
 /// The hole the sea goes down: its last water carries what is in it round and
@@ -2491,7 +2484,7 @@ priv fn rw_step_sink(g: Ground, mut l: RedwaterLife, e: Env, coming: bool, mut o
 /// How far ahead of the crest its wind is felt, km.
 const RW_GUST: f64 = 14.0
 
-pub fn redwater_step(g: Ground, mut l: RedwaterLife, e: Env, mut show: Show) -> Push {
+pub fn redwater_step(g: Ground, lat: [f32], mut l: RedwaterLife, e: Env, mut show: Show) -> Push {
     let out = Push {}
     let coming = e.t >= l.was
     l.was = e.t
@@ -2501,7 +2494,7 @@ pub fn redwater_step(g: Ground, mut l: RedwaterLife, e: Env, mut show: Show) -> 
     l.turned = std.f64.rem_euclid(l.turned + e.dt * 0.9, std.f64.TAU)
     rw_show_crest(g, e, front, mut show)
     rw_show_places(g, l, e, mut show)
-    rw_show_perches(g, mut l, e, mut show)
+    rw_show_perches(g, lat, mut l, e, mut show)
     let lift = rw_show_vents(g, l, e, mut show)
     if lift > 0.0 {
         out.wind = e.up.scale(17.0 * lift)
@@ -2691,22 +2684,22 @@ test "the wall of air carries a ship down the canyon, and the sea rolls what it 
     let t = rw_arrival(400.0)
     // six km ahead: driven on at three times its own speed, and told so
     let l = RedwaterLife { was: t }
-    let ride = redwater_step(g, mut l, rw_ship_at(406.0, 2.0, t), mut show)
+    let ride = redwater_step(g, make_lattice(), mut l, rw_ship_at(406.0, 2.0, t), mut show)
     assert ride.wind.dot(rw_stem_at(406.0).down) > 6.0 && ride.say != "" && show.parts.len() > 0
     // sixty km ahead there is no wind yet, only the warning
     let far = RedwaterLife { was: t }
-    let calm = redwater_step(g, mut far, rw_ship_at(455.0, 2.0, t), mut show)
+    let calm = redwater_step(g, make_lattice(), mut far, rw_ship_at(455.0, 2.0, t), mut show)
     assert calm.wind.length_sq() == 0.0 && calm.say != ""
     // under the crest it loses its grip, and is let go of again
     let e = rw_ship_at(399.0, 2.0, t)
     e.deep = 3.0
     let caught = RedwaterLife { was: t }
-    assert redwater_step(g, mut caught, e, mut show).grip < 0.5
-    for _ in 0..300 { let _ = redwater_step(g, mut caught, Env { t: t + 60.0, ..e }, mut show) }
+    assert redwater_step(g, make_lattice(), mut caught, e, mut show).grip < 0.5
+    for _ in 0..300 { let _ = redwater_step(g, make_lattice(), mut caught, Env { t: t + 60.0, ..e }, mut show) }
     assert caught.rolled <= 0.0
     // the tide running backwards, in free flight, is only a tide
     let back = RedwaterLife { was: t + 1.0 }
-    assert redwater_step(g, mut back, rw_ship_at(406.0, 2.0, t), mut show).wind.length_sq() == 0.0
+    assert redwater_step(g, make_lattice(), mut back, rw_ship_at(406.0, 2.0, t), mut show).wind.length_sq() == 0.0
 }
 
 test "the last door turns a ship away, and throws off what flies at it even with the sea there" {
@@ -2715,9 +2708,9 @@ test "the last door turns a ship away, and throws off what flies at it even with
     let at = g.sites[4].planet(v3(0.0, RW_DOOR_Y, 10.0))
     let e = Env { t: 100.0, age: 100.0, dt: 0.02, q: at, vel: g.sites[4].aft.scale(-3.0), up: unit(at), alt: 2.0 }
     let l = RedwaterLife { was: 100.0 }
-    assert redwater_step(g, mut l, e, mut show).throw.is_some()
+    assert redwater_step(g, make_lattice(), mut l, e, mut show).throw.is_some()
     let later = RedwaterLife { was: 210.0 }
-    let push = redwater_step(g, mut later, Env { t: 210.0, age: 210.0, ..e }, mut show)
+    let push = redwater_step(g, make_lattice(), mut later, Env { t: 210.0, age: 210.0, ..e }, mut show)
     assert push.throw.is_some() && push.say.contains("HOVER") && push.cost == 0.0
 }
 
@@ -2729,7 +2722,7 @@ test "whoever lies still about the last door is set down inside by the sea, and 
     for from in [184.0f64, 210.0] {
         for k in 0..4u64 {
             let a = k.to_f64() * 1.5708 + 0.2
-            let p = v3(a.sin() * 24.0, 6.0, a.cos() * 24.0)
+            let p = polar(a, 24.0, 6.0)
             let l = RedwaterLife { was: from }
             let wind = math.DVec3.ZERO
             let t = from
@@ -2739,7 +2732,7 @@ test "whoever lies still about the last door is set down inside by the sea, and 
                 let top = RW_HIGH_WATER + redwater_wave(q, t, t)
                 let e = Env { t, age: t, dt: 0.05, q, up: unit(q), alt: 2.0, hover: true, deep: std.f64.max(0.0, top - (q.length() - g.stretch)) }
                 show.parts.clear()
-                let push = redwater_step(g, mut l, e, mut show)
+                let push = redwater_step(g, make_lattice(), mut l, e, mut show)
                 assert push.cost == 0.0 && push.throw.is_none()
                 wind = wind.lerp(push.wind, 0.15)
                 p = madd(p, v3(wind.dot(s.right), wind.dot(s.up), wind.dot(s.aft)), 0.05)
@@ -2758,7 +2751,7 @@ test "being rolled under costs light once, and the reason is said with it" {
     let l = RedwaterLife { was: t }
     let paid = 0.0
     for i in 0..60 {
-        let push = redwater_step(g, mut l, Env { t: t + i.to_f64() * 0.02, ..e }, mut show)
+        let push = redwater_step(g, make_lattice(), mut l, Env { t: t + i.to_f64() * 0.02, ..e }, mut show)
         assert push.cost == 0.0 || push.say != ""
         paid += push.cost
     }
@@ -2783,7 +2776,7 @@ test "the sea is said to be ahead or behind by where it is" {
 test "the wind round the last rock ends at its door, from every side" {
     for k in 0..24u64 {
         let a = (k.to_f64() + 0.5) / 24.0 * std.f64.TAU
-        let p = v3(a.sin() * 12.5, 9.0, a.cos() * 12.5)
+        let p = polar(a, 12.5, 9.0)
         for _ in 0..1200 { p = p.add(rw_round(p, 1.0).scale(0.02)) }
         assert p.z > 7.0 && p.x.abs() < RW_DOOR_R && (p.y - RW_DOOR_Y).abs() < RW_DOOR_R
     }
@@ -2797,9 +2790,9 @@ test "nothing is said to be due while the clock runs back" {
     let at = g.sites[4].planet(v3(0.0, RW_DOOR_Y, 10.0))
     let e = Env { t: 100.0, age: 380.0, dt: 0.02, q: at, vel: g.sites[4].aft.scale(-3.0), up: unit(at), alt: 2.0 }
     let back = RedwaterLife { was: 100.5 }
-    assert !redwater_step(g, mut back, e, mut show).say.contains("DUE")
+    assert !redwater_step(g, make_lattice(), mut back, e, mut show).say.contains("DUE")
     let on = RedwaterLife { was: 99.5 }
-    assert redwater_step(g, mut on, e, mut show).say.contains("DUE IN 91 SECONDS")
+    assert redwater_step(g, make_lattice(), mut on, e, mut show).say.contains("DUE IN 91 SECONDS")
 }
 
 test "there is a way past the wheel under the sea, and it is narrow" {
@@ -2807,13 +2800,13 @@ test "there is a way past the wheel under the sea, and it is narrow" {
         let turned = rw_day_turn(t, t)
         let free: u64 = 0
         for k in 0..360u64 {
-            let a = k.to_f64() / 360.0 * std.f64.TAU
-            if !rw_wheel_hits(v3(a.sin() * 5.0, RW_DAYWHEEL_Y, a.cos() * 5.0), turned) { free += 1 }
+            let a = ring_at(k, 360)
+            if !rw_wheel_hits(polar(a, 5.0, RW_DAYWHEEL_Y), turned) { free += 1 }
         }
         assert free > 150 && free < 330
         // the gap a ship is turned toward is one
         for k in 0..12u64 {
-            let a = k.to_f64() / 12.0 * std.f64.TAU
+            let a = ring_at(k, 12)
             assert !rw_wheel_hits(rw_wheel_gap(v3(a.sin(), RW_DAYWHEEL_Y, a.cos()), turned), turned)
         }
         assert rw_wheel_hits(v3(0.0, RW_DAYWHEEL_Y, 0.0), turned)
@@ -2835,10 +2828,10 @@ test "the hole is full of yesterday's sea when the clock starts, and empty when 
 
 test "the hall of the painted sea is closed all round, but for its door" {
     for k in 0..48u64 {
-        let a = k.to_f64() / 48.0 * std.f64.TAU
+        let a = ring_at(k, 48)
         let r = 0.0f64
         while r < 12.0 {
-            let p = v3(a.sin() * r, 0.5, a.cos() * r)
+            let p = polar(a, r, 0.5)
             let hit = false
             for b in redwater_blocks(4) { if b.clear(mut p, 0.2) { hit = true } }
             if hit { break }
@@ -2857,7 +2850,7 @@ test "a wild planet of this kind floods too, without any places" {
         let t = rw_arrival(400.0) + i.to_f64() * 0.05
         show.parts.clear()
         let e = Env { t, age: t, dt: 0.05, q: c.mid.scale(g.stretch + rw_bed(406.0) + 2.0), vel: c.down.scale(3.0), up: c.mid, alt: 2.0 }
-        assert std.f64.is_finite(redwater_step(g, mut l, e, mut show).wind.length_sq())
+        assert std.f64.is_finite(redwater_step(g, make_lattice(), mut l, e, mut show).wind.length_sq())
     }
     assert show.parts.len() > 4
 }
