@@ -250,7 +250,27 @@ priv fn sun_turn(g: Game, p: u64) -> math.DQuat {
     arc(unit(to), unit(to.add(back.scale(1.0 / all))))
 }
 
-priv fn draw_bodies(g: Game, p: u64, mut out: Vec<Draw>, mut dots: Vec<f32>) {
+/// The pieces of a ring that is near enough for them to be seen. `rings` is how many
+/// such rings there are so far.
+priv fn draw_pieces(mut g: Game, ring: Ring, told: [f32; 52], aspect: f64, mut rings: u32, mut out: Vec<Draw>) {
+    // to a corner of the picture, and some more: the title looks past its planet
+    let high = (g.rig.sees() * std.f64.PI / 360.0).tan() * (if g.phase == .Title { 1.6 } else { 1.05 })
+    let sees = 1.0 / (1.0 + high * high * (1.0 + aspect * aspect)).sqrt()
+    let id = M_PIECES + rings * PIECE_LISTS
+    let any = false
+    for made in ring_pieces(ring, g.pieces, g.lat, g.cam, turn(g.cam_q, FORWARD), sees) {
+        let count = made.1.len() / LIST_STRIDE.to_u64()
+        if count > 0 {
+            any = true
+            g.depot.put(id, LIST_STRIDE, made.1.clone(), [])
+            out.push(Draw { program: P_PIECE, mesh: made.0, cull: CULL_BACK, list: id, count, extra: told })
+        }
+        id += 1
+    }
+    if any { rings += 1 }
+}
+
+priv fn draw_bodies(mut g: Game, p: u64, aspect: f64, mut rings: u32, mut out: Vec<Draw>, mut dots: Vec<f32>) {
     let c = g.places[p]
     let turned = sun_turn(g, p)
     for i in 0..c.bodies.len() {
@@ -310,14 +330,11 @@ priv fn draw_bodies(g: Game, p: u64, mut out: Vec<Draw>, mut dots: Vec<f32>) {
             }
             out.push(Draw { program: P_GLOW, mesh: M_QUAD, blend: ADD, model: m, color: star_color(b.seed, p == 0), alpha: 0.82 * seen * (1.0 - 0.75 * near), size: b.radius * 8.0 })
         }
-        if b.ring is .Some(roll) {
-            // beyond home a ring lies round the axis its planet turns on
-            let q = if p == 0 { math.DQuat.from_rotation_z(roll).mul(math.DQuat.from_rotation_x(-1.28)) } else { math.DQuat.from_rotation_z(-n.rot.z).mul(math.DQuat.from_rotation_x(-std.f64.HALF_PI)) }
-            let disc = m.mul(Xf.of(math.DVec3.ZERO, q, math.DVec3.splat(b.radius)))
-            let e: [f32; 52] = [0.0; 52]
-            if b.ground is .Some(gr) { e[0] = gr.number.to_f32() }
-            put3(mut e, 28, g.sun_over(p, n.world.t))
+        if ring_of(c, p == 0, i) is .Some(ring) {
+            let e = ring_told(ring, g.cam, g.sun_over(p, n.world.t))
+            let disc = from_camera(g, ring.frame.mul(around(b.radius)))
             out.push(Draw { program: P_RINGS, mesh: M_DISC, blend: ALPHA, model: disc, alpha: seen, layer: over, extra: e })
+            draw_pieces(mut g, ring, e, aspect, mut rings, mut out)
         }
     }
 }
@@ -337,7 +354,9 @@ priv fn draw_nodes(g: Game, c: Content, mood: Mood, mut out: Vec<Draw>) {
         let extra = node_told(g, c, n, g.sun_over(near, n.world.t), mood)
         // a flare is as large as what it is on
         let size = if p.program == P_FLARE && n.parent > 0 { p.size * c.nodes[n.parent.to_u64()].world.x.length() } else { p.size }
-        out.push(Draw { program: p.program, mesh: p.mesh, mode: p.mode, blend, cull, model: from_camera(g, n.world), color: p.color, alpha, size, list: p.list, count: p.count, extra })
+        // a moon is round however near it is
+        let mesh = if p.mesh == M_ROCK && n.world.x.length() > 0.04 * dist(g.cam, n.world.t) { M_MOON } else { p.mesh }
+        out.push(Draw { program: p.program, mesh, mode: p.mode, blend, cull, model: from_camera(g, n.world), color: p.color, alpha, size, list: p.list, count: p.count, extra })
     }
 }
 
@@ -513,7 +532,7 @@ priv fn under_sky(g: Game, mut list: Vec<Draw>) -> f64 {
     for i in 0..list.len() {
         let p = list[i].program
         if list[i].layer != L_SPACE { continue }
-        if p == P_RINGS || p == P_DOTS || p == P_POINTS || dist(list[i].model.t.add(g.cam), center) > top { list[i].out = true }
+        if p == P_RINGS || p == P_PIECE || p == P_DOTS || p == P_POINTS || dist(list[i].model.t.add(g.cam), center) > top { list[i].out = true }
     }
     // under a sea, or in the halls under the sand, there is no sky to see
     if g.surface.cam_deep > 0.0 && g.surface.flood.stuff != .Vapor { return 0.0 }
@@ -526,7 +545,7 @@ priv fn under_sky(g: Game, mut list: Vec<Draw>) -> f64 {
 
 /// What the light of day hides: the sky's own colors, stars, gas and wrecks. A
 /// sun, a planet or a moon still shows, as ours does.
-priv fn is_deep(d: Draw) -> bool { d.out && d.program != P_GROUND && d.program != P_AIR && d.program != P_STAR && d.program != P_GLOW && d.program != P_CORONA && d.program != P_MOON && d.program != P_RINGS }
+priv fn is_deep(d: Draw) -> bool { d.out && d.program != P_GROUND && d.program != P_AIR && d.program != P_STAR && d.program != P_GLOW && d.program != P_CORONA && d.program != P_MOON && d.program != P_RINGS && d.program != P_PIECE }
 
 /// The frame's draws in the order to make them, flattened into `out`.
 /// Returns how many.
@@ -538,8 +557,9 @@ pub fn Game.draw(mut g: Game, aspect: f64, mut out: Vec<f32>) -> u64 {
         dots.push(g.beacons[i * 4 + 3])
     }
     let mood = g.mood()
+    let rings: u32 = 0
     for p in 0..g.places.len() {
-        draw_bodies(g, p, mut list, mut dots)
+        draw_bodies(mut g, p, aspect, mut rings, mut list, mut dots)
         draw_nodes(g, g.places[p], mood, mut list)
     }
     if g.wonder is .Some(w) { if g.beyond() { draw_nodes(g, w.c, mood, mut list) } }

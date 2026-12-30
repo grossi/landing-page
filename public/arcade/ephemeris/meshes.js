@@ -1,6 +1,6 @@
 // The meshes on the GPU: those the game sends, the models of the worlds (kits.js) and the
 // tiles of the ground. A mesh may be drawn once for each of a list, which is a mesh as well.
-import { HEAD, MESH, TILE_FLOATS, TILE_INDEX, TILE_SLOTS } from './layout.js';
+import { HEAD, MESH, PIECE_ROOM, TILE_FLOATS, TILE_INDEX, TILE_SLOTS } from './layout.js';
 import { long } from './vectors.js';
 
 const EACH_FRAME = new Set([MESH.DUST, MESH.DOTS, MESH.WAKE, MESH.FIRE, MESH.MIST]); // the game sends them afresh every frame
@@ -87,7 +87,7 @@ export function createMeshes(gl, kept) {
     // how far from its middle a list of things goes
     m.spread = 0;
     if (stride === THINGS) for (let i = 0; i + 11 < verts.length; i += 16) m.spread = Math.max(m.spread, long(verts, i + 9) + Math.max(long(verts, i), long(verts, i + 3), long(verts, i + 6)));
-    if (!EACH_FRAME.has(id)) kept.set(id, [stride, verts.slice(), index.slice(), indexOf]);
+    if (!EACH_FRAME.has(id) && !(id >= MESH.PIECES && id < MESH.PIECES + PIECE_ROOM)) kept.set(id, [stride, verts.slice(), index.slice(), indexOf]);
   }
   /** A mesh drawn once for each of a list, or null if there is no such list. */
   function listed(m, id) {

@@ -16,6 +16,7 @@ const SHARED = [
   { id: P.SKY, name: 'sky', picture: [NONE] },
   { id: P.STARS, name: 'stars', picture: [ADD] },
   { id: P.RINGS, name: 'rings', bent: true, picture: [OVER] },
+  { id: P.PIECE, name: 'piece', picture: [COVER] },
   { id: P.STAR, name: 'star', bent: true, picture: [NONE] },
   { id: P.MOON, name: 'moon', bent: true, picture: [NONE, OVER] },
   { id: P.HOLE, name: 'hole', picture: [OVER] },
