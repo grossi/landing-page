@@ -189,7 +189,8 @@ pub fn rock_field(mut c: Content, mut d: Depot, rocks: Vec<Xf>, crumbs: u64) {
         let (a, b, k, l) = (r.next(), r.mid() * 0.16, r.next(), r.next())
         list(mut lots[level * SHAPES + r.below(SHAPES)], m, a, b, k, l)
         list(mut afar, m, a, b, k, l)
-        c.stones.push(Stone { at: m.t, r: size })
+        // (beside a lane of slabs they are only to look at, and the lane is as long as its slabs)
+        if c.kind == 0 { c.stones.push(Stone { at: m.t, r: size }) }
         for _ in 0..crumbs {
             let far = size * (1.25 + 3.5 * r.next() * r.next())
             let away = unit(v3(r.mid(), r.mid() * 0.6, r.mid()))

@@ -126,7 +126,7 @@ export function createSound() {
       scene = null;
       sync();
     },
-    running(value) { running = value; sync(); },
+    running(value) { if (value !== running) { running = value; sync(); } },
     volume(value) { if (!volume && value && elapsed > 0) blended = null; volume = value; sync(); },
     /** Finds by number, -1 for none. */
     listen(dt, id, strength, seconds, logged) {

@@ -5,7 +5,7 @@ import { Game, e } from './core.mjs';
 import { toward } from './gates.mjs';
 
 globalThis.location = { search: '' };
-const { createRenderer } = await import('../web/gl.js');
+const { createRenderer } = await import('../web/gl.js'), { read, sceneOf } = await import('../web/state.js');
 const names = new Map(); let next = 4096;
 const C = (n) => { if (!names.has(n)) { const b = n.replace(/\d+$/, ''); if (/^(TEXTURE|COLOR_ATTACHMENT)\d+$/.test(n)) { if (!names.has(b + '#')) { names.set(b + '#', next); next += 64; } return names.get(b + '#') + Number(n.slice(b.length)); }
   names.set(n, next); next += 64; } return names.get(n); };
@@ -36,34 +36,19 @@ function mockGL() {
   } });
   return gl;
 }
-const S = 112;
 function open(g, w = 1280, h = 720) {
   const gl = mockGL(), canvas = { width: w, height: h, getContext: () => gl };
   const r = createRenderer(canvas);
   r.noise(new Float64Array(65536));
   while (!r.warm(8));
-  const p = (globalThis.PP ??= e.blood_alloc(900 * 448, 16) >>> 0);
   let frames = 0;
-  // meshes go to the renderer
-  g.drain = function () {
-    this.scratch = globalThis.SCR ??= { v: e.blood_alloc(8 << 20, 16) >>> 0, i: e.blood_alloc(4 << 20, 16) >>> 0, h: e.blood_alloc(32, 16) >>> 0 };
-    const { v, i, h: head } = this.scratch;
-    while (e.eph_mesh_next(this.h, head, 5)) {
-      const [id, stride, nv, ni, of] = new Uint32Array(e.memory.buffer, head, 5);
-      e.eph_mesh_take(this.h, v, nv, i, ni);
-      r.upload(id, stride, new Float32Array(e.memory.buffer, v, nv), new Uint32Array(e.memory.buffer, i, ni), of);
-    }
-    while (e.eph_terrain(this.h, v, 1859, i, 864) >= 0);
-  };
+  g.on = { mesh: r.upload };
   return { gl, r, canvas,
-    list(count) { e.eph_draws(g.h, p, 900 * S); return new Float32Array(e.memory.buffer, p, count * S); },
     /** One frame of game and picture, as host.js does. */
     step(dt, x = 0, y = 0, burn = false) {
-      const s = g.frame(dt, x, y, burn, w, h); frames++;
-      const d = this.list(g.draws);
-      const f = 1 / Math.tan((s[1] * Math.PI) / 360);
-      r.render(d, g.draws, { lens: [f / (w / h), f, s[2], s[3]], view: new Float32Array(s.slice(4, 13)), time: s[13], tide: s[51], density: s[14], dark: s[15], terrain: s[33], ratio: 1, now: frames / 60, frame: frames,
-        ground: s[40] > 0 ? { ship: [s[37], s[38], s[39]], scale: s[40], altitude: s[41], slide: [s[44], s[45]], sun: [s[48], s[49], s[50]] } : null });
+      const s = g.frame(dt, x, y, burn, w, h);
+      frames++;
+      r.render(g.list(), g.draws, sceneOf(read(s), w, h, { ratio: 1, now: frames / 60, frame: frames }));
       return s;
     } };
 }

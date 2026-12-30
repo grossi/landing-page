@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { NUMBERS } from '../web/state.js';
 
 const EACH = 60;
 const steer = (i) => [0.45 * Math.sin(i / 70) + 0.2 * Math.sin(i / 23), 0.25 * Math.sin(i / 110), i % 400 > 150];
@@ -57,21 +58,14 @@ async function fly(name) {
     const g = new Game(day);
     begin(g, e);
     let sums;
+    const all = (sum, ...lists) => { for (const v of lists) sum.update(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)); };
+    g.on = { mesh: (id, stride, points, faces, of) => all(sums.meshes, new Uint32Array([id, stride, of]), points, faces), tile: (slot, points) => all(sums.ground.update(`${slot}`), points), seam: (slot, faces) => all(sums.ground.update(`${slot}`), faces) };
     const fresh = () => { sums = Object.fromEntries(['state', 'draws', 'meshes', 'ground'].map((what) => [what, createHash('sha256')])); };
     fresh();
     for (let i = 0; i < frames; i++) {
-      const [x, y, burn] = hands(i);
-      const state = numbers([x, y, 0, 0, 0, 0, 0, burn ? 1 : 0], 96, (a, n, o, m) => { bytes(o, m * 8).fill(0); g.draws = e.eph_frame(g.h, dt, 1280, 720, a, n, o, m); });
-      sums.state.update(new Uint8Array(new Float64Array(state).buffer));
-      e.eph_draws(g.h, room, 900 * 112);
-      sums.draws.update(bytes(room, g.draws * 448));
-      while (e.eph_mesh_next(g.h, more, 5)) {
-        const [, , floats, indexes] = new Uint32Array(e.memory.buffer, more, 5);
-        sums.meshes.update(bytes(more, 20));
-        e.eph_mesh_take(g.h, room, floats, more, indexes);
-        sums.meshes.update(bytes(room, floats * 4)).update(bytes(more, indexes * 4));
-      }
-      for (let got; (got = e.eph_terrain(g.h, room, 1859, more, 864)) >= 0;) sums.ground.update(`${got}`).update(got & 1 ? bytes(more, 864 * 4) : bytes(room, 1859 * 4));
+      const [x, y, burn] = hands(i), state = g.frame(dt, x, y, burn);
+      all(sums.state, new Float64Array(state.slice(0, NUMBERS)));
+      all(sums.draws, g.list());
       if (i % EACH !== EACH - 1) continue;
       for (const what in sums) (marks[what] ??= []).push(sums[what].digest('hex').slice(0, 16));
       fresh();

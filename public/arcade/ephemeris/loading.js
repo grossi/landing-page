@@ -3,10 +3,9 @@
 // what there is; nothing on it moves only to look busy but the worlds themselves.
 const $ = (id) => document.getElementById(id);
 
-/** A response that tells how much of it has come, 0 to 1. */
-export function counted(response, tell) {
-  const all = Number(response.headers.get('content-length'));
-  if (!all || !response.body || !window.TransformStream) return response;
+/** A response that tells how much of its `all` bytes has come, 0 to 1. (What is sent packed does not say how many they are.) */
+export function counted(response, all, tell) {
+  if (!response.body || !window.TransformStream) return response;
   let come = 0;
   const count = new TransformStream({ transform(chunk, on) { tell(Math.min(1, (come += chunk.byteLength) / all)); on.enqueue(chunk); } });
   return new Response(response.body.pipeThrough(count), { headers: { 'content-type': 'application/wasm' } });

@@ -98,6 +98,8 @@ export function createInput(area, { burnZone, indicator, enabled, press, command
     // the browser's own shortcuts are none of the game's
     if (!enabled() || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('a, button, input, textarea, select, dialog')) {
       stale.add(e.code);
+      // (held on, it would close the pause that it has just opened)
+      if (e.repeat && e.code === 'Escape') e.preventDefault();
       return;
     }
     if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
