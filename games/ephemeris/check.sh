@@ -12,6 +12,7 @@ run 1-language sh -c 'blood check && blood test && blood lint'
 run 2-universe node checks/universe.mjs
 run 2-fall node checks/fall.mjs --numbers
 run 2-sky node checks/sky.mjs
+run 2-sun node checks/sun.mjs
 run 3-pilot-a node checks/pilot.mjs 20261127 20261230 20270101
 run 4-pilot-b node checks/pilot.mjs 20270214 khevel
 run 4-gates node checks/gates.mjs
