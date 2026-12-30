@@ -323,6 +323,17 @@ pub fn Life.new() -> Life {
 /// The ship has left the ground. What it has sown on the Library stays until the next start.
 pub fn Life.leave(mut l: Life) { l = Life { library: std.mem.replace(mut l.library, LibraryLife {}), ..Life.new() } }
 
+/// How far the ship is with the gate of world `kind`, for checks/gates.mjs.
+pub fn Life.trial(l: Life, kind: u64) -> f64 {
+    match kind {
+        1 => l.dial.trial()
+        2 => l.library.trial()
+        3 => l.choir.trial()
+        4 => l.storm.trial()
+        _ => 0.0
+    }
+}
+
 /// One frame of a world's own rules, while the ship is within a few radii.
 pub fn step_world(g: Ground, lat: [f32], mut l: Life, e: Env, mut show: Show) -> Push {
     match g.kind {

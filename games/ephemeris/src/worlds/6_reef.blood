@@ -1004,7 +1004,6 @@ pub struct Swimmers {
     here: f64 = -1.0
     mid: math.DVec3 = math.DVec3.ZERO
     round: f64 = 0.0
-    told: bool = false
 }
 
 /// How far off, km, whatever comes is put into the water, and gone from when it is left

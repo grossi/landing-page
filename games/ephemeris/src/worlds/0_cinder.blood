@@ -1317,15 +1317,10 @@ pub struct CinderLife {
     /// Seconds until the ship can be thrown again, and that it is carried yet.
     rest: f64 = 0.0
     ride: f64 = 0.0
-    told: bool = false
     /// The toll has set the ship down among the lanterns, and it is still there.
     aloft: bool = false
-    /// Seconds the ship has lain on the lava, and whether it was warned.
+    /// Seconds the ship has lain on the lava.
     heat: f64 = 0.0
-    warned: bool = false
-    /// Whether it was told that the mouth breathes in, and that the bell hums.
-    drawn: bool = false
-    hummed: bool = false
 }
 
 /// Km between jets, and how far off they are looked for.
@@ -1525,7 +1520,6 @@ priv fn cinder_far(g: Ground, mut l: CinderLife, e: Env, mut show: Show, mut out
             let p = boat.local(e.q).sub(lip)
             if pour > 0.5 && p.y < 0.5 && std.f64.hypot(p.x, p.z) < 1.2 && l.rest <= 0.0 {
                 l.rest = 4.0
-                out.say = "BURNED UNDER THE LADLE"
                 out.hurts = true
                 out.shake = 1.0
                 out.throw = .Some(boat.aft.scale(-14.0))
@@ -1542,10 +1536,6 @@ priv fn cinder_far(g: Ground, mut l: CinderLife, e: Env, mut show: Show, mut out
     // inside, the sound holds the ship up
     let p = bell.local(e.q)
     if std.f64.hypot(p.x, p.z) < 14.0 && p.y < 25.0 { out.wind = out.wind.add(bell.up.scale(3.2 * hum)) }
-    if hum > 0.6 && !l.hummed {
-        l.hummed = true
-        out.say = "THE RINGS MEET · THE OLD BELL HUMS"
-    }
 }
 
 /// How loud the bell in the second mouth is: it starts as the rings meet, and dies
@@ -1565,10 +1555,6 @@ priv fn cinder_breath(mut l: CinderLife, e: Env, mut out: Push) {
     if k <= 0.0 { return }
     out.wind = out.wind.add(unit(madd(CINDER_MOUTH, up, -up.dot(CINDER_MOUTH))).scale(6.0 * k)).add(up.scale(-2.2 * k))
     out.shake = std.f64.max(out.shake, 0.14 * k)
-    if k > 0.6 && !l.drawn {
-        l.drawn = true
-        out.say = "THE MOUTH DRAWS BREATH"
-    }
 }
 
 /// How far from the lanterns the ash comes down. It falls round them in the
@@ -1576,7 +1562,6 @@ priv fn cinder_breath(mut l: CinderLife, e: Env, mut out: Push) {
 /// by the toll.
 const RACK_ASH: f64 = 20.0
 /// Seconds a ship may lie on the lava before it is burned.
-const LAVA_WARNS: f64 = 1.3
 const LAVA_BURNS: f64 = 3.2
 
 /// Turns the ship out of the ash round the rack, unless the toll brought it.
@@ -1592,26 +1577,17 @@ priv fn cinder_ash(g: Ground, mut l: CinderLife, e: Env, mut out: Push) {
     let way = off.scale(1.0 / std.f64.max(far, 0.01))
     out.throw = .Some(s.right.scale(way.x * 30.0).add(s.up.scale(way.y * 30.0 - 11.0)).add(s.aft.scale(way.z * 30.0)))
     out.free = 0.9
-    out.say = "THE ASH FALLS TOO HARD TO CLIMB · THE TOLL IS STRONGER"
 }
 
-/// Lava takes a moment to bite. It says so first; then it hurts, and spits the
-/// ship out.
+/// Lava takes a moment to bite; then it hurts, and spits the ship out.
 priv fn cinder_burn(mut l: CinderLife, e: Env, up: math.DVec3, lies: bool, mut out: Push) {
     if !lies {
         l.heat = std.f64.max(0.0, l.heat - 2.0 * e.dt)
-        if l.heat == 0.0 { l.warned = false }
         return
     }
     l.heat += e.dt
-    if l.heat > LAVA_WARNS && !l.warned {
-        l.warned = true
-        out.say = "THE HULL IS CATCHING · PULL UP"
-    }
     if l.heat < LAVA_BURNS { return }
     l.heat = 0.0
-    l.warned = false
-    out.say = "BURNED BY THE LAVA"
     out.hurts = true
     out.shake = 1.0
     out.throw = .Some(madd(e.vel, up, -e.vel.dot(up)).scale(0.7).add(up.scale(11.0)))
@@ -1633,10 +1609,6 @@ priv fn cinder_throw(g: Ground, mut l: CinderLife, e: Env, mut out: Push) {
     if rung > 0.0 {
         out.shake = 0.5 * rung
         out.wind = up.scale(3.0 * rung)
-        if !l.told && since < 0.5 {
-            l.told = true
-            out.say = "THE BELL ANSWERS THE TOLL"
-        }
         return
     }
     if l.ride > 0.0 {
@@ -1663,14 +1635,12 @@ priv fn cinder_throw(g: Ground, mut l: CinderLife, e: Env, mut out: Push) {
     out.shake = 1.0
     if lifts {
         l.ride = 5.0
-        out.say = "THE TOLL TAKES YOU UP"
         return
     }
     let along = madd(e.vel, up, -e.vel.dot(up))
     let kick = if r < 24.0 { 37.0 } else { 19.0 }
     out.throw = .Some(along.add(up.scale(kick)))
     out.free = 2.4
-    out.say = if r < 24.0 { "RUNG OUT OF THE MOUTH" } else { "THROWN BY THE TOLL" }
 }
 
 test "a toll throws a ship that is over lava, and leaves one over stone alone" {
@@ -1684,7 +1654,7 @@ test "a toll throws a ship that is over lava, and leaves one over stone alone" {
     let l = CinderLife {}
     let push = cinder_step(g, make_lattice(), mut l, e, mut show)
     let thrown = match push.throw { .Some(v) => v.dot(d), .None => 0.0 }
-    assert thrown > 15.0 && push.free > 1.0 && push.say != ""
+    assert thrown > 15.0 && push.free > 1.0
     // fire stands round it, and a front of light goes on ahead
     assert show.parts.len() > 3
     // ten seconds later the lava is quiet; and over stone it never was not
