@@ -245,19 +245,6 @@ priv fn clear_blocks(mut s: Surface, g: Ground, mut q: math.DVec3, margin: f64) 
     hit || met
 }
 
-/// A ship that runs into what stands about is led along it and up, for that is all over the
-/// ground, and nobody means to stop there: `off` is the way out of it.
-priv fn led_round(mut rig: Rig, off: math.DVec3, up: math.DVec3, dt: f64) {
-    let nose = rig.forward()
-    let into = -nose.dot(off)
-    if into <= 0.0 { return }
-    let along = unit(madd(nose, off, into * 1.15))
-    // never so steeply that it would not come level again by itself (`coast`, in the step)
-    let climbs = along.dot(up)
-    along = unit(madd(along, up, std.f64.clamp(climbs + 0.3 + 0.6 * into, -0.3, 0.28) - climbs))
-    rig.q = slerp(rig.q, arc(nose, along).mul(rig.q), 1.0 - (-dt * 4.5).exp())
-}
-
 /// `stands` is whether the ship was brought to a stop, and `levels` how much of its say
 /// the horizon has over the nose, 0 to 1.
 pub fn Surface.step(
@@ -359,15 +346,8 @@ pub fn Surface.step(
     }
     let q = turn(s.inverse, rig.pos.sub(s.center)).scale(k)
     let was = q
-    // (while it is led round something nothing else has a say in where the nose goes)
-    let most = 1.0
-    if low < 75.0 {
-        let about = q
-        if s.clear_things(mut about, HULL_ROOM) {
-            most = SOFT
-            led_round(mut rig, turn(spin, unit(about.sub(q))), up, dt)
-        }
-    }
+    let about = q
+    let most = if low < 75.0 && s.clear_things(mut about, HULL_ROOM) { SOFT } else { 1.0 }
     if low < 75.0 && clear_blocks(mut s, g, mut q, HULL_ROOM) {
         let off = turn(spin, unit(q.sub(was)))
         rig.pos = s.center.add(turn(spin, q.scale(g.scale)))
@@ -387,7 +367,7 @@ pub fn Surface.step(
     if coast { lift = std.f64.max(lift, 0.45 * (1.0 - smoothstep(clear, 12.0, 34.0))) }
     // (not for one that was slowed down to look at something)
     lift *= levels
-    if !loose && lift > 0.0 && most == 1.0 && (inward > 0.0 || coast) {
+    if !loose && lift > 0.0 && (inward > 0.0 || coast) {
         let tangent = madd(nose, up, inward)
         if tangent.length_sq() < 0.002 {
             let crown = turn(rig.q, UP)
