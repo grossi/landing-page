@@ -1622,7 +1622,7 @@ test "what only a chapter has lies as it is meant to, and turns with its sector 
         // smoke rings follow each other: the way through each is the way from one to the next
         if form == COMMON + 3 {
             let row = unit(gas[2].world.t.sub(gas[0].world.t))
-            for k in 0..3u64 { assert unit(gas[k].world.y).dot(row).abs() > 0.999 }
+            for k in 0..3u64 { assert unit(gas[k].world.y).dot(row).abs() > 0.999_999_9 }
         }
         // a gate stands, and an hourglass
         if form == COMMON + 4 { assert unit(gas[0].world.y).y.abs() < 0.01 }
