@@ -1,0 +1,335 @@
+/// What the likes of the home worlds have that home has not: a few large things, two of four to a
+/// planet, seen from space on. They stand still, are solid, and are drawn as the great trees are
+/// (`Stand`), by the scenery's own shader. Every model is in local km, its foot at the datum.
+namespace eph
+
+/// Where they come among the movers of their kind of world, and how many there are to a kind.
+pub const LIKE_FROM: u64 = 28
+pub const LIKE_MODELS: u64 = 4
+/// Km from one to the next, about, and the most of them on a planet.
+const LIKE_APART: f64 = 250.0
+const LIKE_MOST: u64 = 220
+
+/// The kinds that have any.
+pub fn like_has(kind: u32) -> bool { kind == 6 }
+
+pub fn like_models(kind: u32) -> Vec<Model> { if kind == 6 { [tall_ribs(), tall_arches(), tall_masts(), tall_ring()] } else { [] } }
+
+/// What of model `i` the ship cannot fly through, and how far any of that is from its foot.
+pub fn like_hull(kind: u32, i: u64) -> Vec<Block> {
+    if kind != 6 { return [] }
+    let out: Vec<Block> = []
+    for (path, r) in tall_limbs(i) { for k in 1..path.len() { out.push(Block.Rod { a: path[k - 1], b: path[k], r: std.f64.max(r[k - 1], r[k]) * 0.92 }) } }
+    out
+}
+pub const LIKE_REACH: f64 = 110.0
+
+/// Those of one planet, where the ground lets them stand.
+pub fn like_stands(g: Ground, lat: [f32]) -> Vec<Stand> {
+    let out: Vec<Stand> = []
+    if g.home || !like_has(g.kind) { return out }
+    let r = Rng.new(g.number ^ 0x11ce5)
+    // two of the four: six pairs, each as often as the next
+    let one = r.below(LIKE_MODELS)
+    let two = (one + 1 + r.below(LIKE_MODELS - 1)) % LIKE_MODELS
+    let n = std.num.min(LIKE_MOST, (4.0 * std.f64.PI * g.stretch * g.stretch / (LIKE_APART * LIKE_APART)).to_u64())
+    let from = std.f64.TAU * r.next()
+    for i in 0..n {
+        // evenly round it, and each a little off
+        let y = 1.0 - (2.0 * i.to_f64() + 1.0) / n.to_f64()
+        let a = from + 2.399963 * i.to_f64()
+        let flat = (1.0 - y * y).sqrt()
+        let off = 0.9 / n.to_f64().sqrt()
+        let d = unit(v3(flat * a.cos() + off * r.mid(), y + off * r.mid(), flat * a.sin() + off * r.mid()))
+        let model = if r.next() < 0.5 { one } else { two }
+        let turned = std.f64.TAU * r.next()
+        let size = 0.8 + 0.5 * r.next()
+        if r.next() < 0.15 || !like_holds(g, lat, d) { continue }
+        out.push(Stand { model: LIKE_FROM + model, at: upright(d, d.scale(g.stretch)).mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(turned), math.DVec3.splat(size))), size: 40.0 * size, own: r.next() })
+    }
+    out
+}
+
+/// Whether one may stand there: on a Sea in open water, clear of reefs and land.
+priv fn like_holds(g: Ground, lat: [f32], d: math.DVec3) -> bool {
+    for (x, z) in [(0.0f64, 0.0f64), (22.0, 0.0), (-22.0, 0.0), (0.0, 22.0), (0.0, -22.0)] {
+        let f = upright(d, d.scale(g.stretch))
+        if g.probe(lat, unit(f.at(v3(x, 0.0, z)))).land.height > -2.5 { return false }
+    }
+    true
+}
+
+// ---- the Seas ----
+
+/// All that stands in the water goes down to its bed, out of sight.
+const TALL_DEEP: f64 = -95.0
+
+/// The limbs of model `i`, as the tubes that both the model and its hull are made of: a path, and how thick it is at each point.
+priv fn tall_limbs(i: u64) -> Vec<(Vec<math.DVec3>, Vec<f64>)> {
+    let out: Vec<(Vec<math.DVec3>, Vec<f64>)> = []
+    match i {
+        // the cage of something that sank on its back
+        0 => for k in 0..11u64 { for side in [-1.0f64, 1.0] {
+            let u = (k.to_f64() - 5.0) / 5.0
+            let big = (1.0 - 0.72 * u * u) * (1.0 + 0.05 * (k.to_f64() * 2.3 + side).sin())
+            // (one has broken off)
+            let short = k == 7 && side > 0.0
+            let path: Vec<math.DVec3> = [v3(side * 4.0, TALL_DEEP, 4.6 * (k.to_f64() - 5.0))]
+            let thick: Vec<f64> = [1.5 * big]
+            for j in 0..9u64 {
+                // (they do not meet: one sees the sky between them)
+                let a = -0.55 + 1.95 * j.to_f64() / 8.0
+                if short && j > 4 { continue }
+                path.push(v3(side * (1.5 + 15.0 * big * a.cos()), 11.0 * big + 15.0 * big * a.sin(), 4.6 * (k.to_f64() - 5.0) + 1.6 * a))
+                thick.push(big * (1.5 - 1.15 * j.to_f64() / 8.0))
+            }
+            out.push((move path, move thick))
+        } }
+        // three arches of rock, each smaller than the last
+        1 => for k in 0..3u64 {
+            let s: f64 = [1.0f64, 0.62, 0.40][k]
+            let at: f64 = [-10.0f64, 18.5, 35.5][k]
+            let path: Vec<math.DVec3> = [v3(at - 14.5 * s, TALL_DEEP, 0.0)]
+            let thick: Vec<f64> = [8.0 * s]
+            for j in 0..11u64 {
+                let a = std.f64.PI * (1.0 - j.to_f64() / 10.0)
+                // (flat over the top and steep in the legs, which are worn thin where the sea reaches)
+                let out_ = a.cos().abs().pow(0.75) * (if a.cos() < 0.0 { -1.0 } else { 1.0 })
+                let up = a.sin().abs().pow(0.8)
+                path.push(v3(at + 13.5 * s * out_ + 1.4 * s * up, -1.0 + 24.0 * s * up, 1.6 * s * (j.to_f64() * 0.7 + k.to_f64()).sin()))
+                thick.push(s * (5.6 - 2.3 * up + 0.5 * (j.to_f64() * 1.1 + k.to_f64() * 1.3).sin() - 0.9 * (1.0 - smoothstep(up, 0.0, 0.25))))
+            }
+            path.push(v3(at + 14.5 * s, TALL_DEEP, 0.0))
+            thick.push(8.0 * s)
+            out.push((move path, move thick))
+        }
+        // stems of kelp that have grown out of the sea
+        2 => for k in 0..6u64 {
+            let a = k.to_f64() * 2.4
+            let far = 1.5 + 2.3 * k.to_f64()
+            let high = 38.0 - 4.6 * k.to_f64()
+            let path: Vec<math.DVec3> = [v3(far * a.cos(), TALL_DEEP, far * a.sin())]
+            let thick: Vec<f64> = [1.1]
+            for j in 0..8u64 {
+                let u = j.to_f64() / 7.0
+                let lean = far * (1.0 + 0.5 * u * u) + 1.2 * (u * 5.0 + k.to_f64()).sin()
+                path.push(v3(lean * (a + 0.35 * u).cos(), -2.0 + (high + 2.0) * u, lean * (a + 0.35 * u).sin()))
+                thick.push(1.05 - 0.75 * u)
+            }
+            out.push((move path, move thick))
+        }
+        // stacks in a ring, with still water between them
+        _ => for k in 0..13u64 {
+            let a = ring_at(k, 13) + 0.12 * (k.to_f64() * 3.1).sin()
+            // (and a way in)
+            if k == 4 { continue }
+            let far = 21.0 + 2.6 * (k.to_f64() * 1.7).sin()
+            let high = 13.0 + 9.0 * (k.to_f64() * 2.2 + 0.6).sin()
+            let foot = v3(far * a.cos(), 0.0, far * a.sin())
+            let lean = v3(0.9 * (k.to_f64() * 5.0).sin(), 0.0, 0.9 * (k.to_f64() * 4.0).cos())
+            let thick = 2.5 + 0.09 * high
+            out.push(([madd(foot, UP, TALL_DEEP), madd(foot, UP, -1.0), madd(madd(foot, UP, 0.45 * high), lean, 0.5), madd(madd(foot, UP, high * 0.96), lean, 1.0), madd(madd(foot, UP, high), lean, 1.0)], [thick * 1.5, thick * 1.25, thick, thick * 0.86, thick * 0.5]))
+        }
+    }
+    out
+}
+
+/// A limb in bands: `colors` go round and along it.
+priv fn tall_tube(mut m: Model, path: [math.DVec3], thick: [f64], n: u64, colors: [u32], seed: u64) {
+    let side = math.DVec3.X
+    let before: Vec<math.DVec3> = []
+    for i in 0..path.len() {
+        let other = across_path(path, i, mut side)
+        // (one that stands upright has level rings)
+        let ring = [path[i].add(side.scale(ring_at(k, n).cos() * thick[i] * (1.0 + 0.10 * ((k * 3 + i * 5 + seed).to_f64() * 2.1).sin()))).add(other.scale(ring_at(k, n).sin() * thick[i] * (1.0 + 0.10 * ((k * 5 + i * 3 + seed).to_f64() * 1.7).sin()))) for k in 0..n]
+        if i > 0 { for k in 0..n {
+            m.paint(colors[((k * 7 + i * 3 + seed) % 5 + (i % 2)) % colors.len()])
+            m.quad(before[k], before[(k + 1) % n], ring[(k + 1) % n], ring[k])
+        } }
+        before = move ring
+    }
+    // its end
+    for k in 0..n { m.tri(before[k], before[(k + 1) % n], madd(path[path.len() - 1], unit(path[path.len() - 1].sub(path[path.len() - 2])), 0.4 * thick[thick.len() - 1])) }
+}
+
+/// More points along a limb, between those it has, so that it bends and is not seen to have corners.
+priv fn tall_finer(path: [math.DVec3], thick: [f64], times: u64) -> (Vec<math.DVec3>, Vec<f64>) {
+    let p: Vec<math.DVec3> = [path[0]]
+    let r: Vec<f64> = [thick[0]]
+    for i in 1..path.len() {
+        let a = if i > 1 { path[i - 2] } else { path[i - 1] }
+        let d = if i + 1 < path.len() { path[i + 1] } else { path[i] }
+        // (the long way down is straight)
+        let steps = if path[i - 1].y < -50.0 || path[i].y < -50.0 { 1u64 } else { times }
+        for k in 1..steps + 1 {
+            let u = k.to_f64() / steps.to_f64()
+            let bent = path[i - 1].lerp(path[i], u)
+            if steps > 1 && path[i - 1].y > -50.0 && a.y > -50.0 && d.y > -50.0 {
+                let v = path[i].sub(a).scale(0.5)
+                let w = d.sub(path[i - 1]).scale(0.5)
+                let (u2, u3) = (u * u, u * u * u)
+                bent = madd(madd(madd(path[i - 1].scale(2.0 * u3 - 3.0 * u2 + 1.0), v, u3 - 2.0 * u2 + u), path[i], 3.0 * u2 - 2.0 * u3), w, u3 - u2)
+            }
+            p.push(bent)
+            r.push(mix(thick[i - 1], thick[i], u))
+        }
+    }
+    (move p, move r)
+}
+
+priv fn tall_ribs() -> Model {
+    let m = Model.new(961)
+    m.whole()
+    let s: u64 = 0
+    for (path, thick) in tall_limbs(0) {
+        let (p, r) = tall_finer(path, thick, 3)
+        tall_tube(mut m, p, r, 7, [0xe6dcc6, 0xcdbf97, 0xb9ad8e, 0xd9cdb0], s)
+        s += 1
+    }
+    // what is left of its back, awash
+    for k in 0..12u64 {
+        let u = (k.to_f64() - 5.5) / 5.5
+        m.paint([0xcdbf97u32, 0xa99b7a, 0xb9ad8e][k % 3])
+        m.put(v3(0.0, -1.0 + 1.2 * (1.0 - u * u), 4.6 * (k.to_f64() - 5.5)), v3(0.12 * (k.to_f64() * 1.7).sin(), 0.0, 0.1 * (k.to_f64() * 2.9).sin()), v3(3.2 - 1.6 * u * u, 2.0 - 0.8 * u * u, 1.7))
+        m.rock(0.16)
+    }
+    m.whole()
+    m
+}
+
+/// A limb of rock: round and worn, in beds as it was laid down, and green where it lies open to the sky.
+priv fn tall_rock(mut m: Model, path: [math.DVec3], thick: [f64], n: u64, beds: [u32], moss: [u32], seed: f64) {
+    let side = math.DVec3.X
+    let before: Vec<math.DVec3> = []
+    for i in 0..path.len() {
+        let other = across_path(path, i, mut side)
+        let ring: Vec<math.DVec3> = []
+        for k in 0..n {
+            let a = ring_at(k, n)
+            // (hollows that run on from ring to ring, and none for itself)
+            let r = thick[i] * (1.0 + 0.13 * (2.0 * a + 0.31 * i.to_f64() + seed).sin() + 0.07 * (3.0 * a - 0.47 * i.to_f64() + 2.0 * seed).sin())
+            ring.push(path[i].add(side.scale(a.cos() * r)).add(other.scale(a.sin() * r)))
+        }
+        if i > 0 { for k in 0..n {
+            let (p, q, u, v) = (before[k], before[(k + 1) % n], ring[(k + 1) % n], ring[k])
+            let mid = p.add(q).add(u).add(v).scale(0.25)
+            let face = unit(q.sub(p).cross(v.sub(p)))
+            let up = face.dot(UP) * (if face.dot(mid.sub(path[i - 1].lerp(path[i], 0.5))) < 0.0 { -1.0 } else { 1.0 })
+            let bed = (mid.y * 0.55 + 0.5 * (mid.x * 0.21 + seed).sin() + 40.0).floor().to_u64()
+            m.paint(if mid.y > 4.0 && up > 0.42 + 0.2 * (mid.x * 0.9 + mid.z * 1.3).sin() { moss[bed % moss.len()] } else { beds[(bed * 5 + bed / 3) % beds.len()] })
+            m.quad(p, q, u, v)
+        } }
+        before = move ring
+    }
+    // a round top, where it has one
+    let last = path[path.len() - 1]
+    if last.y > 0.0 { for k in 0..n {
+        m.paint(moss[k % moss.len()])
+        m.tri(before[k], before[(k + 1) % n], madd(last, unit(last.sub(path[path.len() - 2])), 0.5 * thick[thick.len() - 1]))
+    } }
+}
+
+priv fn tall_arches() -> Model {
+    let m = Model.new(962)
+    m.whole()
+    let s: f64 = 0.0
+    for (path, thick) in tall_limbs(1) {
+        let (p, r) = tall_finer(path, thick, 3)
+        tall_rock(mut m, p, r, 14, [0x59636a, 0x6b7274, 0x4c565d, 0x7a7a72, 0x606a6e], [0x5f8a55, 0x6f9a5e, 0x557c50], s)
+        s += 2.1
+    }
+    m
+}
+
+/// A leaf that hangs from `at` out along `out`, `long` km of it, widest a third of the way down.
+priv fn tall_leaf(mut m: Model, at: math.DVec3, out: math.DVec3, long: f64, wide: f64, tone: u64) {
+    let across = out.cross(UP)
+    let before = (at, at)
+    for j in 1..7u64 {
+        let u = j.to_f64() / 6.0
+        // out at first, and then down, with a sway in it
+        let mid = madd(madd(madd(at, out, long * 0.42 * (1.0 - (1.0 - u) * (1.0 - u))), UP, long * (0.10 * u - 0.95 * u * u)), across, 0.35 * (u * 4.0 + tone.to_f64()).sin())
+        let half = wide * (u * 3.0).min(1.0) * (1.0 - smoothstep(u, 0.35, 1.0)) + 0.03
+        let now = (madd(mid, across, half), madd(mid, across, -half))
+        m.paint([0x4f8a5au32, 0x5f9d62, 0x3f7550][((tone + j / 3) % 3)])
+        m.quad(before.0, now.0, now.1, before.1)
+        m.quad(before.1, now.1, now.0, before.0)
+        before = now
+    }
+}
+
+priv fn tall_masts() -> Model {
+    let m = Model.new(963)
+    m.whole()
+    let s: u64 = 0
+    for (path, thick) in tall_limbs(2) {
+        let (p, r) = tall_finer(path, thick, 3)
+        tall_tube(mut m, p, r, 7, [0x3f6b4a, 0x477452, 0x3a6345], s)
+        for i in 3..p.len() {
+            if p[i].y < 5.0 { continue }
+            let a = i.to_f64() * 2.4 + s.to_f64()
+            let out = v3(a.cos(), 0.0, a.sin())
+            if i % 2 == 1 { tall_leaf(mut m, p[i], out, 11.0 - 0.10 * p[i].y, 0.75, i + s) }
+            // the floats that hold it up: lit through, not lamps
+            if i % 5 == 0 {
+                m.light(if s % 2 == 0 { 0xd9a35e } else { 0xc98f6a }, 0.32)
+                m.put(madd(p[i], out, r[i] + 0.35), v3(0.0, a, 0.0), v3(0.55, 0.75, 0.55))
+                m.dome()
+                m.whole()
+            }
+        }
+        // a crown of leaves at the top, and the largest float in it
+        let top = p[p.len() - 1]
+        for k in 0..6u64 { let a = ring_at(k, 6) + s.to_f64(); tall_leaf(mut m, top, v3(a.cos(), 0.0, a.sin()), 8.0, 0.8, k + s) }
+        m.light(0xe0b070, 0.32)
+        m.put(madd(top, UP, 0.7), math.DVec3.ZERO, v3(0.95, 1.25, 0.95))
+        m.dome()
+        m.whole()
+        s += 1
+    }
+    m
+}
+
+priv fn tall_ring() -> Model {
+    let m = Model.new(964)
+    m.whole()
+    let s: f64 = 0.0
+    for (path, thick) in tall_limbs(3) {
+        let (p, r) = tall_finer(path, thick, 4)
+        tall_rock(mut m, p, r, 11, [0x3c464c, 0x4a555a, 0x323b41, 0x566064], [0x5b7f5c, 0x6f8f5e], s)
+        s += 1.7
+    }
+    m
+}
+
+test "a like of the Sea has two sorts of large things, dealt by its number, and all of them stand in open water" {
+    let lat = make_lattice()
+    let pairs: Vec<u64> = []
+    for seed in 0..24u32 {
+        let g = Ground.new(seed * 131 + 7, 900.0, 6 + 16 * (seed % 4), false)
+        let all = like_stands(g, lat)
+        let kinds: Vec<u64> = []
+        for t in all {
+            if !kinds.contains(t.model) { kinds.push(t.model) }
+            assert t.model >= LIKE_FROM && t.model < LIKE_FROM + LIKE_MODELS && g.probe(lat, unit(t.at.t)).land.height < -2.0
+        }
+        assert kinds.len() <= 2 && all.len() <= LIKE_MOST
+        // (one of shallows may have few)
+        if g.form < 2 { assert all.len() > 20 && kinds.len() == 2 }
+        if kinds.len() == 2 {
+            let pair = std.num.min(kinds[0], kinds[1]) * 100 + std.num.max(kinds[0], kinds[1])
+            if !pairs.contains(pair) { pairs.push(pair) }
+        }
+    }
+    assert pairs.len() >= 5
+    assert like_stands(Ground.of_home(6), lat).len() == 0
+}
+
+test "there is room among the movers for what the likes have" {
+    for kind in 0..7u32 { if like_has(kind) { assert movers_of(kind).len() <= LIKE_FROM } }
+    assert LIKE_FROM + LIKE_MODELS <= 32
+}
+
+test "nothing of a large thing is farther from its foot than is looked for" {
+    for i in 0..LIKE_MODELS { for b in like_hull(6, i) { if b is .Rod { a, b: end, r } { assert a.length() + r < LIKE_REACH && end.length() + r < LIKE_REACH } } }
+}

@@ -56,7 +56,7 @@ Beyond home there are planets without number. Most are bare, of sixteen sorts, e
 | Balls | Of stone, some broken open |
 | Glaciers | Ice between peaks, and stones on feet of ice |
 
-There are also giants of cloud to dive into, in eight forms (in bands, spun flat, with one great storm, with a figure about the pole, stirred, dark, smooth, in cells), and likes of four of the home worlds, each in four forms, with other land, another share of sand, water or ice, and other colors. None has places or rules. They are dealt out by where they are, so that those near each other differ.
+There are also giants of cloud to dive into, in eight forms (in bands, spun flat, with one great storm, with a figure about the pole, stirred, dark, smooth, in cells), and likes of four of the home worlds, each in four forms, with other land, another share of sand, water or ice, and other colors. The likes of the Sea have large things standing in open water, two of four on each: ribs one can fly through, arches of rock, masts of kelp, a ring of stacks. None has places or rules. They are dealt out by where they are, so that those near each other differ.
 
 ## What is where
 
