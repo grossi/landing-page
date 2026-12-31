@@ -68,23 +68,59 @@ pub fn stock_rings(mut d: Depot, lat: [f32], levels: Vec<Ico>) {
     } }
 }
 
-/// What a ring looks like: twelve numbers for one beyond home, and none at home.
+/// The forms of a ring beyond home, told apart from afar: broad belts; a few threads with nothing
+/// between them; arcs that do not close; two at a slant to each other; one as dark as soot; one
+/// with a lane that a small moon keeps clear; one thick with ice; and one of loose rock.
+pub const RING_FORMS: u64 = 8
+pub const RING_BELTS: u64 = 0
+pub const RING_THREADS: u64 = 1
+pub const RING_ARCS: u64 = 2
+pub const RING_CROSSED: u64 = 3
+pub const RING_DARK: u64 = 4
+pub const RING_LANE: u64 = 5
+pub const RING_ICE: u64 = 6
+pub const RING_ROCK: u64 = 7
+/// The lane, in radii of the planet: its middle and half its width; how large the moon in it is, and
+/// at which angle of the ring it stands.
+pub const LANE_AT: f64 = 1.82
+const LANE_HALF: f64 = 0.09
+pub const LANE_MOON: f64 = 0.05
+
+/// What a ring looks like: its form and twelve numbers for one beyond home, and none at home.
 /// A shader may not draw them by itself: from a sine it gets others on another GPU, and
 /// on some from one frame to the next.
 @derive(Copy)
-pub struct RingLook { pub home: bool, pub of: [f64; 12] }
+pub struct RingLook { pub home: bool, pub form: u64, pub of: [f64; 12] }
 
-pub fn ring_look(home: bool, number: u32) -> RingLook {
+/// `second` is the outer of two that cross.
+pub fn ring_look(home: bool, number: u32, form: u64, second: bool) -> RingLook {
     let of: [f64; 12] = [0.0; 12]
     // (a stream of its own, so that a ring does not go with the bands of its planet)
-    let r = Rng.new(number ^ 0x21f6)
+    let r = Rng.new(number ^ (if second { 0x5a17 } else { 0x21f6 }))
     if !home { for k in 0..12u64 { of[k] = r.next() } }
-    RingLook { home, of }
+    // where one begins and how wide it is; two that cross must not meet
+    match form {
+        RING_CROSSED => {
+            of[0] = if second { 0.86 + 0.08 * of[0] } else { 0.04 + 0.08 * of[0] }
+            of[1] = if second { 0.50 + 0.12 * of[1] } else { 0.36 + 0.14 * of[1] }
+        }
+        RING_DARK | RING_ROCK => {
+            of[0] = 0.1 + 0.4 * of[0]
+            of[1] = 0.62 + 0.3 * of[1]
+        }
+        RING_ICE | RING_LANE => {
+            of[0] = 0.06 + 0.2 * of[0]
+            of[1] = 0.86 + 0.14 * of[1]
+        }
+        _ => {}
+    }
+    RingLook { home, form, of }
 }
 
 /// How thickly a ring is strewn `r` radii out, 0..1: what the sheet's shader has as
 /// its cover, but for its finest strands.
-pub fn ring_cover(look: RingLook, lat: [f32], r: f64) -> f64 {
+/// `a` is the angle in its plane, which only matters where a ring is not the same all round.
+pub fn ring_cover(look: RingLook, lat: [f32], r: f64, a: f64) -> f64 {
     if look.home {
         let wave = 0.5 + 0.5 * (105.0 * r + 3.0 * (r * 24.0).sin()).sin()
         let gap = smoothstep((r - 1.75).abs() - 0.029, 0.0, 0.012) * smoothstep((r - 2.03).abs() - 0.012, 0.0, 0.008)
@@ -92,18 +128,61 @@ pub fn ring_cover(look: RingLook, lat: [f32], r: f64) -> f64 {
         return gap * edge * (0.525 + 0.18 * wave + 0.16 * (32.0 * r).sin())
     }
     let n = look.of
+    if look.form == RING_THREADS {
+        let sum = 0.0
+        for i in 0..threads_of(look) {
+            let (at, wide) = thread(look, i)
+            sum = std.f64.max(sum, 1.0 - smoothstep((r - at).abs(), wide * 0.6, wide))
+        }
+        return 0.9 * sum
+    }
+    if look.form == RING_ARCS {
+        let mid = 1.45 + 0.6 * n[0]
+        let wide = 0.03 + 0.05 * n[1]
+        return (1.0 - smoothstep((r - mid).abs(), wide * 0.7, wide)) * (0.05 + 0.85 * arcs(look, a))
+    }
     let from = 1.26 + 0.5 * n[0]
     let until = std.f64.min(2.27, from + 0.10 + 0.95 * n[1] * n[1])
     let x = (r - from) / (until - from)
     if x <= 0.0 || x >= 1.0 { return 0.0 }
     let belts = 0.5 + 0.5 * shader_noise(lat, v3(r * mix(5.0, 22.0, n[2]), n[3] * 90.0, 1.5), 1.0)
-    let a = smoothstep(x, 0.0, 0.05) * (1.0 - smoothstep(x, 0.93, 1.0)) * (0.10 + 0.75 * smoothstep(belts, 0.25, 0.7))
+    let least = match look.form { RING_ICE => 0.72, RING_DARK => 0.62, RING_LANE => 0.45, RING_ROCK => 0.22, _ => 0.10 }
+    let most = match look.form { RING_ICE => 0.24, RING_DARK => 0.30, RING_LANE => 0.42, RING_ROCK => 0.24, _ => 0.75 }
+    let thick = smoothstep(x, 0.0, 0.05) * (1.0 - smoothstep(x, 0.93, 1.0)) * (least + most * smoothstep(belts, 0.25, 0.7))
+    if look.form == RING_LANE { return thick * smoothstep((r - LANE_AT).abs(), LANE_HALF, LANE_HALF + 0.012) }
     for i in 0..2u64 {
         let at = mix(0.2, 0.85, n[5 + i])
         let wide = 0.010 + 0.05 * n[7 + i]
-        a *= 0.06 + 0.94 * smoothstep((x - at).abs(), wide * 0.8, wide * 1.2)
+        thick *= 0.06 + 0.94 * smoothstep((x - at).abs(), wide * 0.8, wide * 1.2)
     }
-    a
+    thick
+}
+
+/// How many threads there are, and where the `i`th is and half its width, in radii. They keep off each
+/// other, for each has a share of the way out to itself.
+priv fn threads_of(look: RingLook) -> u64 { 2 + (look.of[5] * 2.999).to_u64() }
+priv fn thread(look: RingLook, i: u64) -> (f64, f64) {
+    let share = 0.92 / threads_of(look).to_f64()
+    (1.30 + share * (i.to_f64() + 0.2 + 0.6 * look.of[6 + i]), 0.007 + 0.011 * look.of[(3 + i) % 5])
+}
+
+/// How much there is of a broken ring at an angle: some arcs, each as long as it likes.
+priv fn arcs(look: RingLook, a: f64) -> f64 {
+    let many = 3 + (look.of[2] * 2.999).to_u64()
+    let u = std.f64.rem_euclid(a / std.f64.TAU + look.of[3], 1.0) * many.to_f64()
+    let i = std.num.min(many - 1, u.to_u64())
+    let x = u - i.to_f64()
+    let long = 0.30 + 0.45 * look.of[4 + i]
+    smoothstep(x, 0.0, 0.05) * (1.0 - smoothstep(x, long, long + 0.05))
+}
+
+/// How much more, or less, there is of a size of its pieces than of the others: loose rock has its great ones.
+priv fn ring_mix(look: RingLook, size: u64) -> f64 {
+    match look.form {
+        RING_ROCK => [0.5f64, 0.7, 1.2, 2.4, 3.4][size]
+        RING_ICE => [1.5f64, 1.3, 1.1, 0.8, 0.6][size]
+        _ => 1.0
+    }
 }
 
 /// A ring as it lies: its own frame, with the way out of its plane as Z, its
@@ -111,17 +190,22 @@ pub fn ring_cover(look: RingLook, lat: [f32], r: f64) -> f64 {
 @derive(Copy)
 pub struct Ring { pub frame: Xf, pub radius: f64, pub look: RingLook }
 
-/// The ring of body `i` of a place, if it has one.
-pub fn ring_of(c: Content, home: bool, i: u64) -> Option<Ring> {
+/// The ring of body `i` of a place, if it has one, or the second of two that cross.
+pub fn ring_of(c: Content, home: bool, i: u64, second: bool) -> Option<Ring> {
     let b = c.bodies[i]
     let .Some(roll) = b.ring else { return .None }
+    if second && (home || b.ring_form != RING_CROSSED) { return .None }
     let n = c.nodes[b.node]
     // It does not turn with its planet, or it would carry its pieces off from whoever
     // stands still among them. Beyond home it lies round the axis its planet turns on
-    let q = if home { math.DQuat.from_rotation_y(RING_NOON).mul(math.DQuat.from_rotation_z(roll)).mul(math.DQuat.from_rotation_x(-1.28)) } else { math.DQuat.from_rotation_x(n.rot.x - std.f64.HALF_PI) }
+    // (as all of its sector lies)
+    let q = if home { math.DQuat.from_rotation_y(RING_NOON).mul(math.DQuat.from_rotation_z(roll)).mul(math.DQuat.from_rotation_x(-1.28)) } else { euler(c.nodes[0].rot).mul(ring_lies(n.rot.x, second)) }
     let number: u32 = match b.ground { .Some(gr) => gr.number, .None => 0 }
-    .Some(Ring { frame: Xf.of(n.world.t, q, math.DVec3.ONE), radius: b.radius, look: ring_look(home, number) })
+    .Some(Ring { frame: Xf.of(n.world.t, q, math.DVec3.ONE), radius: b.radius, look: ring_look(home, number, if home { RING_BELTS } else { b.ring_form }, second) })
 }
+
+/// How a ring beyond home lies about a planet that leans so far.
+pub fn ring_lies(lean: f64, second: bool) -> math.DQuat { math.DQuat.from_rotation_x(lean - std.f64.HALF_PI + (if second { 1.05 } else { 0.0 })) }
 
 /// A place in a ring's frame.
 priv fn Ring.within(r: Ring, p: math.DVec3) -> math.DVec3 {
@@ -186,7 +270,7 @@ priv fn pieces_about(r: Ring, pieces: [Piece], lat: [f32], q: math.DVec3, far: f
                 if dx * nose.x + dy * nose.y + z * nose.z + s * 2.0 < d * sees { continue }
                 let at = v3(q.x + dx, q.y + dy, q.z + z)
                 let out = (at.x * at.x + at.y * at.y).sqrt() / r.radius
-                if out < RING_IN || out > RING_OUT || p.chance > ring_cover(r.look, lat, out) * 1.3 { continue }
+                if out < RING_IN || out > RING_OUT || p.chance > ring_cover(r.look, lat, out, std.f64.atan2(at.y, at.x)) * 1.3 * ring_mix(r.look, k) { continue }
                 each(at, s, d, p)
             }
         }
@@ -200,6 +284,7 @@ pub fn ring_told(r: Ring, cam: math.DVec3, sun: math.DVec3) -> [f32; 52] {
     for k in 0..12u64 { e[k] = r.look.of[k].to_f32() }
     e[12] = r.radius.to_f32()
     e[13] = if r.look.home { 1.0 } else { 0.0 }
+    e[14] = r.look.form.to_f32()
     put3(mut e, 16, r.frame.t.sub(cam))
     put3(mut e, 28, sun)
     e
@@ -234,8 +319,8 @@ pub fn ring_pieces(r: Ring, pieces: [Piece], lat: [f32], cam: math.DVec3, nose: 
     out
 }
 
-/// How much a ship at `ship` goes along with a ring: 1 among its pieces, 0 well away.
-pub fn ring_hold(r: Ring, ship: math.DVec3) -> f64 { 1.0 - smoothstep(ring_gap(r, r.within(ship)), 40.0, 300.0) }
+/// How much a ship at `ship` goes along with a ring: 1 among its pieces, 0 well away, which is nearer round a small planet.
+pub fn ring_hold(r: Ring, ship: math.DVec3) -> f64 { 1.0 - smoothstep(ring_gap(r, r.within(ship)), 40.0, if r.look.home { 300.0 } else { 40.0 + 260.0 * std.f64.clamp(r.radius / 1000.0, 0.2, 1.0) }) }
 
 /// The pieces of a ring part a ship's way, as rocks do: planet km a second.
 pub fn ring_push(r: Ring, pieces: [Piece], lat: [f32], ship: math.DVec3, dt: f64) -> math.DVec3 {
@@ -257,18 +342,22 @@ pub fn ring_push(r: Ring, pieces: [Piece], lat: [f32], ship: math.DVec3, dt: f64
 
 test "a ring has gaps, and nothing past its edges" {
     let lat = make_lattice()
-    let home = ring_look(true, 0)
-    assert ring_cover(home, lat, 1.6) > 0.3
-    assert ring_cover(home, lat, 1.75) == 0.0
-    for look in [home, ring_look(false, 214), ring_look(false, 961)] {
-        assert ring_cover(look, lat, RING_IN) == 0.0 && ring_cover(look, lat, RING_OUT) == 0.0
-    }
+    let home = ring_look(true, 0, 0, false)
+    assert ring_cover(home, lat, 1.6, 0.0) > 0.3
+    assert ring_cover(home, lat, 1.75, 0.0) == 0.0
+    for number in 200u32..260 { for form in 0..RING_FORMS { for second in [false, true] {
+        let look = ring_look(false, number, form, second)
+        let most = 0.0
+        for k in 0..60 { most = std.f64.max(most, ring_cover(look, lat, 1.25 + 0.017 * k.to_f64(), 0.1 * k.to_f64())) }
+        for a in [0.0f64, 2.0, 4.0, 6.0] { assert ring_cover(look, lat, RING_IN, a) == 0.0 && ring_cover(look, lat, RING_OUT, a) == 0.0 }
+        assert most <= 1.0
+    } } }
 }
 
 test "a ship does not end up in a piece of a ring" {
     let lat = make_lattice()
     let pieces = make_pieces()
-    let ring = Ring { frame: XF_ID, radius: 1950.0, look: ring_look(true, 0) }
+    let ring = Ring { frame: XF_ID, radius: 1950.0, look: ring_look(true, 0, 0, false) }
     // the largest pieces about a place in the thick of it
     let q = v3(3100.0, 200.0, 0.0)
     let tried: u64 = 0

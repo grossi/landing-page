@@ -80,6 +80,71 @@ if (!other) {
     const slid = long(within(g.debug().p).map((v, k) => v - from[k])), turned = g.debug().nose.reduce((s, v, k) => s + v * nose[k], 0) < 0.99;
     say(stands && turned && slid < 1 && most > 100 && !resized, `a ship at a stop in the ring of a world of ${radius} km stays among its pieces: ${slid.toFixed(2)} km off after ten seconds of looking about, with up to ${most} in view`);
   }
+  // Beyond home the sheet is painted by a shader and its pieces are strewn by the module, and both work out
+  // where there is any of it. The shader's words are read as JavaScript here, for a ring that does not close
+  {
+    const { SOURCES } = await import('../web/shaders/space.js'), { seedOf, string } = await import('./core.mjs'), text = SOURCES.rings.join(''), words = text.slice(text.indexOf('float ringArcs('));
+    const arcs = new Function('number', `const fract = (x) => x - Math.floor(x), floor = Math.floor, min = Math.min, int = Math.trunc, smoothstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+      return (a) => {${words.slice(words.indexOf('{') + 1, words.indexOf('\n}')).replace('float many', 'const many')}\n};`);
+    let rings = 0, seen = 0, off = 0;
+    const parts = new Set();
+    for (let x = -4; x <= 4; x++) for (let y = -3; y <= 3; y++) for (let z = -4; z <= 4; z++) {
+      if (Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) < 2 || rings > 5) continue;
+      const c = JSON.parse(string((o, n) => e.eph_cell(seedOf(SEED), x, y, z, o, n)));
+      if (!c.pois.some((p) => /-\d+$/.test(p.name))) continue;
+      const at = c.beacon.slice(0, 3), find = () => draws().find((d) => d[0] === PROGRAM.RINGS && d[EXTRA + 14] === 2 && long(d.slice(20, 23)) < 9000);
+      e.eph_warp(g.h, at[0] + 4000, at[1] + 5200, at[2] + 3000, ...at);
+      g.frame(1 / 60, 0, 0, false, FULL);
+      const ring = find();
+      if (!ring) continue;
+      rings++;
+      // from close over it, at eight places round it
+      const eye = g.debug().p, mid = [0, 1, 2].map((k) => ring[20 + k] + eye[k]), R = ring[EXTRA + 12], out = 1.45 + 0.6 * ring[EXTRA];
+      for (let q = 0; q < 8; q++) {
+        const a = (q * Math.PI) / 4, to = mid.map((v, k) => v + out * (Math.cos(a) * ring[8 + k] + Math.sin(a) * ring[12 + k]));
+        e.eph_warp(g.h, ...to.map((v, k) => v + 0.3 * ring[16 + k]), ...to);
+        g.frame(1 / 60, 0, 0, false, FULL);
+        const now = find();
+        if (!now) continue;
+        const told = now.slice(EXTRA, EXTRA + 12), shader = arcs((k) => told[k - 1]);
+        for (const p of pieces().values()) {
+          const v = [0, 1, 2].map((k) => p.place[k] - now[20 + k]), along = (k) => v.reduce((s, n, i) => s + (n * now[k + i]) / R, 0) / R, far = Math.hypot(along(8), along(12));
+          if (Math.abs(far - out) > 0.12 || Math.abs(along(16)) > 0.4) continue;
+          seen++;
+          const u = shader(Math.atan2(along(12), along(8)));
+          if (u > 0.5) parts.add(`${rings} ${q}`);
+          // (a thin rest of it goes all round)
+          if (u < 0.01) off++;
+        }
+      }
+    }
+    say(rings > 3 && seen > 100 && off < seen * 0.1 && parts.size > 5, `beyond home, in ${rings} rings that do not close: of ${seen} pieces ${off} lie outside the arcs that the sheet shows`);
+  }
+  // and on the way to a sun whose planets have some, each comes in out of the distance
+  {
+    const { seedOf, string } = await import('./core.mjs');
+    let suns = 0, rings = 0, most = 0;
+    for (let x = -4; x <= 4; x++) for (let y = -3; y <= 3; y++) for (let z = -4; z <= 4; z++) {
+      if (Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) < 3 || suns > 11) continue;
+      const c = JSON.parse(string((o, n) => e.eph_cell(seedOf(SEED), x, y, z, o, n))), planets = c.pois.filter((p) => /-\d+$/.test(p.name));
+      if (!planets.length || c.pois[0].name === planets[0].name) continue;
+      const at = c.beacon.slice(0, 3), n = long(at), first = new Map(), sizes = planets.map((p) => p.radius);
+      suns++;
+      for (let far = 32000; far > 9000; far -= 150) {
+        e.eph_warp(g.h, ...at.map((v) => v * (1 - far / n)), ...at);
+        g.frame(1 / 60, 0, 0, false, { w: 1280, h: 720 });
+        const eye = g.debug().p;
+        for (const d of draws()) {
+          if (d[0] !== PROGRAM.RINGS || long([0, 1, 2].map((k) => d[20 + k] + eye[k] - at[k])) > 6000) continue;
+          const own = sizes.findIndex((r) => Math.abs(r - d[EXTRA + 12]) < 0.6);
+          if (own >= 0 && !first.has(own)) first.set(own, d[HEAD.alpha]);
+        }
+      }
+      rings += first.size;
+      most = Math.max(most, ...first.values());
+    }
+    say(rings > 6 && most < 0.1, `the ${rings} rings round the planets of ${suns} suns come in out of the distance: at first ${(100 * most).toFixed(0)}% of one is there at most`);
+  }
   // the moon of the video, from near by
   const w = g.text(2).find((p) => p.name === 'THE WATCH');
   e.eph_warp(g.h, w.x + 2 * w.radius, w.y, w.z, w.x, w.y, w.z);

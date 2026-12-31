@@ -445,6 +445,27 @@ pub fn Game.landed(g: Game) -> Option<(u64, u64)> {
     .None
 }
 
+/// Who flies in a ring goes with it, wherever its planet goes: that was at `were` before this step.
+/// The ring of the outer world of home reaches as far as the other's at times: the one that holds
+/// a ship whole has it alone.
+priv fn ride(mut g: Game, p: u64, were: [math.DVec3]) {
+    let all = 0.0
+    let along = math.DVec3.ZERO
+    for i in 0..were.len() { for second in [false, true] {
+        let .Some(ring) = ring_of(g.places[p], p == 0, i, second) else { continue }
+        let hold = ring_hold(ring, g.rig.pos)
+        // (what the ground of a planet beyond home has of the ship no ring takes, its own or that of another that comes by)
+        let low = if p > 0 && g.landed().is_some() { g.surface.proximity } else { 0.0 }
+        let weight = hold / (1.001 - hold)
+        all += weight
+        along = madd(along, g.places[p].at(g.places[p].bodies[i].node).sub(were[i]), weight * hold * (1.0 - low))
+    } }
+    if all > 0.0 {
+        g.rig.pos = madd(g.rig.pos, along, 1.0 / all)
+        g.rig.cam = madd(g.rig.cam, along, 1.0 / all)
+    }
+}
+
 pub fn ground_scale(g: Game, at: (u64, u64)) -> f64 {
     match g.places[at.0].bodies[at.1].ground { .Some(gr) => gr.scale, .None => 1.0 }
 }
@@ -504,9 +525,15 @@ pub fn Game.frame(mut g: Game, real: f64, hands: Hands, width: f64, height: f64)
 
     if free && g.hole.transit < 0.0 {
         // (the mountains of the belt also over a world: two of them reach into it)
-        let push = if g.landed().is_some() { turn_aside(g.places[0], g.rig.pos, dt) } else { math.DVec3.ZERO }
+        let push = math.DVec3.ZERO
+        if g.landed() is .Some(at) {
+            push = turn_aside(g.places[0], g.rig.pos, dt)
+            // (and the small moon in the lane of a ring, which is as near as that to its planet)
+            let c = g.places[at.0]
+            if (c.kind == 2 || c.kind == SUN_KIND) && c.stones.len() > 0 { push = push.add(turn_aside(c, g.rig.pos, dt)) }
+        }
         for p in 0..g.places.len() { for i in 0..g.places[p].bodies.len() {
-            if ring_of(g.places[p], p == 0, i) is .Some(ring) { push = push.add(ring_push(ring, g.pieces, g.lat, g.rig.pos, dt)) }
+            for second in [false, true] { if ring_of(g.places[p], p == 0, i, second) is .Some(ring) { push = push.add(ring_push(ring, g.pieces, g.lat, g.rig.pos, dt)) } }
         } }
         g.rig.pos = madd(g.rig.pos, push, dt)
         g.rig.cam = madd(g.rig.cam, push, dt)
@@ -528,27 +555,17 @@ pub fn Game.frame(mut g: Game, real: f64, hands: Hands, width: f64, height: f64)
     let orbit_time = if g.phase == .Title { offset + (g.title_time * 0.06).sin() * 12.0 } else { g.time }
     let were = [g.places[0].at(b.node) for b in g.places[0].bodies]
     g.places[0].step(dt, orbit_time, offset)
-    if flying && g.hole.transit < 0.0 {
-        // who flies in a ring goes round the sun with it. The outer world's reaches as far
-        // as the other's at times: the one that holds a ship whole has it alone
-        let all = 0.0
-        let along = math.DVec3.ZERO
-        for i in 0..were.len() {
-            if ring_of(g.places[0], true, i) is .Some(ring) {
-                let hold = ring_hold(ring, g.rig.pos)
-                let weight = hold / (1.001 - hold)
-                all += weight
-                along = madd(along, g.places[0].at(g.places[0].bodies[i].node).sub(were[i]), weight * hold)
-            }
-        }
-        if all > 0.0 {
-            g.rig.pos = madd(g.rig.pos, along, 1.0 / all)
-            g.rig.cam = madd(g.rig.cam, along, 1.0 / all)
-        }
-    }
+    let adrift = flying && g.hole.transit < 0.0
+    if adrift { ride(mut g, 0, were) }
     g.stream(false)
     let stars = stars_were(g)
-    for i in 1..g.places.len() { g.places[i].step(dt, g.time, offset) }
+    for i in 1..g.places.len() {
+        let rings = adrift && g.places[i].bodies.any() { b => b.ring.is_some() }
+        let were = if rings { [g.places[i].at(b.node) for b in g.places[i].bodies] } else { [] }
+        g.places[i].step(dt, g.time, offset)
+        if rings { ride(mut g, i, were) }
+    }
+    // (only the two of a pair move, and those have no planets with rings)
     ride_stars(mut g, stars)
     step_wonder(mut g, dt)
     if g.landed() is .Some(at) {
@@ -1097,4 +1114,170 @@ test "the light on the ship does not jump where the star of a planet takes over 
     assert down > 240 && was.dot(first) < 0.9
     assert least > 0.99984
     assert dist(was, g.sun_over((g.landed() ?? (0u64, 0u64)).0, g.rig.pos)) < 1.0e-9
+}
+
+test "who stops in the ring of a planet that goes round another sun goes round with it" {
+    let g = test_flight()
+    let tried: u64 = 0
+    for i in 0..60u64 {
+        if tried > 2 { break }
+        let a = i.to_f64() * 2.4
+        g.warp(v3(a.cos(), 0.5 * (i % 3).to_f64() - 0.5, a.sin()).scale(30000.0 + 700.0 * i.to_f64()), .None)
+        test_hands(mut g, 20, Hands {})
+        let found: Option<(u32, u64, math.DVec3)> = .None
+        for p in 1..g.places.len() { for b in 0..g.places[p].bodies.len() {
+            if g.places[p].kind != SUN_KIND || found.is_some() { continue }
+            if ring_of(g.places[p], false, b, false) is .Some(ring) { found = .Some((g.places[p].uid, b, ring.frame.at(v3(0.0, ring.radius * 1.75, 6.0)).add(g.origin))) }
+        } }
+        let .Some((uid, b, at)) = found else { continue }
+        g.warp(at, .Some(at.add(v3(100.0, 0.0, 0.0))))
+        test_hands(mut g, 60, Hands { slow: true })
+        let off = math.DVec3.ZERO
+        let from = math.DVec3.ZERO
+        for k in 0..2u64 {
+            for p in 1..g.places.len() { if g.places[p].uid == uid {
+                let planet = g.places[p].at(g.places[p].bodies[b].node)
+                let now = g.rig.pos.sub(planet)
+                if k == 0 { off = now; from = planet.add(g.origin) } else {
+                    // it went some way in ten seconds, and the ship with it. (The pieces may part its way a little)
+                    assert dist(planet.add(g.origin), from) > 20.0
+                    assert dist(now, off) < 0.35 * dist(planet.add(g.origin), from)
+                    tried += 1
+                }
+            } }
+            test_hands(mut g, 600, Hands { slow: true })
+        }
+    }
+    assert tried > 1
+}
+
+/// A game at a sun beyond home that `wants` says yes to: which place that is, and one of its bodies.
+priv fn at_a_sun(wants: (Content) -> Option<u64>) -> (Game, u64, u64) {
+    let g = test_flight()
+    for i in 0..90u64 {
+        let a = i.to_f64() * 2.4
+        g.warp(v3(a.cos(), 0.5 * (i % 3).to_f64() - 0.5, a.sin()).scale(30000.0 + 700.0 * i.to_f64()), .None)
+        test_hands(mut g, 20, Hands { slow: true })
+        for p in 1..g.places.len() { if g.places[p].kind == SUN_KIND { if wants(g.places[p]) is .Some(b) { return (g, p, b) } } }
+    }
+    assert false
+    (g, 0, 0)
+}
+
+/// At a sun beyond home, a planet with a ring and another that the edge of it misses now by so many km:
+/// the game, the sector's number, and which two bodies they are.
+priv fn close_by(gap: f64) -> (Game, u32, u64, u64) {
+    let (g, p, i) = at_a_sun({ c =>
+        for b in 1..c.bodies.len() { if c.bodies[b].ring.is_some() && c.bodies.len() > 2 { return .Some(b) } }
+        .None
+    })
+    let j = if i == 1 { 2u64 } else { 1 }
+    // (two rings never meet: here they might)
+    g.places[p].bodies[j].ring = .None
+    let (ringed, wide) = (g.places[p].bodies[i].node, g.places[p].bodies[i].radius)
+    let (other, radius) = (g.places[p].bodies[j].node, g.places[p].bodies[j].radius)
+    let far = 0.0
+    let angle = 0.0
+    for m in g.places[p].motions { if m is .Orbit { node, r, speed, phase, tilt: _ } { if node == other { far = r; angle = phase + speed * g.time } } }
+    for k in 0..g.places[p].motions.len() { if g.places[p].motions[k] is .Orbit { node, r: _, speed, phase: _, tilt } { if node == ringed {
+        let way = far + radius + wide * RING_OUT + gap
+        g.places[p].motions[k] = .Orbit { node, r: way, speed: speed * 3.0, phase: angle - speed * 3.0 * g.time, tilt }
+    } } }
+    test_hands(mut g, 1, Hands { slow: true })
+    let uid = g.places[p].uid
+    (g, uid, i, j)
+}
+
+/// How far a ship that is put `high` over a body, on the side `out` of it, and stops there has gone from it after `frames`.
+priv fn strays(mut g: Game, uid: u32, body: u64, out: math.DVec3, high: f64, frames: u64) -> f64 {
+    let p = g.index_of(uid) ?? 0
+    let b = g.places[p].bodies[body]
+    let (node, radius) = (b.node, b.radius)
+    g.warp(g.places[p].at(node).add(g.origin).add(out.scale(radius + high)), .None)
+    // (it comes with some way on it)
+    test_hands(mut g, 90, Hands { slow: true })
+    p = g.index_of(uid) ?? 0
+    let off = g.rig.pos.sub(g.places[p].at(node))
+    test_hands(mut g, frames, Hands { slow: true })
+    p = g.index_of(uid) ?? 0
+    dist(g.rig.pos.sub(g.places[p].at(node)), off)
+}
+
+test "a ring that comes by does not take along who has stopped low over another planet" {
+    let (g, uid, i, j) = close_by(30.0)
+    let p = g.index_of(uid) ?? 0
+    let out = unit(g.places[p].at(g.places[p].bodies[j].node).sub(g.places[p].at(g.places[p].bodies[0].node)))
+    let off = strays(mut g, uid, j, out, 5.0, 120)
+    assert g.landed().is_some() && g.surface.proximity > 0.99
+    assert off < 0.5
+    // nor does a planet's own ring move whoever the ground moves already. (Where there are no pieces to part the way)
+    p = g.index_of(uid) ?? 0
+    let .Some(ring) = ring_of(g.places[p], false, i, false) else { assert false; return }
+    let up = unit(ring.frame.x)
+    let own = strays(mut g, uid, i, up, 2.0, 120)
+    let .Some(now) = ring_of(g.places[g.index_of(uid) ?? 0], false, i, false) else { assert false; return }
+    assert ring_hold(now, g.rig.pos) > 0.5 && g.surface.proximity > 0.9
+    assert own < 0.5
+}
+
+test "who has stopped in a ring keeps to it when another planet comes near" {
+    let (g, uid, i, j) = close_by(60.0)
+    let p = g.index_of(uid) ?? 0
+    let radius = g.places[p].bodies[i].radius
+    let toward = unit(g.places[p].at(g.places[p].bodies[j].node).sub(g.places[p].at(g.places[p].bodies[i].node)))
+    // in the plane of the ring
+    let .Some(ring) = ring_of(g.places[p], false, i, false) else { assert false; return }
+    let flat = unit(ring.frame.z)
+    let off = strays(mut g, uid, i, unit(madd(toward, flat, -toward.dot(flat))), radius * 1.2, 120)
+    // (it is within the reach of the other, whose ground has nothing of it yet)
+    assert (g.landed() ?? (0u64, 0u64)).1 == j && g.surface.proximity == 0.0
+    assert off < 0.5
+}
+
+test "what keeps a lane is hard over its planet too, where nothing else in space moves a ship" {
+    let (g, p, b) = at_a_sun({ c =>
+        for b in 1..c.bodies.len() { if c.bodies[b].ring.is_some() && c.bodies[b].ring_form == RING_LANE { return .Some(b) } }
+        .None
+    })
+    let uid = g.places[p].uid
+    let moon = 0u64
+    for m in g.places[p].motions { if m is .Lane { node, of: _, far: _, stone: _ } { moon = node } }
+    let size = g.places[p].nodes[moon].world.x.length()
+    g.warp(g.places[p].at(moon).add(g.origin).add(v3(0.0, size * 3.0, 0.0)), .None)
+    test_hands(mut g, 20, Hands { slow: true })
+    let q = g.index_of(uid) ?? 0
+    assert g.landed() == .Some((q, b))
+    g.rig.pos = g.places[q].at(moon).add(v3(size * 0.2, size * 0.3, 0.0))
+    test_hands(mut g, 240, Hands { slow: true })
+    q = g.index_of(uid) ?? 0
+    assert g.landed() == .Some((q, b))
+    assert dist(g.rig.pos, g.places[q].at(moon)) > size
+}
+
+test "who has stopped in a ring that reaches as near a star as its pull stays in the ring, and beside it does not" {
+    let (g, p, b) = at_a_sun({ c =>
+        if c.bodies.len() > 1 && c.bodies[1].ring.is_some() { return .Some(1) }
+        .None
+    })
+    let uid = g.places[p].uid
+    let (star, wide) = (g.places[p].bodies[0].radius, g.places[p].bodies[b].radius)
+    // as near as one can be
+    let node = g.places[p].bodies[b].node
+    let way = star * 2.0 + wide * RING_OUT + 60.0
+    for k in 0..g.places[p].motions.len() { if g.places[p].motions[k] is .Orbit { node: n, r: _, speed, phase, tilt } { if n == node { g.places[p].motions[k] = .Orbit { node, r: way, speed, phase, tilt } } } }
+    test_hands(mut g, 1, Hands { slow: true })
+    let q = g.index_of(uid) ?? 0
+    let .Some(ring) = ring_of(g.places[q], false, b, false) else { assert false; return }
+    let flat = unit(ring.frame.z)
+    let toward = unit(g.places[q].at(g.places[q].bodies[0].node).sub(g.places[q].at(node)))
+    let in_plane = unit(madd(toward, flat, -toward.dot(flat)))
+    let off = strays(mut g, uid, b, in_plane, wide * 1.2, 600)
+    q = g.index_of(uid) ?? 0
+    let sun = g.places[q].at(g.places[q].bodies[0].node)
+    // (its lean may carry that side of the ring past the star, over or under it)
+    assert dist(g.rig.pos, sun) < STAR_REACH * star && g.stands() && off < 60.0
+    // from the same side of the star, but far from the planet, it is on a circle
+    g.warp(sun.add(g.origin).add(unit(sun.sub(g.places[q].at(node))).scale(2.2 * star)), .None)
+    test_hands(mut g, 300, Hands { slow: true })
+    assert g.stands() && g.vel.length() > 20.0
 }

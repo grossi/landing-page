@@ -103,7 +103,8 @@ fn star_near(g: Game) -> Option<(f64, Star)> {
     if near.len() > 0 { .Some(near[0]) } else { .None }
 }
 
-/// 1 where a star has the ship to itself, 0 near the ground of a planet: nobody is drawn off one. Right
+/// 1 where a star has the ship to itself, 0 near the ground of a planet: nobody is drawn off one. In its ring,
+/// which may reach in to two radii of the star, there is enough of that for a ship that has stopped to stay. Right
 /// at the point of no return there is no such shelter, and home's first world does not reach that far.
 priv fn star_open(g: Game, r: f64, s: Star) -> f64 {
     let low = std.f64.INFINITY
