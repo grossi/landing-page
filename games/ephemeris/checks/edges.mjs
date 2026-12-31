@@ -22,7 +22,7 @@ function note() {
   window.filled = new WeakMap();
   its.shaderSource = function (shader, text) { if (/solid_ \* soft/.test(text)) soft.add(shader); return shaderSource.call(this, shader, text); };
   its.attachShader = function (program, shader) { if (soft.has(shader)) window.puffs.add(program); return attachShader.call(this, program, shader); };
-  its.bufferData = function (where, data, ...more) { if (where === this.ARRAY_BUFFER && data instanceof Float32Array) window.filled.set(this.getParameter(this.ARRAY_BUFFER_BINDING), data.slice()); return bufferData.call(this, where, data, ...more); };
+  its.bufferData = function (where, data, ...more) { const bound = where === this.ARRAY_BUFFER && this.getParameter(this.ARRAY_BUFFER_BINDING); if (bound && data instanceof Float32Array) window.filled.set(bound, data.slice()); return bufferData.call(this, where, data, ...more); };
 }
 if (out) mkdirSync(out, { recursive: true });
 await turn(1);
