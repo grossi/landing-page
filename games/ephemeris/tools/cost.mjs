@@ -17,7 +17,7 @@ for (const kind of args.length ? args.map(Number) : WORLDS.keys()) {
     best = Math.min(best, performance.now() - t);
     if (!k) for (let i = 1; i < 8000; i += 4) { low = Math.min(low, out[i]); high = Math.max(high, out[i]); }
   }
-  g.start(1, kind);
+  g.start(kind);
   const cost = [];
   for (let i = 0; i < 2400; i++) {
     const t = performance.now();

@@ -119,7 +119,10 @@ priv fn beyond(x: f64, side: f64) -> f64 {
     d * d
 }
 
-pub fn cell(lat: [f32], p: math.DVec3, f: f64) -> Cell {
+pub fn cell(lat: [f32], p: math.DVec3, f: f64) -> Cell { cell_of(lat, p, f, 0) }
+
+/// The same, scattered otherwise for each `salt`.
+pub fn cell_of(lat: [f32], p: math.DVec3, f: f64, salt: i64) -> Cell {
     let x = p.x * f
     let y = p.y * f
     let z = p.z * f
@@ -134,7 +137,7 @@ pub fn cell(lat: [f32], p: math.DVec3, f: f64) -> Cell {
         let cx = ix + a
         let cy = iy + b
         let cz = iz + c
-        let h = cx.to_i64() * 31 + cy.to_i64() * 7919 + cz.to_i64() * 24593
+        let h = cx.to_i64() * 31 + cy.to_i64() * 7919 + cz.to_i64() * 24593 + salt
         let qx = cx + 0.5 + 0.45 * grid(lat, h)
         let qy = cy + 0.5 + 0.45 * grid(lat, h + 17011)
         let qz = cz + 0.5 + 0.45 * grid(lat, h + 40127)
@@ -152,6 +155,12 @@ pub fn cell(lat: [f32], p: math.DVec3, f: f64) -> Cell {
     out.near = out.near.sqrt()
     out.next = out.next.sqrt()
     out
+}
+
+/// The point of one cube of `cell_of`, in cube widths, and its random number.
+pub fn cell_point(lat: [f32], x: i64, y: i64, z: i64, salt: i64) -> (math.DVec3, f64) {
+    let h = x * 31 + y * 7919 + z * 24593 + salt
+    (math.DVec3.new(x.to_f64() + 0.5 + 0.45 * grid(lat, h), y.to_f64() + 0.5 + 0.45 * grid(lat, h + 17011), z.to_f64() + 0.5 + 0.45 * grid(lat, h + 40127)), grid(lat, h + 52021) * 0.5 + 0.5)
 }
 
 /// A height cut into flat treads `step` km apart with risers between them.

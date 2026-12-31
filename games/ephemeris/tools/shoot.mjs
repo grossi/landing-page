@@ -8,20 +8,19 @@
 // Each shot has a page of its own (three at a time) and may hold:
 //   name     file name (required)
 //   seed     the day, default 20261127
-//   mode     "title", "survey" or "drift" (default)
-//   route    0..6: start drift on that world's glide path
+//   mode     "title" or "flight" (default)
+//   route    0..6: start on that world's glide path
 //   park     [world 0..6, latitude, longitude, height km, heading, pitch], degrees
 //   near     ["ORACAL-7", radii, dx, dy, dz]: that many radii from the centre of a
 //            named place, on the side dx,dy,dz, looking at it
 //   warp     [x, y, z, lookX, lookY, lookZ], absolute km
 //   at       seconds into the flight to be at first (floods, weather, moving parts)
-//   fly      [[frames, steerX, steerY, burn], ...] at 60 a second; steer is the
+//   fly      [[frames, steerX, steerY, burn, slow], ...] at 60 a second; steer is the
 //            mouse, -1..1, y up
 //   every    also take a picture each N frames while flying (name-000.png ...)
 //   size     [width, height], default [1280, 720]
 //   hud      false hides the page's text
-//   radar    true turns the radar on
-//   hold     true presses H once the ship is there: near the Eyelet it holds an orbit
+//   stop     true brings the ship to a stop once it is there: near the Eyelet, to an orbit
 //   settle   frames to let pass before the first picture, default 60
 //   wait     false shoots without waiting for skins, shaders and the ground at hand
 //   eval     JavaScript run in the page first; `b` is window.__EPHEMERIS_BLOOD
@@ -59,21 +58,18 @@ async function take(shot) {
     await page.evaluate((s) => {
       const b = window.__EPHEMERIS_BLOOD, { exports: e, game } = b;
       b.stop();
-      if (s.mode === 'survey') e.eph_start(game, 0, -1);
-      else if (s.mode !== 'title') e.eph_start(game, 1, s.route ?? s.park?.[0] ?? 6); // a route sets the clocks back to the start
-      if (s.mode !== 'title' && s.mode !== 'survey' && s.route === undefined && !s.park) e.eph_start(game, 1, -1);
+      if (s.mode !== 'title') e.eph_start(game, s.route ?? s.park?.[0] ?? -1);
       if (s.eval) new Function('b', s.eval)(b);
-      if (s.radar) e.eph_act(game, 1);
       if (s.at) b.fly(s.at * 60, [0, 0.3], { each: 30 });
       if (s.park) e.eph_park(game, ...s.park);
       if (s.near) {
-        const [name, radii, ...side] = s.near, p = JSON.parse(b.text(4)).find((q) => q.name === name);
-        if (!p) throw new Error(`no ${name}; there are: ${JSON.parse(b.text(4)).map((q) => q.name).join(', ')}`);
+        const [name, radii, ...side] = s.near, p = JSON.parse(b.text(2)).find((q) => q.name === name);
+        if (!p) throw new Error(`no ${name}; there are: ${JSON.parse(b.text(2)).map((q) => q.name).join(', ')}`);
         const n = Math.hypot(...side), at = side.map((v, i) => [p.x, p.y, p.z][i] + (v / n) * radii * p.radius);
         e.eph_warp(game, ...at, p.x, p.y, p.z);
       }
       if (s.warp) e.eph_warp(game, ...s.warp);
-      if (s.hold) { b.fly(2); e.eph_act(game, 2); }
+      if (s.stop) b.fly(180, [0, 0, 0, 1]);
       // a second with the hands off lets the finest detail and the camera settle
       b.fly(s.settle ?? 60, [], { each: 30 });
       b.step(0);
@@ -88,8 +84,7 @@ async function take(shot) {
       }
     }
     if (!shot.every) await soon(snap(shot.name));
-    const hud = await page.evaluate(() => { const h = JSON.parse(window.__EPHEMERIS_BLOOD.text(0)); return `${h.body} | ${h.dist} | ${h.speed} | ${h.sector} | ${h.ping}`; });
-    console.log(`${shot.name}: ${hud}`);
+    console.log(`${shot.name}: ${await page.textContent('#speed')}`);
   } catch (error) {
     bad++;
     console.log(`${shot.name}: ${error.message.slice(0, 1200)}`);

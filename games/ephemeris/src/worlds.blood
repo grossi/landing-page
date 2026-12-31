@@ -4,8 +4,8 @@
 /// two more kinds that are only found beyond home (`7_strange`).
 namespace eph
 
-/// What fills a world up to a level that moves with the four minutes of a
-/// loop: a sea, sand, lava, cloud.
+/// What fills a world up to a level that moves with the
+/// tide: a sea, sand, lava, cloud.
 @derive(Copy, Eq)
 pub enum Stuff {
     None
@@ -53,6 +53,15 @@ pub struct Crop {
     /// How far it leans the way the ground slopes: 0 stands upright, 1 lies along it, as a
     /// patch of many small things must, or half of it hangs in the air on a steep place.
     pub lies: f64 = 0.0
+    /// If there are any, what of each model a ship cannot fly through: it goes round, under or
+    /// between, where it would have to go over what is `solid`. In the model's own frame.
+    pub hulls: Vec<Vec<Block>> = []
+    /// One stands in the middle of each place the land is made round (`Seat` in 7_strange),
+    /// whose cells are as wide as `spacing`.
+    pub seated: bool = false
+    /// A bridge: its +Z is turned the way the ground falls, and it stands only where the
+    /// ground has risen again at its other end, one unit that way.
+    pub downhill: bool = false
 }
 
 /// One of them, where it stands.
@@ -69,13 +78,15 @@ pub struct Plant {
     /// An arch: solid only this far either side of its middle, in parts of
     /// `wide`, so that a ship can go under it. 0 is solid all through.
     pub legs: f64 = 0.0
+    /// Turned so that its +Z is as near as can be to this, in the planet's frame. Else it is turned at random.
+    pub faces: Option<math.DVec3> = .None
 }
 
 /// How the ship stands to the world it is over. Local km, the planet's frame.
 @derive(Copy)
 pub struct Env {
-    /// The tide's clock, 0..240: seconds into the loop. In free drift it runs
-    /// up and back down again, so nothing that follows it ever jumps.
+    /// The tide's clock: up to `TIDE_SECONDS` and back down again, so nothing
+    /// that follows it ever jumps.
     pub t: f64 = 0.0
     /// Seconds, always growing: for what repeats. The shaders' `time`.
     pub age: f64 = 0.0
@@ -90,8 +101,8 @@ pub struct Env {
     /// How far under the flood's surface, 0 above it.
     pub deep: f64 = 0.0
     pub burn: bool = false
-    /// It holds still, because it was told to.
-    pub hover: bool = false
+    /// It has been brought to a stop.
+    pub stands: bool = false
 }
 
 /// What the world does to the ship this frame.
@@ -108,11 +119,8 @@ pub struct Push {
     pub open: bool = false
     /// Rocks the camera, 0..1.
     pub shake: f64 = 0.0
-    /// Shown as a message once, when not empty. Say only what is so now.
-    pub say: str = ""
-    /// Seconds of light it costs the ship to be hurt like this, once: rolled
-    /// under by a flood, burned by lava. Said with it, so give a reason.
-    pub cost: f64 = 0.0
+    /// The ship is hurt, once: rolled under by a flood, burned by lava.
+    pub hurts: bool = false
     /// For the ear: something the ship can be in tune with, its number and,
     /// as the part after the point, how near it is; and how far off its note.
     pub song: f64 = 0.0
@@ -129,6 +137,10 @@ pub struct Part {
     /// Local km, the planet's frame.
     pub at: Xf = XF_ID
     pub params: [f32; 16] = [0.0; 16]
+    /// How much of it is there, 0..1: see `Show.let_in`.
+    pub seen: f64 = 1.0
+    /// Most of it lies in the ground: see `Show.bury`.
+    pub buried: bool = false
 }
 
 pub struct Show {
@@ -151,6 +163,35 @@ pub fn Show.mover(mut s: Show, i: u64, at: Xf, params: [f32; 16]) {
 /// `M_SHEET` (a 0..1 grid), `M_SPHERE`, `M_QUAD`, `M_DISC`.
 pub fn Show.effect(mut s: Show, n: u32, mesh: u32, at: Xf, params: [f32; 16]) { s.parts.push(Part { effect: n, mesh, at, params }) }
 
+/// Lets the part that was put on the list last be there only so far, 0..1: a grain at a time.
+/// This is the one way for a thing to come and go. Nothing is made smaller for it, and nothing
+/// sinks into the ground: that is seen to grow. Best is a thing that needs no such help: the
+/// host lets in by itself whatever begins no more than a few pixels large (web/kits.js).
+pub fn Show.let_in(mut s: Show, seen: f64) { if s.parts.len() > 0 { s.parts[s.parts.len() - 1].seen = clamp01(seen) } }
+
+/// Says that most of the part put on the list last lies under the sand. While the ball that a
+/// world is from space gives way to its tiles, what stands on it is drawn before both, and all
+/// that is buried would be seen: this one is not, and the ball has to have it painted on.
+pub fn Show.bury(mut s: Show) { if s.parts.len() > 0 { s.parts[s.parts.len() - 1].buried = true } }
+
+/// Something that stands still, and that a world draws by itself as `Show.model` when the ship is
+/// nearer than `STANDS`, local km, as it is seen from farther off, from space on: with all others
+/// of its model in one go.
+/// `own`, 0..1, is a number of its own for the shader (`lot_`).
+pub struct Stand { pub model: u64, pub at: Xf, pub size: f64, pub own: f64 = 0.0 }
+pub const STANDS: f64 = 200.0
+/// Everything of the kind on a world.
+pub fn stands_of(g: Ground) -> Vec<Stand> {
+    match g.kind {
+        1 => if g.home { dial_stands() } else { [] }
+        2 => library_stands(g)
+        3 => choir_stands(g)
+        _ => []
+    }
+}
+/// How much of one that is so far off its world still draws itself.
+pub fn stands_near(far: f64) -> f64 { 1.0 - smoothstep(far, STANDS * 0.93, STANDS * 0.99) }
+
 /// The numbers of a part, as a shader reads them; what is not said is 0.
 pub fn params(v: [f64]) -> [f32; 16] {
     let out: [f32; 16] = [0.0; 16]
@@ -172,7 +213,7 @@ pub fn land_of(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.DVec
         3 => choir_land(g, lat, q, n, d)
         4 => storm_land(g, lat, q, n, d)
         5 => redwater_land(g, lat, q, n, d)
-        7 => strange_land(g, lat, n)
+        7 => strange_land(g, lat, q, n)
         8 => strange_deep(lat, n)
         _ => sea_land(g, lat, q, n, d)
     }
@@ -216,45 +257,48 @@ pub fn open_at(kind: u32, home: bool, q: math.DVec3, t: f64, age: f64) -> bool {
 }
 
 /// 32 numbers for all of the world's shaders, wherever it is seen from. They
-/// come from the clocks alone, so what is seen from orbit is what is there.
-pub fn signals_of(kind: u32, t: f64, age: f64) -> [f32; 32] {
-    match kind {
+/// come from the clocks alone, or from what planet it is, so what is seen from orbit is
+/// what is there.
+pub fn signals_of(g: Ground, t: f64, age: f64) -> [f32; 32] {
+    match g.kind {
         0 => cinder_signals(t, age)
         1 => dial_signals(t, age)
         2 => library_signals(t, age)
         3 => choir_signals(t, age)
         4 => storm_signals(t, age)
         5 => redwater_signals(t, age)
-        7 | 8 => [0.0; 32]
+        7 => strange_signals(g)
+        8 => giant_signals(g.number)
         _ => sea_signals(t, age)
     }
 }
 
-pub fn crops_of(kind: u32) -> Vec<Crop> {
-    match kind {
+/// `make` is a world's kind, and for a bare planet its sort as well (`Ground.make`).
+pub fn crops_of(make: u32) -> Vec<Crop> {
+    match make % 16 {
         0 => cinder_crops()
         1 => dial_crops()
         2 => library_crops()
         3 => choir_crops()
         4 => storm_crops()
         5 => redwater_crops()
-        7 => strange_crops()
+        7 => strange_crops(make / 16)
         8 => []
         _ => sea_crops()
     }
 }
 
 /// Whether anything of crop `c` grows here, and what. `r` is its own random
-/// stream, `flood` the level now.
-pub fn plant_of(kind: u32, c: u64, land: Land, flood: Flood, mut r: Rng) -> Option<Plant> {
-    match kind {
+/// stream, `flood` the level now, `id` the number of its seat, if the crop is `seated`.
+pub fn plant_of(g: Ground, c: u64, id: f64, land: Land, flood: Flood, mut r: Rng) -> Option<Plant> {
+    match g.kind {
         0 => cinder_plant(c, land, flood, mut r)
         1 => dial_plant(c, land, flood, mut r)
         2 => library_plant(c, land, flood, mut r)
         3 => choir_plant(c, land, flood, mut r)
         4 => storm_plant(c, land, flood, mut r)
         5 => redwater_plant(c, land, flood, mut r)
-        7 => strange_plant(c, land, mut r)
+        7 => strange_plant(g, c, id, land, mut r)
         8 => .None
         _ => sea_plant(c, land, flood, mut r)
     }
@@ -323,6 +367,17 @@ pub fn Life.new() -> Life {
 /// The ship has left the ground. What it has sown on the Library stays until the next start.
 pub fn Life.leave(mut l: Life) { l = Life { library: std.mem.replace(mut l.library, LibraryLife {}), ..Life.new() } }
 
+/// How far the ship is with the gate of world `kind`, for checks/gates.mjs.
+pub fn Life.trial(l: Life, kind: u64) -> f64 {
+    match kind {
+        1 => l.dial.trial()
+        2 => l.library.trial()
+        3 => l.choir.trial()
+        4 => l.storm.trial()
+        _ => 0.0
+    }
+}
+
 /// One frame of a world's own rules, while the ship is within a few radii.
 pub fn step_world(g: Ground, lat: [f32], mut l: Life, e: Env, mut show: Show) -> Push {
     match g.kind {
@@ -337,15 +392,15 @@ pub fn step_world(g: Ground, lat: [f32], mut l: Life, e: Env, mut show: Show) ->
     }
 }
 
-test "every world's places have something to say, and none floats or drowns" {
+test "every world's places have a name, and none floats or drowns" {
     let lat = make_lattice()
     for k in 0u32..7 {
         let g = Ground.new(1, 900.0, k, true)
         let all = places_of(k.to_u64())
         assert all.len() == g.sites.len()
         for i in 0..all.len() {
-            assert all[i].name.len() > 0 && all[i].note.len() > 0
-            assert all[i].reach > 0.5 && all[i].from < all[i].until && all[i].until <= LOOP_SECONDS
+            assert all[i].name.len() > 0
+            assert all[i].reach > 0.5 && all[i].from < all[i].until && all[i].until <= TIDE_SECONDS
             // the far ones are on other sides of the world
             if i > 4 { for j in 0..i { assert g.sites[i].up.dot(g.sites[j].up) < 0.6 } }
             let m = Model.new(1)
@@ -363,7 +418,7 @@ test "every world's places have something to say, and none floats or drowns" {
     }
 }
 
-test "a world's numbers are finite everywhere, all loop" {
+test "a world's numbers are finite everywhere, at any tide" {
     let lat = make_lattice()
     let r = Rng.new(8)
     for k in 0u32..9 {
@@ -377,6 +432,7 @@ test "a world's numbers are finite everywhere, all loop" {
                 assert p.land.matter >= 0.0 && p.land.matter <= 1.0 && p.land.wear >= 0.0 && p.land.wear <= 1.0
             }
         }
-        for t in [0.0f64, 37.0, 119.9, 180.0, 239.9] { for v in signals_of(k, t, 1000.0 + t) { assert std.f64.is_finite(v.to_f64()) } }
+        let g = Ground.new(977, 500.0, k, k < 7)
+        for t in [0.0f64, 37.0, 119.9, 180.0, 239.9] { for v in signals_of(g, t, 1000.0 + t) { assert std.f64.is_finite(v.to_f64()) } }
     }
 }

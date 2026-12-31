@@ -1,12 +1,12 @@
 /// A flight, written down so that it can be taken up again exactly: whoever
-/// leaves in the middle of a loop finds it where it was, to the last bit, and
+/// leaves in the middle of one finds it where it was, to the last bit, and
 /// with the same hands it goes on as it would have.
 ///
 /// What is kept is what cannot be worked out again. A mesh, a tile, the ground:
 /// those come from the seed and the place, and are made anew. So are the lists
 /// that a world looks up round the ship.
 ///
-/// To keep one thing more: a field of `Hole`, `Loop`, `Rig`, a world's `XLife` or of
+/// To keep one thing more: a field of `Hole`, `Rig`, a world's `XLife` or of
 /// anything else that says `@derive(Keep)` is kept without a word (`@Keep(skip)`
 /// says that it is made again; it needs a default). A field of `Game` or `Surface`
 /// wants a line in `Game.pages` or `Surface.pages`. checks/keep.mjs flies on from
@@ -18,7 +18,7 @@
 /// the shape does not show, such as ground that lies elsewhere.
 namespace eph
 
-const KEEP_VERSION: u64 = 3
+const KEEP_VERSION: u64 = 5
 
 pub struct Pages {
     bytes: Vec<u8>
@@ -283,17 +283,6 @@ impl<T: Keep + Copy> Keep for [T; 20] {
 
 // One of several, by its number.
 
-impl Keep for Find {
-    fn write(x: Find, mut b: Pages) { b.put(x.index(), 1) }
-    fn read(mut b: Pages) -> Find { FINDS[b.pick(5)] }
-    fn shape(mut b: Pages) { b.name("find") }
-}
-const KEPT_PHASES: [Phase; 4] = [.Title, .Survey, .Closed, .Drift]
-impl Keep for Phase {
-    fn write(x: Phase, mut b: Pages) { for i in 0..4u64 { if KEPT_PHASES[i] == x { b.put(i, 1) } } }
-    fn read(mut b: Pages) -> Phase { KEPT_PHASES[b.pick(4)] }
-    fn shape(mut b: Pages) { b.name("phase") }
-}
 const KEPT_STUFFS: [Stuff; 5] = [.None, .Liquid, .Solid, .Vapor, .Fire]
 impl Keep for Stuff {
     fn write(x: Stuff, mut b: Pages) { for i in 0..5u64 { if KEPT_STUFFS[i] == x { b.put(i, 1) } } }
@@ -314,7 +303,7 @@ priv fn Pages.pick(mut b: Pages, of: u64) -> u64 {
 struct KeptSector { uid: u32, cell: (i64, i64, i64), root: math.DVec3, age: f64, turned: Vec<math.DVec3> }
 
 @derive(Keep)
-struct KeptMarvel { kind: u64, at: math.DVec3, told: bool, ways: Vec<math.DVec3>, was: Option<math.DVec3> }
+struct KeptMarvel { kind: u64, at: math.DVec3, seen: bool, ways: Vec<math.DVec3>, was: Option<math.DVec3> }
 
 priv fn sector_kept(c: Content) -> KeptSector {
     let turned: Vec<math.DVec3> = []
@@ -348,22 +337,6 @@ priv fn sectors_again(mut g: Game, kept: Vec<KeptSector>) {
             g.places.push(move made)
         }
         sector_again(mut g.places[i], kept[i], g.time, epoch)
-    }
-}
-
-/// A list of points that only ever are drawn: half as long this way.
-priv fn Pages.trail(mut b: Pages, mut points: Vec<math.DVec3>) {
-    b.name("trail")
-    if !b.reading {
-        b.put(points.len(), 4)
-        for p in points { for v in [p.x, p.y, p.z] { b.put(v.to_f32().to_bits().to_u64(), 4) } }
-        return
-    }
-    points = []
-    for _ in 0..b.get(4) {
-        if b.bad { break }
-        let v = [b.get(4), b.get(4), b.get(4)]
-        points.push(v3(std.f32.from_bits(v[0].to_u32()).to_f64(), std.f32.from_bits(v[1].to_u32()).to_f64(), std.f32.from_bits(v[2].to_u32()).to_f64()))
     }
 }
 
@@ -401,8 +374,9 @@ priv fn ground_again(mut g: Game) {
     let .Some(at) = g.landed() else { return }
     if at.1 >= g.places[at.0].bodies.len() { return }
     if g.places[at.0].bodies[at.1].ground is .Some(gr) {
-        g.surface.learn(gr.kind.to_u64())
-        if g.surface.crops.get_view(gr.kind.to_u64()) is .Some(c) { g.surface.scatter = Scatter.new(gr.kind, c, mut g.depot) }
+        g.surface.learn(gr.make().to_u64())
+        g.surface.unsow([], mut g.depot)
+        if g.surface.spot is .Some(spot) { let _ = g.surface.sow(spot, gr, true, mut g.depot) }
         g.surface.show.movers = [mover_mesh(gr.kind, i) for i in 0..MOVERS]
         g.surface.blocks = if g.surface.blocks_of < gr.sites.len() { blocks_of(gr.kind, g.surface.blocks_of) } else { [] }
     }
@@ -412,7 +386,6 @@ priv fn ground_again(mut g: Game) {
 
 /// All that a flight is, in one order, for writing and for reading.
 priv fn Game.pages(mut g: Game, mut b: Pages) {
-    b.both(mut g.phase)
     b.both(mut g.time)
     b.both(mut g.title_time)
     b.both(mut g.origin)
@@ -426,7 +399,7 @@ priv fn Game.pages(mut g: Game, mut b: Pages) {
     b.both(mut g.cell)
     b.both(mut g.hole)
     let marvel: Option<KeptMarvel> = .None
-    if !b.reading { if g.wonder is .Some(w) { marvel = .Some(KeptMarvel { kind: w.kind, at: w.at, told: w.told, ways: w.ways.clone(), was: w.was }) } }
+    if !b.reading { if g.wonder is .Some(w) { marvel = .Some(KeptMarvel { kind: w.kind, at: w.at, seen: w.seen, ways: w.ways.clone(), was: w.was }) } }
     b.both(mut marvel)
     // the ship
     b.both(mut g.rig)
@@ -445,65 +418,22 @@ priv fn Game.pages(mut g: Game, mut b: Pages) {
     b.both(mut g.nearest)
     b.both(mut g.solid)
     b.both(mut g.drag)
-    b.both(mut g.announced)
-    // the loop, and what is looked for
-    b.both(mut g.loop_now)
-    b.both(mut g.radar)
-    b.both(mut g.hover)
-    b.both(mut g.signal)
-    b.both(mut g.heard)
-    b.both(mut g.scan_was)
-    b.both(mut g.scan_id)
-    b.both(mut g.body_vel)
-    b.both(mut g.rider_was)
-    b.both(mut g.rider_vel)
-    b.both(mut g.ease)
-    b.both(mut g.ease_age)
-    b.both(mut g.ease_for)
-    b.both(mut g.was_open)
-    b.both(mut g.dark_told)
-    b.both(mut g.dark)
-    b.both(mut g.freed)
-    // time, light and hurts
-    b.both(mut g.waiting)
-    b.both(mut g.hurry)
-    b.both(mut g.owed)
-    b.both(mut g.lost)
-    b.both(mut g.lost_left)
+    b.both(mut g.pace)
+    b.both(mut g.usual)
+    b.both(mut g.calm)
+    b.both(mut g.press)
     b.both(mut g.mercy)
     b.both(mut g.stun)
-    b.both(mut g.pulse)
     b.both(mut g.heat)
-    b.both(mut g.heat_told)
-    b.both(mut g.heat_aim)
-    b.both(mut g.slipped)
     b.both(mut g.aside)
     b.both(mut g.aside_left)
-    // what was seen and said
-    b.both(mut g.arrived)
-    b.trail(mut g.path)
-    b.both(mut g.marks)
-    b.both(mut g.path_left)
-    let seen: Vec<str> = if b.reading { [] } else { [s.clone() for s in g.discovered.items_view()] }
-    b.both(mut seen)
     b.both(mut g.hud)
     b.both(mut g.hud_left)
-    b.both(mut g.ping_left)
-    b.both(mut g.ping_stood)
-    b.both(mut g.ping_weight)
-    b.both(mut g.ping_rule)
-    b.both(mut g.pings)
-    b.both(mut g.hushed)
-    b.both(mut g.note_left)
-    let beat = g.relics.beat()
-    b.both(mut beat)
     if !b.reading || b.bad { return }
 
-    g.discovered.clear()
-    for s in seen { let _ = g.discovered.insert(s.clone()) }
     if marvel is .Some(m) {
         let w = Wonder.new(m.kind, g.seed, m.at, mut g.depot)
-        w.told = m.told
+        w.seen = m.seen
         if m.ways.len() == w.ways.len() { w.ways = m.ways.clone() }
         let _ = w.step(0.0, g.time, w.at.sub(g.origin), g.rig.pos)
         w.was = m.was
@@ -512,13 +442,6 @@ priv fn Game.pages(mut g: Game, mut b: Pages) {
     ground_again(mut g)
     let here = g.cell ?? (0, 0, 0)
     find_beacons(mut g, here)
-    // a long step brings the lamps and the petals to where they were going
-    let survey = g.phase == .Survey
-    let bell = if survey && g.loop_now.listening(.Bell) { 1.0 } else { 0.0 }
-    let light = if survey && g.loop_now.listening(.Light) { 1.0 } else { 0.0 }
-    step_relics(mut g, 10.0, bell, light)
-    g.relics.set_beat(beat)
-    step_relics(mut g, 0.0, bell, light)
 }
 
 /// The shape of what is kept now.
@@ -566,10 +489,10 @@ pub fn Game.take_up(mut g: Game, kept: [u8]) -> bool {
     let b = Pages { reading: true, bytes: kept.to_vec(), ..Pages.new() }
     let head = [b.get(8), b.get(8), b.get(8), b.get(8)]
     if head[2] != g.seed.to_u64() { return false }
-    g.start(false, .None)
+    g.start(.None)
     g.pages(mut b)
-    if b.bad || b.at != kept.len() || !g.flies() || g.solid.place >= g.places.len() || g.nearest.place >= g.places.len() {
-        g.start(false, .None)
+    if b.bad || b.at != kept.len() || g.solid.place >= g.places.len() || g.nearest.place >= g.places.len() {
+        g.start(.None)
         g.menu()
         return false
     }
@@ -584,26 +507,12 @@ pub fn Game.bearings(mut g: Game) {
     g.stun = 0.0
 }
 
-/// Where the ship is, for whoever is to choose whether to go back there.
-pub fn Game.whereabouts(g: Game) -> str {
-    if g.hole.transit >= 0.0 { return "in the Eyelet" }
-    let mouth = g.mouth()
-    if mouth.home && dist(mouth.at, g.absolute()) < HOLE_REACH * mouth.radius { return "at the Eyelet" }
-    if !mouth.home { return "beyond the Eyelet" }
-    if g.landed() is .Some(at) {
-        let near = g.surface.altitude < 120.0 * ground_scale(g, at)
-        if g.charted_world() is .Some(kind) { return "${if near { "on" } else { "over" }} ${ROUTES[kind].name.replace("The ", "the ")}" }
-        return "${if near { "on" } else { "over" }} ${g.places[at.0].pois[at.1].name}"
-    }
-    if is_home(g.cell ?? (0, 0, 0)) { "among the worlds" } else { "out in the open" }
-}
-
 test "a flight is put down and taken up again to the last bit, and flies on the same" {
-    let g = Game.new(seed_of("20261127"), DayLog.parse(""), Vec.filled<bool>(ATLAS_ROOM, false))
-    g.start(true, .None)
+    let g = Game.new(seed_of("20261127"), Vec.filled<bool>(PLACE_ROOM, false))
+    g.start(.None)
     for i in 0..400u64 { g.frame(1.0 / 60.0, Hands { px: 0.2, py: -0.1, burn: i % 90 < 60 }, 1280.0, 720.0) }
     let kept = g.put_down()
-    let h = Game.new(seed_of("20261127"), DayLog.parse(""), Vec.filled<bool>(ATLAS_ROOM, false))
+    let h = Game.new(seed_of("20261127"), Vec.filled<bool>(PLACE_ROOM, false))
     assert h.take_up(kept) && h.put_down() == kept
     for _ in 0..300 {
         g.frame(1.0 / 60.0, Hands { px: -0.3, burn: true }, 1280.0, 720.0)
@@ -613,9 +522,9 @@ test "a flight is put down and taken up again to the last bit, and flies on the 
 }
 
 test "what is not a flight, or not of this day, is refused, and nothing comes of it" {
-    let g = Game.new(seed_of("20261127"), DayLog.parse(""), Vec.filled<bool>(ATLAS_ROOM, false))
+    let g = Game.new(seed_of("20261127"), Vec.filled<bool>(PLACE_ROOM, false))
     assert g.put_down().len() == 0 && !g.take_up([]) && !g.take_up([1, 2, 3])
-    g.start(true, .None)
+    g.start(.None)
     for _ in 0..30 { g.frame(1.0 / 60.0, Hands { burn: true }, 1280.0, 720.0) }
     let kept = g.put_down()
     let was = g.absolute()
@@ -626,7 +535,7 @@ test "what is not a flight, or not of this day, is refused, and nothing comes of
         wrong[at] = wrong[at] ^ 4
         assert !g.take_up(wrong)
     }
-    assert g.absolute() == was && g.phase == .Survey && g.take_up(kept)
-    let other = Game.new(seed_of("20261128"), DayLog.parse(""), Vec.filled<bool>(ATLAS_ROOM, false))
+    assert g.absolute() == was && g.flies() && g.take_up(kept)
+    let other = Game.new(seed_of("20261128"), Vec.filled<bool>(PLACE_ROOM, false))
     assert !other.take_up(kept) && other.phase == .Title
 }

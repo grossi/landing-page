@@ -13,6 +13,9 @@ const DIVE: f64 = 0.3
 pub const ENTRY_HEIGHT: f64 = 23.0
 pub const ENTRY_DISTANCE: f64 = 54.0
 
+/// The hardest knock from what stands about: less than takes the hands off the ship.
+const SOFT: f64 = 0.5
+
 /// Which body of which place.
 @derive(Copy, Eq, Keep)
 pub struct Spot { pub uid: u32, pub body: u64 }
@@ -45,9 +48,10 @@ pub struct Surface {
     pub sunk: bool
     launch_ready: bool
 
-    /// What grows here.
-    pub scatter: Scatter
-    /// The crops of each kind of world, once they are known: to work them out takes a while.
+    /// What grows on the planets that are near. It is there long before the tiles are, and
+    /// stays as long after them.
+    pub gardens: Vec<Garden>
+    /// The crops of each kind of world, and each sort of bare planet, once they are known: to work them out takes a while.
     crops: Map<u64, Vec<Sown>>
     /// The blocks of the nearest place.
     blocks: Vec<Block>
@@ -76,15 +80,14 @@ pub fn Surface.new() -> Surface {
     Surface {
         spot: .None, tiles: Tiles.new(), center: math.DVec3.ZERO, was: math.DVec3.ZERO, inverse: math.DQuat.IDENTITY
         up: UP, dir: UP, q: math.DVec3.ZERO, altitude: std.f64.INFINITY, proximity: 0.0, flood: Flood {}, deep: 0.0, cam_deep: 0.0, sunk: false
-        launch_ready: false, scatter: Scatter.none(), crops: [], blocks: [], blocks_of: 99, life: Life.new()
+        launch_ready: false, gardens: [], crops: [], blocks: [], blocks_of: 99, life: Life.new()
         show: Show { parts: [], movers: [] }, wind: math.DVec3.ZERO, grip: 1.0, shake: 0.0, song: 0.0, wrong: 0.0, hit: 0.0, wake: Wake.new(), over_sea: false, arm: 1.0, was_deep: false
     }
 }
 
-/// Leaves the ground, and gives back all that was made for it.
+/// Leaves the ground, and gives back all that was made for it but what grows (`unsow`).
 pub fn Surface.reset(mut s: Surface, mut depot: Depot) {
     if s.spot.is_some() {
-        s.scatter.free(mut depot)
         s.show = Show { parts: [], movers: [] }
         s.life.leave()
     }
@@ -113,10 +116,57 @@ pub fn Surface.prepare(mut s: Surface, spot: Spot, g: Ground, lat: [f32], anchor
     let _ = s.tiles.update(spot.key(), g, lat, d, g.radius, 12)
 }
 
+/// What grows on a planet, and which one that is.
+pub struct Garden { pub key: u64, pub scatter: Scatter }
+
+/// Where in `gardens` that of a planet is, if it has been made.
+pub fn Surface.garden(s: Surface, key: u64) -> Option<u64> {
+    for i in 0..s.gardens.len() { if s.gardens[i].key == key { return .Some(i) } }
+    .None
+}
+
+/// Has what grows on a planet stand there, unless it does already, and says where it is
+/// kept. `fresh`: all of it at once.
+pub fn Surface.sow(mut s: Surface, spot: Spot, g: Ground, fresh: bool, mut depot: Depot) -> u64 {
+    if s.garden(spot.key()) is .Some(i) { return i }
+    s.learn(g.make().to_u64())
+    let scatter = if s.crops.get_view(g.make().to_u64()) is .Some(c) { Scatter.new(g.make(), c, fresh, mut depot) } else { Scatter.none() }
+    scatter.stand(g, mut depot)
+    s.gardens.push(Garden { key: spot.key(), scatter: move scatter })
+    s.gardens.len() - 1
+}
+
+/// Moves `q` out of what stands about on the world at hand: `Scatter.clear`.
+priv fn Surface.clear_things(s: Surface, mut q: math.DVec3, r: f64) -> bool {
+    if s.spot is .Some(spot) { if s.garden(spot.key()) is .Some(i) { return s.gardens[i].scatter.clear(mut q, r) } }
+    false
+}
+
+/// Gives back what was made for all planets but these.
+pub fn Surface.unsow(mut s: Surface, but: Vec<u64>, mut depot: Depot) {
+    // (from the last on: what is taken out moves up all that is after it)
+    let n = s.gardens.len()
+    for k in 0..n {
+        let i = n - 1 - k
+        if but.contains(s.gardens[i].key) { continue }
+        s.gardens[i].scatter.free(mut depot)
+        let _ = s.gardens.remove(i) ?? Garden { key: 0, scatter: Scatter.none() }
+    }
+}
+
+/// Brings what grows up to date on a planet that is still a ball, by so many tries, and
+/// answers how many are left.
+pub fn Surface.grow(mut s: Surface, spot: Spot, g: Ground, lat: [f32], anchor: Xf, ship: math.DVec3, t: f64, age: f64, tries: u64, mut depot: Depot) -> u64 {
+    let i = s.sow(spot, g, false, mut depot)
+    let q = turn(spin_of(anchor).conjugate(), ship.sub(anchor.t)).scale(1.0 / g.scale)
+    s.gardens[i].scatter.step(g, lat, flood_of(g.kind, t), q, age, tries, mut depot)
+}
+
 /// The same behind the title, for the first planet the menu offers.
 pub fn Surface.prepare_launch(mut s: Surface, spot: Spot, g: Ground, lat: [f32]) {
     // one kind of crop a frame, against the first landing
-    for k in 0..9u64 { if !s.crops.contains(k) { return s.learn(k) } }
+    for k in 0..9u64 { if k != 7 && !s.crops.contains(k) { return s.learn(k) } }
+    for sort in 0..STRANGE_SORTS.to_u64() { if !s.crops.contains(7 + 16 * sort) { return s.learn(7 + 16 * sort) } }
     if s.launch_ready || s.spot.is_some() || g.sites.len() == 0 { return }
     let at = g.sites[0].planet(math.DVec3.new(0.0, ENTRY_HEIGHT, ENTRY_DISTANCE))
     let d = unit(at)
@@ -124,7 +174,8 @@ pub fn Surface.prepare_launch(mut s: Surface, spot: Spot, g: Ground, lat: [f32])
     s.launch_ready = s.tiles.update(spot.key(), g, lat, d, above, 8)
 }
 
-pub fn Surface.learn(mut s: Surface, kind: u64) { if !s.crops.contains(kind) { let _ = s.crops.insert(kind, sown_of(kind.to_u32())) } }
+/// (`make`: see `crops_of`)
+pub fn Surface.learn(mut s: Surface, make: u64) { if !s.crops.contains(make) { let _ = s.crops.insert(make, sown_of(make.to_u32())) } }
 
 /// Carries the ship, its camera and its momentum with the turning planet.
 pub fn Surface.follow(mut s: Surface, anchor: Xf, origin: math.DVec3, mut rig: Rig, mut vel: math.DVec3) {
@@ -181,7 +232,8 @@ priv fn clear_blocks(mut s: Surface, g: Ground, mut q: math.DVec3, margin: f64) 
             near = i
         }
     }
-    if near == 99 { return false }
+    let met = s.clear_things(mut q, margin)
+    if near == 99 { return met }
     if s.blocks_of != near {
         s.blocks = blocks_of(g.kind, near)
         s.blocks_of = near
@@ -190,19 +242,21 @@ priv fn clear_blocks(mut s: Surface, g: Ground, mut q: math.DVec3, margin: f64) 
     let hit = false
     for b in s.blocks { if b.clear(mut p, margin) { hit = true } }
     if hit { q = g.sites[near].planet(p) }
-    hit
+    hit || met
 }
 
+/// `stands` is whether the ship was brought to a stop, and `levels` how much of its say
+/// the horizon has over the nose, 0 to 1.
 pub fn Surface.step(
     mut s: Surface, spot: Spot, g: Ground, lat: [f32], anchor: Xf, origin: math.DVec3, mut depot: Depot,
-    mut rig: Rig, mut vel: math.DVec3, clock: Env, pitch: f64, hover: bool, loose: bool,
+    mut rig: Rig, mut vel: math.DVec3, clock: Env, pitch: f64, stands: bool, levels: f64, loose: bool,
 ) -> Push {
     let dt = clock.dt
     s.hit = 0.0
     if s.spot != .Some(spot) {
         s.reset(mut depot)
-        s.learn(g.kind.to_u64())
-        if s.crops.get_view(g.kind.to_u64()) is .Some(c) { s.scatter = Scatter.new(g.kind, c, mut depot) }
+        // (put down here all at once, it is all wanted at once)
+        let _ = s.sow(spot, g, true, mut depot)
         s.show.movers = [mover_mesh(g.kind, i) for i in 0..MOVERS]
     }
     s.spot = .Some(spot)
@@ -215,7 +269,7 @@ pub fn Surface.step(
     // the world has its way with the ship first
     let k = 1.0 / g.scale
     s.q = turn(s.inverse, rig.pos.sub(s.center)).scale(k)
-    let env = Env { q: s.q, vel: turn(s.inverse, vel).scale(k), up: unit(s.q), alt: s.altitude * k, deep: s.deep, hover, ..clock }
+    let env = Env { q: s.q, vel: turn(s.inverse, vel).scale(k), up: unit(s.q), alt: s.altitude * k, deep: s.deep, stands, ..clock }
     s.show.parts.clear()
     env.nose = turn(s.inverse, rig.forward())
     let push = if s.altitude < std.f64.INFINITY { step_world(g, lat, mut s.life, env, mut s.show) } else { Push {} }
@@ -240,8 +294,9 @@ pub fn Surface.step(
 
     // what is underneath: land and what stands on it, or a flood over both
     let land = (g.probe(lat, s.dir).height - g.radius) * k
-    s.scatter.step(g, lat, s.flood, s.q, clock.age, mut depot)
-    let floor = if height - land < 14.0 { s.scatter.over(s.q, height, land) } else { land }
+    let mine = s.sow(spot, g, true, mut depot)
+    let _ = s.gardens[mine].scatter.step(g, lat, s.flood, s.q, clock.age, TRIES, mut depot)
+    let floor = if height - land < 14.0 { s.gardens[mine].scatter.over(s.q, height, land) } else { land }
     let top = surface_at(g, s.flood, s.q, clock.t, clock.age)
     let under = false
     s.deep = 0.0
@@ -291,12 +346,14 @@ pub fn Surface.step(
     }
     let q = turn(s.inverse, rig.pos.sub(s.center)).scale(k)
     let was = q
+    let about = q
+    let most = if low < 75.0 && s.clear_things(mut about, HULL_ROOM) { SOFT } else { 1.0 }
     if low < 75.0 && clear_blocks(mut s, g, mut q, HULL_ROOM) {
         let off = turn(spin, unit(q.sub(was)))
         rig.pos = s.center.add(turn(spin, q.scale(g.scale)))
         let into = -vel.dot(off)
         if into > 0.0 {
-            s.hit = std.f64.max(s.hit, clamp01((into * k - 1.5) / 7.0))
+            s.hit = std.f64.max(s.hit, std.f64.min(most, clamp01((into * k - 1.5) / 7.0)))
             vel = madd(vel, off, into * (1.0 + 0.6 * s.hit))
         }
     }
@@ -308,7 +365,9 @@ pub fn Surface.step(
     // with the stick at rest the nose keeps to the horizon well above that, so
     // a held burn follows the land instead of leaving it off the first crest
     if coast { lift = std.f64.max(lift, 0.45 * (1.0 - smoothstep(clear, 12.0, 34.0))) }
-    if !hover && !loose && lift > 0.0 && (inward > 0.0 || coast) {
+    // (not for one that was slowed down to look at something)
+    lift *= levels
+    if !loose && lift > 0.0 && (inward > 0.0 || coast) {
         let tangent = madd(nose, up, inward)
         if tangent.length_sq() < 0.002 {
             let crown = turn(rig.q, UP)
@@ -343,6 +402,7 @@ priv fn open_way(s: Surface, g: Ground, lat: [f32], to: math.DVec3) -> f64 {
             let p = g.sites[s.blocks_of].local(q)
             for b in s.blocks { if !shut && b.clear(mut p, 0.03) { shut = true } }
         }
+        if !shut && s.clear_things(mut q, 0.03) { shut = true }
         if shut { return (i.to_f64() - 1.0) / steps.to_f64() }
     }
     1.0

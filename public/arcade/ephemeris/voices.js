@@ -376,7 +376,7 @@ function library(k) {
   const glass = [[1, 1, 2.8, 0.7], [2.32, 0.34, 1.6], [4.25, 0.18, 0.8], [6.6, 0.08, 0.35]];
   return (s, dt, pace) => {
     // by the clock, unless the page knows where the sun is
-    const night = s.night ?? Math.max(s.dark, smooth(s.tide, 130, 200));
+    const night = s.night ?? smooth(s.tide, 130, 200);
     insects(mix(0.09, 0.3, night));
     pond(0.5 * night);
     beyond(0.42 * night);

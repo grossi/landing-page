@@ -6,16 +6,8 @@
 /// edge, and marvel_stand several times as large.
 namespace eph
 
-pub struct Marvel { pub name: str, pub note: str }
-
 pub const MARVELS: u64 = 5
-const MARVEL_NOTES: [Marvel; 5] = [
-    Marvel { name: "The Unpicked World", note: "It came apart along lines that somebody had drawn. Every piece is still in order, and the middle is still warm." }
-    Marvel { name: "The Sleeper", note: "It swam here from somewhere else, and lay down round the only warm thing it could find." }
-    Marvel { name: "The Audience", note: "Nine of them, before an empty chair. They turn their heads to whoever comes." }
-    Marvel { name: "The Corked Sea", note: "Somebody's sea, with the cork in. There is an island in it, and the lamp there is lit." }
-    Marvel { name: "The Stair", note: "Ninety steps up to an open door. Go through, and you are at the foot of the stair." }
-]
+const MARVEL_NAMES: [str; 5] = ["The Unpicked World", "The Sleeper", "The Audience", "The Corked Sea", "The Stair"]
 /// Planet km to one of their units.
 const MARVEL_SIZE: f64 = 5.5
 /// How near is there, planet km from its middle.
@@ -30,8 +22,8 @@ pub struct Wonder {
     pub c: Content
     /// Its middle, absolute.
     pub at: math.DVec3
-    /// Whether whoever flies here has been told what it is.
-    pub told: bool
+    /// Whether whoever flies here has been to it.
+    pub seen: bool
     /// The nodes that move, and which way each looks or lies.
     parts: Vec<u64>
     ways: Vec<math.DVec3>
@@ -46,7 +38,7 @@ pub fn marvel_of(seed: u32, trip: u32) -> u64 {
 
 /// Where it stands, seen from the mouth the ship comes out of: to one side of
 /// the star and a little high or low, whichever is clearest of what the sectors
-/// there hold. In free drift the way out points at it.
+/// there hold. The way out points at it.
 pub fn marvel_place(seed: u32, mouth: math.DVec3, star: math.DVec3) -> math.DVec3 {
     let ahead = unit(star.sub(mouth))
     let right = unit(ahead.cross(UP))
@@ -77,7 +69,7 @@ pub fn Wonder.new(kind: u64, seed: u32, at: math.DVec3, mut d: Depot) -> Wonder 
     c.salt = seed ^ 0x77a1
     c.nodes[0].size = math.DVec3.splat(MARVEL_SIZE)
     c.age = 100.0
-    let w = Wonder { kind, c: move c, at, told: false, parts: [], ways: [], was: .None }
+    let w = Wonder { kind, c: move c, at, seen: false, parts: [], ways: [], was: .None }
     match kind {
         0 => marvel_unpicked(mut w, mut d)
         1 => marvel_sleeper(mut w, mut d)
@@ -88,7 +80,7 @@ pub fn Wonder.new(kind: u64, seed: u32, at: math.DVec3, mut d: Depot) -> Wonder 
     w
 }
 
-pub fn Wonder.marvel(w: Wonder) -> Marvel { MARVEL_NOTES[w.kind].clone() }
+pub fn Wonder.name(w: Wonder) -> str { MARVEL_NAMES[w.kind] }
 
 /// Gives back the meshes that were made for it.
 pub fn Wonder.leave(w: Wonder, mut d: Depot) { for m in w.c.owned { d.free(m) } }
@@ -648,6 +640,13 @@ priv fn marvel_stair(mut w: Wonder, mut d: Depot) {
 
 // ---- how they move, and what they do ----
 
+/// The turn that takes +Z onto `v`, as a node keeps it.
+/// Of the two such turns, the one that leaves up nearly up.
+priv fn facing(v: math.DVec3) -> math.DVec3 {
+    let a = std.f64.clamp(v.x, -1.0, 1.0).asin()
+    if v.z >= 0.0 { v3(std.f64.atan2(-v.y, v.z), a, 0.0) } else { v3(std.f64.atan2(v.y, -v.z), std.f64.PI - a, 0.0) }
+}
+
 /// One frame. `ship` is where the ship is from the same origin as `middle`.
 /// Answers how far the ship is moved, if it went through a door.
 pub fn Wonder.step(mut w: Wonder, dt: f64, t: f64, middle: math.DVec3, ship: math.DVec3) -> math.DVec3 {
@@ -713,7 +712,6 @@ test "each fall of a day leads to another marvel, until all have been seen" {
         // of the star's planets
         assert dist(at, mouth) > MOUTH_FAR * HOLE_REACH + 1200.0 && dist(at, star) > 7000.0
         assert unit(at.sub(madd(mouth, unit(star.sub(mouth)), MOUTH_FAR * 6.5))).dot(unit(star.sub(mouth))) > 0.75
-        assert dist(at, plan_finds(seed * 7919).wreck) > 1900.0
     }
 }
 
@@ -740,7 +738,7 @@ test "a marvel is as hard as it is large" {
         for s in w.c.stones {
             let middle = w.c.nodes[0].world.t.add(s.at)
             let ship = madd(middle, math.DVec3.X, s.r * 0.6)
-            for _ in 0..200 { ship = madd(ship, sector_push(w.c, ship, 1.0, 0.016), 0.016) }
+            for _ in 0..200 { ship = madd(ship, sector_push(w.c, ship, 1.0, 0.016, 1.0), 0.016) }
             assert dist(ship, middle) > s.r
         }
     }

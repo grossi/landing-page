@@ -65,7 +65,7 @@ const float WET = 1.7;
 vec3 seaLight(float down, float day) { return mix(SEA_PALE, SEA_DEEP, smoothstep(0., .55, down)) * (.35 + .75 * day); }`;
 
 /** For what may be drawn once for each of a list. */
-const LISTED = `${TOLD}
+export const LISTED = `${TOLD}
 layout(location = 2) in vec2 more;
 layout(location = 4) in vec3 ix; layout(location = 5) in vec3 iy; layout(location = 6) in vec3 iz; layout(location = 7) in vec3 ip;
 layout(location = 8) in vec4 own;
@@ -96,29 +96,33 @@ float script(float u, float v, float size, float seed) {
 // 0 color, how much ore; 1 the ore's color; 2 the width of a stretch of the
 // belt and how far it shows, or 0; how brightly its own breath lights it
 const rock = [vertex('place = world;', `${LISTED}
-out vec3 local, slope, place; out vec4 kind; out float pit, faint, size;
+out vec3 local, slope, place; out vec4 kind; out float pit, faint, size, come;
 vec3 placed() {
-  local = position; pit = more.x; kind = own; faint = 1.; size = length(model[0].xyz);
+  local = position; pit = more.x; kind = own; faint = 1.; come = 1.; size = length(model[0].xyz);
   if (listed < .5) { kind = vec4(.3); slope = mat3(model) * extra.xyz; return position; }
   mat3 m = mat3(ix, iy, iz), r = tumble();
   vec3 at = ip;
-  float grow = 1.;
+  float wider = 1.;
   size = length(ix);
   if (told[2].x > 0.) {
     // the belt repeats: show the stretch the camera is in
     vec3 eye = -(model[3].xyz * mat3(model));
     float a = ip.x + round((atan(eye.z, eye.x) - ip.x) / told[2].x) * told[2].x;
     at = vec3(cos(a) * ip.z, ip.y, sin(a) * ip.z);
-    grow = 1. - smoothstep(.6, 1., distance(at, eye) / told[2].y);
+    // (it is let in as large as it is: what grows as one comes near is seen to grow)
+    come = 1. - smoothstep(.6, 1., distance(at, eye) / told[2].y);
+    if (come <= 0.) return vec3(0.);
   }
   // nothing gets smaller than a pixel: it pales instead
-  float px = size * grow * lens.y * screen / length((model * vec4(at, 1.)).xyz);
-  if (px < .8 && grow > 0.) { faint = px / .8; grow *= min(.8 / max(px, 1e-3), 40.); }
-  slope = mat3(model) * (m * (r * extra.xyz));
-  return at + m * (r * position) * grow;
+  // (by how long it is, for one that is drawn out)
+  float px = max(size, max(length(iy), length(iz))) * lens.y * screen / length((model * vec4(at, 1.)).xyz);
+  if (px < .8) { faint = px / .8; wider = min(.8 / max(px, 1e-3), 40.); }
+  // (one may be drawn out: what faces out of it leans the other way)
+  slope = mat3(model) * (m * (r * extra.xyz * dot(ix, ix) / vec3(dot(ix, ix), dot(iy, iy), dot(iz, iz))));
+  return at + m * (r * position) * wider;
 }`, 'placed()'), fragment(`${DEPTH} ${TOLD} ${NOISE} ${GAS_IN} ${HASH} ${FINISH}
-in vec3 local, slope, place; in vec4 kind; in float pit, faint, size;
-uniform vec3 sun; uniform float dark, alpha;
+in vec3 local, slope, place; in vec4 kind; in float pit, faint, size, come;
+uniform vec3 sun; uniform float alpha;
 // pits in the lattice: the slope they add, and how deep it is here
 vec4 pits(vec3 p, float seed) {
   vec4 sum = vec4(0.);
@@ -141,6 +145,7 @@ vec3 rough(vec3 p) {
   return vec3(texture(gas, p + vec3(e, 0., 0.)).a, texture(gas, p + vec3(0., e, 0.)).a, texture(gas, p + vec3(0., 0., e)).a) - a;
 }
 void main() {
+  if (come < 1. && fract(52.9829 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711, .00584)))) >= come) discard;
   writeDepth();
   vec3 q = local + kind.x * 17., eye = normalize(-place), n0 = normalize(slope);
   float px = length(fwidth(local)) + 1e-5;
@@ -166,7 +171,7 @@ void main() {
   color *= 1. - .55 * smoothstep(0., .9, deep);
 
   float day = max(0., dot(n, sun)) * smoothstep(-.12, .2, dot(n0, sun));
-  vec3 light = vec3(3.9, 3.3, 2.6) * day * (1. - .9 * dark);
+  vec3 light = vec3(3.9, 3.3, 2.6) * day;
   light += (told[10].rgb * (.5 + .5 * n.y) + told[11].rgb * (.5 - .5 * n.y)) * .3 * (1. - .6 * deep) + told[2].z * vec3(.8, 1., 1.1);
   vec3 lit = color * light;
   // ore runs in seams, and its crystals each have a face of their own
@@ -180,7 +185,8 @@ void main() {
   }
   float rim = pow(1. - max(0., dot(n, eye)), 3.);
   lit += told[11].rgb * rim * .1 + ink(told[0].rgb) * rim * max(0., dot(n0, sun) + .4) * .5;
-  pixel = vec4(finish(lit) * faint * alpha, 1.);
+  // (one that is less than a pixel pales into the sky, not into black: dark ones would stand out)
+  pixel = vec4(mix(told[10].rgb * .5, finish(lit), faint) * alpha, 1.);
 }`)];
 
 // 0 the way home, how far into line; 1 the writing's color, km between rows;
@@ -204,7 +210,7 @@ vec3 placed() {
   return transpose(mat3(model)) * (at + mat3(x, y, z) * local);
 }`, 'placed()'), fragment(`${DEPTH} ${TOLD} ${NOISE} ${HASH} ${FINISH} ${SCRIPT}
 in vec3 local, place; in vec4 kind; flat in vec3 size;
-uniform vec3 sun; uniform float dark, alpha, time;
+uniform vec3 sun; uniform float alpha, time;
 // enough of the sky to be a reflection of it
 vec3 glimpse(vec3 d) {
   float w = mist(d * 4. + 3.), s = grain(d * 90.);
@@ -221,15 +227,20 @@ void main() {
   vec3 back = reflect(-eye, m);
   vec3 lit = glimpse(back) * (.035 + .8 * glance);
   float s = max(0., dot(back, sun));
-  lit += vec3(1., .9, .75) * (pow(s, 900.) * 9. + pow(s, 30.) * .05) * (1. - .9 * dark);
+  lit += vec3(1., .9, .75) * (pow(s, 900.) * 9. + pow(s, 30.) * .05);
   lit += vec3(.0022, .0024, .0032) * (1. + 5. * max(0., dot(n, sun)));
   // the line is on the two broad faces, a little off the middle
   vec3 a = abs(local) / size;
-  float u = local.x - size.x * (.12 * sign(kind.z - .5)), v = local.y, mark = script(u, v, 3.4, kind.z);
-  if (a.z > .47 && a.x < .455) {
+  // (one that lies, as a tread does, has it on top and underneath)
+  bool lies = size.y < size.x && size.y < size.z;
+  float wide_ = lies ? size.z : size.x, u = (lies ? local.z : local.x) - wide_ * (.12 * sign(kind.z - .5)), v = lies ? local.x : local.y, mark = script(u, v, 3.4, kind.z);
+  // its edges are taken off, and catch the sun; else it is black on black
+  float second = max(min(a.x, a.y), min(max(a.x, a.y), a.z)), edge = smoothstep(.452, .466, second);
+  lit += edge * (vec3(1., .9, .75) * .75 * max(0., dot(n, sun)) + ink(told[1].rgb) * .10);
+  if ((lies ? a.y : a.z) > .47 && (lies ? a.z : a.x) < .455) {
     float read = fract(v / 520. - time * .11 + kind.w);
     float pulse = .45 + told[0].w * .55 + 2.2 * exp(-read * 14.) * (.35 + .65 * told[0].w);
-    lit += ink(told[1].rgb) * smoothstep(.45, .43, a.y) * pulse * (mark * 2.2 + .06 * exp(-abs(u) / 5.));
+    lit += ink(told[1].rgb) * smoothstep(.45, .43, lies ? a.x : a.y) * pulse * (mark * 2.2 + .06 * exp(-abs(u) / 5.));
   }
   pixel = vec4(finish(lit) * alpha, 1.);
 }`)];
@@ -238,9 +249,9 @@ void main() {
 // how high up it a lamp stands, and how far that one lights, km, or 0; 2 how high
 // water stands about it, and the radius of the bottle that is in, or 0
 const craft = [vertex('place = world;', `${LISTED}
-out vec3 local, place, tint; out vec2 made;
+out vec3 local, place, tint; out vec2 made; out float come;
 vec3 placed() {
-  tint = extra.xyz; made = more; local = position;
+  tint = extra.xyz; made = more; local = position; come = 1.;
   if (listed < .5) return position;
   float size = length(ix);
   local *= size;
@@ -250,12 +261,13 @@ vec3 placed() {
     float t = fract(time * (.006 + .008 * own.z) + own.x);
     vec3 out_ = normalize(vec3(ip.x, ip.y * 2., ip.z) + (own.xzw - .5) * 160.);
     at += out_ * told[1].x * t * (.4 + own.w);
-    p *= smoothstep(0., .02, t) * (1. - smoothstep(.8, 1., t));
+    // (as large as it is from the first, and let in a grain at a time)
+    come = smoothstep(0., .03, t) * (1. - smoothstep(.8, 1., t));
   }
   return at + mat3(ix, iy, iz) * p;
 }`, 'placed()'), fragment(`${DEPTH} ${TOLD} ${NOISE} ${HASH} ${FINISH} ${SCRIPT} ${WATER}
-in vec3 local, place, tint; in vec2 made;
-uniform vec3 sun; uniform float dark, alpha, time; uniform mat4 model;
+in vec3 local, place, tint; in vec2 made; in float come;
+uniform vec3 sun; uniform float alpha, time; uniform mat4 model;
 // what is seen through the sea it stands in: the way there that is water, and its light
 vec3 sunk(vec3 lit) {
   float R = told[2].y, day = smoothstep(-.1, .35, sun.y), down = (told[2].x - local.y) / (R + told[2].x);
@@ -273,6 +285,7 @@ vec3 molten(float heat) {
   return mix(c, vec3(.95, .36, .055), smoothstep(.45, 1.1, heat));
 }
 void main() {
+  if (come < 1. && fract(52.9829 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711, .00584)))) >= come) discard;
   writeDepth();
   vec3 eye = normalize(-place), n = normalize(cross(dFdx(place), dFdy(place)));
   if (dot(n, eye) < 0.) n = -n;
@@ -311,6 +324,7 @@ void main() {
     n = normalize(n + (h - .5) * .09);
     gloss = 2.2; power = 90.;
   } else if (made.y > 2.5 && made.y < 3.5) {
+    // cloth: thin, torn, and the light comes through
     color *= .55 + .7 * smoothstep(.3, .7, wear) * smoothstep(.2, .6, grit + .2);
     through = .75; gloss = .05;
   } else if (made.y > 3.5 && made.y < 4.5) {
@@ -367,7 +381,7 @@ void main() {
     color *= .5; gloss = 1.6; power = 70.; through = .4;
   }
   float d = dot(n, sun);
-  vec3 bright = vec3(3., 2.65, 2.2) * (1. - .9 * dark);
+  vec3 bright = vec3(3., 2.65, 2.2);
   vec3 light = bright * (max(0., d) + through * max(0., -d));
   light += (told[10].rgb * (.5 + .5 * n.y) + told[11].rgb * (.5 - .5 * n.y)) * .9 + .05;
   if (told[1].z > 0.) {
@@ -398,12 +412,11 @@ layout(location = 0) out vec4 pixel; layout(location = 1) out vec4 where_;
 ${DEPTH} ${TOLD} ${NOISE} ${GAS_IN}
 ${PACKED}
 uniform float small;
-in vec3 ray; uniform mat4 model; uniform float time, alpha, size, dark; uniform vec3 sun; uniform vec4 color;
+in vec3 ray; uniform mat4 model; uniform float time, alpha, size; uniform vec3 sun; uniform vec4 color;
 float dither() { return fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711, .00584)))); }
 void lay(vec3 c, float cover, float t) {
   float away = (reach - 1.) * min(1., t / length(ray)), d = log2(1. + away) * PACK;
   gl_FragDepth = depthAt(away);
-  c *= 1. - .65 * dark;
   // painted small it is filtered later, and so carries its cover with it
   pixel = vec4(small > .5 ? c * cover : c, cover);
   where_ = vec4(floor(d * 255.) / 255., fract(d * 255.), 0., 1.);
@@ -445,8 +458,19 @@ const vec3 EDGE[7] = vec3[7](vec3(.03, .20, .36), vec3(.22, .08, .38), vec3(.05,
 const vec3 BODY[7] = vec3[7](vec3(.86, .13, .24), vec3(.05, .56, .36), vec3(.94, .36, .06), vec3(.12, .44, .92), vec3(.92, .20, .05), vec3(.42, .16, .86), vec3(.06, .62, .70));
 const vec3 HEART[7] = vec3[7](vec3(1., .66, .42), vec3(.74, 1., .60), vec3(1., .84, .46), vec3(.74, .92, 1.), vec3(1., .62, .22), vec3(1., .72, .90), vec3(1., .90, .62));
 vec3 thin_(vec3 c, float much) { return mix(vec3(dot(c, vec3(.32, .5, .18))), c, much); }
+// what it is: 0 billows, 1 a bubble, 2 pillars, 3 a torn veil, 4 a ring, 5 two fans, 6 a dark one
+int form_ = 0;
 float lumps(vec3 p) {
   float b = 0.;
+  if (form_ == 1 || form_ == 4 || form_ == 5) {
+    vec3 v = (p - told[0].xyz) / (told[0].w * vec3(1.2, .744, 1.2));
+    float r = length(v), ends = smoothstep(1., .86, r);
+    // (one that was blown by what is in it, a pulsar or two stars, is thinner)
+    if (form_ == 1) return (told[4].w > 0. ? 2.1 : 1.15) * exp(-(r - .72) * (r - .72) * 49.) * ends;
+    if (form_ == 4) { float o = length(v.xz) - .68; return 2.2 * exp(-(o * o * 30. + v.y * v.y * 11.)) * ends; }
+    float x = abs(v.x), o = length(v.yz * vec2(1.15, 1.)) / (.07 + .62 * x);
+    return 2.1 * exp(-o * o * 1.8) * smoothstep(0., .10, x) * ends * (1. - .3 * x);
+  }
   for (int i = 0; i < 4; i++) {
     if (told[i].w <= 0.) break;
     vec3 v = (p - told[i].xyz) / (told[i].w * vec3(1.2, .744, 1.2));
@@ -460,7 +484,9 @@ void main() {
   vec2 t = span(from, dir, -half_, half_);
   if (t.y <= t.x) discard;
   mat3 turn = mat3(model[0].xyz / (half_.x * 2.), model[1].xyz / (half_.y * 2.), model[2].xyz / (half_.z * 2.));
-  int look = int(size);
+  int look = int(size + .5);
+  form_ = look >> 3;
+  look &= 7;
   bool inside = t.x <= 0.;
   // one too small to be a place is only a stain on the sky, and then nothing
   float seen_ = inside ? 1. : smoothstep(.02, .10, told[0].w / length(model[3].xyz));
@@ -485,10 +511,13 @@ void main() {
   t = vec2(max(t.x, some.x), min(t.y, some.y));
   if (t.y <= t.x) t = vec2(all_.x, all_.x + 1e-3);
   float seed = told[7].w, scale = told[0].w;
+  // (one with an outline of its own would look cut out from far off: it is fainter there)
+  if (form_ > 0 && form_ < 6) seen_ *= mix(.38, 1., smoothstep(.08, .5, scale / length(model[3].xyz)));
   vec3 sum = vec3(0.);
   float clear_ = 1., mean = 0., weight = 1e-5;
   // as many looks as it is thick
-  int STEPS = inside ? 40 : clamp(int((t.y - t.x) / scale * 13.), 10, 38);
+  // (the shapes that are thin, or hollow, need fewer; one that is blown by what is in it the fewest)
+  int STEPS = inside ? (form_ == 0 || form_ == 6 ? 40 : told[4].w > 0. ? 28 : 20) : clamp(int((t.y - t.x) / scale * 13. * mix(.45, 1., smoothstep(.06, .45, scale / length(model[3].xyz)))), 7, form_ == 0 || form_ == 6 ? 38 : told[4].w > 0. ? 26 : 12);
   // from inside, short steps near by and long ones far off
   float bend = 1. + in_, jitter = dither(), was = t.x;
   for (int i = 0; i < STEPS; i++) {
@@ -496,6 +525,9 @@ void main() {
     was = at;
     vec3 p = from + dir * at;
     float body = lumps(p);
+    // columns that stand side by side; and thin sheets, folded
+    if (form_ == 2 && body > .003) body *= 2.3 * smoothstep(.38, .56, textureLod(gas, vec3(p.x, p.y * .14, p.z) / scale * .62 + seed, 2.).r);
+    if (form_ == 3 && body > .003) { float c_ = (textureLod(gas, p / scale * .26 + seed * 1.7, 1.5).r - .5) * 15.; body *= .08 + 3.2 * exp(-c_ * c_); }
     if (body < .003) continue;
     // nothing finer than the step that finds it, or it would sparkle
     vec3 q = p / scale;
@@ -532,7 +564,10 @@ void main() {
     float dust = smoothstep(.67, .80, far_.g * .58 + near_.r * .42 + (fine_.r - .5) * .28) * smoothstep(.1, .5, body);
     // the nearest star lights one side of it
     float faces = mix(.38 + 1.1 * smoothstep(-.8, .9, dot(p / scale, day_) * 1.1 + (c - .5) * .6), 1., in_);
-    float glow = d * (.2 + d) * 1.7 * (.16 + 1.7 * min(lamp, 2.4) * lee) * (1. - .8 * dust) * faces;
+    // (one of a piece is lit all through by the star in it)
+    if ((form_ == 1 || form_ == 4 || form_ == 5) && told[4].w > 0.) lamp += .55;
+    if (form_ == 6) { dust = max(dust * 1.2, .30 * smoothstep(.15, .7, body)); lamp += .5 * (1. - smoothstep(.1, .55, body)); }
+    float glow = d * (.2 + d) * (form_ == 6 ? .9 : 1.7) * (.16 + 1.7 * min(lamp, 2.4) * lee) * (1. - .8 * dust) * faces;
     vec3 tone = mix(edge, base, smoothstep(.12, .7, min(lamp, .8) * .75 + (a - .5) * 1.1 + (near_.r - .5) * .9));
     tone = mix(tone, heart, smoothstep(.8, 2.6, lamp * lee + thread * .35));
     float keep = exp(-(d * mix(1.5, 1.7, in_) + dust * mix(1.6, 4., in_)) * wide * 1.9), part = clear_ * glow * wide * 5.;
@@ -548,7 +583,7 @@ void main() {
   sum *= mix(.72 * (1. - exp(-pow(most_ * .42, 1.5))), .82 * (1. - exp(-pow(most_ * .5, 1.2))), in_) / most_;
   // what the ship itself pushes aside: a tunnel through the wisps close by.
   // At a burn they would only flicker, so they go
-  float here = inside ? lumps(from) * (1. - smoothstep(700., 2000., told[8].w)) : 0.;
+  float here = inside && (form_ == 0 || form_ > 1) ? lumps(from) * (1. - smoothstep(700., 2000., told[8].w)) : 0.;
   if (here > .02) {
     vec3 ship = told[8].xyz * turn, way = told[9].xyz * turn, wisps = vec3(0.);
     float thin = 1.;
@@ -561,7 +596,7 @@ void main() {
       float gone = smoothstep(bore, bore + 12., off + (puff.a - .5) * 16.);
       float n = puff.r * .4 + puff.g * .6;
       float d = here * smoothstep(.55, .78, n) * gone * (1. - smoothstep(170., 360., at));
-      float keep = exp(-d * wide * .0062), wall = exp(-pow((off - bore - 9.) / 8., 2.)) * step(along, 170.);
+      float keep = exp(-d * wide * .0062), wall = exp(-(off - bore - 9.) * (off - bore - 9.) / 64.) * step(along, 170.);
       wisps += thin * (1. - keep) * (mix(edge, base, smoothstep(.35, .65, puff.a)) * .75 + heart * wall * .4);
       thin *= keep;
     }
@@ -578,7 +613,7 @@ void main() {
     sum = 1. - (1. - sum) * exp(-mix(heart, vec3(1.), .5) * shine * mix(1., clear_, .35));
   }
   // light adds to what is behind it; only dust hides it
-  float cover = max((1. - clear_) * mix(.5, 1., in_), max(sum.r, max(sum.g, sum.b)));
+  float cover = max((1. - clear_) * (form_ == 6 ? .94 : mix(.5, 1., in_)), max(sum.r, max(sum.g, sum.b)));
   sum *= seen_;
   cover *= seen_;
   if (cover < .003) discard;
@@ -738,25 +773,9 @@ void main() {
   pixel = vec4(c, alpha);
 }`)];
 
-// A sound, seen: shells of light going out from the bell. \`color\` is theirs.
-const ripple = [box, volume(`
-void main() {
-  float far = length(model[0].xyz), r = 0.;
-  vec3 dir = normalize(ray), to = model[3].xyz;
-  float mid = dot(to, dir), b = length(to - dir * mid);
-  for (int i = 0; i < 4; i++) {
-    float u = fract(time * .19 + float(i) * .25), R = far * u, w = 10. + R * .014;
-    if (b > R + w) continue;
-    // only the limb shows, where the ray runs along the shell
-    float in_ = sqrt(max(0., (R + w) * (R + w) - b * b)) - sqrt(max(0., (R - w) * (R - w) - b * b));
-    r += max(0., in_ / w - 2.6) * .075 * pow(1. - u, 1.2) * smoothstep(0., .06, u) * (mid > 0. || b < 1. ? 1. : .5);
-  }
-  lay(color.rgb * (1. - exp(-r)), alpha, max(1., mid));
-}`)];
-
 // 0 color; 1 where the belt begins and ends
 const haze = [vertex('local = position.xy * length(model[0].xyz); place = world;', 'out vec2 local; out vec3 place;'), fragment(`${DEPTH} ${TOLD} ${NOISE}
-in vec2 local; in vec3 place; uniform float alpha, time, dark; uniform mat4 model;
+in vec2 local; in vec3 place; uniform float alpha, time; uniform mat4 model;
 void main() {
   writeDepth();
   float r = length(local), u = (r - told[1].x) / (told[1].y - told[1].x);
@@ -769,7 +788,7 @@ void main() {
   // (but the sheet has no thickness: edge on it would be a hard line, and is left to the rocks)
   body *= min(3., .35 / (tilt + .06)) * smoothstep(.004, .07, tilt) * smoothstep(60., 1600., length(place));
   float grit = pow(grain(vec3(local * .05, 1.)), 9.) * 2. * (1. - smoothstep(3., 12., max(fwidth(local.x), fwidth(local.y))));
-  pixel = vec4(told[0].rgb * body * (.16 + .26 * smoothstep(1500., 9000., length(place)) + grit) * (1. - .8 * dark), alpha);
+  pixel = vec4(told[0].rgb * body * (.16 + .26 * smoothstep(1500., 9000., length(place)) + grit), alpha);
 }`)];
 
 // 0 color; 1 how far apart the stars are, and the first one's angle
@@ -794,6 +813,6 @@ void main() {
 }`)];
 
 export const DEEP = {
-  rock, slab, craft, nebula, tail, beam, flare, ripple, haze, whirl,
+  rock, slab, craft, nebula, tail, beam, flare, haze, whirl,
   nebulaLaid: [nebula[0], laid], tailLaid: [tail[0], laid], beamLaid: [beam[0], laid],
 };

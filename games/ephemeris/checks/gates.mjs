@@ -1,9 +1,10 @@
 // How to get past each world's gate: the rules of the seven worlds, as hands
-// on the stick. The pilot uses these to log the day's light, which is the
-// proof that a gate opens to whoever knows its world.
-//   node checks/gates.mjs [part of world.place ...]             each gate, from three sides, at several hours
+// on the stick. It is the proof that a gate opens to whoever knows its world, and
+// lets them out again, whether the tide comes in or goes out. (One that only the
+// incoming tide opens is waited for.)
+//   node checks/gates.mjs [part of world.place ...]             each gate, from several sides, at several tides
 //   node checks/gates.mjs --without [part of world.place ...]   flown straight at, by somebody who knows nothing
-import { WORLDS, finish, flag, picked, say } from '../tools/common.mjs';
+import { finish, flag, picked, say } from '../tools/common.mjs';
 import { Game } from './core.mjs';
 
 export const DT = 1 / 60;
@@ -18,8 +19,20 @@ export function toward(d, aim) {
   const sx = dot(v, right), sy = dot(v, d.crown), side = Math.hypot(sx, sy) || 1, off = Math.acos(Math.max(-1, Math.min(1, dot(v, d.nose))));
   return { x: (sx / side) * Math.min(1, off * 3.2), y: (sy / side) * Math.min(1, off * 3.2), off };
 }
-const HOVER = 2;
-const still = (d) => ({ x: 0, y: 0, burn: false, act: d.hover ? 0 : HOVER });
+/** Slows down to a stop, and stays there. */
+const still = (d) => ({ x: 0, y: 0, burn: false, slow: !d.stands });
+
+/** The same hands, for a ship that was slowed and has waited long enough: at a stop it is first
+ *  turned on the spot for a moment, as with the mouse, and then a touch of the burn takes it back up. */
+function goOn() {
+  let turned = 0;
+  return (d, hands) => {
+    if (!d.slowed || hands.slow || !(hands.x || hands.y)) { turned = 0; return hands; }
+    turned += DT;
+    if (d.stands && hands.off > 0.3 && turned < 0.8) return { x: 0, y: 0, burn: false, look: [0.03 * hands.x, -0.03 * hands.y] };
+    return { ...hands, burn: true };
+  };
+}
 
 /** True when a distance has not come down by a km for some seconds. */
 export function stuck(seconds) {
@@ -51,13 +64,13 @@ function beside(p) {
   return [7.2 * Math.cos(side), 7.2 * Math.sin(side)];
 }
 /** Whether a ship is down the Starwell, where up is not always the way out. */
-export function belled(g, d) {
+function belled(g, d) {
   if (d.planet !== 6) return false;
   const p = g.place(6, 2).local(d.p);
   return flat(p) < 9.6 && p[1] < -4;
 }
 /** Out from under a flood that is hard from above: up through the shade of the Dial, or just up. */
-export function leave(g, world) {
+function leave(g, world) {
   let held = 0, aside = 0, hand = 1;
   // out of the bell as one came in: down, from under its lip, and up beside it
   if (world === 6) return (d) => {
@@ -89,12 +102,13 @@ export function leave(g, world) {
 function funnel(k, want, after) {
   const [at, wide, spin] = FUNNELS[k];
   let line = null, riding = 0;
-  return (d, say, whole, place) => {
+  return (d, whole, place) => {
     const base = at.map((v) => v * 830), q = whole.local(d.p), rel = sub(q, base), y = dot(rel, at), out = add(rel, at, -y), r = len(out), away = unit(out);
-    if (/HURLS|CLEAR/.test(say)) riding = 0;
-    if (riding || (want > 0 ? /LIFTS YOU$/ : /DRAWS YOU/).test(say)) {
+    // (thrown off, or out of the top)
+    if (!d.trial && d.deep <= 0) riding = 0;
+    if (riding || d.trial === want) {
       riding += DT;
-      return after(d, say, whole, place, { away, riding, r });
+      return after(d, whole, place, { away, riding, r });
     }
     // past one side of it, five km over the deck, with the wind there or against it
     if (r > wide * 2.4 || !line) {
@@ -109,10 +123,10 @@ function funnel(k, want, after) {
 
 /** Holds a spire's note: round it, at its own speed, until the ice opens; then down. */
 function note(foot, speed, far) {
-  let open = 0;
-  return (d, say, whole, place) => {
+  let open = false;
+  return (d, whole, place) => {
     const p = place.local(d.p);
-    if (/ICE OPENS/.test(say)) open ||= 1;
+    open ||= d.trial === 1;
     if (open) {
       // over the lid, and then straight down through it
       const over = d.deep < 0.3 && flat(p) > 2.5;
@@ -124,10 +138,15 @@ function note(foot, speed, far) {
   };
 }
 
-/** By world and place: makes a pilot for that gate. */
+/** Every gate there is, by world and place. */
+const GATES = {
+  0.3: 'The High Rack', 1.1: 'Sand Clock', 1.4: 'The Mainspring', 2.4: 'The Fallow', 3.3: 'Three Hundred Lamps', 3.4: 'The Held Fleet',
+  4.3: 'The Hanging Fleet', 4.4: 'The Still Room', 5.4: 'The Painted Sea', 6.2: 'Starwell',
+};
+/** Makes a pilot for each. */
 const WAYS = {
-  // over the pool, and hold still until the toll
-  '0.3': () => (d, say, whole, place) => {
+  // over the pool, and stopped there until the toll
+  '0.3': () => (d, whole, place) => {
     const p = place.local(d.p);
     if (flat(p) < 7 && p[1] < 9) return still(d);
     const s = toward(d, place.world(flat(p) > 45 ? [0, 22, 0] : [4, 4.5, 0]));
@@ -137,7 +156,7 @@ const WAYS = {
     // the nearest of the shade, down into it, and under the sand to the goal
     let phase = 0, aside = 0, hand = 1;
     const halted = stuck(1.6);
-    return (d, say, whole, place) => {
+    return (d, whole, place) => {
       const goal = whole.local(place.goal), q = whole.local(d.p), { a, at } = shadow(d.age), gx = dot(goal, EAST), gz = dot(goal, NORTH);
       const along = gx * Math.sin(a) + gz * Math.cos(a);
       // but not on the mountain over the clock, which packs its own sand
@@ -148,7 +167,7 @@ const WAYS = {
       const k = Math.min(1, d.tide / 240), level = 3 - 6 * k * k * (3 - 2 * k), over = shade(level + 4), here = len(sub(unit(q), unit(over))) * 620;
       if (phase === 0 && here < 4 && d.altitude / whole.scale > 2) phase = 1;
       // past it, or skidding: up, and at it again
-      if (phase === 1 && d.deep <= 0 && (here > 9 || /SKIDDING/.test(say))) phase = 0;
+      if (phase === 1 && d.deep <= 0 && (here > 9 || d.trial === 1)) phase = 0;
       if (phase === 1 && d.deep > 1.5) phase = 2;
       if (phase === 2 && d.deep <= 0) phase = 0;
       // brought up against a wall down there: round it, on one hand and then the other
@@ -160,15 +179,14 @@ const WAYS = {
     };
   }])),
   // seed from the ring of pods, a ring of trees round the hill, and in
-  '2.4': (again) => {
-    // what was sown before stands: try the hill first
-    let phase = again ? 2 : 0;
+  '2.4': () => {
+    let phase = 0;
     const halted = stuck(3);
-    return (d, say, whole, place) => {
+    return (d, whole, place) => {
       const p = place.local(d.p), r = flat(p), a = Math.atan2(p[2], p[0]);
       if (phase === 2 && r < 45 && halted(r)) phase = 0;
-      if (/SEED ABOARD|WAKE IS SOWN|HEAVY WITH SEED/.test(say) && phase === 0) phase = 1;
-      if (/WIND HAS DROPPED/.test(say)) phase = 2;
+      if (d.trial === 1 && phase === 0) phase = 1;
+      if (d.trial === 2) phase = 2;
       if (phase === 2) { const s = toward(d, place.goal); return { ...s, burn: s.off < 0.3 && r > 12 }; }
       if (r > 60) { const s = toward(d, place.world([30 * Math.cos(a), 12, 30 * Math.sin(a)])); return { ...s, burn: s.off < 0.4 }; }
       // the pods hang where the ring is to be sown: go along it, low
@@ -180,25 +198,25 @@ const WAYS = {
   '3.3': () => note([0, -20], 8, 9),
   '3.4': () => note([0, 20], 11, 12),
   // against the spin of the nearest funnel, and under the deck to the fleet
-  '4.3': () => funnel(1, -1, (d, say, whole, place, { riding }) => (/UNDER THE W/.test(say) || (d.deep > 3 && riding > 6) ? { ...toward(d, place.goal), burn: false } : { x: 0, y: 0, burn: false })),
+  '4.3': () => funnel(1, -1, (d, whole, place, { riding }) => (d.deep > 3 && (!d.trial || riding > 6) ? { ...toward(d, place.goal), burn: false } : { x: 0, y: 0, burn: false })),
   // with the spin of the great one, then in through the wall with a burn
   '4.4': () => {
     let eye = false;
-    return funnel(3, 1, (d, say, whole, place, { away, riding }) => {
-      if (/STILL AIR/.test(say)) eye = true;
+    return funnel(3, 1, (d, whole, place, { away, riding }) => {
+      if (d.trial === 2) eye = true;
       if (eye) return { ...toward(d, place.goal), burn: false };
       return { ...toward(d, add(d.p, sub(whole.world([0, 0, 0]), whole.world(away)), 100)), burn: riding > 0.3 };
     });
   },
   // still before the door, until the sea has taken it in
-  '5.4': () => (d, say, whole, place) => {
+  '5.4': () => (d, whole, place) => {
     const p = place.local(d.p), wait = [0, 5, 22], far = len(sub(p, wait));
-    if (far < 8 || (d.hover && flat(p) < 30)) return still(d);
+    if (far < 8 || (d.stands && flat(p) < 30)) return still(d);
     const s = toward(d, place.world(wait));
     return { ...s, burn: s.off < 0.4 && far > 25 };
   },
   // down the shaft beside the bell, clear of the derrick's legs, under its lip, and up into it
-  '6.2': () => (d, say, whole, place) => {
+  '6.2': () => (d, whole, place) => {
     const p = place.local(d.p), r = flat(p), [x, z] = beside(p), gap = [x, 1.5, z];
     const over = Math.hypot(p[0] - gap[0], p[2] - gap[2]);
     // (come down on the bell's own crown or shoulder: off it first, and only then down)
@@ -209,66 +227,61 @@ const WAYS = {
   },
 };
 
-/** The way through a gate, one frame at a time: call it with what `debug` says.
- *  `again` if this ship has been at it before. */
-export function through(g, world, place, again = false) {
-  const make = WAYS[`${world}.${place}`];
-  if (!make) throw new Error(`no way is known through the gate at place ${place} of world ${world}: ${g.text(2).worlds[world].stops[place].name}`);
-  const way = make(again);
-  let n = 0, say = '';
+/** The way through a gate, one frame at a time: call it with what `debug` says. */
+function through(g, world, place) {
+  const way = WAYS[`${world}.${place}`](), on = goOn();
   return (d) => {
-    // reads what it says on the screen, as anyone would
-    if (n++ % 6 === 0) say = g.text(0).ping;
     const here = g.place(world, place);
-    // there: hold still while it is logged
+    // there: stop
     if (len(sub(d.p, here.goal)) < here.reach * here.scale * 0.7) return still(d);
-    const hands = { act: 0, ...way(d, say, g.place(world, 99), here) };
-    // and let go again of a ship that has waited long enough
-    if (d.hover && (hands.x || hands.y)) hands.act = HOVER;
-    return hands;
+    const hands = way(d, g.place(world, 99), here);
+    return d.stands ? on(d, hands) : hands;
   };
 }
 
 /** Nose on it, and burn. */
 function straight(g, world, place) {
-  return (d) => { const s = toward(d, g.place(world, place).goal); return { ...s, burn: s.off < 0.35 && d.age % 6 < 4, act: 0 }; };
+  return (d) => { const s = toward(d, g.place(world, place).goal); return { ...s, burn: s.off < 0.35 && d.age % 6 < 4 }; };
 }
 
-/** Every gate there is, as [world, place]. */
-const gates = (g) => WORLDS.flatMap((_, k) => g.text(2).worlds[k].stops.flatMap((s, i) => (s.key ? [[k, i]] : [])));
+/** When to be at a gate, s into the flight, and from which side: at 240 s the tide turns, and at 480 again. */
+const TRIES = [[20, 0.4], [110, 2.5], [170, 4.6], [290, 2.5], [400, 1.5]];
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const without = flag('--without');
-  for (const [k, i] of gates(new Game('20261127'))) {
-    if (!picked(`${k}.${i}`)) continue;
-    const took = [];
-    let name = '', right = true;
-    for (const [at, side] of [[20, 0.4], [110, 2.5], [170, 4.6]]) {
+  for (const [gate, name] of Object.entries(GATES)) {
+    if (!picked(gate)) continue;
+    const [k, i] = gate.split('.').map(Number), took = [];
+    let right = true;
+    for (const [at, side] of TRIES) {
       const g = new Game('20261127');
-      g.start(1, k);
-      name = g.text(2).worlds[k].stops[i].name;
+      g.start(k);
       let d = g.debug();
-      while (d.tide < at) { for (let n = 0; n < 30; n++) g.frame(DT, 0, 0.3, false); d = g.debug(); }
+      while (d.age < at) { for (let n = 0; n < 30; n++) g.frame(DT, 0, 0.3, false); d = g.debug(); }
       // from 60 km off, on one side or another
       const place = g.place(k, i), from = whole(g, k).local(place.world([60 * Math.cos(side), 14, 60 * Math.sin(side)])), u = unit(from);
       g.park(k, Math.asin(u[1]) * 57.29578, Math.atan2(u[0], u[2]) * 57.29578, 14, 0, 0);
-      const way = without ? straight(g, k, i) : through(g, k, i), began = d.age, most = Math.max(80, place.from - at + 40);
-      let near = Infinity, stay = 0, when = 0;
-      for (let n = 0; n < most * 60 && !when; n++) {
-        d = g.debug();
-        const { x, y, burn, act } = way(d);
-        if (act) g.act(act);
-        g.frame(DT, x, y, burn);
-        if (process.env.V && n % 30 === 0) console.log(d.tide.toFixed(1), whole(g, k) && g.place(k, i).local(d.p).map((v) => v.toFixed(1)).join(' '), 'deep', d.deep.toFixed(1), 'v', d.speed.toFixed(1), g.text(0).ping);
-        const now = g.place(k, i), r = len(sub(g.debug().p, now.goal)) / now.scale;
+      d = g.debug();
+      // (one that the tide opens may first have to wait for the next)
+      const opens = place.from > at ? place.from - at : at > 240 && place.from ? 480 + place.from - at : 0, way = without ? straight(g, k, i) : through(g, k, i);
+      const step = ({ x, y, burn, slow, look }) => { g.frame(DT, x, y, burn, { slow, look }); d = g.debug(); };
+      let near = Infinity, stay = 0, came = 0, out = 0;
+      for (let n = 0; n < Math.max(80, opens + 40) * 60 && !came; n++) {
+        step(way(d));
+        if (process.env.V && n % 30 === 0) console.log(d.tide.toFixed(1), g.place(k, i).local(d.p).map((v) => v.toFixed(1)).join(' '), 'deep', d.deep.toFixed(1), 'v', d.speed.toFixed(1), 'trial', d.trial);
+        const now = g.place(k, i), r = len(sub(d.p, now.goal)) / now.scale;
         near = Math.min(near, r);
         stay = r < now.reach ? stay + DT : 0;
-        if (stay > 1.5) when = d.age - began;
+        if (stay > 1.5) came = n * DT;
       }
-      right &&= !when === without;
-      took.push(when ? `${without ? 'IN, ' : ''}${when.toFixed(0)} s` : `${without ? '' : 'NOT IN, '}${near.toFixed(1)} km off`);
+      if (without) { right &&= !came; took.push(came ? `IN, ${came.toFixed(0)} s` : `${near.toFixed(1)} km off`); continue; }
+      // and nobody is shut in
+      const inside = () => d.sunk || belled(g, d), home = leave(g, k), on = goOn();
+      while (came && inside() && out < 90) { step(on(d, home(d))); out += DT; }
+      right &&= came > 0 && !inside() && !!Number(g.found()[k * 5 + i]);
+      took.push(!came ? `NOT IN, ${near.toFixed(1)} km off` : inside() ? `${came.toFixed(0)} s, AND NOT OUT` : `${came.toFixed(0)} s${out > 1 ? `, out in ${out.toFixed(0)}` : ''}`);
     }
-    say(right, `${k}.${i} ${name}: at 0:20, 1:50 and 2:50 into the loop: ${took.join(', ')}`);
+    say(right, `${gate} ${name}: at ${TRIES.map(([at]) => `${Math.floor(at / 60)}:${String(at % 60).padStart(2, '0')}`).join(', ')}: ${took.join(' | ')}`);
   }
   finish();
 }

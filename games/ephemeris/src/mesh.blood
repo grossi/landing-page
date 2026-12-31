@@ -16,6 +16,8 @@ pub const M_QUAD: u32 = 2
 pub const M_DISC: u32 = 3
 pub const M_BOX: u32 = 8
 pub const M_ROCK: u32 = 17
+/// The same ball, much finer.
+pub const M_MOON: u32 = 9
 pub const M_STARS: u32 = 18
 pub const M_HULL: u32 = 19
 pub const M_DUST: u32 = 23
@@ -93,6 +95,13 @@ pub fn Solid.fill(s: Solid) -> Vec<f32> {
     out
 }
 
+/// Its points alone, for a mesh with faces of its own.
+priv fn Solid.points_only(s: Solid) -> Vec<f32> {
+    let out = Vec.with_capacity<f32>(s.points.len() * 3)
+    for p in s.points { push3(mut out, p) }
+    out
+}
+
 pub fn from_ico(i: Ico) -> Solid {
     Solid { points: [i.dir(v) for v in 0..i.vertices()], tris: [t.to_u64() for t in i.tris] }
 }
@@ -155,6 +164,7 @@ pub fn Depot.stock(mut d: Depot, levels: Vec<Ico>) {
     d.put(M_DISC, 3, disc.fill(), [])
     d.put(M_ROCK, 3, from_ico(levels[3]).fill(), [])
     d.put(M_BOX, 3, cube().fill(), [])
+    d.put(M_MOON, 3, from_ico(levels[5]).points_only(), levels[5].tris.clone())
     d.put(M_CLOUDS, 3, sphere(160, 100).fill(), [])
     let r = Rng.new(0x307e5)
     d.put(M_MOTES, 4, [r.next().to_f32() for _ in 0..2400 * 4], [])

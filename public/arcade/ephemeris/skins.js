@@ -107,12 +107,13 @@ export function createSkins({ module, planets, renderer, small, flying, failed }
     turn,
     /** Has a worker make some models, before all that waits. */
     kit(kind, part, done) { queue.unshift({ kit: [kind, part], done }); order(); },
-    /** These worlds before all others: the one picked in the atlas. */
+    /** These worlds before all others: the one that a flight goes on over. */
     hurry(kinds) { first = kinds; order(); },
     /** The pictures are gone, and so is who took them. */
     again() { asked.clear(); there.clear(); queue.length = back.length = 0; for (const w of workers) w.job = null; order(); },
     /** True once these worlds, or all, are as fine as they get. */
     fine: (kinds) => planets().every((p) => !p.home || (kinds && !kinds.includes(p.kind)) || there.get(p.tag) === FINE),
+    has: (tag) => there.get(tag) === FINE,
     /** True once the ground at hand is as sharp as it gets from here, and has come in. */
     sharp() {
       turn();

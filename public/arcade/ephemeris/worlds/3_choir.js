@@ -69,6 +69,8 @@ float stepAt(vec3 d) {
 // The blades of the fans as they look from space, where they are no models:
 // how high they stand here, and which way the face looks (in w and xyz).
 vec4 bladeAt(vec3 d) {
+  // (nearer than this the models stand there: choir_stands in Blood)
+  if (length(model[3].xyz) < 5. * stretch * unit) return vec4(d, 0.);
   for (int i = 0; i < 15; i++) {
     if (dot(d, ROOTS[i]) < .984) continue;
     vec3 side = cross(ROOTS[i], OPENS[i]);
@@ -254,7 +256,7 @@ vec3 ${name}(vec3 d) {
   if (near_ < .4266 || near_ > .9394) return vec3(0.);
   float off = acos(near_) - .66 - .34 * (grain(d * 2.3 + time * .004) - .5) - .1 * (grain(d * 9. - time * .01) - .5);
   float curtain = exp(-off * off * (off < 0. ? 900. : 110.)) * (.35 + .65 * grain(d * 34. + time * .03));
-  return mix(vec3(.1, 1., .5), vec3(1., .2, .55), smoothstep(.0, .13, off)) * curtain * (1. - .92 * dayAt(mat3(model) * d) * sunlight()) * (1. - pressure()) * .8;
+  return mix(vec3(.1, 1., .5), vec3(1., .2, .55), smoothstep(.0, .13, off)) * curtain * (1. - .92 * dayAt(mat3(model) * d)) * (1. - pressure()) * .8;
 }`;
 
 export default {
@@ -375,7 +377,7 @@ void surface(inout Site s, inout Skin k) {
     // far off the two meshes do not meet exactly, and a hole would show the sky
     if (s.range < 20.) discard;
     // it is painted as the sheet that ought to be there, by day and by night
-    float day = dayAt(skyUp) * sunlight(), tone_ = smoothstep(0., .22, s.matter);
+    float day = dayAt(skyUp), tone_ = smoothstep(0., .22, s.matter);
     k.color = vec3(0.);
     k.glow = mix(vec3(.003, .026, .085), vec3(.008, .085, .2), tone_) * (.1 + .9 * day) + mix(vec3(.004, .045, .1), vec3(.008, .09, .165), tone_) * (1. - day) + vec3(.02, .3, .46) * exp(-facetAt(s.up).y * .035) * .2;
     return;
@@ -439,8 +441,8 @@ void surface_(in Site s, inout Skin k) {
   }
   k.color = c * (.88 + .24 * grit);
   k.shine = mix(.45, .04, white * (1. - wall));
-  k.glow = c * white * .12 * dayAt(skyUp) * sunlight() * pressure(); // light goes in, and some comes out again
-  if (under > 0.) k.glow += c * .42 * dayAt(skyUp) * sunlight(); // day comes down through the sheet from everywhere at once
+  k.glow = c * white * .12 * dayAt(skyUp) * pressure(); // light goes in, and some comes out again
+  if (under > 0.) k.glow += c * .42 * dayAt(skyUp); // day comes down through the sheet from everywhere at once
   k.bump += .1 * ribs * white * (1. - wall) + .003 * grit;
   // the light in the cracks, and at the bottom of the pit
   float far_ = distance(s.up, HEART) * 660.;
@@ -508,7 +510,7 @@ float grains(in Site s, vec3 m, vec3 r) {
 }
 vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   vec3 up = tiled > .5 ? skyUp : normalize(n);
-  float day = dayAt(up) * sunlight();
+  float day = dayAt(up);
   mat3 back = transpose(mat3(model));
   if (tiled < .5) {
     // the great blades, which are models once the ship is near
@@ -548,7 +550,7 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   }
   if (far_ > 0.) dust += far_ * .22 * smoothstep(.42, .8, .7 * speck(streak(s.q) * .15, 6.7, s.grainy) + .3 * speck(streak(s.q) * .6, 1.7, s.grainy));
   float edge = facetAt(s.up).y;
-  float light = .1 + .9 * dayAt(n) * (.35 + .65 * max(0., dot(n, sun))) * sunlight();
+  float light = .1 + .9 * dayAt(n) * (.35 + .65 * max(0., dot(n, sun)));
   float thick = 1. - exp(-deep * .6);
   float tone = smoothstep(0., .22, s.matter);
   vec3 c = mix(vec3(.1, .44, .56), mix(vec3(.003, .026, .085), vec3(.008, .085, .2), tone), thick);
@@ -624,14 +626,14 @@ ${aurora}
 vec3 heaven(vec3 ray, vec3 up, float day) {
   float h = max(0., dot(up, ray));
   vec3 noon = vec3(.018, .05, .15), night = vec3(.004, .01, .035);
-  vec3 c = mix(horizon(ray), mix(night, noon, day * sunlight()), smoothstep(0., .52, pow(h, .7)));
-  c += aurora(ray, up, 10., .3 + .4 * fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00584))))) * (1.45 - .9 * day * sunlight());
+  vec3 c = mix(horizon(ray), mix(night, noon, day), smoothstep(0., .52, pow(h, .7)));
+  c += aurora(ray, up, 10., .3 + .4 * fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00584))))) * (1.45 - .9 * day);
   // ice in the air: a ring round the sun, and a false sun on either side
   float a = acos(clamp(dot(ray, sun), -1., 1.));
   float ring = a - .384, level_ = dot(ray, up) - dot(sun, up);
   vec3 tint = mix(vec3(1., .6, .4), vec3(.7, .9, 1.), smoothstep(-.012, .02, ring));
   float halo = exp(-ring * ring * (ring < 0. ? 6000. : 500.));
-  c += tint * halo * (.1 + .7 * exp(-level_ * level_ * 700.)) * smoothstep(-.05, .1, dot(sun, up)) * day * sunlight();
+  c += tint * halo * (.1 + .7 * exp(-level_ * level_ * 700.)) * smoothstep(-.05, .1, dot(sun, up)) * day;
   return c;
 }`,
 
@@ -657,14 +659,14 @@ void scenery(vec3 from, inout vec3 color, inout float glow) {
   if (dot(n, eye) > 0.) n = -n;
   float grainy = max(length(dFdx(from)), length(dFdy(from))) / unit;
   // some of it stands over the horizon, where it is another hour
-  vec3 here = normalize(from + skyUp * (radius + altitude));
+  vec3 here = skyUp;
   bool blue = glow < .55 && color.b > color.r, roofed = under > 0. || color.r < .004;
   if (blue) {
     // ice: what is seen in a face is the light bent round inside, old
     // fractures, a little sky, and the sun if it is behind
     mat3 back = transpose(mat3(model));
     vec3 q = back * (from - model[3].xyz);
-    float day = dayAt(here) * sunlight(), value = dot(color, vec3(.25, .45, .3));
+    float day = dayAt(here), value = dot(color, vec3(.25, .45, .3));
     // a place has a frame of its own, with Y up; what grows is in the planet's
     vec3 up_ = dot(q, q) > 9e4 * unit * unit ? normalize(q) : vec3(0., 1., 0.);
     vec3 body = bare(q, normalize(back * refract(eye, n, .76)), value, grainy, up_ * dot(q, up_));
@@ -675,9 +677,9 @@ void scenery(vec3 from, inout vec3 color, inout float glow) {
     // thin ice with the sun behind it lights up
     body += vec3(.2, .62, .62) * pow(max(0., dot(eye, sun)), 4.) * (.25 + value) * day;
     color = body; glow = glow * .6 + .1 + .12 * pressure();
-    if (params[1] > 0.) color += sounding(q) * (.35 + .65 * value);
+    if (params[1] > 0. && params[1] < 99.) color += sounding(q) * (.35 + .65 * value);
   }
-  color *= mix(1., .16 + .84 * dayAt(here), dayAt(skyUp));
+  color *= mix(1., .16 + .84 * dayAt(here), dayAt(eyeUp()));
   // rime settles on whatever faces up
   float settled = smoothstep(.55, .8, dot(n, here)) * (blue || glow < .1 ? 1. : 0.) * (roofed ? .12 : 1.);
   color = mix(color, vec3(.92, .94, .95) * mix(.55, 1., pressure()), settled * .88);
@@ -763,7 +765,7 @@ void main() {
   float rim = (smoothstep(.22, .0, off) + .3 * smoothstep(1.4, .0, off) * grain(p * 5.)) * opening;
   vec3 in_ = transpose(mat3(model)) * refract(ray, under > 0. ? -up : up, .763);
   float w = .9 * flaws(p, normalize(transpose(mat3(model)) * up), in_, grainy, range);
-  float day = dayAt(skyUp) * sunlight(), light = .1 + .9 * day;
+  float day = dayAt(skyUp), light = .1 + .9 * day;
   vec3 bent = reflect(ray, under > 0. ? -up : up);
   float fresnel = .04 + .96 * pow(1. - abs(dot(ray, up)), 5.);
   vec3 c = mix(vec3(.05, .24, .38), vec3(.6, .88, .95), clamp(w, 0., 1.)) * light;
@@ -815,7 +817,7 @@ vec3 shaped(vec3 p) {
 in vec2 uv;
 void main() {
   writeDepth();
-  float t = params[0], day = dayAt(skyUp) * sunlight(), range = length(eye) / unit;
+  float t = params[0], day = dayAt(skyUp), range = length(eye) / unit;
   vec2 c = uv - .5;
   float a;
   vec3 p;
@@ -870,7 +872,7 @@ void main() {
   vec3 n = normalize(cross(dFdx(eye), dFdy(eye)));
   float face = abs(dot(n, normalize(eye))), a = uv.x * 6.28318;
   float ray = grain(vec3(cos(a) * 4., sin(a) * 4., time * .07)) * .6 + grain(vec3(cos(a) * 11., sin(a) * 11., time * .1)) * .4;
-  float light = smoothstep(.3, .75, ray) * smoothstep(0., .5, face) * pow(1. - uv.y, 1.3) * params[1] * (.15 + .85 * dayAt(skyUp) * sunlight());
+  float light = smoothstep(.3, .75, ray) * smoothstep(0., .5, face) * pow(1. - uv.y, 1.3) * params[1] * (.15 + .85 * dayAt(skyUp));
   pixel = vec4(vec3(.5, .85, .95) * light * .5, exp(-length(eye) / unit * MURKY));
 }`,
     },
@@ -893,7 +895,7 @@ void main() {
   // the high note climbs in it, a ring at a time
   float ring_ = params[3] > .5 ? .7 : .5 + .5 * smoothstep(.75, 1., sin(km * .52 - time * 2.6));
   vec3 tone = params[3] > .5 ? mix(vec3(1., .8, .5), vec3(.5, .9, 1.), uv.y) : mix(vec3(.75, 1., 1.), vec3(.25, .7, 1.), uv.y);
-  float night_ = 1. - .55 * dayAt(skyUp) * sunlight();
+  float night_ = 1. - .55 * dayAt(skyUp);
   // seen from far off it holds together, close by it is hardly there
   float light = smoothstep(.2, .75, ray) * smoothstep(0., .6, face) * pow(1. - uv.y, 1.7) * smoothstep(0., .03, uv.y) * params[2] * ring_ * night_;
   pixel = vec4(tone * light * mix(.55, 1., smoothstep(20., 120., range)), 1. - .7 * veil(range));

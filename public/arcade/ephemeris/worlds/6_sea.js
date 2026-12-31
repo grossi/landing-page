@@ -60,7 +60,7 @@ uniform vec3 eyeAt, shipDir;
 // hairs and grains, and no finer than a pixel. Whole steps of it to 512 km, or it would jump
 uniform highp sampler3D gas;
 vec3 downTo(float deep) { return exp(-max(0., deep) * vec3(.15, .048, .025)) * (1. - smoothstep(40., 70., deep)); }
-float dayHere() { return dayAt(skyUp) * sunlight(); }
+float dayHere() { return dayAt(skyUp); }
 // (an eye gets used to the dusk down there: a little more of it is seen than there is)
 vec3 reaching(vec3 from) {
   if (under > 90.) return vec3(0.);
@@ -231,7 +231,7 @@ void surface(in Site s, inout Skin k) {
     }
     k.glow += k.color * beam;
     // by night what lives on the bed keeps a light of its own, that runs over it in waves
-    float night = 1. - dayAt(skyUp) * sunlight();
+    float night = 1. - dayAt(skyUp);
     if (night > .1 && s.height > -60.) k.glow += night * (k.color * vec3(.03, .15, .18) + vec3(.02, .3, .34) * pow(mid.g, 5.) * smoothstep(.45, .75, texture(gas, s.p * .0625 - s.up * time * .008).r)) * smoothstep(60., 30., deep);
   }
   // (none on a sheer wall: there they would be drawn out into streaks)
@@ -301,7 +301,7 @@ vec2 listener(vec3 q, vec3 up, float grainy) {
   return vec2(edge * (1. - body) * (.8 + .9 * breath()) + trail, body);
 }
 vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
-  float day = dayAt(skyUp) * sunlight();
+  float day = dayAt(skyUp);
   if (under > 0.) {
     // from below: a bright window straight up, a mirror all round it, both broken by the waves
     if (closed(s.range)) return vec4(openWater(ray), 1.);
@@ -314,7 +314,7 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
     vec3 above = AIR * (.1 + 1.05 * day) + vec3(1., .95, .8) * glint * day * 1.6;
     return vec4(mix(openWater(ray) * (1.05 + .5 * chop.x) + openWater(-ray) * .2, above, window) + max(0., chop.x + chop.y) * .12 * day, 1.);
   }
-  if (tiled < .5) day = dayAt(normalize(mat3(model) * s.up)) * sunlight();
+  if (tiled < .5) day = dayAt(normalize(mat3(model) * s.up));
   float near = 1. - smoothstep(8., 60., s.range), all;
   mat3 turn = mat3(model);
   vec4 sw = swell(s.up * stretch, s.grainy, all);
@@ -451,7 +451,7 @@ ${far} ${woven}
 void scenery(vec3 from, inout vec3 color, inout float glow) {
   if (leaf.w > -.5) { woven(from, color, glow); return; }
   vec3 at = from - model[3].xyz, p = vec3(dot(at, model[0].xyz), dot(at, model[1].xyz), dot(at, model[2].xyz)) / dot(model[2].xyz, model[2].xyz);
-  float range = length(from) / unit, day = dayAt(skyUp) * sunlight();
+  float range = length(from) / unit, day = dayAt(skyUp);
   if (glow > 3.9) {
     // the lighthouses: two flash in turn, and there is a beat for a third
     glow = .5 + 3.4 * flash(floor((glow - 4.) * 4. + .5));
@@ -505,7 +505,7 @@ void main() {
   float streak = mist(p) + .35 * grain(p * vec3(3., 1., 3.));
   vec3 n = normalize(cross(dFdx(eye), dFdy(eye)));
   float edge = 1. - abs(dot(n, normalize(eye)));
-  float day = dayAt(skyUp) * sunlight();
+  float day = dayAt(skyUp);
   vec3 color = mix(vec3(.3, .48, .54), vec3(.88, .97, .98), smoothstep(.5, .95, streak)) * (.12 + .95 * day) + vec3(.1, .5, .55) * (1. - day) * smoothstep(.75, 1., streak);
   float a_ = smoothstep(.42, .85, streak) * (.45 + .55 * edge) * smoothstep(1., .72, uv.y) * smoothstep(0., .015, uv.y);
   float range = length(eye) / unit;
@@ -527,7 +527,7 @@ void main() {
   writeDepth();
   float a = uv.x * 6.28318 - time * 3. * params[2];
   float froth = mist(vec3(cos(a) * 3., uv.y * 5. - time * 1.5, sin(a) * 3.) * 1.4);
-  float day = dayAt(skyUp) * sunlight();
+  float day = dayAt(skyUp);
   pixel = vec4(sunk(vec3(.9, .97, .97) * (.14 + .9 * day), length(eye) / unit, -normalize(eye)), smoothstep(.4, .75, froth) * (1. - uv.y) * .8);
 }`,
     },
@@ -546,7 +546,7 @@ void main() {
   writeDepth();
   float a = uv.x * 6.28318, s = params[0], range = length(eye) / unit;
   vec3 p = vec3(cos(a) * 2.6, uv.y * 9. - time * 3.6, sin(a) * 2.6) + params[1] * 17.;
-  float puff = mist(p) * .7 + grain(p * vec3(2.4, .7, 2.4)) * .3, day = dayAt(skyUp) * sunlight();
+  float puff = mist(p) * .7 + grain(p * vec3(2.4, .7, 2.4)) * .3, day = dayAt(skyUp);
   float cover_ = smoothstep(.36, .78, puff + .22 * (1. - uv.y)) * smoothstep(1., .55, uv.y + .3 * (.5 - puff)) * smoothstep(0., .3, s) * (1. - smoothstep(4., 9., s));
   vec3 color = mix(vec3(.12, .5, .52), vec3(.55, 1., .92), puff) * (1. - day) * (.95 - .55 * uv.y) + vec3(.86, .95, .95) * (.08 + .95 * day) * (.6 + .5 * puff);
   pixel = vec4(sunk(mix(color, horizon(-normalize(eye)), veil(range)), range, -normalize(eye)), cover_ * .85);
@@ -560,7 +560,7 @@ in vec3 out_;
 void main() {
   writeDepth();
   float size = params[4], face = max(0., dot(normalize(out_), normalize(eye)));
-  float night = 1. - .8 * dayAt(skyUp) * sunlight() * exp(-max(0., under) * .06);
+  float night = 1. - .8 * dayAt(skyUp) * exp(-max(0., under) * .06);
   pixel = vec4(vec3(params[0], params[1], params[2]), params[3] * night * (.5 * pow(face, 5.) + .7 * pow(face, 40.)) * (1. - .8 * veil(length(eye) / unit)) * smoothstep(0., size, length(eye) / unit - size * .5));
 }`,
     },

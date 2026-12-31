@@ -7,7 +7,8 @@ import { createBloom } from './bloom.js';
 import { MIX, UNITS, addPart, bind, blend, canvasOf, copy, cull } from './calls.js';
 import { createChoice } from './choice.js';
 import { createClock } from './clock.js';
-import { createHeavens } from './heavens.js';
+import { sunCover } from './cover.js';
+import { createHeavens, holeSeen } from './heavens.js';
 import { createLooks } from './kits.js';
 import { EXTRA, HEAD, MESH, PLANET, PROGRAM, SIGNALS, STRIDE } from './layout.js';
 import { createMeshes } from './meshes.js';
@@ -19,15 +20,16 @@ import { createSkinMaps } from './skinmaps.js';
 import { createSmall } from './small.js';
 import { ROWS, effectOf, isSmall, isSoft, mixOf } from './table.js';
 import { inView } from './vectors.js';
+import { wallOf, worldsBehind } from './wall.js';
 import { worlds } from './worlds/index.js';
 
-const { HOLE, GROUND, FLOOD, AIR, SKY, DOTS, WEATHER, CLOUDS, STAR, SCENERY, MOTES } = PROGRAM;
+const { HOLE, GROUND, FLOOD, AIR, SKY, DOTS, WEATHER, CLOUDS, STAR, SCENERY, MOTES, PIECE } = PROGRAM;
 const FAR = 1000000, NEAR = 0.008; // planet km; without EXT_clip_control nothing is seen past the first
 // Samples to a pixel. It never changes: every shader would have to be made again for it.
 const SAMPLES = 4;
 // What a planet's programs are told of what its draw says: the uniform, its place, and how many numbers it is.
 const TOLD = Object.entries({ seed: 1, radius: 1, unit: 1, altitude: 1, skyUp: 3, lampPosition: 3, shipAt: 3, lampDirection: 3, stretch: 1, level: 1, stuff: 1, under: 1, anchor: 3, tiled: 1,
-  sunWide: 1, eyeAt: 3, shipDir: 3, minWidth: 1, addGlow: 1, stands: 3, span: 2 }).map(([name, size]) => [name, PLANET[name], size]);
+  sunWide: 1, eyeAt: 3, shipDir: 3, minWidth: 1, addGlow: 1, stands: 3, span: 2, thins: 1, foots: 1 }).map(([name, size]) => [name, PLANET[name], size]);
 
 /** `kept` is the geometry of a renderer whose context was lost, to go on with. */
 export function createRenderer(canvas, kept = new Map(), phone = false) {
@@ -90,15 +92,15 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     const u = p.at;
     if (u.lens) gl.uniform4f(u.lens, s.lens[0], s.lens[1], s.lens[2], s.lens[3]);
     if (u.view) gl.uniformMatrix3fv(u.view, false, s.view);
-    if (u.density) gl.uniform1f(u.density, s.density);
     if (u.time) gl.uniform1f(u.time, s.time);
     if (u.tide) gl.uniform1f(u.tide, s.tide);
-    if (u.dark) gl.uniform1f(u.dark, s.dark);
     if (u.ratio) gl.uniform1f(u.ratio, s.ratio);
     if (u.samples) gl.uniform1f(u.samples, SAMPLES);
     if (u.screen) gl.uniform1f(u.screen, s.half ?? canvas.height * 0.5);
     if (u.sunMatrix) gl.uniformMatrix4fv(u.sunMatrix, false, s.sunMatrix ?? new Float32Array(16));
     if (u.shade) gl.uniform1f(u.shade, s.shade ?? 0);
+    if (u.before) gl.uniform4fv(u.before, s.cover.before);
+    if (u.hides) gl.uniform1f(u.hides, s.cover.hides);
   }
   /** How far off a program takes its things to be. What is out in space, seen from
    *  under a world's sky, is behind all of that world, however near the next one is;
@@ -116,13 +118,12 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     const by = 1 / Math.log2(FAR + 1);
     if (u.depth) gl.uniform2f(u.depth, -(FAR + NEAR) / (FAR - NEAR), (-2 * FAR * NEAR) / (FAR - NEAR));
     if (u.depthBy) gl.uniform1f(u.depthBy, by * (out ? 0.1 : 0.9));
-    if (u.depthFrom) gl.uniform1f(u.depthFrom, out ? (nearer ? 0.8 : 0.9) : by * 0.9 * Math.log2(1 - nearer));
+    if (u.depthFrom) gl.uniform1f(u.depthFrom, out ? 0.9 : by * 0.9 * Math.log2(1 - nearer));
   }
   function drawUniforms(p, d, at, s) {
     const u = p.at, id = d[at], out = d[at + HEAD.mode] >= 8;
-    // one look of the ground laid over the other stands a little in front of it,
-    // and in a sky the sun before the planets: nothing here would dim for an eclipse
-    depths(p, out, id === GROUND || id === SCENERY ? d[at + HEAD.size] : out && id === STAR ? 1000 : 0);
+    // one look of the ground laid over the other stands a little in front of it
+    depths(p, out, id === GROUND || id === SCENERY ? d[at + HEAD.size] : 0);
     if (u.model) gl.uniformMatrix4fv(u.model, false, d, at + HEAD.model, 16);
     if (u.color) gl.uniform4fv(u.color, d, at + HEAD.color, 4);
     if (u.alpha) gl.uniform1f(u.alpha, d[at + HEAD.alpha]);
@@ -164,9 +165,11 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
   function paint(given, many, s) {
     meshes.ground.indexes = s.terrain;
     const { list: d, count, hidden } = looks.unfold(given, many, s, canvas.height);
+    s.cover = sunCover(d, count);
     noise.use();
     sun.paint(d, count, s);
-    heavens.paint(d, count, s);
+    const wall = wallOf(d, count);
+    heavens.paint(d, count, s, wall);
     gl.disable(gl.BLEND);
     const tiles = small.paintSheet(d, count, s);
     sun.use();
@@ -187,6 +190,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       else gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     };
     for (let at = 0; at < count * STRIDE; at += STRIDE) if (isSoft(d, at)) soft = at;
+    const unseen = worldsBehind(wall, d, count);
     for (let at = 0; at < count * STRIDE; at += STRIDE) {
       const id = d[at];
       // soft effects are painted all at once, where the last of them stands
@@ -198,6 +202,8 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
         forget();
         continue;
       }
+      // (all of the picture is copied for it)
+      if (id === HOLE && !holeSeen(d, at, wall, s)) continue;
       if (id === HOLE) { copyScene(); bend.behind(picture.into, canvas.width, canvas.height, depth); }
       if (isSmall(d, at)) {
         small.layFlood();
@@ -205,8 +211,11 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
         continue;
       }
       if (hidden[at / STRIDE]) continue;
+      if ((id === GROUND || id === AIR || id === SCENERY) && unseen.has(d[at + PLANET.tag])) continue;
       // (a world that is behind the eye has up to 40,000 points all the same; its air goes an eighth farther out)
       if ((id === GROUND || id === AIR) && d[at + HEAD.mesh] !== MESH.TERRAIN && !inView(d.subarray(at + HEAD.place, at + HEAD.place + 3), d[at + PLANET.radius] * 1.15, s)) continue;
+      // (nor what stands on it, all of it in a few lists: the highest is a spire of a quarter of a radius)
+      if (id === SCENERY && d[at + HEAD.list] > 0 && !inView(d.subarray(at + HEAD.place, at + HEAD.place + 3), d[at + PLANET.radius] * 1.3, s)) continue;
       if (id === WEATHER || id === CLOUDS) {
         const p = choice.layer(d, at);
         if (!p || !choice.find(d, at)) continue;
@@ -226,13 +235,13 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
         }
       }
       const mix = mixOf(effectOf(d, at), d[at + HEAD.blend]);
-      drawnAs(p, 'picture', id === SCENERY ? MIX.COVER : mix);
+      drawnAs(p, 'picture', id === SCENERY || id === PIECE ? MIX.COVER : mix);
       if (mix !== mixed) blend(gl, mixed = mix);
       if (d[at + HEAD.cull] !== culled) cull(gl, culled = d[at + HEAD.cull]);
       // the sea is seen through but still stands in front of what is behind it
       gl.depthMask((mix === MIX.NONE && id !== SKY) || id === FLOOD || id === HOLE || id === GROUND);
       drawUniforms(p, d, at, s);
-      cover(id === SCENERY);
+      cover(id === SCENERY || id === PIECE);
       if (id === HOLE) bend.tell(p.at, d, at);
       if (tile !== undefined) small.tellTile(p.at, tile, d, at);
       meshes.draw(d, at, id === MOTES ? worlds[d[at + PLANET.kind]].motes?.count ?? 0 : undefined);

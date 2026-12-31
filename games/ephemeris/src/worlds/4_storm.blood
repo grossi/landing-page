@@ -9,18 +9,16 @@ namespace eph
 
 pub const STORM_ROUTE: Route = Route {
     name: "Storm Anchorage"
-    biome: "No ground · moored tornadoes · a storm that comes round"
-    rule: "TURN WITH A FUNNEL TO RISE · AGAINST IT TO SINK"
     places: [
-        Place { name: "Mooring Masts", note: "The mooring lines rise into the clouds. No two knots are alike.", lat: -10.4, lon: -33.4, turn: 0.0, level: 1.0, goal: math.DVec3 { x: 0.0, y: 2.4, z: 0.0 }, reach: 3.2 }
-        Place { name: "Dry Dock", note: "Sails folded, hull patched. A line of lamps turns left out of the dock.", lat: -10.4, lon: -29.891, turn: 90.0, level: 1.0, goal: math.DVec3 { x: 0.0, y: 5.4, z: 0.0 }, reach: 3.2 }
-        Place { name: "The Last Ferry", note: "Six empty berths. On the seventh pillow, a little packet of seeds.", lat: -8.398, lon: -27.399, turn: 90.0, level: 1.0, goal: math.DVec3 { x: 4.6, y: 2.6, z: 3.4 }, reach: 3.2 }
-        Place { name: "The Hanging Fleet", note: "They turned against the wind, and it let them down here. The lightning counts them.", lat: -6.396, lon: -31.038, turn: 0.0, level: -10.0, goal: math.DVec3 { x: 0.0, y: 0.0, z: 0.0 }, reach: 3.6, gate: "UNDER THE CLOUD · GO AGAINST A FUNNEL'S SPIN" }
-        Place { name: "The Still Room", note: "A room hung in the eye of the storm. Go round with the wind, then turn in. The candle has never moved.", lat: -4.878, lon: -36.864, turn: 180.0, level: 4.0, goal: math.DVec3 { x: 0.0, y: 0.0, z: 1.9 }, reach: 2.0, gate: "IN A FUNNEL'S EYE · RIDE THE SPIN, THEN BURN INWARD" }
+        Place { name: "Mooring Masts", lat: -10.4, lon: -33.4, turn: 0.0, level: 1.0, goal: math.DVec3 { x: 0.0, y: 2.4, z: 0.0 }, reach: 3.2 }
+        Place { name: "Dry Dock", lat: -10.4, lon: -29.891, turn: 90.0, level: 1.0, goal: math.DVec3 { x: 0.0, y: 5.4, z: 0.0 }, reach: 3.2 }
+        Place { name: "The Last Ferry", lat: -8.398, lon: -27.399, turn: 90.0, level: 1.0, goal: math.DVec3 { x: 4.6, y: 2.6, z: 3.4 }, reach: 3.2 }
+        Place { name: "The Hanging Fleet", lat: -6.396, lon: -31.038, turn: 0.0, level: -10.0, goal: math.DVec3 { x: 0.0, y: 0.0, z: 0.0 }, reach: 3.6 }
+        Place { name: "The Still Room", lat: -4.878, lon: -36.864, turn: 180.0, level: 4.0, goal: math.DVec3 { x: 0.0, y: 0.0, z: 1.9 }, reach: 2.0 }
     ]
     far: [
-        Place { name: "The Cast-Off Town", note: "One night they cut every line and let the wind choose. A lamp in the highest window still asks the way home.", lat: 17.53, lon: 40.73, turn: 90.0, level: 3.0, goal: math.DVec3 { x: 0.0, y: 1.0, z: 0.0 }, reach: 4.0 }
-        Place { name: "The Lightning House", note: "They bottle lightning here for one great flash, to call the town home. The town is on the other side of the world.", lat: 19.17, lon: 172.72, turn: 0.0, level: 1.0, goal: math.DVec3 { x: 0.0, y: 4.0, z: 0.0 }, reach: 4.0 }
+        Place { name: "The Cast-Off Town", lat: 17.53, lon: 40.73, turn: 90.0, level: 3.0, goal: math.DVec3 { x: 0.0, y: 1.0, z: 0.0 }, reach: 4.0 }
+        Place { name: "The Lightning House", lat: 19.17, lon: 172.72, turn: 0.0, level: 1.0, goal: math.DVec3 { x: 0.0, y: 4.0, z: 0.0 }, reach: 4.0 }
     ]
 }
 
@@ -208,13 +206,23 @@ pub fn storm_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.D
 
 pub fn storm_flood(t: f64) -> Flood { Flood { stuff: .Vapor, level: 0.0 } }
 
-/// The wall of storm that goes round the world once a loop: 0..1.
+/// How ragged the storm is at a height `y` over the equator's plane, 0..1: not at all
+/// where something is moored.
+priv fn storm_wild(y: f64) -> f64 { smoothstep((y + 0.145).abs(), 0.07, 0.24) * smoothstep((y - 0.314).abs(), 0.03, 0.18) }
+
+/// The wall of storm that goes round the world once a tide, and back again: 0..1.
+/// The shader has the same sums (`wallOf`).
 priv fn storm_wall(d: math.DVec3, t: f64) -> f64 {
     // it passes the anchorage half way through
-    let front = 2.5587 + t * std.f64.TAU / LOOP_SECONDS
+    let front = 2.5587 + t * std.f64.TAU / TIDE_SECONDS
     let x = front - std.f64.atan2(d.x, d.z)
     x -= std.f64.TAU * (x / std.f64.TAU + 0.5).floor()
-    smoothstep(x, -0.026, 0.004) * (1.0 - smoothstep(x, 0.02, 0.17)) * (1.0 - smoothstep(d.y.abs(), 0.75, 0.95))
+    // it is bent like a bow that trails toward the poles, winds, and has gaps; but it
+    // comes to each of the places on time, and whole
+    let y = d.y
+    let wild = storm_wild(y)
+    x += wild * (0.4 * (0.313 - y) * (y + 0.14) + 0.075 * (6.1 * y + 1.0).sin() + 0.035 * (15.0 * y + 2.0).sin() + 0.014 * (41.0 * y).sin())
+    smoothstep(x, -0.026, 0.004) * (1.0 - smoothstep(x, 0.02, 0.17)) * (1.0 - smoothstep(y.abs(), 0.36, 0.9)) * (1.0 - wild * (0.35 + 0.35 * (23.0 * y + 0.5).sin()))
 }
 
 /// How open the deck is round the tornadoes: 1 in the well of one.
@@ -232,7 +240,7 @@ priv fn storm_well(d: math.DVec3, stretch: f64) -> f64 {
 /// roof of its own.
 priv fn storm_rent(q: math.DVec3, d: math.DVec3, t: f64) -> f64 {
     let ahead = std.f64.rem_euclid(std.f64.atan2(d.x, d.z) - 2.5587, std.f64.TAU)
-    let since = t * std.f64.TAU / LOOP_SECONDS - ahead
+    let since = t * std.f64.TAU / TIDE_SECONDS - ahead
     if since < 0.12 { return 0.0 }
     let x = q.x + 30.0 * (0.017 * q.y + 2.0).sin() + 12.0 * (0.043 * q.z + 5.0).sin()
     let y = q.y + 30.0 * (0.017 * q.z + 2.0).sin() + 12.0 * (0.043 * q.x + 5.0).sin()
@@ -1655,13 +1663,8 @@ pub struct StormLife {
     rest: f64 = 0.0
     /// The tornado whose eye the ship is in, or `STORM_NONE`.
     eye: u64 = STORM_NONE
-    warned: bool = false
     /// Under the deck, by way of a funnel.
     below: bool = false
-    walled: bool = false
-    pressed: bool = false
-    borne: bool = false
-    held: bool = false
     /// How many of the town's windows are lit, and seconds since lightning
     /// last struck the ship.
     lit: f64 = 0.0
@@ -1672,6 +1675,10 @@ pub struct StormLife {
     closed: f64 = 0.0
     blow: math.DVec3 = math.DVec3.X
 }
+
+/// How far the ship is with the gate here, for checks/gates.mjs: 1 carried up, -1
+/// drawn down, 2 in an eye.
+pub fn StormLife.trial(l: StormLife) -> f64 { if l.eye != STORM_NONE { 2.0 } else { l.ride } }
 const STORM_NONE: u64 = 99
 
 /// How far round a ship must be going, of its whole speed, for a funnel to
@@ -1708,7 +1715,6 @@ priv fn storm_wind(mut l: StormLife, e: Env, i: u64, frame: Xf, p: math.DVec3, v
         let with = round.dot(v) / speed
         let along = if i == 3 { STORM_ALONG_GREAT } else { STORM_ALONG }
         if r < wide * 1.3 {
-            l.warned = false
             if with > along || (with < -along && p.y > -7.0) {
                 l.ride = if with > 0.0 { 1.0 } else { -1.0 }
                 l.by = i
@@ -1716,7 +1722,6 @@ priv fn storm_wind(mut l: StormLife, e: Env, i: u64, frame: Xf, p: math.DVec3, v
                 // whatever way it had on it is the wind's now
                 out.throw = .Some(frame.dir(round.scale(7.0 * l.ride)))
                 out.free = 0.35
-                out.say = if with > 0.0 { "WITH THE SPIN · IT LIFTS YOU" } else { "AGAINST THE SPIN · IT DRAWS YOU DOWN" }
                 l.dust = 1.0
             } else {
                 // broadside to the wind: it takes the ship by the wing
@@ -1724,14 +1729,10 @@ priv fn storm_wind(mut l: StormLife, e: Env, i: u64, frame: Xf, p: math.DVec3, v
                 out.throw = .Some(frame.dir(away.scale(17.0).add(round.scale(13.0)).add(UP.scale(if p.y > lift.top * 0.6 { 30.0 } else { 6.0 }))))
                 out.free = 1.5
                 out.shake = 1.0
-                if l.rest <= 0.0 { out.cost = if i == 3 { 12.0 } else { 8.0 } }
-                out.say = "THE WALL HURLS YOU OFF · GO ROUND, NOT AT IT"
+                out.hurts = l.rest <= 0.0
                 l.rest = 5.0
                 return math.DVec3.ZERO
             }
-        } else if !l.warned && inward > 0.86 && e.alt < 60.0 {
-            l.warned = true
-            out.say = "NOT HEAD ON · THE WALL THROWS SHIPS"
         }
     }
     if l.ride != 0.0 && l.by == i {
@@ -1750,13 +1751,11 @@ priv fn storm_wind(mut l: StormLife, e: Env, i: u64, frame: Xf, p: math.DVec3, v
             l.dust = 1.0
             out.throw = .Some(frame.dir(away.scale(-1.6 * wide)))
             out.free = 0.4
-            out.say = "THE EYE · STILL AIR"
             return math.DVec3.ZERO
         }
         if l.ride > 0.0 && p.y > lift.top * 0.86 {
             out.throw = .Some(frame.dir(UP.scale(62.0).add(round.scale(14.0))))
             out.free = 3.2
-            out.say = "THROWN CLEAR"
             l.ride = 0.0
             l.rest = 5.0
         }
@@ -1764,7 +1763,6 @@ priv fn storm_wind(mut l: StormLife, e: Env, i: u64, frame: Xf, p: math.DVec3, v
             // let go gently, away from the foot of it, on the side where the fleet hangs
             out.throw = .Some(frame.dir(away.scale(9.0).add(round.scale(3.0))))
             out.free = 1.4
-            out.say = "UNDER THE WEATHER"
             l.ride = 0.0
             l.rest = 5.0
             l.below = true
@@ -1788,7 +1786,6 @@ priv fn storm_wind(mut l: StormLife, e: Env, i: u64, frame: Xf, p: math.DVec3, v
             out.throw = .Some(frame.dir(away.scale(17.0).add(round.scale(7.0))))
             out.free = 1.0
             out.shake = 0.9
-            out.say = "OUT THROUGH THE WALL"
             return math.DVec3.ZERO
         }
         return away.scale(-std.f64.max(6.0, speed * 1.4) * smoothstep(r, wide * 0.55, wide * 0.8))
@@ -1844,15 +1841,16 @@ pub fn storm_step(g: Ground, mut l: StormLife, e: Env, mut show: Show) -> Push {
             p[5] = 1.0
             show.effect(2, M_SPHERE, frame, p)
         }
-        if far < 160.0 {
+        if far < 500.0 {
             // lanterns that went adrift go round the way it turns
             for k in 0..5u64 {
                 let u = (e.age * 0.012 + k.to_f64() * 0.2).fract()
                 let a = k.to_f64() * 2.4 + lift.spin * -e.age * 0.32
                 let r = lift.wide * 2.0 + 4.5 - 3.0 * u
                 let y = 1.4 + 26.0 * u * u + 0.4 * (e.age * 0.7 + k.to_f64()).sin()
-                let grown = 1.2 * smoothstep(u, 0.0, 0.08) * (1.0 - smoothstep(u, 0.9, 1.0))
-                show.model(1, frame.mul(Xf.of(math.DVec3.new(a.cos() * r, y, a.sin() * r), math.DQuat.IDENTITY, math.DVec3.splat(grown))), 0.0)
+                let there = smoothstep(u, 0.0, 0.08) * (1.0 - smoothstep(u, 0.9, 1.0))
+                show.model(1, frame.mul(Xf.of(math.DVec3.new(a.cos() * r, y, a.sin() * r), math.DQuat.IDENTITY, math.DVec3.splat(1.2))), 0.0)
+                show.let_in(there)
             }
         }
         if far < 70.0 {
@@ -1870,12 +1868,13 @@ pub fn storm_step(g: Ground, mut l: StormLife, e: Env, mut show: Show) -> Push {
                 let r = storm_girth(lift, y) * (if k < 3 { 1.12 } else { 0.98 + 0.24 * (n * 2.9).sin() })
                 let a = n * 2.1 - lift.spin * e.age * 5.7 / lift.wide * (1.0 + 0.45 * (n * 1.7).sin())
                 let turned = euler(math.DVec3.new(e.age * 1.3 + n, e.age * (0.9 + 0.1 * n), 0.0))
-                let size = smoothstep(u, 0.0, 0.08) * (1.0 - smoothstep(u, 0.92, 1.0))
+                let there = smoothstep(u, 0.0, 0.08) * (1.0 - smoothstep(u, 0.92, 1.0)) * (1.0 - smoothstep(far, 48.0, 70.0))
                 let at = math.DVec3.new(cx + a.cos() * r, y, cz + a.sin() * r)
                 // now and then a lamp, still lit
-                if k > 2 && k % 5 == 0 { show.model(1, frame.mul(Xf.of(at, turned, math.DVec3.splat(0.75 * size))), 0.4) }
-                else if k > 2 && k % 4 == 1 { show.model(4, frame.mul(Xf.of(at, turned, math.DVec3.splat(0.3 * size))), 0.0) }
-                else { show.model(3, frame.mul(Xf.of(at, turned, math.DVec3.splat((0.45 + 0.25 * (n * 3.1).sin().abs()) * size))), 0.0) }
+                if k > 2 && k % 5 == 0 { show.model(1, frame.mul(Xf.of(at, turned, math.DVec3.splat(0.75))), 0.4) }
+                else if k > 2 && k % 4 == 1 { show.model(4, frame.mul(Xf.of(at, turned, math.DVec3.splat(0.3))), 0.0) }
+                else { show.model(3, frame.mul(Xf.of(at, turned, math.DVec3.splat(0.45 + 0.25 * (n * 3.1).sin().abs()))), 0.0) }
+                show.let_in(there)
             }
             let v = math.DVec3.new(e.vel.dot(frame.x), e.vel.dot(frame.y), e.vel.dot(frame.z))
             let w = storm_wind(mut l, e, i, frame, p, v, mut out)
@@ -1916,34 +1915,15 @@ pub fn storm_step(g: Ground, mut l: StormLife, e: Env, mut show: Show) -> Push {
         }
         out.wind = madd(out.wind, d, 7.0 * smoothstep(-foot, -0.2, 1.0))
         out.shake = std.f64.max(out.shake, 0.3)
-        let open = storm_open(e.q, d, calm, e.t)
-        if open < 0.5 && !l.borne && out.say == "" {
-            l.borne = true
-            out.say = "THE CLOUD BEARS YOU UP"
-        }
-        if open >= 0.5 && !l.held && out.say == "" {
-            l.held = true
-            out.say = "AIR RISES FROM THE GULF · IT HOLDS YOU UP"
-        }
     }
     // the black air at the bottom presses too
     if high < -14.0 && e.alt < 3.0 {
         out.wind = madd(out.wind, d, 7.0 * (1.0 - e.alt / 3.0))
-        if !l.pressed {
-            l.pressed = true
-            out.say = "THE DARK PRESSES BACK"
-        }
     }
     if wall > 0.02 && high < 23.0 && high > -6.0 {
         out.wind = out.wind.add(unit(UP.cross(d)).scale(6.0 * wall)).add(d.scale(2.0 * wall))
         out.shake = std.f64.max(out.shake, 0.8 * wall)
     }
-    // (what a funnel has just said comes first)
-    if wall > 0.1 && !l.walled && out.say == "" {
-        out.say = "THE STORM COMES ROUND"
-        l.walled = true
-    }
-    if wall < 0.02 { l.walled = false }
     out
 }
 
@@ -1951,12 +1931,10 @@ pub fn storm_step(g: Ground, mut l: StormLife, e: Env, mut show: Show) -> Push {
 priv fn storm_far(g: Ground, mut l: StormLife, e: Env, nearby: f64, mut show: Show, mut out: Push) {
     if g.sites.len() < 7 { return }
     let town = g.near(5, e.q)
-    if town.length() < 90.0 {
+    if town.length() < 600.0 {
         let frame = g.sites[5].frame()
         // someone left the lamps filled: they light, house by house, for whoever comes
-        let was = l.lit
         l.lit = std.f64.clamp(l.lit + e.dt * (if town.length() < 13.0 { 2.4 } else if town.length() > 45.0 { -1.0 } else { 0.0 }), 0.0, STORM_HOMES.to_f64())
-        if was == 0.0 && l.lit > 0.0 && out.say == "" { out.say = "THE WINDOWS LIGHT, ONE BY ONE" }
         for k in 0..STORM_HOMES {
             let on = clamp01(l.lit - k.to_f64())
             if on == 0.0 { continue }
@@ -2034,18 +2012,16 @@ priv fn storm_collect(g: Ground, mut l: StormLife, e: Env, nearby: f64, mut show
         // it takes the highest thing about
         if since < 0.2 && l.struck > 6.0 && p.y > STORM_ROD_TOP - 1.0 && p.y < 60.0 && std.f64.hypot(p.x, p.z) < 26.0 {
             l.struck = 0.0
-            out.cost = 6.0
+            out.hurts = true
             out.shake = 1.0
             out.throw = .Some(madd(e.vel.scale(0.4), e.up, -9.0))
             out.free = 0.6
-            out.say = "STRUCK · YOU WERE THE HIGHEST THING HERE"
         }
     }
     if flash > 0.5 && p.y > 12.0 && p.y < 70.0 && std.f64.hypot(p.x, p.z) < 2.8 {
         out.throw = .Some(e.up.scale(70.0))
         out.free = 3.0
         out.shake = 1.0
-        out.say = "THE FLASH TAKES YOU UP WITH IT"
     }
     // the light of it on the deck, and up through the sky
     let par: [f32; 16] = [0.0; 16]
@@ -2060,7 +2036,7 @@ priv fn storm_collect(g: Ground, mut l: StormLife, e: Env, nearby: f64, mut show
         let side = unit(math.DVec3.new(eye.z, 0.0, -eye.x))
         show.effect(6, M_SHEET, frame.mul(Xf { x: side, y: math.DVec3.Y, z: side.cross(math.DVec3.Y), t: math.DVec3.new(0.0, 27.0, 0.0) }), par)
     }
-    if far > 120.0 { return }
+    if far > 600.0 { return }
     for j in 0..STORM_RODS {
         // struck in this order: every fourth
         let turn_ = (j * 7) % STORM_RODS
@@ -2086,7 +2062,7 @@ priv fn storm_movings(g: Ground, e: Env, nearby: f64, mut show: Show) {
     }
     if g.sites.len() == 0 { return }
     let p = g.near(3, e.q)
-    if p.length() < 90.0 {
+    if p.length() < 400.0 {
         for i in 0..7u64 {
             let (hook, turned, dropped) = storm_hung(i)
             let k = i.to_f64()
@@ -2096,7 +2072,7 @@ priv fn storm_movings(g: Ground, e: Env, nearby: f64, mut show: Show) {
             show.model(0, g.sites[3].frame().mul(Xf.of(hook, q, math.DVec3.ONE)), 0.0)
         }
     }
-    if g.near(0, e.q).length() < 260.0 {
+    if g.near(0, e.q).length() < 900.0 {
         for i in 0..6u64 {
             // a thunderhead a fifth the size, that never grew up
             let k = 0.2 + 0.05 * (i % 3).to_f64()
@@ -2111,7 +2087,7 @@ priv fn storm_movings(g: Ground, e: Env, nearby: f64, mut show: Show) {
     }
     for i in 0..3u64 {
         let p = g.near(i, e.q)
-        if p.length() > 34.0 { continue }
+        if p.length() > 80.0 { continue }
         for k in 0..8u64 {
             let n = k.to_f64()
             let a = e.age * (0.21 + 0.03 * (n * 1.7).sin()) + n * 0.8
@@ -2150,7 +2126,7 @@ priv fn storm_flown(aim: f64) -> f64 {
     for _ in 0..900 {
         let show = Show { parts: [], movers: [] }
         let push = storm_step(g, mut l, Env { t: age, age, dt: 1.0 / 60.0, q, vel, up: unit(q), alt: q.length() - g.stretch }, mut show)
-        if push.cost > 0.0 { return 2.0 }
+        if push.hurts { return 2.0 }
         let high = q.length() - g.stretch
         if high > 40.0 { return 1.0 }
         if high < -8.0 { return -1.0 }
@@ -2256,10 +2232,48 @@ test "all nine jars fill, one to a stroke, and then they go at once" {
     assert s.full == STORM_RODS && s.flash > 0.9 && s.bright == 0.0
 }
 
-test "the wall of storm passes the masts half way through the loop" {
+test "the wall of storm passes the masts half way through the tide" {
     let d = storm_dock(0)
     assert storm_wall(d, 0.0) == 0.0 && storm_wall(d, 239.0) == 0.0
     assert storm_wall(d, 121.5) > 0.9
+}
+
+test "the storm is bent and has gaps, but over the places it is as if it were straight" {
+    let g = Ground.new(1, 830.0, 4, true)
+    assert g.sites.len() == 7
+    for s in g.sites { assert storm_wild(s.up.y) == 0.0 }
+    for l in STORM_LIFTS { assert storm_wild(l.at.y) == 0.0 }
+    // on the open deck it is not in a line
+    let least = 1.0e9
+    let most = -1.0e9
+    // how strong it is where it is weakest and strongest, short of the poles
+    let weak = 1.0
+    let strong = 0.0
+    for i in 0..40u64 {
+        let y = -0.6 + 0.03 * i.to_f64()
+        let r = (1.0 - y * y).sqrt()
+        let here = 0.0
+        for k in 0..240u64 {
+            let a = 2.5587 + 1.8 - 0.005 * k.to_f64()
+            here = std.f64.max(here, storm_wall(v3(r * a.sin(), y, r * a.cos()), 1.2 * TIDE_SECONDS / std.f64.TAU))
+        }
+        if y.abs() < 0.36 {
+            weak = std.f64.min(weak, here)
+            strong = std.f64.max(strong, here)
+        }
+        for k in 0..240u64 {
+            // from ahead of it, back to where it stands
+            let x = 0.6 - 0.005 * k.to_f64()
+            let a = 2.5587 + 1.2 + x
+            if storm_wall(v3(r * a.sin(), y, r * a.cos()), 1.2 * TIDE_SECONDS / std.f64.TAU) > 0.1 {
+                least = std.f64.min(least, x)
+                most = std.f64.max(most, x)
+                break
+            }
+        }
+    }
+    assert most - least > 0.15
+    assert weak < 0.6 && strong > 0.9
 }
 
 test "the deck is whole until the storm has been by, and then it is torn, but not over the docks" {

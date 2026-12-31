@@ -1,77 +1,150 @@
 /// What grows and lies about on a world. Every patch of a world has its own random
 /// stream, so a tree is where it was last time.
 ///
-/// There is no edge where it all begins. Every plant has a distance of its own at
-/// which it comes in: near the ship they all stand, farther off fewer and fewer, and
-/// the last of them where they are no more than a few pixels high. So a crop is kept
-/// in three bands, a patch at a time: those few that are seen from far, over a wide
-/// ground; more of them nearer; and the rest round the ship. As it moves on, only the
-/// patches that come into reach are made.
+/// Nothing here ever changes its size, rises or slides to come into view. A plant is
+/// drawn as large as it is or not at all, and it comes in by how large it is seen: a
+/// few pixels high, over the last third of the way to it, a grain at a time (`come` in
+/// web/shaders/world.js). So it has to stand hundreds of times its size away, up to the
+/// horizon. Out there it is a speck of a few faces. A crop is kept
+/// in two bands, a patch at a time: some of them, over a wide ground, and the rest over
+/// half of that. As the ship moves on, only the patches that come into reach are made,
+/// and well before anything in them is to be seen.
 namespace eph
 
 /// Floats of one plant: its root (planet km, the planet's frame), how wide and tall
-/// in two halves, how far off it comes in (local km), how it is turned in four parts
+/// in two halves, how far off it begins to come in (local km), how it is turned in four parts
 /// of sixteen bits, then a tint and a number of its own for its sway.
 pub const INSTANCE: u64 = 8
 /// How the host knows a list of them (web/meshes.js).
 const PLANTED: u32 = 7
-/// The bands: how far each reaches, in reaches of its crop, and how many cells wide
-/// its patches are.
-const BAND_FAR: [f64; 3] = [4.0, 2.0, 1.0]
-const BAND_WIDE: [i64; 3] = [8, 4, 2]
-/// All of a crop stands as far off as it is so many times its size: some 6 pixels high.
-/// Beyond that it thins out, as fast as the ground there gets more. (At 24 times, 28
-/// pixels, one in ten was over 23 to 56 high as it came in, and everybody saw it come.
-/// Three to five times as many stand now, nearly all of them of the coarsest likeness,
-/// and no view takes longer for it.)
-const WHOLE: f64 = 110.0
-/// A plant comes in where it is about so many times its size away: two pixels. (At five
-/// it is no speck any more, but then it is seen to come.)
-const SIGHT: f64 = 260.0
+/// A plant begins to come in so many times its size away: three pixels of 1080. The shader
+/// has all of it there from 0.6 of that on. (It used to be 4 reaches of the crop at most,
+/// where most were 10 to 40 pixels high, and they grew there: everybody saw it.)
+const SIGHT: f64 = 280.0
+/// Radii over a planet from which on what stands there is drawn: the largest are three or four
+/// pixels high from there, and none is seen from farther off.
+pub const SOWN_FROM: f64 = 8.0
+/// So many radii off all that grows has thinned out to nothing, however large it is (`inSpace` in
+/// web/shaders/world.js). It does so over most of the way down, each plant at its own moment: a
+/// burn slows down with the height, and what comes in over a fifth of a radius is seen to come.
+/// Without it a world would have a fringe from high up, and its face be noise: from there only
+/// what is as large as a landmark is to be seen (`Stood`).
+pub const THINS: f64 = 0.95
+/// And from high up nothing of it is drawn where the ground is seen more aslant than this, the
+/// sine of it: there it would stand against the sky. Between these heights, in radii, that sets
+/// in (a little over those of the shader, which has to be done with it first).
+const ASLANT: f64 = 0.22
+const ASLANT_FROM: [f64; 2] = [0.12, 0.2]
+/// What stands about and is smaller than this, local km, is no landmark: it comes in later than
+/// those, and from high up it is not seen against the sky either, only on the face of its world.
+const LANDMARK: f64 = 50.0
+/// Those of a crop that are in the first band, and how far each band goes for a plant of
+/// the usual size: a larger one can be seen from farther than the others of its band go.
+const FEW: f64 = 0.3
+const BAND_FAR: [f64; 2] = [2.4, 1.2]
+/// So many of a crop are tried within its sight at most, and so many stand there: of what
+/// stands closer than that all come in somewhat nearer. The next is all that is ever seen of a
+/// world at a time, km2.
+const MOST_TRIED: f64 = 210000.0
+const MOST_STAND: f64 = 32000.0
+const MOST_SEEN: f64 = 1.45e6
+/// A patch is so many cells wide.
+const NARROW: i64 = 2
+const WIDEST: i64 = 12
 /// The likenesses a plant is drawn with, and from how many times its size away: where
-/// it is some 60 pixels high, and 19. But no farther off than so many reaches of its
-/// crop: of what stands close together there are too many for that.
-const FINE: [u32; 3] = [0, 2, 3]
-const FINE_FROM: [f64; 3] = [0.0, 9.6, 30.0]
-const FINE_MOST: [f64; 3] = [0.0, 0.6, 1.6]
+/// it is some 90 pixels of 1080 high, 28, and 12; what is large and stands far apart has a
+/// better one for a speck, and that from 17. The second and third no farther off than so
+/// many reaches of their crop: of what stands close together there are too many for that.
+const FINE: [u32; 4] = [0, 2, 3, 1]
+const LIKES: u64 = 4
+const FINE_FROM: [f64; 4] = [0.0, 9.6, 30.0, 70.0]
+const FINE_MOST: [f64; 4] = [0.0, 0.6, 1.6, 1.0e9]
+const SPECK_APART: f64 = 50.0
+/// How high the ground, and what is small on it, may stand over the horizon, local km. What is
+/// larger than that is seen from farther still, by its own height (`past_edge`).
+const OVER_EDGE: f64 = 8.0
 /// How far either side of `Crop.swap` both looks of a thing are drawn, one fading into
 /// the other. The shader has the same.
 const SWAP_ROOM: f64 = 1.15
 /// How deep under a sea its bed can be made out from over it, local km.
 const SHOWS: f64 = 6.0
-/// Plants tried in a frame: about a third of a millisecond.
-const TRIES: u64 = 800
+/// Plants tried in a frame: under a millisecond.
+pub const TRIES: u64 = 2000
+/// And where the ship has just been put down: under twenty milliseconds.
+const AT_ONCE: u64 = 40000
+/// And of each crop so many again, where a flood has moved on.
+const RETRIES: u64 = 1200
+/// What is new far off waits so many frames to be handed over with what comes after it.
+const GATHERS: u64 = 5
+
+/// Which of a crop, by their rank, are in a band, how far off it goes, local km, and how
+/// many cells wide its patches are.
+@derive(Copy)
+struct Stretch { from: f64, until: f64, far: f64, wide: i64 }
 
 /// A crop without its models: all the game has to know of it.
-/// `sizes` is how large each of its models usually is, local km, and `thick` how far off
-/// all of it stands, in its reaches.
+/// `sizes` is how large each of its models usually is, local km, `girths` how far one goes
+/// to the side for its width, and `sight` how many times its size off a plant comes in.
 /// `wet`, `swap`, `tall` and `lies` are as in `Crop`.
-pub struct Sown { spacing: f64, reach: i64, cluster: u64, solid: bool, tops: Vec<f64>, sizes: Vec<f64>, thick: f64, wet: bool, swap: f64, tall: f64, lies: f64 }
+pub struct Sown { spacing: f64, reach: i64, cluster: u64, solid: bool, tops: Vec<f64>, girths: Vec<f64>, sizes: Vec<f64>, sight: f64, bands: Vec<Stretch>, wet: bool, swap: f64, tall: f64, lies: f64, hulls: Vec<Vec<Block>>, seated: bool, downhill: bool }
 
-pub fn sown_of(kind: u32) -> Vec<Sown> {
+/// (`make`: see `crops_of`)
+pub fn sown_of(make: u32) -> Vec<Sown> {
     let out: Vec<Sown> = []
-    for c in crops_of(kind) {
+    // one of middling size
+    let g = Ground { own: [0.5; 6], ..Ground.new(1, 900.0, make, make < 7) }
+    for c in crops_of(make) {
         let tops = [m.top for m in c.models]
-        let (sizes, size) = sizes_of(kind, out.len(), tops)
-        let thick = std.f64.clamp(WHOLE * size / (c.spacing * c.reach.to_f64()), 0.6, BAND_FAR[0])
-        out.push(Sown { spacing: c.spacing, reach: c.reach, cluster: c.cluster, solid: c.solid, tops: move tops, sizes: move sizes, thick, wet: c.wet, swap: c.swap, tall: c.tall, lies: c.lies })
+        let girths = [girth_of(m.verts) for m in c.models]
+        let (sizes, size, share) = sizes_of(g, out.len(), tops, girths)
+        let sight = SIGHT
+        let reach = c.spacing * c.reach.to_f64()
+        // (under water no eye reaches farther than the nearest of them)
+        let bands: Vec<Stretch> = [Stretch { from: 0.0, until: 1.01, far: reach, wide: NARROW }]
+        if !c.wet {
+            let each = (if c.cluster < 2 { 1.0 } else { 1.0 + c.cluster.to_f64() / 3.0 }) / (c.spacing * c.spacing)
+            let few = std.f64.min(MOST_SEEN, std.f64.PI * (BAND_FAR[0] * SIGHT * size) * (BAND_FAR[0] * SIGHT * size))
+            let all = std.f64.min(MOST_SEEN, std.f64.PI * (BAND_FAR[1] * SIGHT * size) * (BAND_FAR[1] * SIGHT * size))
+            let tried = (few * FEW + all * (1.0 - FEW)) * each
+            sight *= std.f64.min(1.0, (std.f64.min(MOST_TRIED, MOST_STAND / std.f64.max(0.01, share)) / tried).sqrt())
+            bands.clear()
+            for k in 0..2u64 {
+                let far = std.f64.max(BAND_FAR[k] * sight * size, reach)
+                bands.push(Stretch { from: if k == 0 { 0.0 } else { FEW }, until: if k == 0 { FEW } else { 1.01 }, far, wide: std.num.clamp((far / c.spacing / 10.0).to_i64(), NARROW, WIDEST) })
+            }
+        }
+        out.push(Sown { spacing: c.spacing, reach: c.reach, cluster: c.cluster, solid: c.solid, tops: move tops, girths: move girths, sizes: move sizes, sight, bands: move bands, wet: c.wet, swap: c.swap, tall: c.tall, lies: c.lies, hulls: c.hulls.clone(), seated: c.seated, downhill: c.downhill })
     }
     out
 }
 
+/// How far a model goes to the side from where it stands.
+priv fn girth_of(verts: [f32]) -> f64 {
+    let most: f64 = 0.0
+    for i in 0..verts.len() / 8 {
+        let x = verts[i * 8].to_f64()
+        let z = verts[i * 8 + 2].to_f64()
+        most = std.f64.max(most, x * x + z * z)
+    }
+    most.sqrt()
+}
+
+/// How large a plant is seen at the most, local km: as high as it is, or as wide.
+priv fn seen_size(p: Plant, top: f64, girth: f64) -> f64 { std.f64.max(p.tall * top, 2.0 * p.wide * girth) }
+
 /// How large the plants of a crop are, local km, by their model and all together: some
-/// of all that it says it would put on every sort of ground.
-priv fn sizes_of(kind: u32, layer: u64, tops: Vec<f64>) -> (Vec<f64>, f64) {
+/// of all that it says it would put on every sort of ground; and on what share of that it does.
+priv fn sizes_of(g: Ground, layer: u64, tops: Vec<f64>, girths: Vec<f64>) -> (Vec<f64>, f64, f64) {
     let sums = Vec.filled<f64>(tops.len(), 0.0)
     let many = Vec.filled<f64>(tops.len(), 0.0)
     let r = Rng.new(5)
     for t in [1.0f64, 90.0, 170.0] {
-        let flood = flood_of(kind, t)
+        let flood = flood_of(g.kind, t)
         for m in 0..12u64 { for h in 0..24u64 { for w in 0..4u64 {
             let land = Land { height: h.to_f64() * 2.0 - 34.0, matter: m.to_f64() / 11.0, wear: w.to_f64() * 0.3 }
-            if plant_of(kind, layer, land, flood, mut r) is .Some(p) {
+            if plant_of(g, layer, if g.kind == 7 { r.next() } else { 0.0 }, land, flood, mut r) is .Some(p) {
                 if p.model >= tops.len() { continue }
-                sums[p.model] += std.f64.max(p.wide, p.tall * tops[p.model])
+                sums[p.model] += seen_size(p, tops[p.model], girths[p.model])
                 many[p.model] += 1.0
             }
         } } }
@@ -83,12 +156,9 @@ priv fn sizes_of(kind: u32, layer: u64, tops: Vec<f64>) -> (Vec<f64>, f64) {
         all += many[i]
         sums[i] = if many[i] > 0.0 { sums[i] / many[i] } else { 1.0 }
     }
-    (move sums, if all > 0.0 { sum / all } else { 1.0 })
+    // (of three moments, twelve sorts of ground, 24 heights and four wears)
+    (move sums, if all > 0.0 { sum / all } else { 1.0 }, all / (3.0 * 12.0 * 24.0 * 4.0))
 }
-
-/// Which part of the plants, by their rank, is in a band and those that reach farther.
-/// (Under water no eye reaches farther than the nearest of them.)
-priv fn Sown.until(c: Sown, band: u64) -> f64 { if c.wet { if band == 2 { 1.01 } else { 0.0 } } else if band == 2 { 1.01 } else { let k = c.thick / BAND_FAR[band + 1]; k * k } }
 
 /// A cube of cells where the ground passes through it, and what grows there.
 struct Patch {
@@ -97,9 +167,19 @@ struct Patch {
     mid: math.DVec3
     /// How high the flood stood when it was made: things float, and drown.
     level: f64
-    rows: Vec<f32>
-    models: Vec<u64>
+    /// What stands there, a list for each model.
+    rows: Vec<Vec<f32>>
+    /// From how far off the first of it is seen.
+    sight: f64
     mounds: Vec<Mound>
+    hulls: Vec<Hull>
+}
+
+priv fn Patch.new(name: (i64, i64, i64), its: Stretch, level: f64) -> Patch { Patch { name, mid: patch_mid(name, its.wide.to_f64()), level, rows: [], sight: 0.0, mounds: [], hulls: [] } }
+priv fn Patch.many(p: Patch) -> u64 {
+    let n: u64 = 0
+    for r in p.rows { n += r.len() / INSTANCE }
+    n
 }
 
 struct Band {
@@ -118,6 +198,8 @@ pub struct Bed {
     pub lists: Vec<u32>
     pub counts: Vec<u64>
     stale: bool
+    /// For how many frames that has been so.
+    waited: u64
     /// When its patches were last looked over for the flood.
     looked: f64
     /// Where the ship was when the lists were last made, local km.
@@ -134,29 +216,113 @@ struct Late { band: u64, at: u64, by: f64 }
 @derive(Copy)
 struct Mound { at: math.DVec3, wide: f64, foot: f64, tall: f64 }
 
-pub struct Scatter { pub beds: Vec<Bed>, fresh: bool }
+/// A thing that a ship can go round and under: where it stands, local km, how it is turned
+/// and sized, and which model it is. `far` is how far any of it is from its root.
+@derive(Copy)
+struct Hull { at: math.DVec3, q: math.DQuat, wide: f64, tall: f64, model: u64, far: f64 }
 
-pub fn Scatter.none() -> Scatter { Scatter { beds: [], fresh: true } }
+/// All of one model that a world has standing about, seen from afar (`Stand`): what of it is
+/// over the horizon, in a list for each of three likenesses, by how far off it is.
+pub struct Stood { rows: Vec<f32>, pub meshes: [u32; 3], pub lists: [u32; 3], pub counts: [u64; 3], size: f64, at: math.DVec3 }
 
-pub fn Scatter.new(kind: u32, crops: Vec<Sown>, mut depot: Depot) -> Scatter {
+/// How far off a thing of some height shows over the horizon from `q`, local km.
+priv fn past_edge(g: Ground, q: math.DVec3, high: f64) -> f64 {
+    let up = std.f64.max(0.0, q.length() - g.stretch)
+    (up * (up + 2.0 * g.stretch)).sqrt() + (high * (high + 2.0 * g.stretch)).sqrt()
+}
+
+/// How far off what grows is still drawn from high up: see `ASLANT`.
+priv fn seen_edge(g: Ground, q: math.DVec3) -> f64 {
+    let up = std.f64.max(0.0, q.length() - g.stretch)
+    let lean = g.stretch * ASLANT * smoothstep(up / g.stretch, ASLANT_FROM[0], ASLANT_FROM[1])
+    (lean * lean + up * (up + 2.0 * g.stretch)).sqrt() - lean
+}
+
+/// Whether it may stand out over the edge of its world, seen from space.
+pub fn Stood.landmark(t: Stood) -> bool { t.size >= LANDMARK }
+
+/// Between which distances, local km, each is drawn: the finest where it is over 70 pixels of
+/// 1080 wide, the next down to ten.
+pub fn Stood.span(t: Stood, l: u64) -> (f64, f64) {
+    let coarse = std.f64.max(STANDS * 1.2, 12.0 * t.size)
+    let speck = std.f64.max(500.0, 80.0 * t.size)
+    if l == 0 { (STANDS, coarse) } else if l == 1 { (coarse, std.f64.max(coarse, speck)) } else { (std.f64.max(coarse, speck), 1.0e9) }
+}
+
+/// Lists them anew for a ship at `q`, local km, once it has gone on for a while.
+priv fn Stood.step(mut t: Stood, g: Ground, q: math.DVec3, mut depot: Depot) {
+    let edge = past_edge(g, q, OVER_EDGE + t.size)
+    let slack = 12.0 + 0.04 * std.f64.max(0.0, q.length() - g.stretch)
+    if dist(q, t.at) < 0.7 * slack { return }
+    t.at = q
+    let lists: Vec<Vec<f32>> = [[] for _ in 0..3u64]
+    let spans = [t.span(l) for l in 0..3u64]
+    for i in 0..t.rows.len() / INSTANCE {
+        let o = i * INSTANCE
+        let off = dist(v3(t.rows[o].to_f64(), t.rows[o + 1].to_f64(), t.rows[o + 2].to_f64()).scale(1.0 / g.scale), q)
+        if off - slack > edge { continue }
+        for l in 0..3u64 {
+            if off + slack < spans[l].0 * 0.87 || off - slack > spans[l].1 { continue }
+            for j in 0..INSTANCE { lists[l].push(t.rows[o + j]) }
+        }
+    }
+    for l in 0..3u64 {
+        t.counts[l] = lists[l].len() / INSTANCE
+        if t.counts[l] > 0 { depot.put(t.lists[l], PLANTED, std.mem.take(mut lists[l]), []) }
+    }
+}
+
+pub struct Scatter { pub beds: Vec<Bed>, pub stands: Vec<Stood>, fresh: bool }
+
+pub fn Scatter.none() -> Scatter { Scatter { beds: [], stands: [], fresh: true } }
+
+/// `fresh`: the ship is there already, and all of it is wanted as soon as may be.
+pub fn Scatter.new(make: u32, crops: Vec<Sown>, fresh: bool, mut depot: Depot) -> Scatter {
     let beds: Vec<Bed> = []
     for c in crops {
         let meshes: Vec<u32> = []
         let lists: Vec<u32> = []
         for i in 0..c.tops.len() { for f in FINE {
-            meshes.push(crop_mesh(kind, beds.len(), i) + f)
+            meshes.push(crop_mesh(make, beds.len(), i) + f)
             lists.push(depot.add(PLANTED, Vec.filled<f32>(INSTANCE, 0.0), 0))
         } }
         let counts = Vec.filled<u64>(meshes.len(), 0)
-        let bands = [Band { patches: [], due: [], at: v3(1.0e9, 0.0, 0.0) } for _ in 0..3u64]
-        beds.push(Bed { crop: c.clone(), bands: move bands, meshes: move meshes, lists: move lists, counts: move counts, stale: false, looked: 0.0, listed: v3(1.0e9, 0.0, 0.0), above: false })
+        let bands = [Band { patches: [], due: [], at: v3(1.0e9, 0.0, 0.0) } for _ in 0..c.bands.len()]
+        beds.push(Bed { crop: c.clone(), bands: move bands, meshes: move meshes, lists: move lists, counts: move counts, stale: false, waited: 0, looked: 0.0, listed: v3(1.0e9, 0.0, 0.0), above: false })
     }
-    Scatter { beds: move beds, fresh: true }
+    Scatter { beds: move beds, stands: [], fresh }
+}
+
+/// Puts up what a world has standing about.
+pub fn Scatter.stand(mut s: Scatter, g: Ground, mut depot: Depot) {
+    let all = stands_of(g)
+    let most: u64 = 0
+    for t in all { most = std.num.max(most, t.model + 1) }
+    for m in 0..most {
+        let rows: Vec<f32> = []
+        let size: f64 = 0.0
+        for t in all {
+            if t.model != m { continue }
+            push3(mut rows, t.at.t.scale(g.scale))
+            rows.push(std.f32.from_bits(half_bits(t.at.x.length() * g.scale) | (half_bits(t.at.y.length() * g.scale) << 16)))
+            rows.push(std.f64.min((if t.size < LANDMARK { 130.0 } else { 280.0 }) * t.size, 0.98 * SOWN_FROM * g.stretch).to_f32())
+            push_turn(mut rows, from_basis(unit(t.at.x), unit(t.at.y), unit(t.at.z)))
+            // (no tint of its own: what is added to it in the shader makes 1)
+            rows.push(std.f32.from_bits(0x00808080 | ((clamp01(t.own) * 253.0).to_u32() << 24)))
+            size += t.size
+        }
+        let count = rows.len() / INSTANCE
+        if count == 0 { continue }
+        let lists = [depot.add(PLANTED, Vec.filled<f32>(INSTANCE, 0.0), 0), depot.add(PLANTED, Vec.filled<f32>(INSTANCE, 0.0), 0), depot.add(PLANTED, Vec.filled<f32>(INSTANCE, 0.0), 0)]
+        s.stands.push(Stood { rows: move rows, meshes: [mover_mesh(g.kind, m) + 2, mover_mesh(g.kind, m) + 3, speck_mesh(g.kind, m)], lists, counts: [0, 0, 0], size: size / count.to_f64(), at: v3(1.0e9, 0.0, 0.0) })
+    }
 }
 
 pub fn Scatter.free(mut s: Scatter, mut depot: Depot) {
     for b in s.beds { for l in b.lists { depot.free(l) } }
     s.beds.clear()
+    for t in s.stands { for l in t.lists { depot.free(l) } }
+    s.stands.clear()
 }
 
 /// Between which distances, local km, list `i` of a bed is drawn. Each likeness is there
@@ -164,11 +330,15 @@ pub fn Scatter.free(mut s: Scatter, mut depot: Depot) {
 pub fn Bed.span(b: Bed, i: u64) -> (f64, f64) {
     // (one that is wet has a second look of its own)
     if b.crop.wet { return (0.0, 1.0e9) }
-    let size = b.crop.sizes[i / 3]
-    let reach = b.crop.spacing * b.crop.reach.to_f64()
-    let f = i % 3
-    let from = std.f64.min(FINE_FROM[f] * size, FINE_MOST[f] * reach)
-    (from, if f == 2 { 1.0e9 } else { std.f64.min(FINE_FROM[f + 1] * size, FINE_MOST[f + 1] * reach) })
+    let f = i % LIKES
+    let from = b.crop.like_from(i / LIKES, f)
+    (from, if f + 1 == LIKES { 1.0e9 } else { b.crop.like_from(i / LIKES, f + 1) })
+}
+
+/// From how far off a model of a crop is drawn in likeness `f`.
+priv fn Sown.like_from(c: Sown, model: u64, f: u64) -> f64 {
+    let times = if f == 3 && c.spacing >= APART { SPECK_APART } else { FINE_FROM[f] }
+    std.f64.min(times * c.sizes[model], FINE_MOST[f] * c.spacing * c.reach.to_f64())
 }
 
 /// Four parts of a turn, in two floats' bits.
@@ -194,18 +364,29 @@ priv fn slope_at(g: Ground, lat: [f32], root: math.DVec3, height: f64) -> math.D
     if n.dot(root) < 0.0 { n.neg() } else { n }
 }
 
+/// Whether what goes across from `at`, `wide` long and turned by `q`, has both ends in the
+/// ground and nothing but air under its middle. Local km.
+priv fn spans(g: Ground, lat: [f32], at: math.DVec3, q: math.DQuat, wide: f64) -> bool {
+    let over: [f64; 3] = [0.0, 0.0, 0.0]
+    let along: [f64; 3] = [-0.14, 0.5, 1.12]
+    for i in 0..3u64 {
+        let p = at.add(turn(q, v3(0.0, 0.0, along[i] * wide)))
+        over[i] = p.length() - g.probe(lat, unit(p)).height / g.scale
+    }
+    over[0] < -0.04 * wide && over[2] < -0.04 * wide && over[1] > 0.22 * wide
+}
+
 /// Makes one patch. Answers how many plants were tried.
 priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32], flood: Flood) -> u64 {
     let rr = g.stretch / c.spacing
-    let far = c.spacing * c.reach.to_f64()
-    let seed = (7919 * (g.kind + 1)) ^ (layer.to_u32() * 0x5a66)
-    let size = BAND_WIDE[band]
-    let from = if band == 0 { 0.0 } else { c.until(band - 1) }
-    let until = c.until(band)
+    let its = c.bands[band]
+    let seed = (7919 * (g.kind + 1)) ^ (layer.to_u32() * 0x5a66) ^ (if g.home { 0 } else { g.salt.to_u32() << 8 })
+    let size = its.wide
     let tried: u64 = 0
-    p.rows.clear()
-    p.models.clear()
+    p.rows = [[] for _ in 0..c.tops.len()]
+    p.sight = 0.0
     p.mounds.clear()
+    p.hulls.clear()
     let (px, py, pz) = p.name
     for i in px * size..(px + 1) * size { for j in py * size..(py + 1) * size { for k in pz * size..(pz + 1) * size {
         let r2 = (i * i + j * j + k * k).to_f64()
@@ -214,7 +395,15 @@ priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32]
         let x = i.to_f64() + r.next()
         let y = j.to_f64() + r.next()
         let z = k.to_f64() + r.next()
-        if (x * x + y * y + z * z - rr * rr).abs() > rr { continue }
+        let id = 0.0
+        if c.seated {
+            let (seat, number) = cell_point(lat, i, j, k, g.salt)
+            if (seat.length() - rr).abs() > SEAT_HIGH { continue }
+            x = seat.x
+            y = seat.y
+            z = seat.z
+            id = number
+        } else if (x * x + y * y + z * z - rr * rr).abs() > rr { continue }
         let n = if c.cluster < 2 { 1u64 } else {
             let u = r.next()
             1 + (u * u * c.cluster.to_f64()).to_u64()
@@ -223,29 +412,42 @@ priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32]
             // its rank, by which it is in this band or another
             let lot = Rng.new(hash_coords(i, j, k, seed + 7001 + t.to_u32()))
             let rank = lot.next()
-            if rank < from || rank >= until { continue }
+            if rank < its.from || rank >= its.until { continue }
             tried += 1
             let own = Rng.new(hash_coords(i, j, k, seed + 101 + t.to_u32()))
             let wide = if n < 2 { 0.0 } else { 0.85 }
             let root = unit(math.DVec3.new(x + own.mid() * wide, y + own.mid() * wide, z + own.mid() * wide))
+            // (the ground under a seat may be another's, and is then made round that one)
+            if c.seated && !seat_holds(g, lat, root.scale(g.stretch), c.spacing, id) { continue }
             let probe = g.probe(lat, root)
-            if plant_of(g.kind, layer, probe.land, flood, mut own) is .Some(plant) {
+            if plant_of(g, layer, id, probe.land, flood, mut own) is .Some(plant) {
                 if plant.model >= c.tops.len() { continue }
                 let stands = if c.lies > 0.0 { unit(root.lerp(slope_at(g, lat, root, probe.height), c.lies)) } else { root }
-                let q = arc(UP, stands).mul(math.DQuat.from_rotation_y(own.next() * std.f64.TAU)).mul(math.DQuat.from_rotation_z(plant.lean))
-                push3(mut p.rows, root.scale(probe.height - plant.sink * g.scale))
-                p.rows.push(std.f32.from_bits(half_bits(plant.wide * g.scale) | (half_bits(plant.tall * g.scale) << 16)))
-                let sight = SIGHT * std.f64.max(plant.wide, plant.tall)
-                sight = std.f64.min(sight, far * std.f64.min(BAND_FAR[0], c.thick / rank.sqrt()))
+                let upright_ = arc(UP, stands)
+                let round = own.next() * std.f64.TAU
+                let facing: Option<math.DVec3> = if c.downhill { .Some(slope_at(g, lat, root, probe.height)) } else { plant.faces }
+                if facing is .Some(to) {
+                    let flat = turn(upright_.conjugate(), to)
+                    round = std.f64.atan2(flat.x, flat.z)
+                }
+                let q = upright_.mul(math.DQuat.from_rotation_y(round)).mul(math.DQuat.from_rotation_z(plant.lean))
+                if c.downhill && !spans(g, lat, root.scale(probe.height / g.scale - plant.sink), q, plant.wide) { continue }
+                if c.hulls.len() > 0 {
+                    let far = std.f64.max(plant.wide * 1.6, plant.tall * std.f64.max(1.6, c.tops[plant.model]))
+                    p.hulls.push(Hull { at: root.scale(probe.height / g.scale - plant.sink), q, wide: plant.wide, tall: plant.tall, model: plant.model, far })
+                }
+                push3(mut p.rows[plant.model], root.scale(probe.height - plant.sink * g.scale))
+                p.rows[plant.model].push(std.f32.from_bits(half_bits(plant.wide * g.scale) | (half_bits(plant.tall * g.scale) << 16)))
+                let sight = std.f64.min(std.f64.min(its.far, THINS * g.stretch), c.sight * seen_size(plant, c.tops[plant.model], c.girths[plant.model]))
                 // what is under a sea, or under the sand, is seen by nobody who is not near it
-                if flood.stuff != .None && probe.land.height - plant.sink + plant.tall * c.tops[plant.model] < flood.level - 1.0 { sight = std.f64.min(sight, far) }
-                if c.wet { sight = far }
-                p.rows.push(sight.to_f32())
-                push_turn(mut p.rows, q)
+                if flood.stuff != .None && probe.land.height - plant.sink + plant.tall * c.tops[plant.model] < flood.level - 1.0 { sight = std.f64.min(sight, c.spacing * c.reach.to_f64()) }
+                if c.wet { sight = its.far }
+                p.rows[plant.model].push(sight.to_f32())
+                p.sight = std.f64.max(p.sight, sight)
+                push_turn(mut p.rows[plant.model], q)
                 let tint: u32 = 0
                 for s in [0u32, 8, 16] { tint = tint | (((0.32 + own.next() * 0.36) * 255.0).to_u32() << s) }
-                p.rows.push(std.f32.from_bits(tint | ((own.next() * 255.0).to_u32() << 24)))
-                p.models.push(plant.model)
+                p.rows[plant.model].push(std.f32.from_bits(tint | ((own.next() * 255.0).to_u32() << 24)))
                 if c.solid {
                     let tall = plant.tall * c.tops[plant.model] - plant.sink
                     let at = root.scale(g.stretch)
@@ -260,11 +462,11 @@ priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32]
     tried
 }
 
-/// Thinks over which patches of a band are wanted from here: `eye` is in cells.
-priv fn plan(mut b: Band, band: u64, rr: f64, reach: f64, eye: math.DVec3) -> bool {
-    let size = BAND_WIDE[band]
+/// Thinks over which patches of a band are wanted from here: `eye` is in cells, and so are
+/// `reach` and `edge`, how far off anything of this world can be seen at all.
+priv fn plan(mut b: Band, size: i64, rr: f64, reach: f64, edge: f64, eye: math.DVec3) -> bool {
     let wide = size.to_f64()
-    let far = reach * BAND_FAR[band]
+    let far = std.f64.min(reach, edge)
     if dist(b.at, eye) < wide * 0.3 { return false }
     b.at = eye
     b.due.clear()
@@ -277,14 +479,26 @@ priv fn plan(mut b: Band, band: u64, rr: f64, reach: f64, eye: math.DVec3) -> bo
     for p in b.patches { let _ = there.insert(patch_key(p.name)) }
     let lo = eye.scale(1.0 / wide).sub(math.DVec3.splat(far / wide + 1.0)).floor()
     let steps = (2.0 * far / wide).to_i64() + 4
-    for i in 0..steps { for j in 0..steps { for k in 0..steps {
-        let name = (lo.x.to_i64() + i, lo.y.to_i64() + j, lo.z.to_i64() + k)
-        let mid = patch_mid(name, wide)
-        if (mid.length() - rr).abs() > wide * 0.87 + 2.3 { continue }
-        let off = dist(mid, eye)
-        if off > far + wide || there.contains(patch_key(name)) { continue }
-        b.due.push((-off, name))
-    } } }
+    // the ground goes only through a shell of them
+    let thick = wide * 0.87 + 2.3
+    let most = (rr + thick) * (rr + thick)
+    let least = std.f64.max(0.0, rr - thick) * std.f64.max(0.0, rr - thick)
+    for i in 0..steps { for j in 0..steps {
+        let x = (lo.x + i.to_f64() + 0.5) * wide
+        let y = (lo.y + j.to_f64() + 0.5) * wide
+        let flat = x * x + y * y
+        if flat > most { continue }
+        let high = (((most - flat).sqrt() / wide).ceil() + 1.0).to_i64()
+        let low = (std.f64.max(0.0, least - flat).sqrt() / wide - 1.0).floor().to_i64()
+        for side in 0..2u64 { for h in std.num.max(low, if side == 0 { 0 } else { 1 })..high + 1 {
+            let name = (lo.x.to_i64() + i, lo.y.to_i64() + j, if side == 0 { h } else { -h })
+            let mid = patch_mid(name, wide)
+            if (mid.length() - rr).abs() > thick { continue }
+            let off = dist(mid, eye)
+            if off > far + wide || there.contains(patch_key(name)) { continue }
+            b.due.push((-off, name))
+        } }
+    } }
     b.due.sort_by { x, y => if x.0 < y.0 { .Less } else if x.0 > y.0 { .Greater } else { .Equal } }
     true
 }
@@ -295,23 +509,39 @@ priv fn patch_key(name: (i64, i64, i64)) -> i64 { ((name.0 + (1 << 19)) << 40) +
 /// Hands the host the lists of a bed anew: each plant that can be seen before this is
 /// done again, on the list of the likeness that will do for how far off it is, or of
 /// two where one gives way to the next.
-priv fn relist(mut b: Bed, eye: math.DVec3, scale: f64, level: f64, mut depot: Depot) {
+/// `slack` is how far the ship may go before it is done again.
+priv fn relist(mut b: Bed, eye: math.DVec3, scale: f64, slack: f64, level: f64, mut depot: Depot) {
     let lists: Vec<Vec<f32>> = [[] for _ in 0..b.lists.len()]
     let at = eye.scale(b.crop.spacing * scale)
-    // it is done again once the ship has gone on by less than this
-    let slack = 2.8 * b.crop.spacing
+    b.listed = at.scale(1.0 / scale)
+    b.waited = 0
     if b.crop.wet { return relist_wet(mut b, at.scale(1.0 / scale), scale, level, mut depot) }
     let spans = [b.span(i) for i in 0..b.lists.len()]
-    for band in b.bands { for p in band.patches { for i in 0..p.models.len() {
-        let o = i * INSTANCE
-        let off = dist(v3(p.rows[o].to_f64(), p.rows[o + 1].to_f64(), p.rows[o + 2].to_f64()), at) / scale
-        if off > p.rows[o + 4].to_f64() + slack { continue }
-        for f in 0..3u64 {
-            let to = p.models[i] * 3 + f
-            if off + slack < spans[to].0 * 0.87 || off - slack > spans[to].1 { continue }
-            for k in 0..INSTANCE { lists[to].push(p.rows[o + k]) }
+    for k in 0..b.bands.len() { for p in b.bands[k].patches {
+        let half = 0.9 * b.crop.bands[k].wide.to_f64() * b.crop.spacing + slack
+        let far = dist(p.mid.scale(b.crop.spacing), b.listed)
+        if far - half > p.sight { continue }
+        for m in 0..p.rows.len() {
+            let n = p.rows[m].len() / INSTANCE
+            if n == 0 { continue }
+            // (most are so far off that all of a patch are specks)
+            if far - half > spans[m * LIKES + LIKES - 1].0 * 1.1 {
+                lists[m * LIKES + LIKES - 1].append_copy(p.rows[m])
+                continue
+            }
+            for i in 0..n {
+                let o = i * INSTANCE
+                let row = p.rows[m]
+                let off = dist(v3(row[o].to_f64(), row[o + 1].to_f64(), row[o + 2].to_f64()), at) / scale
+                if off > row[o + 4].to_f64() + slack { continue }
+                for f in 0..LIKES {
+                    let to = m * LIKES + f
+                    if off + slack < spans[to].0 * 0.87 || off - slack > spans[to].1 { continue }
+                    for j in 0..INSTANCE { lists[to].push(row[o + j]) }
+                }
+            }
         }
-    } } }
+    } }
     for i in 0..lists.len() {
         b.counts[i] = lists[i].len() / INSTANCE
         if b.counts[i] > 0 { depot.put(b.lists[i], PLANTED, std.mem.take(mut lists[i]), []) }
@@ -328,22 +558,23 @@ priv fn relist_wet(mut b: Bed, q: math.DVec3, scale: f64, level: f64, mut depot:
     let c = b.crop.spacing
     let swap = b.crop.swap
     let most = c * b.crop.reach.to_f64() + c
-    let half = b.lists.len() / 6
-    for p in b.bands[2].patches { for i in 0..p.models.len() {
+    let half = b.lists.len() / (2 * LIKES)
+    for p in b.bands[0].patches { for m in 0..p.rows.len() { for i in 0..p.rows[m].len() / INSTANCE {
         let o = i * INSTANCE
-        let root = v3(p.rows[o].to_f64(), p.rows[o + 1].to_f64(), p.rows[o + 2].to_f64()).scale(1.0 / scale)
+        let row = p.rows[m]
+        let root = v3(row[o].to_f64(), row[o + 1].to_f64(), row[o + 2].to_f64()).scale(1.0 / scale)
         let r = root.length()
         let up = root.scale(1.0 / r)
         let away = dist(root.add(up.scale(std.f64.clamp(q.dot(up) - r, 0.0, b.crop.tall))), q)
         if away > most || (b.above && b.crop.tall == 0.0 && r < level - SHOWS) { continue }
-        for it in [p.models[i], p.models[i] + half] {
-            let gone = if swap == 0.0 { it != p.models[i] }
+        for it in [m, m + half] {
+            let gone = if swap == 0.0 { it != m }
                 else if it < half { b.above || away > swap * SWAP_ROOM + c }
                 else { !b.above && away < swap / SWAP_ROOM - c }
             if gone { continue }
-            for k in 0..INSTANCE { lists[it * 3].push(p.rows[o + k]) }
+            for k in 0..INSTANCE { lists[it * LIKES].push(row[o + k]) }
         }
-    } }
+    } } }
     for i in 0..lists.len() {
         b.counts[i] = lists[i].len() / INSTANCE
         if b.counts[i] > 0 { depot.put(b.lists[i], PLANTED, std.mem.take(mut lists[i]), []) }
@@ -352,32 +583,62 @@ priv fn relist_wet(mut b: Bed, q: math.DVec3, scale: f64, level: f64, mut depot:
     b.stale = false
 }
 
-/// Brings what grows up to date with the ship at `q`, local km.
-pub fn Scatter.step(mut s: Scatter, g: Ground, lat: [f32], flood: Flood, q: math.DVec3, age: f64, mut depot: Depot) {
+/// Where a crop is looked for from, in its cells: what grows under a sea where the ship is over
+/// it, however far down that is, for a wall may stand beside the ship.
+priv fn Bed.eye(b: Bed, g: Ground, flood: Flood, q: math.DVec3) -> math.DVec3 {
+    q.scale((if b.crop.wet { (g.stretch + std.f64.max(0.0, q.length() - g.stretch - flood.level)) / q.length() } else { 1.0 }) / b.crop.spacing)
+}
+
+/// Brings what grows up to date with the ship at `q`, local km, by so many tries.
+/// Answers how many of them are left.
+pub fn Scatter.step(mut s: Scatter, g: Ground, lat: [f32], flood: Flood, q: math.DVec3, age: f64, tries: u64, mut depot: Depot) -> u64 {
     // (in steps, or what was made a moment later would stand a little otherwise)
     let flood = Flood { level: stepped(flood.level), ..flood }
-    // (when the ship is put down somewhere all of it is made at once)
-    let left = if s.fresh { std.u64.MAX } else { TRIES }
-    s.fresh = false
+    // (when the ship is put down somewhere, all of it is wanted: what is near it is made in this
+    // frame, and the rest in the next few)
+    let at_once = s.fresh
+    let left = if at_once { AT_ONCE } else { tries }
+    // (as far as the horizon, and what stands up from behind it)
+    for i in 0..s.beds.len() { for k in 0..s.beds[i].bands.len() {
+        let its = s.beds[i].crop.bands[k]
+        let spacing = s.beds[i].crop.spacing
+        let wet = s.beds[i].crop.wet
+        let tallest = OVER_EDGE
+        for size in s.beds[i].crop.sizes { tallest = std.f64.max(tallest, 1.6 * size) }
+        let edge = std.f64.min(past_edge(g, q, tallest), seen_edge(g, q) + tallest)
+        if plan(mut s.beds[i].bands[k], its.wide, g.stretch / spacing, std.f64.min(its.far, THINS * g.stretch) / spacing, edge / spacing, s.beds[i].eye(g, flood, q)) && wet { s.beds[i].stale = true }
+    } }
+    // first whatever is the farthest within its sight, of all the crops
+    while left > 0 {
+        let first = 1.0e9
+        let at: (u64, u64) = (0, 0)
+        for i in 0..s.beds.len() { for k in 0..s.beds[i].bands.len() {
+            let n = s.beds[i].bands[k].due.len()
+            if n == 0 { continue }
+            let off = -s.beds[i].bands[k].due[n - 1].0 * s.beds[i].crop.spacing / s.beds[i].crop.bands[k].far
+            if off < first {
+                first = off
+                at = (i, k)
+            }
+        } }
+        if first == 1.0e9 {
+            s.fresh = false
+            break
+        }
+        let (i, k) = at
+        let its = s.beds[i].crop.bands[k]
+        let next = s.beds[i].bands[k].due.pop() ?? (0.0, (0, 0, 0))
+        let patch = Patch.new(next.1, its, flood.level)
+        left -= std.num.min(left, 1 + grow(mut patch, s.beds[i].crop, k, i, g, lat, flood))
+        // (one that is not to be seen before the ship has gone on is in time for that)
+        if -next.0 * s.beds[i].crop.spacing < patch.sight + (0.9 * its.wide.to_f64() + 1.0) * s.beds[i].crop.spacing { s.beds[i].stale = true }
+        s.beds[i].bands[k].patches.push(move patch)
+    }
     for i in 0..s.beds.len() {
         let spacing = s.beds[i].crop.spacing
-        // what grows under a sea is looked for where the ship is over it, however far down
-        // that is: a wall may stand beside the ship
         let wet = s.beds[i].crop.wet
         let sea = g.stretch + flood.level
-        let eye = q.scale((if wet { (g.stretch + std.f64.max(0.0, q.length() - sea)) / q.length() } else { 1.0 }) / spacing)
-        for k in 0..3u64 {
-            // (nothing is left for it, if the bands beyond have it all)
-            if (k > 0 && s.beds[i].crop.until(k - 1) >= 1.0) || (wet && k < 2) { continue }
-            if plan(mut s.beds[i].bands[k], k, g.stretch / spacing, s.beds[i].crop.reach.to_f64(), eye) { s.beds[i].stale = true }
-            while left > 0 && s.beds[i].bands[k].due.len() > 0 {
-                let next = s.beds[i].bands[k].due.pop() ?? (0.0, (0, 0, 0))
-                let patch = Patch { name: next.1, mid: patch_mid(next.1, BAND_WIDE[k].to_f64()), level: flood.level, rows: [], models: [], mounds: [] }
-                left -= std.num.min(left, 1 + grow(mut patch, s.beds[i].crop, k, i, g, lat, flood))
-                s.beds[i].bands[k].patches.push(move patch)
-                s.beds[i].stale = true
-            }
-        }
+        let eye = s.beds[i].eye(g, flood, q)
         // The flood lifts what floats, and uncovers things. What the ship can meet follows it at
         // once, so that how it flies hangs on nothing but where it is and when; the rest a
         // few patches at a time, those first that are out the most.
@@ -385,19 +646,24 @@ pub fn Scatter.step(mut s: Scatter, g: Ground, lat: [f32], flood: Flood, q: math
             let late: Vec<Late> = []
             let look = (age - s.beds[i].looked).abs() > 0.4
             if look { s.beds[i].looked = age }
-            for k in 0..3u64 { for n in 0..s.beds[i].bands[k].patches.len() {
+            for k in 0..s.beds[i].bands.len() { for n in 0..s.beds[i].bands[k].patches.len() {
                 let p = s.beds[i].bands[k].patches[n]
                 if p.level == flood.level { continue }
                 if s.beds[i].crop.solid && dist(p.mid.scale(spacing), q) < MEETS { late.push(Late { band: k, at: n, by: 1.0e9 }) }
-                else if look { late.push(Late { band: k, at: n, by: (p.level - flood.level).abs() }) }
+                else if look {
+                    // (as large as it is seen, a pixel being about 0.0012)
+                    let by = (p.level - flood.level).abs() / std.f64.max(1.0, dist(p.mid.scale(spacing), q))
+                    if by > 0.0009 { late.push(Late { band: k, at: n, by }) }
+                }
             } }
             if late.len() > 1 { late.sort_by { x, y => if x.by > y.by { .Less } else if x.by < y.by { .Greater } else { .Equal } } }
+            let again: u64 = 0
             for l in 0..late.len() {
                 let it = late[l]
-                if l >= 16 && it.by < 1.0e9 { break }
+                if again >= RETRIES && it.by < 1.0e9 { break }
                 let name = s.beds[i].bands[it.band].patches[it.at].name
-                let patch = Patch { name, mid: patch_mid(name, BAND_WIDE[it.band].to_f64()), level: flood.level, rows: [], models: [], mounds: [] }
-                let _ = grow(mut patch, s.beds[i].crop, it.band, i, g, lat, flood)
+                let patch = Patch.new(name, s.beds[i].crop.bands[it.band], flood.level)
+                again += grow(mut patch, s.beds[i].crop, it.band, i, g, lat, flood)
                 s.beds[i].bands[it.band].patches[it.at] = move patch
                 s.beds[i].stale = true
             }
@@ -407,8 +673,13 @@ pub fn Scatter.step(mut s: Scatter, g: Ground, lat: [f32], flood: Flood, q: math
             if above != s.beds[i].above || dist(q, s.beds[i].listed) > spacing * 0.5 { s.beds[i].stale = true }
             s.beds[i].above = above
         }
-        if s.beds[i].stale { relist(mut s.beds[i], if wet { q.scale(1.0 / spacing) } else { eye }, g.scale, sea, mut depot) }
+        // far off nothing changes for a long way; what is new out there can wait a little
+        let slack = if wet { 0.0 } else { std.f64.max(3.0 * spacing, 0.04 * (q.length() - g.stretch)) }
+        if s.beds[i].stale { s.beds[i].waited += 1 }
+        if (s.beds[i].stale && (wet || at_once || s.beds[i].waited > GATHERS)) || (!wet && dist(q, s.beds[i].listed) > 0.7 * slack) { relist(mut s.beds[i], if wet { q.scale(1.0 / spacing) } else { eye }, g.scale, slack, sea, mut depot) }
     }
+    for i in 0..s.stands.len() { s.stands[i].step(g, q, mut depot) }
+    left
 }
 
 /// The flood as what grows takes note of it: 40 m at a time.
@@ -421,15 +692,29 @@ const MEETS: f64 = 60.0
 /// there, or `floor` where nothing does.
 pub fn Scatter.over(s: Scatter, q: math.DVec3, height: f64, floor: f64) -> f64 {
     let out = floor
-    for bed in s.beds { if bed.crop.solid { for band in bed.bands { for p in band.patches { for m in p.mounds {
+    for bed in s.beds { if bed.crop.solid { for k in 0..bed.bands.len() { for p in bed.bands[k].patches { if dist(p.mid.scale(bed.crop.spacing), q) < MEETS + bed.crop.bands[k].wide.to_f64() * bed.crop.spacing { for m in p.mounds {
         // in a hall or a canyon under it, it is no floor
         if height < m.foot - 1.0 { continue }
         let reach = m.wide + m.tall * 1.2
         let d2 = m.at.sub(q).length_sq()
         if d2 >= reach * reach { continue }
         out = std.f64.max(out, m.foot + m.tall * (1.0 - smoothstep(d2.sqrt(), m.wide * 0.7, reach)))
-    } } } } }
+    } } } } } }
     out
+}
+
+/// Moves `q`, a ball of radius `r`, local km, out of what stands there and has a hull.
+/// Answers whether it had to.
+pub fn Scatter.clear(s: Scatter, mut q: math.DVec3, r: f64) -> bool {
+    let hit = false
+    for bed in s.beds { if bed.crop.hulls.len() > 0 { for k in 0..bed.bands.len() { for p in bed.bands[k].patches { if dist(p.mid.scale(bed.crop.spacing), q) < MEETS + bed.crop.bands[k].wide.to_f64() * bed.crop.spacing { for h in p.hulls {
+        if h.at.sub(q).length_sq() > (h.far + r) * (h.far + r) { continue }
+        let at = turn(h.q.conjugate(), q.sub(h.at))
+        let was = at
+        for b in bed.crop.hulls[h.model] { if b.sized(h.wide, h.tall).clear(mut at, r) { hit = true } }
+        if at != was { q = h.at.add(turn(h.q, at)) }
+    } } } } } }
+    hit
 }
 
 test "a plant is in one band, whichever patch it is looked for in, and the bands have them all" {
@@ -437,24 +722,24 @@ test "a plant is in one band, whichever patch it is looked for in, and the bands
     let lat = make_lattice()
     let crops = sown_of(2)
     let depot = Depot.new()
-    let s = Scatter.new(2, crops, mut depot)
+    let s = Scatter.new(2, crops, true, mut depot)
     let d = g.sites[0].up
-    s.step(g, lat, Flood {}, d.scale(g.stretch + 2.0), 0.0, mut depot)
+    for _ in 0..60 { let _ = s.step(g, lat, Flood {}, d.scale(g.stretch + 2.0), 0.0, TRIES, mut depot) }
     let near: u64 = 0
     let all: u64 = 0
     for b in s.beds { for band in b.bands {
         assert band.due.len() == 0
-        for p in band.patches { all += p.models.len() }
+        for p in band.patches { all += p.many() }
     } }
     for b in s.beds {
-        assert b.crop.thick >= 0.6 && b.crop.thick <= BAND_FAR[0]
-        near += b.counts[0] + b.counts[1] + b.counts[2]
+        assert b.crop.sight > 60.0 && b.crop.sight <= SIGHT
+        for n in b.counts { near += n }
     }
     assert all > 400 && near > 0
     // moving on makes no more than what comes into reach
     let before: u64 = 0
     for band in s.beds[1].bands { before += band.patches.len() }
-    s.step(g, lat, Flood {}, unit(madd(d, g.sites[0].right, 0.004)).scale(g.stretch + 2.0), 0.0, mut depot)
+    let _ = s.step(g, lat, Flood {}, unit(madd(d, g.sites[0].right, 0.004)).scale(g.stretch + 2.0), 0.0, TRIES, mut depot)
     let after: u64 = 0
     for band in s.beds[1].bands { after += band.patches.len() }
     assert before > 0 && after < before * 2

@@ -4,28 +4,20 @@ namespace eph
 
 pub struct App { game: Game, draws: Vec<f32>, count: u64 }
 
-/// `visited` is a character for each of the atlas's places, `1` where it is
-/// known.
+/// `visited` is a character for each place of the home worlds, `1` where it
+/// is found.
 @export("eph_new")
-pub fn eph_new(seed: u32, log: [u8], visited: [u8]) -> u64 {
-    let stops = [i < visited.len() && visited[i] == '1' for i in 0..ATLAS_ROOM]
-    std.hot.box_new(App { game: Game.new(seed, stored_log(log), stops), draws: [], count: 0 })
+pub fn eph_new(seed: u32, visited: [u8]) -> u64 {
+    std.hot.box_new(App { game: Game.new(seed, [known_in(visited, i) for i in 0..PLACE_ROOM]), draws: [], count: 0 })
 }
 
-priv fn stored_log(log: [u8]) -> DayLog { DayLog.parse(std.text.from_utf8_slice(log) ?? "") }
+priv fn known_in(visited: [u8], i: u64) -> bool { i < visited.len() && visited[i] == '1' }
 
-/// Takes in what another page of the same browser has stored since `eph_new`.
-/// `afresh`: 1 the log, 2 the atlas, 3 both were forgotten there, and are to be
-/// as they are stored.
+/// Takes in what another page of the same browser has found since `eph_new`.
 @export("eph_learn")
-pub fn eph_learn(h: u64, log: [u8], visited: [u8], afresh: u32) {
+pub fn eph_learn(h: u64, visited: [u8]) {
     let a = std.hot.box_take<App>(h)
-    if afresh & 1 != 0 { a.game.log = stored_log(log) } else { a.game.log.learn(stored_log(log)) }
-    for i in 0..ATLAS_ROOM {
-        let there = i < visited.len() && visited[i] == '1'
-        a.game.visited[i] = there || (afresh & 2 == 0 && a.game.visited[i])
-    }
-    a.game.look_ahead()
+    for i in 0..PLACE_ROOM { if known_in(visited, i) { a.game.visited[i] = true } }
     std.hot.box_put(h, move a)
 }
 
@@ -35,40 +27,19 @@ pub fn eph_free(h: u64) { std.hot.box_drop<App>(h) }
 @export("eph_seed")
 pub fn eph_seed(label: [u8]) -> u32 { seed_of(std.text.from_utf8_slice(label) ?? "") }
 
-/// `mode`: 0 the survey, 1 free drift; `route`: a world to start over, or -1.
+/// `route`: -1, or, for the tools and checks, a world to start over.
 @export("eph_start")
-pub fn eph_start(h: u64, mode: u32, route: i32) {
+pub fn eph_start(h: u64, route: i32) {
     let a = std.hot.box_take<App>(h)
-    a.game.start(mode == 0, if route >= 0 && route < 7 { .Some(route.to_u64()) } else { .None })
+    a.game.start(if route >= 0 && route < 7 { .Some(route.to_u64()) } else { .None })
     std.hot.box_put(h, move a)
 }
 
-/// 0 menu, 1 radar, 2 hover, 3 a press on the game. True if a press was spent.
-@export("eph_act")
-pub fn eph_act(h: u64, what: u32) -> u32 {
+/// Back to the title.
+@export("eph_menu")
+pub fn eph_menu(h: u64) {
     let a = std.hot.box_take<App>(h)
-    let spent: u32 = 0
-    match what {
-        0 => a.game.menu()
-        1 => a.game.toggle_radar()
-        2 => a.game.toggle_hover()
-        _ => if a.game.press() { spent = 1 }
-    }
-    std.hot.box_put(h, move a)
-    spent
-}
-
-/// Clears the day's log and the atlas; the best is a record and stays.
-@export("eph_forget")
-pub fn eph_forget(h: u64) {
-    let a = std.hot.box_take<App>(h)
-    a.game.log.logged = []
-    a.game.log.loops = 0
-    a.game.visited = Vec.filled<bool>(ATLAS_ROOM, false)
-    a.game.log_changed = true
-    a.game.visits_changed = true
     a.game.menu()
-    a.game.look_ahead()
     std.hot.box_put(h, move a)
 }
 
@@ -122,15 +93,15 @@ pub fn eph_take_up(h: u64, kept: [u8], gently: u32) -> u32 {
 }
 
 priv fn flag(b: bool) -> f64 { if b { 1.0 } else { 0.0 } }
-priv fn find_code(f: Option<Find>) -> f64 { match f { .Some(x) => x.index().to_f64(), .None => -1.0 } }
 
-/// One frame. `hands` is px, py, kx, ky, touch, tx, ty, burn. Returns how
+/// One frame. `hands` is px, py, kx, ky, touch, tx, ty, burn, slow, lx, ly. Returns how
 /// many draws `eph_draws` will copy.
 @export("eph_frame")
 pub fn eph_frame(h: u64, dt: f64, width: f64, height: f64, hands: [f64], mut out: [f64]) -> u32 {
     let held = Hands {
         px: hands[0], py: hands[1], kx: hands[2], ky: hands[3]
-        touch: hands[4] != 0.0, tx: hands[5], ty: hands[6], burn: hands[7] != 0.0
+        touch: hands[4] != 0.0, tx: hands[5], ty: hands[6], burn: hands[7] != 0.0, slow: hands[8] != 0.0
+        lx: hands[9], ly: hands[10]
     }
     let a = std.hot.box_take<App>(h)
     a.game.frame(dt, held, width, height)
@@ -145,7 +116,6 @@ pub fn eph_frame(h: u64, dt: f64, width: f64, height: f64, hands: [f64], mut out
 priv fn view_state(g: Game, width: f64, height: f64, mut out: [f64]) {
     let q = g.cam_q.conjugate()
     let title = g.phase == .Title
-    let closed = g.phase == .Closed
     let tall = is_upright(width, height)
     let (x, y, z) = (turn(q, math.DVec3.X), turn(q, math.DVec3.Y), turn(q, math.DVec3.Z))
     let ship = g.rig.pos.sub(g.cam)
@@ -160,26 +130,18 @@ priv fn view_state(g: Game, width: f64, height: f64, mut out: [f64]) {
     let down = kind >= 0.0
     let world = g.absolute().sub(middle)
     let right = unit(UP.cross(sun))
-    let v: [f64; 69] = [
-        match g.phase { .Title => 0.0, .Survey => 1.0, .Closed => 2.0, .Drift => 3.0 }
+    let v: [f64; 51] = [
+        flag(!title)
         g.rig.sees()
         // the title sets the planet off to one side of its menu
-        if title { if tall { -0.18 } else { -0.504 } } else if closed && !tall { -0.44 } else { 0.0 }
-        if title { if tall { -0.48 } else { -0.03 } } else if closed && tall { -0.40 } else { 0.0 }
+        if title { if tall { -0.18 } else { -0.504 } } else { 0.0 }
+        if title { if tall { -0.48 } else { -0.03 } } else { 0.0 }
         x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z
         g.age()
-        if closed { 0.0 } else { 0.000055 + (0.0006 - 0.000055) * g.dark }
-        g.dark
-        clamp01(g.ping_left / 0.5)
-        // the ring: how much of a find is logged, or, below zero, how near a shut
-        // one is to answering
-        if g.phase == .Survey { if g.loop_now.scan.is_some() { g.loop_now.progress } else { -g.countdown() } } else { 0.0 }
-        flag(g.marker.shown), g.marker.strength, g.marker.angle, flag(g.marker.locked), g.marker.x, g.marker.y
-        g.throttle(), g.loop_now.left, flag(g.boost), flag(g.hover), flag(g.radar)
-        find_code(g.signal.find), g.signal.strength, find_code(g.chime)
+        g.throttle(), flag(g.boost), flag(g.slows)
         (g.surface.tiles.fresh_tiles.len() + g.surface.tiles.fresh_index.len()).to_f64()
         g.surface.tiles.count.to_f64()
-        flag(g.hud_changed), flag(g.log_changed || g.visits_changed)
+        flag(g.hud_changed), flag(g.visits_changed)
         g.depot.waiting.len().to_f64()
         // for the shadow map: the ship from the camera, how much daylight there
         // is over it, and where it stands between two texels of the sun's view
@@ -191,12 +153,11 @@ priv fn view_state(g: Game, width: f64, height: f64, mut out: [f64]) {
         g.tide(), g.hole_near(), g.hole.heard()
         if down { g.surface.altitude / scale } else { 1.0e9 }
         g.vel.length(), g.knock, g.surface.hit
-        if g.warned() { 0.0 } else { clamp01(g.note_left / 1.5) }
         g.thrown
         if g.found_place is .Some(i) { i.to_f64() } else { -1.0 }
         if down { clamp01(0.5 - 4.0 * g.surface.up.dot(sun)) } else { 0.0 }
         g.surface.song, g.surface.wrong
-        g.hurt_now, g.heat, g.veil(), (g.hurry - 1.0) / 7.0
+        flag(g.hurt_now), g.heat
         // how hard the engines work: all of it as the ship gathers speed, less once
         // it has it
         if g.boost { 0.45 + 0.55 * std.f64.max(0.0, g.effort) } else { 0.0 }
@@ -278,24 +239,10 @@ priv fn send(text: str, mut out: [u8]) -> u32 {
 }
 
 @derive(std.Json)
-struct Entry { name: str, note: str, key: str }
-@derive(std.Json)
-struct World { name: str, route: str, biome: str, rule: str, gift: str, has_gift: bool, stops: Vec<Entry>, found: Vec<bool> }
-@derive(std.Json)
-struct Book { log: DayLog, record: str, entries: Vec<Entry>, worlds: Vec<World>, next: str }
-
-/// What a flight that is left says of itself on the title; `world` is the kind of
-/// the world under it, or -1.
-@derive(std.Json)
-struct Bookmark { place: str, loop_name: str, clock: str, logged: u64, run: bool, world: f64 }
-
-@derive(std.Json)
 struct Spotted { name: str, x: f64, y: f64, z: f64, radius: f64, solid: bool }
 
-/// Text as JSON: 0 the HUD, 1 the end screen, 2 the ship's log and atlas,
-/// 3 the day's log as it is stored, 4 every named place in range, absolute,
-/// 5 the atlas as it is stored, 6 where the flight is now. Returns its length in
-/// bytes.
+/// Text: 0 the HUD, 1 the places found as they are stored, 2 every named place in
+/// range, absolute. The first and the last are JSON. Returns its length in bytes.
 @export("eph_text")
 pub fn eph_text(h: u64, what: u32, mut out: [u8]) -> u32 {
     let a = std.hot.box_take<App>(h)
@@ -304,27 +251,13 @@ pub fn eph_text(h: u64, what: u32, mut out: [u8]) -> u32 {
             a.game.hud_changed = false
             send(std.json.encode(a.game.hud), mut out)
         }
-        1 => send(std.json.encode(a.game.outcome), mut out)
-        2 => send(std.json.encode(book(a.game)), mut out)
-        4 => send(std.json.encode(gazetteer(a.game)), mut out)
-        6 => {
-            let g = a.game
-            let loop_ = g.phase == .Survey
-            send(std.json.encode(Bookmark {
-                place: g.whereabouts(), loop_name: if loop_ { g.hud.loop_name.clone() } else { "" }, clock: if loop_ { format_clock(g.loop_now.left) } else { "" }
-                logged: g.loop_now.found.len(), run: g.loop_now.run, world: if g.landed() is .Some(at) { g.places[at.0].bodies[at.1].kind_code() } else { -1.0 }
-            }), mut out)
-        }
-        5 => {
+        1 => {
             a.game.visits_changed = false
             let marks = ""
             for v in a.game.visited { marks.push(if v { "1" } else { "0" }) }
             send(marks, mut out)
         }
-        _ => {
-            a.game.log_changed = false
-            send(std.json.encode(a.game.log), mut out)
-        }
+        _ => send(std.json.encode(gazetteer(a.game)), mut out)
     }
     std.hot.box_put(h, move a)
     n
@@ -332,7 +265,7 @@ pub fn eph_text(h: u64, what: u32, mut out: [u8]) -> u32 {
 
 priv fn gazetteer(g: Game) -> Vec<Spotted> {
     let out: Vec<Spotted> = []
-    if g.wonder is .Some(w) { out.push(Spotted { name: std.text.upper(w.marvel().name), x: w.at.x, y: w.at.y, z: w.at.z, radius: 1100.0, solid: false }) }
+    if g.wonder is .Some(w) { out.push(Spotted { name: std.text.upper(w.name()), x: w.at.x, y: w.at.y, z: w.at.z, radius: 1100.0, solid: false }) }
     for c in g.places { for p in c.pois {
         let at = c.at(p.node).add(g.origin)
         out.push(Spotted { name: p.name.clone(), x: at.x, y: at.y, z: at.z, radius: p.radius, solid: p.solid })
@@ -340,30 +273,13 @@ priv fn gazetteer(g: Game) -> Vec<Spotted> {
     out
 }
 
-priv fn book(g: Game) -> Book {
-    let entries: Vec<Entry> = []
-    for key in g.log.logged {
-        for f in FINDS { if f.key() == key { entries.push(Entry { name: f.label(), note: g.note(f), key: key.clone() }) } }
-    }
-    let worlds: Vec<World> = []
-    for k in 0..7u64 {
-        worlds.push(World {
-            name: g.places[0].pois[k + 1].name.clone(), route: ROUTES[k].name, biome: ROUTES[k].biome
-            rule: ROUTES[k].rule, gift: GIFTS[k], has_gift: g.known_of(k) >= GIFT_PLACES
-            stops: [Entry { name: p.name.clone(), note: p.note.clone(), key: p.gate.clone() } for p in g.guide[k]]
-            found: [g.visited[atlas_index(k, i)] for i in 0..g.guide[k].len()]
-        })
-    }
-    Book { log: g.log.clone(), record: if g.log.time > 0.0 { clock_text(g.log.time) } else { "" }, entries: move entries, worlds: move worlds, next: g.next_step() }
-}
-
 // ---- skins: for a worker with this module to itself ----
 
 struct Baker { ground: Ground, lat: Vec<f32> }
 
 @export("eph_baker")
-pub fn eph_baker(seed: u32, kind: u32, home: u32, radius: f64) -> u64 {
-    std.hot.box_new(Baker { ground: Ground.new(seed, radius, kind, home != 0), lat: make_lattice() })
+pub fn eph_baker(seed: u32, make: u32, home: u32, radius: f64) -> u64 {
+    std.hot.box_new(Baker { ground: Ground.new(seed, radius, make, home != 0), lat: make_lattice() })
 }
 @export("eph_baker_free")
 pub fn eph_baker_free(h: u64) { std.hot.box_drop<Baker>(h) }
@@ -381,9 +297,9 @@ pub fn eph_bake(h: u64, face: u32, s: f64, t: f64, half: f64, size: u32, row: u3
 
 struct Crate { meshes: Vec<KitMesh>, next: u64 }
 
-/// Makes one part of what a world of `kind` is built of: see `kit_part`.
+/// Makes one part of a kit: see `kit_part`.
 @export("eph_kit")
-pub fn eph_kit(kind: u32, part: u32) -> u64 { std.hot.box_new(Crate { meshes: kit_part(kind, part.to_u64()), next: 0 }) }
+pub fn eph_kit(kit: u32, part: u32) -> u64 { std.hot.box_new(Crate { meshes: kit_part(kit, part.to_u64()), next: 0 }) }
 @export("eph_kit_free")
 pub fn eph_kit_free(h: u64) { std.hot.box_drop<Crate>(h) }
 
@@ -410,54 +326,29 @@ pub fn eph_kit_take(h: u64, mut out: [u32]) {
 
 // ---- for checks/ ----
 
-/// The ship, the loop and the finds, as numbers.
+/// The ship, the Eyelet and the tide, as numbers: checks/core.mjs has their names.
 @export("eph_debug")
 pub fn eph_debug(h: u64, mut out: [f64]) {
     std.hot.with_box<App, ()>(h) { a =>
         let g = a.game
         let p = g.absolute()
-        let v = [p.x, p.y, p.z, g.cam_q.x, g.cam_q.y, g.cam_q.z, g.cam_q.w, g.rig.up.x, g.rig.up.y, g.rig.up.z, g.rig.sees(),
-                 g.vel.length_sq().sqrt(), g.loop_now.left, g.loop_now.progress, g.loop_now.found.len().to_f64(),
-                 find_code(g.signal.find), g.signal.strength, g.signal.dist, g.signal.off_nose, g.marker.angle, g.surface.altitude,
-                 match g.charted_world() { .Some(k) => k.to_f64(), .None => -1.0 }, find_code(g.loop_now.scan), g.body_vel.length_sq().sqrt(),
-                 flag(g.loop_now.too_fast)]
-        for i in 0..v.len() { out[i] = v[i] }
-        for f in FINDS {
-            let at = g.relics.at(f).add(g.origin)
-            let i = 32 + f.index() * 4
-            out[i] = at.x
-            out[i + 1] = at.y
-            out[i + 2] = at.z
-            out[i + 3] = flag(g.loop_now.listening(f))
-        }
         // the mouth of the Eyelet nearest the ship, and the passage
         let mouth = g.hole.nearest(p)
-        out[52] = mouth.at.x
-        out[53] = mouth.at.y
-        out[54] = mouth.at.z
-        out[55] = if g.hole.transit >= 0.0 { 2.0 } else { flag(mouth.home) }
-        out[56] = g.loop_now.hours[2].from
         let nose = g.rig.forward()
         let crown = turn(g.rig.q, UP)
-        out[57] = nose.x
-        out[58] = nose.y
-        out[59] = nose.z
-        out[60] = crown.x
-        out[61] = crown.y
-        out[62] = crown.z
-        if out.len() < 91 { return }
-        let l = g.plan.light
-        let b = g.plan.bell
-        let more = [g.loop_now.hours[2].until, g.loop_now.hours[4].from, g.loop_now.hours[4].until, l.world.to_f64(), l.place.to_f64(), b.world.to_f64(), b.place.to_f64()
-                    g.surface.deep, flag(g.waiting), g.mercy, g.tide(), g.age(), g.surface.q.x, g.surface.q.y, g.surface.q.z, flag(g.surface.sunk), flag(g.hover)
-                    mouth.radius, g.hole.transit, flag(g.hole.caught), flag(g.hole.leaving), g.vel.x, g.vel.y, g.vel.z, g.hole.lasts(), g.hole.parts().0, g.hole.parts().1]
-        for i in 0..more.len() { out[64 + i] = more[i] }
+        let v = [p.x, p.y, p.z, g.rig.sees(), g.vel.length_sq().sqrt(), g.surface.altitude, match g.charted_world() { .Some(k) => k.to_f64(), .None => -1.0 }
+                 mouth.at.x, mouth.at.y, mouth.at.z, mouth.radius, if g.hole.transit >= 0.0 { 2.0 } else { flag(mouth.home) }, g.hole.transit, g.hole.lasts()
+                 nose.x, nose.y, nose.z, crown.x, crown.y, crown.z
+                 g.surface.deep, flag(g.surface.sunk), flag(g.stands()), g.mercy, g.tide(), g.age()
+                 match g.charted_world() { .Some(k) => g.surface.life.trial(k), .None => 0.0 }
+                 flag(g.pace < g.usual)]
+        for i in 0..v.len() { out[i] = v[i] }
     }
 }
 
 /// Place `i` of home world `kind`, as it is now, absolute: its goal, the foot
 /// of its frame, the ways up, right and aft of it; then its world's scale, how
-/// near counts, and between which seconds its gate can be passed. Past the last
+/// near counts, and between which seconds of the tide its gate can be passed. Past the last
 /// place it is the frame of the whole world.
 @export("eph_place")
 pub fn eph_place(h: u64, kind: u32, i: u32, mut out: [f64]) {
@@ -480,7 +371,7 @@ pub fn eph_place(h: u64, kind: u32, i: u32, mut out: [f64]) {
             }
             let s = gr.sites[i.to_u64()]
             let p = g.guide[k][i.to_u64()]
-            let rows = [g.haunt_at(Haunt { world: k, place: i.to_u64() }).add(g.origin), anchor.at(s.planet(math.DVec3.ZERO).scale(gr.scale)).add(g.origin)
+            let rows = [g.place_at(k, i.to_u64()).add(g.origin), anchor.at(s.planet(math.DVec3.ZERO).scale(gr.scale)).add(g.origin)
                         anchor.dir(s.up), anchor.dir(s.right), anchor.dir(s.aft)]
             for r in 0..5u64 {
                 out[r * 3] = rows[r].x
@@ -496,9 +387,10 @@ pub fn eph_place(h: u64, kind: u32, i: u32, mut out: [f64]) {
     }
 }
 
-/// The planets in range that a skin can be baked for, ten numbers each: tag,
+/// The planets in range that a skin can be baked for, twelve numbers each: tag,
 /// seed, kind, whether it is a home world, radius, size on screen, the way to
-/// the camera in the planet's own frame, and how high that is, local km.
+/// the camera in the planet's own frame, how high that is, local km, then what it is
+/// made as and which kit of models it has (`Ground.make`, `kit_of`).
 @export("eph_planets")
 pub fn eph_planets(h: u64, mut out: [f64]) -> u32 {
     std.hot.with_box<App, u32>(h) { a =>
@@ -506,12 +398,12 @@ pub fn eph_planets(h: u64, mut out: [f64]) -> u32 {
         for c in a.game.places { for i in 0..c.bodies.len() {
             let b = c.bodies[i]
             if b.ground is .Some(gr) {
-                if n * 10 + 10 > out.len() { continue }
+                if n * 12 + 12 > out.len() { continue }
                 let at = c.nodes[b.node].world
                 let from = turn(spin_of(at).conjugate(), a.game.cam.sub(at.t))
                 let way = unit(from)
-                let v = [Spot { uid: c.uid, body: i }.tag().to_f64(), b.seed.to_f64(), gr.kind.to_f64(), flag(gr.home), b.radius, b.pixels, way.x, way.y, way.z, (from.length() - b.radius) / gr.scale]
-                for k in 0..10u64 { out[n * 10 + k] = v[k] }
+                let v = [Spot { uid: c.uid, body: i }.tag().to_f64(), b.seed.to_f64(), gr.kind.to_f64(), flag(gr.home), b.radius, b.pixels, way.x, way.y, way.z, (from.length() - b.radius) / gr.scale, gr.make().to_f64(), kit_of(gr.make()).to_f64()]
+                for k in 0..12u64 { out[n * 12 + k] = v[k] }
                 n += 1
             }
         } }
@@ -560,6 +452,27 @@ pub fn eph_probe(h: u64, kind: u32, x: [f64], mut out: [f64]) {
         }
     }
 }
+
+/// The same for the planet of a baker, and only height, matter and wear.
+@export("eph_land")
+pub fn eph_land(h: u64, x: [f64], mut out: [f64]) {
+    std.hot.with_box<Baker, ()>(h) { k =>
+        for i in 0..x.len() / 3 {
+            let l = k.ground.probe(k.lat, math.DVec3.new(x[i * 3], x[i * 3 + 1], x[i * 3 + 2])).land
+            out[i * 3] = l.height
+            out[i * 3 + 1] = l.matter
+            out[i * 3 + 2] = l.wear
+        }
+    }
+}
+
+/// What a planet beyond home is made as: planet `i` of a cell, on the day of `seed`.
+@export("eph_make")
+pub fn eph_make(seed: u32, x: i32, y: i32, z: i32, i: u32, radius: f64) -> u32 { strange_make(seed, (x.to_i64(), y.to_i64(), z.to_i64()), i.to_u64(), radius) }
+
+/// 1 for a cell that nothing is built in, whatever `eph_cell` says would be there: home's, and those round the Eyelet.
+@export("eph_kept")
+pub fn eph_kept(x: i32, y: i32, z: i32) -> u32 { if is_kept((x.to_i64(), y.to_i64(), z.to_i64())) { 1 } else { 0 } }
 
 /// What one cell holds, as JSON, half a second old at world time 100.
 @export("eph_cell")

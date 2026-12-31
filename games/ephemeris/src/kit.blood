@@ -9,9 +9,16 @@ namespace eph
 pub const M_KIT: u32 = 2000000
 const KIT_ROOM: u32 = 2048
 
-pub fn crop_mesh(kind: u32, bed: u64, model: u64) -> u32 { M_KIT + kind * KIT_ROOM + (bed.to_u32() * 16 + model.to_u32()) * 4 }
+/// Which kit a world has: one for each kind, and one for each sort of bare planet.
+pub fn kit_of(make: u32) -> u32 { if make % 16 == 7 { 9 + make / 16 } else { make } }
+priv fn made_of(kit: u32) -> u32 { if kit >= 9 { 7 + 16 * (kit - 9) } else { kit } }
+
+pub fn crop_mesh(make: u32, bed: u64, model: u64) -> u32 { M_KIT + kit_of(make) * KIT_ROOM + (bed.to_u32() * 16 + model.to_u32()) * 4 }
 pub fn mover_mesh(kind: u32, i: u64) -> u32 { M_KIT + kind * KIT_ROOM + 512 + i.to_u32() * 4 }
 pub fn place_mesh(kind: u32, i: u64) -> u32 { M_KIT + kind * KIT_ROOM + 1024 + i.to_u32() * 4 }
+/// What a world has standing about (`Stand`) as it is from very far off, among what grows: the
+/// last two beds are never a crop's.
+pub fn speck_mesh(kind: u32, mover: u64) -> u32 { crop_mesh(kind, 6, mover) }
 /// Room for as many movers as a world may have.
 pub const MOVERS: u64 = 128
 
@@ -163,10 +170,110 @@ priv fn thinned(verts: [f32], faces: u64) -> Vec<f32> {
     out
 }
 
+/// What stands this far apart, local km, is large, and there are few of it.
+pub const APART: f64 = 10.0
+/// A model of no more faces than this is a speck already.
+const SPECK_FACES: u64 = 16
+
+/// A model's outline at one height: its middle, half its width either way, and the stuff there
+/// is most of there, by how much of it, its color, light and sway.
+@derive(Copy)
+struct Slice { x: f64 = 0.0, z: f64 = 0.0, wide: f64 = 0.0, deep: f64 = 0.0, much: f64 = 0.0, color: math.DVec3 = math.DVec3.ZERO, glow: f32 = 0.0, sway: f64 = 0.0 }
+
+priv fn slice_of(verts: [f32], from: f64, high: f64, last: bool) -> Slice {
+    let all: f64 = 0.0
+    let (x, z, xx, zz) = (0.0f64, 0.0f64, 0.0f64, 0.0f64)
+    let stuffs: Vec<(f32, f64, math.DVec3, f64)> = []
+    for i in 0..verts.len() / 24 {
+        let p = [at_vertex(verts, i * 3), at_vertex(verts, i * 3 + 1), at_vertex(verts, i * 3 + 2)]
+        // a face that goes through several slices is in each by its share
+        let low = std.f64.min(p[0].y, std.f64.min(p[1].y, p[2].y))
+        let top = std.f64.max(p[0].y, std.f64.max(p[1].y, p[2].y))
+        let share = if top - low < high * 0.05 { if low >= from && (low < from + high || last) { 1.0 } else { 0.0 } } else { std.f64.max(0.0, std.f64.min(top, from + high) - std.f64.max(low, from)) / (top - low) }
+        let area = p[1].sub(p[0]).cross(p[2].sub(p[0])).length() * 0.5 * share
+        if area <= 0.0 { continue }
+        all += area
+        for q in p {
+            x += q.x * area / 3.0
+            z += q.z * area / 3.0
+            xx += q.x * q.x * area / 3.0
+            zz += q.z * q.z * area / 3.0
+        }
+        let glow = verts[i * 24 + 6]
+        let at: u64 = 0
+        while at < stuffs.len() && stuffs[at].0 != glow { at += 1 }
+        if at == stuffs.len() { stuffs.push((glow, 0.0, math.DVec3.ZERO, 0.0)) }
+        let had = stuffs[at]
+        stuffs[at] = (glow, had.1 + area, had.2.add(v3(verts[i * 24 + 3].to_f64(), verts[i * 24 + 4].to_f64(), verts[i * 24 + 5].to_f64()).scale(area)), had.3 + verts[i * 24 + 7].to_f64() * area)
+    }
+    if all <= 0.0 { return Slice {} }
+    let mid_x = x / all
+    let mid_z = z / all
+    let wide = 1.5 * std.f64.max(1.0e-6, xx / all - mid_x * mid_x).sqrt()
+    let deep = 1.5 * std.f64.max(1.0e-6, zz / all - mid_z * mid_z).sqrt()
+    // no wider than there is stuff to fill it (a face is seen from both its sides: half of what
+    // there is looks this way, and half of that aslant)
+    let faces = 4.0 * high * (wide + deep) + 4.0 * wide * deep
+    let less = 1.2 * std.f64.clamp((all * 0.9 / faces).sqrt(), 0.45, 1.0)
+    let most = stuffs[0]
+    for one in stuffs { if one.1 > most.1 { most = one } }
+    Slice { x: mid_x, z: mid_z, wide: wide * less, deep: deep * less, much: most.1, color: most.2.scale(1.0 / most.1), glow: most.0, sway: most.3 / most.1 }
+}
+
+/// What is left of a model that is seen some ten pixels high: a block of four sides, as wide
+/// below and above as the model is, or several one over the other, with a peak: flat tops, seen
+/// from above, are sheets of paper. Of a flat model it is only the top.
+pub fn speck(verts: [f32], blocks: u64) -> Vec<f32> {
+    let lo = v3(1.0e9, 1.0e9, 1.0e9)
+    let hi = v3(-1.0e9, -1.0e9, -1.0e9)
+    for i in 0..verts.len() / 8 {
+        let p = at_vertex(verts, i)
+        lo = v3(std.f64.min(lo.x, p.x), std.f64.min(lo.y, p.y), std.f64.min(lo.z, p.z))
+        hi = v3(std.f64.max(hi.x, p.x), std.f64.max(hi.y, p.y), std.f64.max(hi.z, p.z))
+    }
+    let flat = hi.y - lo.y < 0.2 * std.f64.max(hi.x - lo.x, hi.z - lo.z)
+    let sides: u64 = if flat { 6 } else { 4 }
+    let high = std.f64.max(1.0e-4, (hi.y - lo.y) / blocks.to_f64())
+    let out: Vec<f32> = []
+    for b in 0..blocks {
+        let y0 = lo.y + high * b.to_f64()
+        // (the middle of each half says how wide it is at that end)
+        let below = slice_of(verts, y0, high * 0.5, false)
+        let above = slice_of(verts, y0 + high * 0.5, high * 0.5, b + 1 == blocks)
+        if below.much <= 0.0 { below = above }
+        if above.much <= 0.0 { above = below }
+        if above.much <= 0.0 { continue }
+        let stuff = if above.much >= below.much { above } else { below }
+        let ring = [v3(below.x + below.wide * turn_of(i, sides).sin(), y0, below.z + below.deep * turn_of(i, sides).cos()) for i in 0..sides]
+        let lid = [v3(above.x + above.wide * turn_of(i, sides).sin(), y0 + high * (if flat || b + 1 < blocks { 1.0 } else { 0.62 }), above.z + above.deep * turn_of(i, sides).cos()) for i in 0..sides]
+        let faces: Vec<math.DVec3> = []
+        if !flat { for i in 0..sides {
+            let k = (i + 1) % sides
+            for q in [ring[i], ring[k], lid[k], ring[i], lid[k], lid[i]] { faces.push(q) }
+        } }
+        if flat || b + 1 < blocks { for i in 1..sides - 1 { for q in [lid[0], lid[i], lid[i + 1]] { faces.push(q) } } } else {
+            // a little aside of the middle, as nothing that grows or broke is even
+            let peak = v3(above.x + 0.3 * above.wide, y0 + high, above.z - 0.2 * above.deep)
+            for i in 0..sides { for q in [lid[i], lid[(i + 1) % sides], peak] { faces.push(q) } }
+        }
+        for q in faces {
+            push3(mut out, q)
+            push3(mut out, stuff.color)
+            out.push(stuff.glow)
+            out.push(stuff.sway.to_f32())
+        }
+    }
+    out
+}
+
+priv fn turn_of(i: u64, sides: u64) -> f64 { (i.to_f64() + 0.5) / sides.to_f64() * std.f64.TAU }
+
 /// A model and its coarser likes, as far as they are worth having. Of what `grows`
 /// there are thousands, and each likeness has only so many faces.
 /// (`room` is how far apart they stand, local km, or 0 for what does not grow)
-priv fn fan_out(mut out: Vec<KitMesh>, id: u32, m: Model, room: f64) {
+/// `whole` is of what is no leaf nor blade, but stone: none of it may be missing. (Where a
+/// coarser likeness would be no less it is the model again: without one a speck is drawn.)
+priv fn fan_out(mut out: Vec<KitMesh>, id: u32, m: Model, room: f64, whole: bool) {
     let reach = 0.0
     let lo = v3(1.0e9, 1.0e9, 1.0e9)
     let hi = v3(-1.0e9, -1.0e9, -1.0e9)
@@ -183,18 +290,33 @@ priv fn fan_out(mut out: Vec<KitMesh>, id: u32, m: Model, room: f64) {
     // Elsewhere that is a stuff, and all of a face is of one; but the petals and leaves
     // that say so in the Library are a face or two each, and would be gone.
     let kind = (id - M_KIT) / KIT_ROOM
-    if kind == 6 || (kind == 2 && room > 0.0) { for i in 0..m.verts.len() / 8 { if m.verts[i * 8 + 6] < 0.0 { return } } }
+    let own = false
+    if kind == 6 || (kind == 2 && room > 0.0) { for i in 0..m.verts.len() / 8 { if m.verts[i * 8 + 6] < 0.0 { own = true } } }
+    if own && kind == 6 { return }
     let wide = std.f64.max(hi.x - lo.x, std.f64.max(hi.y - lo.y, hi.z - lo.z))
     if room > 0.0 {
         // (their distances are chosen for them: src/scatter.blood). What stands far apart is
         // large, and there are few of it: with as few faces as a fern it would be in shards
-        let few_ = room >= 10.0
+        let few_ = room >= APART || whole
+        let faces = m.verts.len() / 24
+        if faces > SPECK_FACES { out.push(KitMesh { id: id + 1, reach, cell: wide / 4.0, words: packed(speck(m.verts, if few_ { 2 } else { 1 })) }) }
+        // (some of its leaves, whole, each larger for those that are gone)
+        if own {
+            if faces > 60 { out.push(KitMesh { id: id + 3, reach, cell: wide / 14.0, words: packed(thinned(m.verts, if few_ { 700 } else { std.num.min(90, std.num.max(30, faces / 3)) })) }) }
+            return
+        }
         for (l, cells, share, most) in [(2u32, if few_ { 64.0 } else { 40.0f64 }, if few_ { 1u64 } else { 3 }, if few_ { 900u64 } else { 200 }), (3, if few_ { 32.0 } else { 14.0 }, if few_ { 2 } else { 8 }, if few_ { 400 } else { 40 })] {
             let all = m.verts.len() / 24
             if all < 24 { return }
-            let less = coarser(m.verts, wide / cells)
+            // (it is some 19 pixels high at most in the last)
+            let cell = wide / (if whole { if l == 2 { 44.0 } else { 13.0 } } else { cells })
+            let less = coarser(m.verts, cell)
+            if whole {
+                out.push(KitMesh { id: id + l, reach, cell, words: packed(if less.len() * 10 < m.verts.len() * 8 { less } else { m.verts }) })
+                continue
+            }
             let few = thinned(if less.len() * 10 < m.verts.len() * 7 { less } else { m.verts }, std.num.min(most, std.num.max(20, all / share)))
-            out.push(KitMesh { id: id + l, reach, cell: wide / cells, words: packed(few) })
+            out.push(KitMesh { id: id + l, reach, cell, words: packed(few) })
         }
         return
     }
@@ -210,19 +332,29 @@ priv fn fan_out(mut out: Vec<KitMesh>, id: u32, m: Model, room: f64) {
     }
 }
 
-/// One part of a world's kit: 0 what grows, 1 what moves, from 2 on its places.
-pub fn kit_part(kind: u32, part: u64) -> Vec<KitMesh> {
+/// One part of a kit: 0 what grows, 1 what moves, from 2 on its places.
+pub fn kit_part(kit: u32, part: u64) -> Vec<KitMesh> {
+    let make = made_of(kit)
+    let kind = make % 16
     let out: Vec<KitMesh> = []
     if part == 0 {
-        let beds = crops_of(kind)
-        for b in 0..beds.len() { for i in 0..beds[b].models.len() { fan_out(mut out, crop_mesh(kind, b, i), beds[b].models[i], beds[b].spacing) } }
+        let beds = crops_of(make)
+        for b in 0..beds.len() { for i in 0..beds[b].models.len() { fan_out(mut out, crop_mesh(make, b, i), beds[b].models[i], beds[b].spacing, kind == 7) } }
+        let done: Vec<u64> = []
+        let all = movers_of(kind)
+        for t in (if kind < 7 { stands_of(Ground.of_home(kind)) } else { [] }) {
+            if done.contains(t.model) { continue }
+            done.push(t.model)
+            let verts = all[t.model].verts
+            out.push(KitMesh { id: speck_mesh(kind, t.model), reach: 1.0, cell: 1.0, words: packed(speck(verts, 3)) })
+        }
     } else if part == 1 {
         let all = movers_of(kind)
-        for i in 0..all.len() { fan_out(mut out, mover_mesh(kind, i), all[i], 0.0) }
+        for i in 0..all.len() { fan_out(mut out, mover_mesh(kind, i), all[i], 0.0, false) }
     } else if kind < 7 && part - 2 < places_of(kind.to_u64()).len() {
         let m = Model.new(kind * 16 + part.to_u32() - 2)
         build_place(kind, part - 2, mut m)
-        fan_out(mut out, place_mesh(kind, part - 2), m, 0.0)
+        fan_out(mut out, place_mesh(kind, part - 2), m, 0.0, false)
     }
     out
 }
@@ -244,9 +376,35 @@ test "a coarser model keeps its size, and is much less" {
 }
 
 test "a world's kit has room for all it is made of" {
-    for k in 0u32..9 {
-        let beds = crops_of(k)
-        assert beds.len() <= 8 && movers_of(k).len() <= MOVERS
-        for b in beds { assert b.models.len() <= 16 }
+    for kit in 0u32..9 + STRANGE_SORTS {
+        let beds = crops_of(made_of(kit))
+        assert kit_of(made_of(kit)) == kit || kit == 7
+        assert beds.len() <= 6 && movers_of(made_of(kit) % 16).len() <= MOVERS
+        if kit >= 9 {
+            let made: Set<u32> = []
+            for k in kit_part(kit, 0) { let _ = made.insert(k.id) }
+            for b in 0..beds.len() { for i in 0..beds[b].models.len() { for l in 0..4u32 { assert made.contains(crop_mesh(made_of(kit), b, i) + l) } } }
+        }
+        for b in beds { assert b.models.len() <= 16 && (b.hulls.len() == 0 || b.hulls.len() == b.models.len()) }
+    }
+}
+
+test "a speck is as high as its model, looks outward, and has hardly any faces" {
+    let m = Model.new(3)
+    let path = [v3(0.0, i.to_f64() * 0.1, 0.0) for i in 0..41u64]
+    m.tube(path, Vec.filled<f64>(41, 1.0), 16)
+    for blocks in [1u64, 2] {
+        let s = speck(m.verts, blocks)
+        assert s.len() == (blocks * 10 + 2) * 24
+        let top = 0.0
+        for i in 0..s.len() / 24 {
+            let a = at_vertex(s, i * 3)
+            let b = at_vertex(s, i * 3 + 1)
+            let c = at_vertex(s, i * 3 + 2)
+            let mid = a.add(b).add(c).scale(1.0 / 3.0)
+            assert b.sub(a).cross(c.sub(a)).dot(mid.sub(v3(0.0, 2.0, 0.0))) > 0.0 || blocks == 2
+            top = std.f64.max(top, std.f64.max(a.y, std.f64.max(b.y, c.y)))
+        }
+        assert (top - 4.0).abs() < 0.2
     }
 }

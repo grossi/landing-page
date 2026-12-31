@@ -1,10 +1,8 @@
-// The Signal Between Us: a flight theme that gives way to nightfall for the
-// last 70 seconds, and a two-note call for each find. Round it, what the ship
-// hears: its engine, the air, what it dives into, a black hole, and the voice
+// The Signal Between Us, a theme for the flight, over and over. Round it, what the
+// ship hears: its engine, the air, what it dives into, a black hole, and the voice
 // of the world below (voices.js).
 import { UNDER, calm, clamp01, createKit, createStock, createVoice, dial, hz, mix, smooth } from './voices.js';
 
-const NIGHTFALL_AT = 170, FADE = 6;
 /** Seconds of flight until the music is all there. It comes in from far off: hardly
  *  heard and without its brightness, and both grow together. */
 const BUILD = 75;
@@ -19,39 +17,16 @@ export function drained(through) {
   if (through > 1) return { level: 10 ** ((-34 * (1 - w) ** 1.5) / 20) * smooth(w, 0, 0.15), bright: 380 * (20000 / 380) ** w, rate: 1 };
   return { level: (1 - smooth(u, 0.05, 1)) ** 1.3, bright: 20000 * (190 / 20000) ** (u ** 0.8), rate: through === 1 ? 1 : 2 ** (-1.9 * u ** 1.4) };
 }
-const CALLS = [[330, 494], [247, 220], [659, 494], [392, 330], [440, 659]];
 
 export function createSound() {
-  let ctx, master, desk, scene, resting, tracks = [], volume = 0.55, active = false, running = false, elapsed = 0, blended = null, callIn = 0, last = -1, retry = 0, broken = false, flown = 0, rise = null, through = 0, clocked = false, rate = 1;
+  let ctx, master, desk, scene, resting, player, volume = 0.55, active = false, running = false, anew = true, retry = 0, broken = false, flown = 0, rise = null, through = 0, rate = 1;
   const audible = () => active && running && volume > 0;
-  function score() {
-    const night = Math.max(0, elapsed - NIGHTFALL_AT), blend = Math.min(1, night / FADE);
-    if (blend === blended) return;
-    const [flight, dusk] = tracks;
-    if (!blended) {
-      flight.player.loop = dusk.player.loop = night === 0;
-      dusk.player.currentTime = night;
-    }
-    if (blended === null) flight.player.currentTime = blend < 1 ? elapsed : 0;
-    [0.62 * Math.sqrt(1 - blend), 0.59 * Math.sqrt(blend)].forEach((level, i) => {
-      if (blended === null) tracks[i].gain.gain.value = level;
-      else tracks[i].gain.gain.setTargetAtTime(level, ctx.currentTime, 0.08);
-    });
-    blended = blend;
-  }
-  /** The tracks run as fast as the hole lets them, whoever is listening. */
+  /** The song runs as fast as the hole lets it, whoever is listening. */
   function pace() {
     const want = drained(through).rate;
     if (Math.abs(want - rate) < 0.002 && want !== 1 || want === rate) return;
     rate = want;
-    for (const { player } of tracks) player.playbackRate = rate;
-  }
-  /** Goes on at this place of the song, which is that of the clock again when the ship
-   *  comes out: the way there takes longer than the clock says. */
-  function catchUp() {
-    if (!clocked || !tracks.length) return;
-    const night = elapsed - NIGHTFALL_AT;
-    tracks[night > 0 ? 1 : 0].player.currentTime = Math.max(0, (night > 0 ? night : elapsed) - 5);
+    if (player) player.playbackRate = rate;
   }
   function sync() {
     if (!audible()) {
@@ -60,7 +35,7 @@ export function createSound() {
       master.gain.setTargetAtTime(0, ctx.currentTime, 0.012);
       resting = setTimeout(() => {
         resting = 0;
-        for (const { player } of tracks) player.pause();
+        player.pause();
         ctx.suspend().catch(() => {});
       }, 70);
       return;
@@ -86,81 +61,49 @@ export function createSound() {
       near.frequency.value = at.bright;
       level.gain.value = at.level;
       rise = { near: dial(ctx, near.frequency, 0.5), level: dial(ctx, level.gain, 0.5), lid: dial(ctx, lid.frequency, 0.05), drain: dial(ctx, drain.gain, 0.05) };
-      tracks = ['hearth', 'mist'].map((file) => {
-        const player = new Audio(new URL(`./music/${file}.mp3`, import.meta.url)), gain = ctx.createGain();
-        gain.gain.value = 0;
-        // slower is lower, as on a tape
-        player.preservesPitch = player.webkitPreservesPitch = player.mozPreservesPitch = false;
-        player.playbackRate = rate;
-        ctx.createMediaElementSource(player).connect(gain).connect(near);
-        return { player, gain };
-      });
+      const song = ctx.createGain();
+      song.gain.value = 0.62;
+      player = new Audio(new URL('./music/hearth.mp3', import.meta.url));
+      player.loop = true;
+      // slower is lower, as on a tape
+      player.preservesPitch = player.webkitPreservesPitch = player.mozPreservesPitch = false;
+      player.playbackRate = rate;
+      ctx.createMediaElementSource(player).connect(song).connect(near);
     }
-    score();
+    // each flight has it from the start
+    if (anew) player.currentTime = 0;
+    anew = false;
     master.gain.setTargetAtTime(volume, ctx.currentTime, 0.025);
     ctx.resume().catch(() => {});
-    for (const { player } of tracks) if (player.paused && !player.ended) player.play().catch(() => {});
-  }
-  function pluck(frequency, delay, level) {
-    const at = ctx.currentTime + delay, tone = ctx.createOscillator(), env = ctx.createGain();
-    tone.frequency.value = frequency;
-    env.gain.setValueAtTime(0, at);
-    env.gain.linearRampToValueAtTime(level, at + 0.018);
-    env.gain.exponentialRampToValueAtTime(0.0001, at + 0.85);
-    tone.connect(env).connect(master);
-    tone.start(at);
-    tone.stop(at + 0.9);
+    if (player.paused) player.play().catch(() => {});
   }
   /** Something that happens once, unless nobody could hear it. */
   const once = (name) => (value) => { if (scene && audible() && ctx.state === 'running') scene[name](value); };
   return {
     flight(value) {
       active = value;
-      last = -1;
-      callIn = elapsed = 0;
       flown = through = 0;
-      clocked = false;
       pace();
-      blended = null;
+      anew = true;
       scene?.end();
       scene = null;
       sync();
     },
     running(value) { if (value !== running) { running = value; sync(); } },
-    volume(value) { if (!volume && value && elapsed > 0) blended = null; volume = value; sync(); },
-    /** Finds by number, -1 for none. */
-    listen(dt, id, strength, seconds, logged) {
-      if (!active || !running) return;
-      elapsed = seconds;
-      clocked = true;
-      if (!volume || !ctx) return;
-      score();
-      callIn -= dt;
-      if (logged >= 0) {
-        pluck(330, 0, 0.12); pluck(494, 0.12, 0.1); pluck(659, 0.27, 0.08);
-        callIn = 2;
-      } else if (id >= 0 && (callIn <= 0 || (last !== id && callIn < 1))) {
-        pluck(CALLS[id][0], 0, 0.065 * strength); pluck(CALLS[id][1], 0.17, 0.048 * strength);
-        callIn = 4.5 - 2.5 * strength;
-      }
-      last = id;
-    },
+    volume(value) { volume = value; sync(); },
     /**
      * Once a frame while flying. `s` may be the same object every time:
      *   dt; speed, planet km/s; low, local km over ground or sea, Infinity in
      *   space; deep, local km under a flood; burn, 0 to 1, how hard the engines work; kind, 0 to 6 or -1;
-     *   shake, 0 to 1; tide, 0 to 240; age; dark; hole, 0 to 1, how near a
+     *   shake, 0 to 1; tide, 0 to 240; age; hole, 0 to 1, how near a
      *   black hole; transit, 0 to 1 while it draws all in, 1 in its dark, and on to
-     *   2 while the other side opens; night, 0 to 1, if
-     *   the page knows whether the sun is down here; and hurry, 0 to 1, how
-     *   much faster than itself the clock runs.
+     *   2 while the other side opens; and night, 0 to 1, if
+     *   the page knows whether the sun is down here.
      */
     air(s) {
       flown += s.dt;
-      const was = through;
       through = Math.max(0, Math.min(2, s.transit || 0));
       pace();
-      if (was < 1 && through >= 1) catchUp();
       if (!audible() || !ctx) return;
       const { level, bright } = swell(flown);
       rise.level(level);
@@ -193,9 +136,9 @@ export function createSound() {
     thud: once('thud'),
     /** The ship is thrown, 0 to 1. */
     whoosh: once('whoosh'),
-    /** Hurt: the seconds of light it costs, or less than 0 where there is no clock to pay from. */
+    /** The ship is hurt. */
     hurt: once('hurt'),
-    /** A place of the atlas is found, 0 to 4. */
+    /** A place is found: its number on its world. */
     chime: once('chime'),
   };
 }
@@ -392,8 +335,7 @@ function createScene(ctx, desk) {
     sink(s, dt, under, hole, away, mist);
     lean(hole, away, dt);
     pass(through, dt);
-    // the worlds fall quiet as the dark comes in
-    listen(s, dt, pace, (1 - smooth(low, 14, 62)) * (1 - away) * (1 - 0.35 * clamp01(s.dark || 0)));
+    listen(s, dt, pace, (1 - smooth(low, 14, 62)) * (1 - away));
   }
 
   // ---- what happens once ----
@@ -402,21 +344,10 @@ function createScene(ctx, desk) {
   /** False for some seconds after each true, unless this one is much the harder: a hull that scrapes does not rattle. */
   const spaced = (seconds) => { let free = 0, most = 0; return (hard) => { if (ctx.currentTime < free && hard < most * 1.5) return false; free = ctx.currentTime + seconds; most = hard; return true; }; };
   const mayDip = spaced(0.3), mayKnock = spaced(0.7), mayFly = spaced(0.8);
-  /** One second gone, of many that go by at once. */
-  const tick = (level, at = 0, note = 1240) => {
-    k.ring(note, { type: 'triangle', at, bend: 0.8, over: 0.03, rise: 0.001, fall: 0.05, level, to: inside });
-    k.puff({ buffer: stock.white, at, from: 3400, q: 2, rise: 0.001, fall: 0.02, level: level * 0.6, to: inside });
-  };
-  let passed = 0;
   return {
     step(s) {
       since += s.dt;
       wait -= s.dt;
-      // the clock is heard when it runs
-      if (s.hurry > 0.1) {
-        passed += s.dt * (1 + 7 * s.hurry);
-        if (passed >= 1) { passed %= 1; tick(0.05); }
-      }
       if (!!s.burn !== burning) {
         burning = !burning;
         wait = 0;
@@ -459,13 +390,12 @@ function createScene(ctx, desk) {
       k.bell(311, [[1, 1, 0.5], [1.71, 0.7, 0.36], [2.66, 0.5, 0.24], [4.1, 0.3, 0.14]], { at: 0.004, level: 0.07 * hard, to });
       for (let i = 0; i < 4 * hard; i++) k.puff({ buffer: stock.white, at: 0.09 + i * 0.07 + Math.random() * 0.05, from: 2300, q: 3, rise: 0.001, fall: 0.03, level: 0.16 * hard / (1 + i), to });
     },
-    hurt(cost) {
+    hurt() {
       const to = k.spot(0, 0.2, 1, inside);
       k.puff({ type: 'lowpass', from: 2600, till: 140, over: 0.9, rise: 0.004, fall: 1.1, level: 0.8, to });
       k.ring(82, { bend: 0.5, over: 0.6, rise: 0.004, fall: 0.9, level: 0.4, to });
-      // two notes that do not go together, falling; then the seconds, one by one
+      // two notes that do not go together, falling
       for (const note of [50, 56]) k.ring(hz(note), { type: 'triangle', at: 0.03, bend: 0.84, over: 1.1, rise: 0.01, fall: 1.3, level: 0.11, to });
-      for (let i = 0; i < Math.min(20, cost); i++) tick(0.13 - 0.004 * i, 0.12 + i * 0.1, 1480 - 34 * i);
     },
     whoosh(strength) {
       const hard = clamp01(strength);

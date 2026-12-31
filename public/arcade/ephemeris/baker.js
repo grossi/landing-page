@@ -28,7 +28,7 @@ onmessage = ({ data: { module, kit: wanted, planet: p, face, blocks, half, size,
   // most jobs are for the planet the last one was for
   if (of !== p.tag) {
     if (ground) e.eph_baker_free(ground);
-    ground = e.eph_baker(p.seed, p.kind, p.home, p.radius);
+    ground = e.eph_baker(p.seed, p.make, p.home, p.radius);
     of = p.tag;
   }
   let bytes = 0;

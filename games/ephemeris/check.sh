@@ -12,12 +12,14 @@ run 1-language sh -c 'blood check && blood test && blood lint'
 run 2-universe node checks/universe.mjs
 run 2-fall node checks/fall.mjs --numbers
 run 2-sky node checks/sky.mjs
-run 3-pilot-a node checks/pilot.mjs 20261127 20261230 20270101
-run 4-pilot-b node checks/pilot.mjs 20270214 khevel
-run 4-gates node checks/gates.mjs
+run 2-sun node checks/sun.mjs
+run 2-rings node checks/rings.mjs --numbers
+run 2-still node checks/still.mjs --numbers
+run 4-gates-a node checks/gates.mjs 0. 1. 2.
+run 4-gates-b node checks/gates.mjs 3. 4. 6.
+run 4-gates-c node checks/gates.mjs 5.
 run 4-gates-shut node checks/gates.mjs --without
 run 4-keep node checks/keep.mjs
-run 4-screen node checks/screen.mjs --loops 3 20270103 20270110 20270214
 run 5-memory-space node checks/soak.mjs space
 run 6-memory-ground node checks/soak.mjs ground
 run 7-memory-holes node checks/soak.mjs holes
@@ -27,7 +29,10 @@ wait $jobs
 try 91-cost node tools/cost.mjs
 try 92-fall node checks/fall.mjs
 try 92-page node checks/page.mjs
+try 92-rings node checks/rings.mjs
 try 93-seen node checks/seen.mjs
+try 93-faces node checks/faces.mjs
+try 93-still node checks/still.mjs --shader
 try 94-tour node tools/tour.mjs
 cat "$logs"/[0-9]*
 [ ! -e "$logs/failed" ] || { echo "FAILED: $(tr '\n' ' ' < "$logs/failed")"; exit 1; }

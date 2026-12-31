@@ -12,6 +12,7 @@
 //            range, vec3 ray)`, what is seen through it; `vec3 reaching(vec3 from)`, how
 //            much of the day gets down to a point; `bool closed(float range)`, if nothing is seen. Without it: murk and murky
 //   surface  GLSL: `void surface(in Site s, inout Skin k)`: what the ground is made of
+//   steep    true if its ground has high walls: they are lit and colored by the mesh
 //   wave     GLSL: `float wave(vec3 q)`, the same sum as `*_wave` in Blood. It may
 //            read only time, tide, signals, stretch, level and grain()
 //   meshed   GLSL: `vec3 meshed(vec3 at, float range)`: moves a point of the ground's mesh,
@@ -24,8 +25,14 @@
 //   small    true if the flood is soft enough to be painted at half size and laid in
 //   deepens  true if `flood` writes gl_FragDepth, with depthAt(planet km): only farther off
 //   roofed   true if no sun falls on the ground under its flood
+//   gapless  true if its flood closes the gaps to the sky that would be near the edge of the world,
+//            where hills stand out of it that the mesh far off does not have
+//   last     true if `surface` may turn the spot it was given into another one, that is seen past
+//            something, and `vec3 last(vec3 color)` has a say in what comes of that
 //   scenery  GLSL: `void scenery(vec3 from, inout vec3 color, inout float glow)`, or
-//            nothing: a last word on what stands about
+//            nothing: a last word on what stands about. It is seen from space on, all round
+//            the world: `skyUp` is straight up where it stands here, `eyeUp()` where the eye is.
+//            `lot_` is a number of its own that a `Stand` was given, where params[1] is over 99
 //   grown    { vertex, fragment }, for growth that is not flat-faced and moves as it will:
 //            `vec3 grown()` puts a corner where it goes, and sets `leaf` (its normal, and what it
 //            is made of, or less than 0 for flat faces), `mine` (for `lacy`) and `light_`; `float lacy()` is how
@@ -62,7 +69,8 @@ const ELSEWHERE = `
 const vec = (v) => `vec3(${v.map((x) => Number(x).toFixed(4)).join(', ')})`;
 
 const UNIFORMS = `
-uniform float radius, unit, stretch, altitude, level, stuff, under, time, tide, dark, seed, alpha, tiled, sunWide;
+uniform float radius, unit, stretch, altitude, level, stuff, under, time, tide, seed, alpha, tiled, sunWide, hides;
+uniform vec4 before;
 uniform vec3 sun, skyUp, lampPosition, lampDirection, anchor;
 uniform float signals[32];
 uniform mat4 model;
@@ -117,15 +125,16 @@ float drift_(vec3 q, float f) {
 // a place, stirred: noise read at it runs in curls and shreds. \`f\` lumps a km, by \`far\` km
 vec3 stirred(vec3 q, float f, float far) { return q + far * (vec3(grain(q * f), grain(q.yzx * f + 7.3), grain(q.zxy * f + 3.1)) * 2. - 1.); }
 
+// straight up where the eye is, whatever \`skyUp\` is in the text of a world's scenery
+vec3 eyeUp() { return skyUp; }
 float dayAt(vec3 up) { return smoothstep(-.22, .32, dot(up, sun)); }
-float sunlight() { return 1. - .93 * dark; }
-vec3 sunColor(float day) { return mix(vec3(1., .5, .26), mix(vec3(1., .95, .86), vec3(1., .45, .25), dark), smoothstep(.0, .55, day)) * sunlight(); }
+vec3 sunColor(float day) { return mix(vec3(1., .5, .26), vec3(1., .95, .86), smoothstep(.0, .55, day)); }
 
 // The glow of the air toward \`ray\`.
 vec3 horizon(vec3 ray) {
-  float day = dayAt(skyUp) * sunlight();
+  float day = dayAt(skyUp);
   float toward = max(0., dot(ray, sun));
-  float dusk = (1. - smoothstep(.04, .5, abs(dot(skyUp, sun)))) * sunlight();
+  float dusk = (1. - smoothstep(.04, .5, abs(dot(skyUp, sun))));
   return mix(NIGHT * 1.1 + AIR * .035, AIR * .72 + vec3(.2, .19, .15), day)
     + dusk * vec3(.95, .42, .17) * (.18 + .8 * toward) + vec3(.45, .31, .2) * pow(toward, 6.) * day${w.sunside ? ` + ${w.sunside}` : ''};
 }
@@ -142,15 +151,17 @@ vec3 risen(vec3 ray) {
 }
 // The sun in a sky that hides \`solid\` of what is behind it. Its disc is the star
 // itself, which the sky lets through there; this adds the light it throws round
-// it. One that fills the sky is dimmer for its size. (The color comes out
-// multiplied by how solid it is.)
+// it. One that fills the sky is dimmer for its size. A planet or a moon that is
+// before it hides so much of it: no disc there, and less light round it. (The color
+// comes out multiplied by how solid it is.)
 vec4 sunned(vec3 color, float solid, vec3 ray) {
   float off = 2. * asin(min(1., .5 * length(ray - sun))), soft = max(fwidth(off), .0015), high = dot(skyUp, sun) + dip();
   float inside = 1. - smoothstep(sunWide - soft, sunWide + soft, off), past = max(0., off - sunWide), large = sunWide * sunWide, low = smoothstep(-.16, -.05, dot(skyUp, ray) + dip());
-  float strong = sunlight() * low * smoothstep(-.25, -.05, high) / (1. + large * 22.);
+  inside *= smoothstep(before.w - soft, before.w + soft, 2. * asin(min(1., .5 * length(ray - before.xyz))));
+  float strong = low * smoothstep(-.25, -.05, high) / (1. + large * 22.);
   vec3 burn = mix(vec3(1., .46, .16), vec3(1., .94, .82), smoothstep(-.05, .32, high)) * strong;
   solid *= 1. - .7 * inside * low / (1. + large * 3.);
-  return vec4(color * solid + burn * mix(.62 * exp(-past / (.03 + .5 * sunWide)) + .2 * exp(-past / .3), 1.2, inside), solid);
+  return vec4(color * solid + burn * mix((1. - hides) * (.62 * exp(-past / (.03 + .5 * sunWide)) + .2 * exp(-past / .3)), 1.2, inside), solid);
 }
 // How much air lies along \`range\` local km of view.
 float veil(float range) {
@@ -162,7 +173,7 @@ float veil(float range, vec3 ray) { return veil(range) * (1. - .85 * smoothstep(
 // The ship's lamp, for when it is dark: \`from\` is the point as seen from the eye, in planet km.
 vec3 lamp(vec3 from, vec3 n, float shaded) {
   // on at night, under the flood, and wherever the sun does not reach
-  float amount = max(max(1. - dayAt(skyUp) * sunlight(), smoothstep(0., .6, under)), shaded * .85);
+  float amount = max(max(1. - dayAt(skyUp), smoothstep(0., .6, under)), shaded * .85);
   if (amount <= 0. || altitude > 7. * unit) return vec3(0.);
   vec3 path = (from - lampPosition) / unit;
   float r = length(path);
@@ -174,7 +185,7 @@ vec3 lamp(vec3 from, vec3 n) { return lamp(from, n, 0.); }
 // Under the flood everything fades to its color.
 vec3 sink(vec3 color, float range) {
   if (under <= 0.) return color;
-  float light = exp(-under * MURKY * .35) * (.15 + .85 * dayAt(skyUp) * sunlight());
+  float light = exp(-under * MURKY * .35) * (.15 + .85 * dayAt(skyUp));
   return mix(color * mix(vec3(1.), MURK / max(max(MURK.r, MURK.g), max(MURK.b, .001)), .55 * smoothstep(0., 1., under)), MURK * (.12 + 1.1 * light), 1. - exp(-range * MURKY));
 }
 ${w.water ?? ''}
@@ -186,11 +197,11 @@ const AIRED = `
 // a color seen through the air: the lit rim of a world, and its haze
 vec3 aired(vec3 color, vec3 up, vec3 ray, float range) {
   float rim = 1. - clamp(-dot(up, ray), 0., 1.);
-  color += AIR * (.12 * rim * rim + .7 * pow(rim, 4.)) * (.05 + .95 * dayAt(up) * sunlight()) * (1. - pressure());
+  color += AIR * (.12 * rim * rim + .7 * pow(rim, 4.)) * (.05 + .95 * dayAt(up)) * (1. - pressure());
   return mix(color, horizon(ray), veil(range) * (1. - smoothstep(0., .2, under)));
 }
 // the light a flood has at night, seen from space
-vec3 nightly(vec3 up) { return (AIR * .1 + vec3(.02, .03, .05)) * (1. - dayAt(up)) * (1. - pressure()) * (1. - .7 * dark); }`;
+vec3 nightly(vec3 up) { return (AIR * .1 + vec3(.02, .03, .05)) * (1. - dayAt(up)) * (1. - pressure()); }`;
 /** The weather of a world, and the air over it. The ball it is from space has its
  *  clouds painted on; over its tiles they are a shell (`clouds`), so that no pixel
  *  works them out twice. The two must look the same: they fade from the look they
@@ -200,9 +211,9 @@ ${w.clouds || 'float cover(vec3 q) { return 0.; }'}
 ${DECK}
 float painted() { return smoothstep(75., 185., altitude / unit); }
 vec3 clouded(float c, vec3 up, vec3 ray, float range) {
-  float day = dayAt(up) * sunlight(), high = dot(up, sun), light = clamp(dot(sun, ray), 0., 1.), much = painted();
+  float day = dayAt(up), high = dot(up, sun), light = clamp(dot(sun, ray), 0., 1.), much = painted();
   // from space: a white top, lit by where the sun stands over it
-  vec3 top = NIGHT * .8 + vec3(.1, .13, .2) * (1. - .7 * dark) + mix(vec3(1., .62, .42), vec3(1., .98, .94), smoothstep(.05, .5, high)) * day * (.25 + .85 * max(0., high)) * (.78 + .22 * c);
+  vec3 top = NIGHT * .8 + vec3(.1, .13, .2) + mix(vec3(1., .62, .42), vec3(1., .98, .94), smoothstep(.05, .5, high)) * day * (.25 + .85 * max(0., high)) * (.78 + .22 * c);
   if (much == 1.) return top;
   vec3 near_ = mix(NIGHT * 1.6 + vec3(.02, .025, .05), CLOUD * (.62 + .3 * c + light * .3) + AIR * .14, day);
   return mix(mix(near_, horizon(ray), smoothstep(30., 170., range)), top, much);
@@ -241,7 +252,7 @@ vec3 lit(vec3 color, vec3 n, vec3 up, float shine, vec3 from, float sunny) {
   float day = dayAt(up);
   float facing = dot(n, sun);
   float direct = max(0., facing * .94 + .06) * smoothstep(-.12, .1, dot(up, sun)) * sunny;
-  vec3 sky = mix(NIGHT, AIR * .34 + vec3(.1), day * sunlight());
+  vec3 sky = mix(NIGHT, AIR * .34 + vec3(.1), day);
   vec3 bounce = sky * (.62 + .38 * dot(n, up)) + AIR * .05 * day;
   vec3 out_ = color * (bounce + 1.18 * direct * sunColor(max(0., dot(up, sun)) * 2.))${w.water ? ' * reaching(from)' : ''};
   vec3 eye = -normalize(from);
@@ -252,7 +263,7 @@ vec3 lit(vec3 color, vec3 n, vec3 up, float shine, vec3 from, float sunny) {
   }
   out_ += lamp(from, n, 1. - sunny) * (.12 + .95 * color);
   // the nebula lights what the sun does not, seen from space
-  out_ += color * vec3(.5, .6, .9) * .62 * max(0., .4 + .6 * dot(n, vec3(-.79, .6, .13))) * (1. - pressure()) * (1. - .7 * dark);
+  out_ += color * vec3(.5, .6, .9) * .62 * max(0., .4 + .6 * dot(n, vec3(-.79, .6, .13))) * (1. - pressure());
   // and the brightest parts roll off instead of burning out
   return out_ / (1. + max(vec3(0.), out_ - .55) * .55);
 }`;
@@ -364,39 +375,56 @@ vec3 bumped(vec3 n, vec3 at, float h) {
 const SCENERY_VERTEX = (w) => `
 layout(location = 0) in vec3 position; layout(location = 1) in vec4 tint; layout(location = 2) in vec2 aux;
 layout(location = 4) in vec3 root; layout(location = 5) in vec2 size; layout(location = 6) in float sight; layout(location = 7) in vec4 turned; layout(location = 8) in vec4 own;
-uniform mat4 model; uniform mat3 view; uniform vec4 lens; uniform vec2 depth; uniform float listed, unit, time; uniform vec2 span; uniform vec3 shipAt;
+uniform mat4 model; uniform mat3 view; uniform vec4 lens; uniform vec2 depth; uniform float listed, unit, time, thins; uniform vec2 span; uniform vec3 shipAt;
 float come = 1.; // how much of it is there
+// How much of it is there for one who is high up, where all of it would stand against the sky and
+// a world have a fringe. It goes where the ground is seen aslant, the higher up the more. What
+// grows thins out by how far off it is, too, by its logarithm: a burn slows down with the height.
+// (thins is how far off that has none left; for what stands about it is less than nothing, and how
+// large the world is.) A shader that comes in its own way (grown) has to ask this too
+float inSpace(vec3 at, float d) {
+  if (thins == 0.) return 1.;
+  vec3 mid = model[3].xyz, there = (model * vec4(at, 1.)).xyz;
+  float high = length(shipAt - mid) / length(there - mid) - 1., slant = dot(normalize(there - mid), normalize(shipAt - there));
+  float much = mix(1., smoothstep(.22, .5, slant), smoothstep(.02, .12, high));
+  return thins < 0. ? much : much * (1. - smoothstep(0., 1., 1. + log(max(d, 1e-3) * (1. + .4 * own.w) / thins) / log(5.)));
+}
 ${w.grown ? `${NOISE} uniform float radius, stretch, under, params[16]; uniform vec3 skyUp, eyeAt, shipDir;
 out vec4 leaf, mine; float light_;
 ${w.grown.vertex}
 #define placed() grown()
 vec3 placed_() {` : 'vec3 placed() {'}
   if (listed < .5) return (model * vec4(position + vec3(aux.y * position.y * .1 * sin(time * 1.3 + position.x), 0., 0.), 1.)).xyz;
-  // each comes in at a distance of its own: a little of it at first, and not to its full height
+  // each comes in at a distance of its own, a little of it at first. How large it is never
+  // changes: what grows as one comes near is seen to grow (checks/still.mjs watches for it)
   float d = length((model * vec4(root, 1.)).xyz - shipAt) / unit;
-  come = 1. - smoothstep(sight * .74, sight * .98, d);
+  come = 1. - smoothstep(sight * .6, sight * .98, d);
+  come *= inSpace(root, d);
   // and gives way to a coarser likeness of itself, that is there before this one goes
   float likeness = smoothstep(span.x * .87, span.x * .93, d) * (1. - smoothstep(span.y * .93, span.y * .99, d));
   vec3 p = position;
   float wind = aux.y * (sin(time * 1.1 + own.w * 40.) + .5 * sin(time * 2.7 + own.w * 90.));
   p.x += wind * p.y * p.y;
-  p *= size.xyx * (come * likeness > 0. ? mix(.6, 1., come) : 0.);
+  p *= size.xyx * step(1e-6, come * likeness);
   come *= likeness;
   p += 2. * cross(turned.xyz, cross(turned.xyz, p) + turned.w * p);
   return (model * vec4(root + p, 1.)).xyz;
 }`;
 
 /** Under a deep sea the bed falls away in walls, and all the height of one is a few
- *  texels of a skin that is drawn from above: there the mesh knows better. */
-const siteOf = (w) => site.replace('  // WALLS\n', w.water ? `  vec3 mesh_ = smoothed > .5 ? normalize(normal_) : facet;
-  float wall_ = 1. - smoothstep(.45, .8, dot(mesh_, s.up));
+ *  texels of a skin that is drawn from above: there the mesh knows better. So it does on
+ *  a world that says it is `steep`. */
+const siteOf = (w) => site.replace('  // WALLS\n', w.water || w.steep ? `  vec3 mesh_ = smoothed > .5 ? normalize(normal_) : facet;
+  float wall_ = 1. - smoothstep(.45, .8, dot(mesh_, s.up));${w.steep ? '\n  // (far off, and from space, it is the mesh that is too coarse)\n  wall_ *= tiled > .5 ? 1. - smoothstep(16., 45., s.range) : 0.;' : ''}
   if (wall_ > 0.) {
     s.n = normalize(mix(s.n, mesh_, wall_));
-    s.height = mix(s.height, land.x, wall_); s.matter = mix(s.matter, land.y, wall_);
+    s.height = mix(s.height, land.x, wall_);${w.water ? ' s.matter = mix(s.matter, land.y, wall_);' : ''}
   }
-` : '').replace('  s.p = local / unit - anchor;', w.water ? `  s.p = local / unit - anchor;
+` : '').replace('  s.p = local / unit - anchor;', w.water || w.steep ? `  s.p = local / unit - anchor;
   // (close by, reckoned from the eye: from the middle of the world it comes in steps of 10 cm, and relief made of it in rows of dots)
-  if (tiled > .5) s.p = eyeAt - transpose(mat3(model)) * eye / unit;` : '$&');
+  if (tiled > .5) s.p = eyeAt - transpose(mat3(model)) * eye / unit;${w.steep ? `
+  // (and the height a skin has is good to some metres, which on a slope is a step for all that is read there)
+  if (tiled > .5) s.q = s.p + anchor;` : ''}` : '$&');
 /** The flood as a surface: what is seen of it at a spot that lies `deep` under it. */
 const SPREAD = (w) => `
 vec4 spread(Site s, vec3 up, vec3 ray, float over, float deep) {
@@ -437,7 +465,7 @@ ${w.water ? `  // what the water has closed over is water
   vec3 up = turn * s.up, from = -eye;
   Skin k = Skin(vec3(.5), vec3(0.), 0., 0.);
   surface(s, k);
-  vec3 n = turn * s.n;
+${w.last ? '  up = turn * s.up; // (it may have looked past what stands there)\n' : ''}  vec3 n = turn * s.n;
   if (s.range < 40.) n = normalize(mix(n, bumped(n, from / unit, k.bump), 1. - smoothstep(16., 40., s.range)));
   float sunny = tiled > .5 ? ${w.roofed ? 'under > 0. ? 0. : ' : ''}shadow(from, n) : 1.;
   vec3 color = lit(k.color, n, up, k.shine, from, sunny) + k.glow;
@@ -452,7 +480,7 @@ ${w.water ? `  // what the water has closed over is water
       color = mix(color, f.rgb + nightly(up), f.a);
     }
   }
-  color = tiled < .5 ? aloft(color, up, from, s.range) : aired(color, up, normalize(from), s.range);
+${w.last ? '  color = last(color);\n  up = turn * normalize(local);\n' : ''}  color = tiled < .5 ? aloft(color, up, from, s.range) : aired(color, up, normalize(from), s.range);
   pixel = vec4(${drowned(w, 'color', 's.range', 'normalize(from)')}, alpha);
 }`)],
     flood: [vertex(groundMain, `${groundDecl(w)}
@@ -471,14 +499,23 @@ void main() {
   pixel_ = s.grainy;
   float over = level + wave(s.up * stretch);
   float deep = over - s.height;
-  if (deep < -.02) discard;
+  if (deep < -.02) ${w.gapless ? `{
+    // Where the ground stands out of it that is seen, and not this. But far off its hills are in
+    // the skin and not in its mesh, and it falls away behind them: near the edge of the world one
+    // looks over it, and through the gap at the sky. So this is left out only where the eye's way
+    // goes deep enough (its nearest point to the middle of the world) to meet ground for certain.
+    // (Low down the mesh is as fine as the skin: there are no gaps, and this would move the shores)
+    float high = length(model[3].xyz) / unit - stretch, sure = mix(40., min(land.x, level) - 14., smoothstep(20., 40., high));
+    if (tiled < .5 || under > 0. || high < 20. || length(cross(model[3].xyz, normalize(eye))) < (stretch + sure) * unit) discard;
+    deep = .02;
+  }` : 'discard;'}
   vec3 up = mat3(model) * s.up, ray = -normalize(eye);
   vec4 f = spread(s, up, ray, over, deep);
   f.rgb = aired(f.rgb, up, ray, s.range);
   pixel = vec4(${drowned(w, 'f.rgb', 's.range', 'ray')}, f.a);${w.small ? '\n  pixel.rgb *= pixel.a; // so that an edge can be averaged with nothing' : ''}
 }`)],
     scenery: [`${SCENERY_VERTEX(w).replace(/^/, '#version 300 es\nprecision highp float; precision highp sampler2D;\n')}
-out float reach; out vec3 from, color, own_; out float glow, come_;
+out float reach; out vec3 from, color, own_; out float glow, come_, lot_, foot;
 void main() {
   vec3 world = placed();
   vec3 v = view * world;
@@ -488,8 +525,10 @@ void main() {
   own_ = listed > .5 ? own.rgb + .5 : vec3(0.);
   color = listed > .5 ? tint.rgb * own_ : tint.rgb;
   come_ = come;
+  lot_ = own.w;
+  foot = listed > .5 ? length(mat3(model) * root) : 0.;
 }`, fragment(`${DEPTH} ${kit} ${SHADOW} ${LIGHT(w)}
-in vec3 from, color, own_; in float glow, come_; uniform float addGlow, samples; uniform vec3 shipAt, stands;${w.grown ? '\nin vec4 leaf, mine; uniform float params[16];' : ''}
+in vec3 from, color, own_; in float glow, come_, lot_, foot; uniform float addGlow, samples, foots; uniform vec3 shipAt, stands;${w.grown ? '\nin vec4 leaf, mine; uniform float params[16];' : ''}
 // How much of it is there: it comes in over the last of the way down (\`alpha\`),
 // and lets the eye through to the ship, all of it where the hull is.
 float covered(vec3 from) {
@@ -515,23 +554,40 @@ float shareOut(float a) {
   if (many < 1.) discard;
   return min(1., (many + .25) / samples);
 }
+// (what stands far round the world has another way up than the ship, and another hour)
+vec3 upThere;
+#define skyUp upThere
 ${w.scenery ?? 'void scenery(vec3 q, inout vec3 color, inout float glow) {}'}
 ${w.grown?.fragment ?? ''}
+#undef skyUp
 void main() {
   writeDepth();
   vec3 n = normalize(cross(dFdx(from), dFdy(from)));
   if (dot(n, from) > 0.) n = -n;
+  // only what is over the sand: see over_sand in src/draw.blood
+  if (foots != 0.) {
+    vec3 off = from - model[3].xyz;
+    float high = foot > 0. ? length(off) : abs(foots) * unit + dot(off, stands), sand = max(foot - .3 * unit, (stretch + level + 1.) * unit);
+    // the vault: 14 km wide either way at its foot, and 23 high in the middle. What stands round it is not cut
+    if (foots < 0.) sand = max(sand, (25. - foots) * unit - .5 * length(off - stands * dot(off, stands)));
+    if (high < sand) discard;
+  }
 ${w.grown ? `  // a round thing has the slope it was given, on whichever side is seen
   if (leaf.w > -.5) { vec3 m = normalize(leaf.xyz); n = dot(m, n) < 0. ? -m : m; }
 ` : ''}  float there = covered(from)${w.grown ? ' * lacy()' : ''}, cover_ = shareOut(there);
   vec3 q = transpose(mat3(model)) * (from - model[3].xyz);
+  // (what grows is drawn from the middle of its world)
+  vec3 up = dot(q, q) > .25 * radius * radius ? normalize(from - model[3].xyz) : stands;
+  upThere = up;
   vec3 c = color; float g = glow;
   scenery(from, c, g);
   g += addGlow;
   // (a lamp that is half gone has gone dim first, or what is left of it would be bright dots)
   float sunny = shadow(from, n);
-  vec3 out_ = lit(c, n, stands, .06, from, sunny) + c * g * there * (1.25 - .55 * dayAt(stands) * sunlight())${w.grown ? ' + through(c, n, from, sunny)' : ''};
-  float range = length(from) / unit;
+  vec3 out_ = lit(c, n, up, .06, from, sunny) + c * g * there * (1.25 - .55 * dayAt(up))${w.grown ? ' + through(c, n, from, sunny)' : ''};
+  float range = length(from) / unit, rim = 1. - clamp(-dot(up, normalize(from)), 0., 1.);
+  // from over the air it has the same lit rim as the ground (\`aired\`)
+  out_ += AIR * (.12 * rim * rim + .7 * pow(rim, 4.)) * (.05 + .95 * dayAt(up)) * (1. - pressure());
   out_ = mix(out_, horizon(normalize(from)), veil(range, normalize(from)) * (1. - min(.6, g * .4)) * (1. - smoothstep(0., .2, under)));
   pixel = vec4(${drowned(w, 'out_', 'range * (1. - min(.5, g * .3))', 'normalize(from)')}, cover_);
 }`)],
@@ -547,7 +603,7 @@ void main() {
   // light bends round the edge of a world seen against its sun
   float back = pow(max(0., dot(-normalize(eye), sun)), 6.) * smoothstep(-.45, .1, dot(up, sun));
   vec3 tone = AIR + vec3(1., .42, .16) * back * .8;
-  pixel = vec4(tone, alpha * outside * (.05 + (.27 * day + .5 * back) * sunlight()) * halo * halo * halo);
+  pixel = vec4(tone, alpha * outside * (.05 + (.27 * day + .5 * back)) * halo * halo * halo);
 }`)],
     weather: [vertex('eye = -world;', 'out vec3 eye;'), fragment(`${DEPTH} ${kit}
 in vec3 eye;
@@ -556,7 +612,7 @@ vec3 sight, sunFrom;
 ${w.heaven || `vec3 heaven(vec3 ray, vec3 up, float day) {
   float h = max(0., dot(up, ray));
   vec3 noon = AIR * vec3(.32, .52, .7) + vec3(.016, .036, .089);
-  return mix(horizon(ray), mix(NIGHT * .5 + vec3(.004, .008, .03), noon, day * sunlight()), pow(h, .58));
+  return mix(horizon(ray), mix(NIGHT * .5 + vec3(.004, .008, .03), noon, day), pow(h, .58));
 }`}
 #undef sun
 void main() {
@@ -565,8 +621,8 @@ void main() {
   if (under > 0.) {${w.water ? '\n    // (the surface, seen from below, hides all that is over it)\n    if (under < 46. && dot(ray, skyUp) > .12) discard;\n    pixel = vec4(sunk(vec3(0.), 1e3, ray), 1.);\n    return;' : ''}
     // looking up through it, the light comes from a bright round overhead
     float up = dot(ray, skyUp);
-    float glow = smoothstep(.55, 1., up) * exp(-under * MURKY * .8) * (.2 + .8 * dayAt(skyUp) * sunlight());
-    float light = exp(-under * MURKY * .35) * (.15 + .85 * dayAt(skyUp) * sunlight());
+    float glow = smoothstep(.55, 1., up) * exp(-under * MURKY * .8) * (.2 + .8 * dayAt(skyUp));
+    float light = exp(-under * MURKY * .35) * (.15 + .85 * dayAt(skyUp));
     pixel = vec4(MURK * (.12 + 1.1 * light) * (.75 + .35 * up) + AIR * glow * .5, 1.);
     return;
   }
@@ -580,7 +636,7 @@ void main() {
   sunFrom = sun * near_ + cross(axis, sun) * far + axis * dot(axis, sun) * (1. - near_);
   vec3 color = heaven(to, skyUp, day);
   float h = dot(skyUp, to);
-  float opacity = mix(.25 + .68 * day * sunlight(), 1., 1. - smoothstep(.015, .28, h));
+  float opacity = mix(.25 + .68 * day, 1., 1. - smoothstep(.015, .28, h));
   pixel = sunned(color, opacity, ray) * pressure();
 }`)],
     motes: [`#version 300 es
@@ -603,7 +659,7 @@ in float id, near;
 ${w.motes?.glsl ?? 'vec4 mote(float id, float day) { return vec4(0.); }'}
 void main() {
   writeDepth();
-  vec4 c = mote(id, dayAt(skyUp) * sunlight());
+  vec4 c = mote(id, dayAt(skyUp));
   pixel = vec4(c.rgb, c.a * near * smoothstep(1., .2, length(gl_PointCoord * 2. - 1.)) * (1. - smoothstep(10., 24., altitude / unit)));
 }`)],
     shadowGround: [vertex('', `layout(location = 2) in vec4 slope4; layout(location = 3) in vec2 aux; ${groundVertex(w).replace('out vec3 local, eye, normal_; out vec3 land; out float smoothed;', '')} uniform mat4 sunMatrix;`, 'settled()').replace('gl_Position = project(world);', 'gl_Position = sunMatrix * vec4(world, 1.);'), fragment('in float reach; void main() { pixel = vec4(1.); }')],

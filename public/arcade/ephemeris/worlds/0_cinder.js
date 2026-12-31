@@ -147,7 +147,7 @@ void surface(in Site s, inout Skin k) {
   float blaze = smoothstep(0., .7, tau) * (1. - smoothstep(1.6, 4.8, tau)) * s.wear * s.wear;
   if (blaze > 0.) k.glow += vec3(1., .37, .07) * (.03 + 2.8 * c) * blaze * exp(-max(0., over) / 13.) * (.4 + .6 * wall) * (.35 + 1.1 * grain(vec3(s.q.xy, s.q.z + s.q.x) * .13 + vec3(0., 0., time * 2.3)));
   // the ash overhead hands down what light it has, and by night the stars do
-  float dayside = dayAt(normalize(mat3(model) * s.up)) * sunlight();
+  float dayside = dayAt(normalize(mat3(model) * s.up));
   k.glow += max(c, .085) * 1.2 * mix(vec3(.55, .5, .8), vec3(.42, .35, .48) * pressure(), dayside);
   if (r < 112.) {
     // the terraces: each lip has caught the light of the throat, and holds
@@ -229,7 +229,7 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   heaven: /* glsl */ `
 ${lie} ${heat}
 vec3 heaven(vec3 ray, vec3 up, float day) {
-  float slope = dot(up, sight), h = max(0., dot(up, ray)), light = day * sunlight();
+  float slope = dot(up, sight), h = max(0., dot(up, ray)), light = day;
   vec3 color = mix(horizon(ray), mix(vec3(.02, .014, .035), vec3(.105, .075, .16), light), 1. - exp(-h * 3.2));
   // the sun is near enough to fill a third of the sky, and too dimmed by ash
   // to dazzle: where the real one is, seen from here (planet km). Only over
@@ -421,7 +421,7 @@ void main() {
   float rope = smoothstep(.42, .9, slow * .45 + quick * .4 + thin * .3 * seen(.5, range * .0014));
   float edge = 1. - abs(dot(normalize(out_), normalize(eye)));
   float cover_ = (.1 + .62 * rope) * (.3 + .9 * edge * edge) * smoothstep(0., .1, t) * smoothstep(1., .86, t + .1 * quick);
-  float light = dayAt(skyUp) * sunlight();
+  float light = dayAt(skyUp);
   vec3 color = mix(vec3(.13, .1, .17), vec3(.55, .46, .56), light * (.45 + .55 * rope)) + vec3(1., .34, .09) * smoothstep(.35, 1., t) * (.12 + .4 * rope);
   color = mix(color, horizon(-normalize(eye)), .8 * veil(range));
   pixel = vec4(color, cover_ * smoothstep(1., 7., range) * params[0]);
@@ -484,7 +484,7 @@ void main() {
   // little of it is dark red, more is orange, and all of it together nearly white
   vec3 fire = 1. - exp(-heat_ * vec3(2.9, .84, .22));
   fire = max(fire, vec3(1., .72, .34) * min(1., spark * 1.6 * smoothstep(0., .3, life)));
-  float hot = max(fire.r, max(fire.g, fire.b)), high = (o.y + to.y * near) / tall, day = dayAt(skyUp) * sunlight();
+  float hot = max(fire.r, max(fire.g, fire.b)), high = (o.y + to.y * near) / tall, day = dayAt(skyUp);
   float cover_ = (1. - exp(-soot * .4)) * params[4] * smoothstep(0., .35, life);
   vec3 smoke = mix(vec3(.045, .035, .055), vec3(.17, .13, .17), day) + vec3(.62, .17, .04) * exp(-max(0., high - .45) * 3.4) * life;
   float whole = 1. - (1. - hot) * (1. - cover_);

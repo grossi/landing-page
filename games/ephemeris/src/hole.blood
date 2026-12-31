@@ -16,7 +16,7 @@ pub const HOLE_REACH: f64 = 11.0
 /// Here the ship is its own no more: it is all the hole's.
 const HOLE_HOLD: f64 = 10.7
 /// How far out the one at home begins to draw a ship that drifts, faintly. The
-/// other keeps to its reach: the wreck and the marvels stand not far beyond it.
+/// other keeps to its reach: the marvels stand not far beyond it.
 const DRAWS_FROM: f64 = 18.0
 /// The inner edge of the disc. Who is nearer than that goes in.
 pub const NO_RETURN: f64 = 2.5
@@ -39,7 +39,7 @@ const FAR_OFF: f64 = 160.0
 /// against either.
 const ROUND: f64 = 9100.0
 /// The burn, km/s². Straight up it holds a ship still at the point of no return.
-/// Nearer than this H does not keep the ship: there is too little room for a slip.
+/// Nearer than this nothing keeps the ship on a circle: there is too little room for a slip.
 pub const HOLD_LEAST: f64 = 3.0
 pub const THRUST: f64 = ROUND * ROUND / (NO_RETURN * NO_RETURN * MOUTH_HOME)
 /// As fast as the burn alone takes a ship, once it is far away again.
@@ -53,7 +53,7 @@ pub struct Mouth { pub at: math.DVec3, pub radius: f64, pub home: bool }
 
 /// Where a fall leads: the mouth, the star beside it, and what stands there.
 @derive(Copy, Keep)
-pub struct Beyond { pub mouth: math.DVec3, pub star: math.DVec3, pub marvel: math.DVec3, pub trip: u32 }
+pub struct Beyond { pub mouth: math.DVec3, pub marvel: math.DVec3, pub trip: u32 }
 
 /// What falls on the hull: from above, from below, and from where the sun is.
 @derive(Copy, Keep)
@@ -83,28 +83,21 @@ pub struct Hole {
     pub caught: bool
     /// On the way out, and let be till it is out of reach.
     pub leaving: bool
-    /// Has been told what can be done here.
-    pub told: bool
-    /// H was pressed while it was still being let go: it holds as soon as it can.
+    /// It was slowed while it was still being let go: it holds as soon as it can.
     pub wish: bool
     /// The light the ship had as it went over the edge: that of the other side takes
     /// over from it on the way.
     pub lit: HullLight
-    /// How far out H keeps the ship, radii.
+    /// How far out a ship that was slowed keeps its circle, radii.
     pub held_at: f64
     /// What the spin has done to the ship on this pass, (km/s)² / 2.
     pub spun: f64
-    /// How the ship was doing when the page last said so.
-    @Keep(skip)
-    pub fate: Fate = .Free
     /// Seconds for which it is still carried by a throw.
     pub flung: f64
-    /// Seconds for which it has burned straight at the hole: it means to go in.
-    pub aims: f64
 }
 
 pub fn Hole.new() -> Hole {
-    Hole { far: .None, view: math.DVec3.ZERO, next: .None, trips: 0, transit: -1.0, to_home: false, enters: 0.0, leaves: 0.0, across: math.DQuat.IDENTITY, caught: false, leaving: false, told: false, wish: false, lit: HullLight {}, held_at: 6.0, spun: 0.0, fate: .Free, flung: 0.0, aims: 0.0 }
+    Hole { far: .None, view: math.DVec3.ZERO, next: .None, trips: 0, transit: -1.0, to_home: false, enters: 0.0, leaves: 0.0, across: math.DQuat.IDENTITY, caught: false, leaving: false, wish: false, lit: HullLight {}, held_at: 6.0, spun: 0.0, flung: 0.0 }
 }
 
 pub fn Hole.home(h: Hole) -> Mouth { Mouth { at: HOLE_HOME, radius: MOUTH_HOME, home: true } }
@@ -168,7 +161,7 @@ pub fn Mouth.draws_from(m: Mouth) -> f64 { if m.home { DRAWS_FROM } else { HOLE_
 /// fall, or it would come to rest just short of where the hole has it.
 pub fn Mouth.brakes(m: Mouth, r: f64) -> f64 { if m.home { smoothstep(r, 14.0, DRAWS_FROM) } else { smoothstep(r, HOLE_REACH, 12.5) } }
 
-/// From how far out H means an orbit, and not to wait where the ship is.
+/// From how far out to slow right down means an orbit, and not to stop where the ship is.
 pub fn Mouth.holds_from(m: Mouth) -> f64 { if m.home { 16.0 } else { HOLE_REACH } }
 
 /// Where a ship that is told to hold can come to: not where it is, if it is fast,
@@ -229,113 +222,6 @@ pub fn Mouth.hold(m: Mouth, to: math.DVec3, vel: math.DVec3, normal: math.DVec3,
     let change = way.scale(m.circle(r)).add(along.scale(drift)).sub(vel).scale(std.f64.min(1.0, dt * 6.0))
     let most = THRUST * dt
     if change.length() > most { vel.add(change.scale(most / change.length())) } else { vel.add(change) }
-}
-
-/// Whether a ship that burns straight up, some seconds from now, still gets away
-/// with so much `room`, radii: near the edge a burn hardly gains on the pull, and a
-/// moment wasted decides.
-pub fn Mouth.lets_leave(m: Mouth, to: math.DVec3, vel: math.DVec3, normal: math.DVec3, wait: f64, room: f64) -> bool {
-    let (p, v) = (to, vel)
-    let step = 1.0 / 30.0
-    let t = 0.0
-    for _ in 0..330 {
-        let r = p.length() / m.radius
-        if r < NO_RETURN + room { return false }
-        if r > HOLE_HOLD { return true }
-        let up = unit(p.neg())
-        if t >= wait && v.dot(up) > 0.0 { return true }
-        v = m.fall(p, v, normal, if t >= wait { up } else { math.DVec3.ZERO }, false, step)
-        p = madd(p, v, -step)
-        t += step
-    }
-    true
-}
-
-/// How near the way the ship is on comes, radii, and whether it comes back.
-pub fn Mouth.course(m: Mouth, to: math.DVec3, vel: math.DVec3) -> (f64, bool) {
-    let r = to.length() / m.radius
-    let one = m.circle(1.0)
-    let energy = vel.length_sq() / (one * one) * 0.5 - 1.0 / r
-    let turn_ = to.cross(vel).length() / (m.radius * one)
-    let wide = std.f64.max(0.0, 1.0 + 2.0 * energy * turn_ * turn_).sqrt()
-    (turn_ * turn_ / (1.0 + wide), energy < 0.0)
-}
-
-/// Whether the engines, told now to hold an orbit, still can.
-pub fn Mouth.lets_hold(m: Mouth, to: math.DVec3, vel: math.DVec3, normal: math.DVec3) -> bool {
-    let (p, v) = (to, vel)
-    let step = 1.0 / 30.0
-    let at = std.f64.max(HOLD_LEAST, to.length() / m.radius)
-    for _ in 0..120 {
-        if p.length() / m.radius < NO_RETURN + 0.03 { return false }
-        if v.dot(p) < 0.0 { return true }
-        v = m.hold(p, m.fall(p, v, math.DVec3.ZERO, math.DVec3.ZERO, false, step), normal, at, step)
-        p = madd(p, v, -step)
-    }
-    true
-}
-
-/// Whether a ship that does nothing goes in, the spin and all, before it has
-/// been round once.
-pub fn Mouth.takes(m: Mouth, to: math.DVec3, vel: math.DVec3, normal: math.DVec3) -> bool {
-    let (p, v) = (to, vel)
-    for _ in 0..260 {
-        let r = p.length() / m.radius
-        if r < NO_RETURN { return true }
-        if r > HOLE_HOLD && v.dot(p) < 0.0 { return false }
-        // the nearer, the smaller the step
-        let step = 0.012 * r * r.sqrt() * (m.radius / MOUTH_HOME).sqrt()
-        v = m.fall(p, v, normal, math.DVec3.ZERO, false, step)
-        p = madd(p, v, -step)
-    }
-    false
-}
-
-/// How a ship near it is doing.
-@derive(Copy, Eq)
-pub enum Fate { Free, Orbit, Past, Climbs, Thrown, Falls, Dragged, LastTurn, LastHold, Lost, Catching, Held }
-
-/// Seconds a pilot takes to see a warning and act on it, and radians a second
-/// the ship turns by the keys, which are slower than a mouse; within the last of the turn the burn already helps.
-const SEES: f64 = 1.1
-const TURNS: f64 = 1.3
-const TURNED: f64 = 0.35
-
-pub fn Mouth.fate(m: Mouth, to: math.DVec3, vel: math.DVec3, nose: math.DVec3, normal: math.DVec3, held: bool) -> Fate {
-    let r = to.length() / m.radius
-    let along = unit(to)
-    let in_ = vel.dot(along)
-    if held {
-        if in_.abs() < 0.12 * m.circle(r) && vel.length() > 0.8 * m.circle(r) && r > HOLD_LEAST - 0.2 { return .Held }
-        return if m.lets_hold(to, vel, normal) { .Catching } else { .Lost }
-    }
-    if m.takes(to, vel, normal) {
-        let off = std.f64.clamp(-nose.dot(along), -1.0, 1.0).acos()
-        let turning = std.f64.max(0.0, off - TURNED) / TURNS
-        if !m.lets_leave(to, vel, normal, turning, 0.03) { return if m.lets_hold(to, vel, normal) { .LastHold } else { .Lost } }
-        if !m.lets_leave(to, vel, normal, turning + SEES, 0.3) { return .LastTurn }
-        return if m.course(to, vel).0 > NO_RETURN { .Dragged } else { .Falls }
-    }
-    if r < SPIN_REACH && vel.length() > m.circle(r) && vel.dot(spin_way(to, normal)) > 0.6 * vel.length() { return .Thrown }
-    if m.course(to, vel).1 { .Orbit } else if in_ > 0.0 { .Past } else { .Climbs }
-}
-
-/// The same in a few words.
-pub fn Fate.says(f: Fate) -> str {
-    match f {
-        .Free => ""
-        .Orbit => "IN ORBIT"
-        .Past => "SWINGING PAST"
-        .Climbs => "CLIMBING OUT"
-        .Thrown => "THE SPIN THROWS YOU"
-        .Falls => "FALLING IN"
-        .Dragged => "THE SPIN DRAGS YOU IN"
-        .LastTurn => "LAST CHANCE TO BURN OUT"
-        .LastHold => "ONLY AN ORBIT CAN HOLD YOU"
-        .Lost => "NEARLY LOST"
-        .Catching => "CATCHING AN ORBIT"
-        .Held => "ORBIT HELD"
-    }
 }
 
 /// How many seconds pass outside in one of the ship's, this near.
@@ -439,11 +325,9 @@ pub fn frames(q: math.DQuat, to: math.DVec3, ahead: math.DVec3) -> math.DQuat {
     qnorm(heading(ahead, UP).mul(facing.conjugate()))
 }
 
-/// How fast it lets go of a ship, km/s: at home, at the other end, and of one
-/// that comes out before a marvel, so that it comes to rest where all of that
-/// is in sight.
+/// How fast it lets go of a ship, km/s: at home, and at the other end, where it is
+/// to come to rest with all of a marvel in sight.
 pub const OUT_HOME: f64 = 14000.0
-pub const OUT_SPEED: f64 = 3600.0
 pub const OUT_GENTLY: f64 = 2700.0
 
 // ---- tests ----
@@ -518,57 +402,6 @@ test "the point of no return is where it is said to be, at either mouth" {
         let fast = coast(m, v3((NO_RETURN - 0.02) * m.radius, 0.0, 0.0), v3(0.0, 0.0, m.circle(2.5) * 1.5), 1.0, 20.0)
         assert fast.2 < THROAT && m.fall(v3(2.0 * m.radius, 0.0, 0.0), math.DVec3.ZERO, TEST_NORMAL, v3(-1.0, 0.0, 0.0), true, 0.1).x > 0.0
     }
-}
-
-test "whoever does as the last chance says gets away, and whoever does not goes in" {
-    for m in TEST_MOUTHS { for speed in [0.0f64, 1500.0, 3000.0] {
-        // nose first, hands off; then, some time after the words, about and burn
-        for late in [0.5f64, -1.0] {
-            let slow = (m.radius / MOUTH_HOME).sqrt()
-            let (p, v) = (v3(10.4 * m.radius, 0.0, 0.0), v3(-speed * slow, 0.0, 0.0))
-            let nose = v3(-1.0, 0.0, 0.0)
-            let since: f64 = -1.0
-            let (low, r) = (99.0f64, 10.4f64)
-            for _ in 0..3600 {
-                r = p.length() / m.radius
-                low = std.f64.min(low, r)
-                if r < NO_RETURN || (since > 1.0 && r > 9.5 && v.x > 0.0) { break }
-                if since < 0.0 && m.fate(p.neg(), v, nose, TEST_NORMAL, false) == .LastTurn { since = 0.0 }
-                if since >= 0.0 { since += 1.0 / 60.0 }
-                let turning = late >= 0.0 && since > late
-                if turning {
-                    let off = std.f64.clamp(nose.dot(unit(p)), -1.0, 1.0).acos()
-                    nose = unit(turn(slerp(math.DQuat.IDENTITY, arc(nose, unit(p)), std.f64.min(1.0, 2.2 / 60.0 / std.f64.max(off, 0.001))), nose))
-                }
-                v = m.fall(p.neg(), v, TEST_NORMAL, if turning && nose.dot(unit(p)) > 0.4 { nose } else { math.DVec3.ZERO }, false, 1.0 / 60.0)
-                p = madd(p, v, 1.0 / 60.0)
-            }
-            assert since > 0.0 && if late >= 0.0 { r > 9.0 && low > NO_RETURN } else { r < NO_RETURN }
-        }
-    } }
-}
-
-test "H saves whom it is said to save" {
-    let m = TEST_MOUTHS[0]
-    let (p, v) = (v3(9.0 * m.radius, 0.0, 0.0), v3(-3000.0, 0.0, 0.0))
-    let seen = false
-    for _ in 0..1200 {
-        if p.length() < NO_RETURN * m.radius { break }
-        if m.fate(p.neg(), v, v3(-1.0, 0.0, 0.0), TEST_NORMAL, false) == .LastHold {
-            seen = true
-            let (a, w) = (p, v)
-            let at = std.f64.max(HOLD_LEAST, p.length() / m.radius)
-            for _ in 0..600 {
-                w = m.hold(a.neg(), m.fall(a.neg(), w, math.DVec3.ZERO, math.DVec3.ZERO, false, 1.0 / 60.0), TEST_NORMAL, at, 1.0 / 60.0)
-                a = madd(a, w, 1.0 / 60.0)
-                assert a.length() > NO_RETURN * m.radius
-            }
-            assert m.fate(a.neg(), w, v3(-1.0, 0.0, 0.0), TEST_NORMAL, true) == .Held
-        }
-        v = m.fall(p.neg(), v, TEST_NORMAL, math.DVec3.ZERO, false, 1.0 / 60.0)
-        p = madd(p, v, 1.0 / 60.0)
-    }
-    assert seen
 }
 
 test "the engines bring any pass into an orbit" {

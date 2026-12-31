@@ -1,6 +1,6 @@
-// The page in a real browser: controls, pause, the end of a loop, the saved
-// log, a phone, a picture lost and found, a window dragged, what the GPU is left
-// holding, and the way down to every world. Each check has a page of its own.
+// The page in a real browser: controls, pause, a flight that is left and gone on with,
+// a phone, a picture lost and found, a window dragged, what the GPU is left holding,
+// and the way down to every world. Each check has a page of its own.
 //   node checks/page.mjs [URL] [OUT_DIR]   (starts a server of its own without a URL)
 //   ONLY=desk,twoPages node checks/page.mjs      only these parts: the names at the end of this file
 import { mkdirSync } from 'node:fs';
@@ -9,8 +9,6 @@ import { WORLDS, args, finish, say } from '../tools/common.mjs';
 import { JUMP, SWITCH, descend } from '../tools/handover.mjs';
 import { turn } from '../tools/turn.mjs';
 import { createPace } from '../web/pace.js';
-import { Game } from './core.mjs';
-import { fly } from './pilot.mjs';
 const [given, out = '/tmp/ephemeris-look'] = args;
 mkdirSync(out, { recursive: true });
 const only = process.env.ONLY?.split(',');
@@ -23,101 +21,99 @@ const shaded = async (page) => { await drawn(page); await page.waitForFunction((
 const open = (options) => openGame(browser, url, { ready: shaded, trouble: (text, where) => check(`no ${where} error: ${text}`, false), ...options });
 /** A phone in the hand. */
 const HAND = { size: [390, 844], density: 2, hasTouch: true, isMobile: true };
-/** The loop runs out with nobody's hands on it, and without a picture: to draw 14,000 of them takes the GPU two minutes. */
-const runOut = (page) => page.evaluate(() => { const b = window.__EPHEMERIS_BLOOD; b.fly(245 * 60, [], { until: (s) => s.phase !== 'survey' }); b.step(0); });
+/** Where the ship is and how it does. */
+const at = (page) => page.evaluate(() => { const b = window.__EPHEMERIS_BLOOD; return b.module.debug(b.game); });
+const phase = (page) => page.getAttribute('#page', 'data-phase');
+/** Puts the ship on the glide path to a world. */
+const above = (page, world) => page.evaluate((world) => { const b = window.__EPHEMERIS_BLOOD; b.exports.eph_start(b.game, world); b.step(0); }, world);
+/** What the browser keeps of the game. */
+const stored = (page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('ephemeris.')).sort());
+/** Whether the flight stands still, for a hand to go on with it. */
+const poised = (page) => page.evaluate(() => window.__EPHEMERIS_BLOOD.stats().poised);
 const text = (page, id) => page.textContent(`#${id}`);
 
+/** Radians between two noses. */
+const apart = (a, b) => Math.acos(Math.min(1, a.nose.reduce((sum, v, i) => sum + v * b.nose[i], 0)));
+
 async function controls() {
-  const page = await open();
-  await page.click('#begin');
-  check('a loop starts with its radar on', (await page.getAttribute('#radar', 'aria-pressed')) === 'true');
-  await page.keyboard.press('KeyR');
-  await page.waitForTimeout(300);
-  check('radar answers a key pressed right after the start', (await page.getAttribute('#radar', 'aria-pressed')) === 'false');
-  await page.keyboard.down('Space');
+  const page = await open(), held = async (key, ms) => { await page.keyboard.down(key); await page.waitForTimeout(ms); await page.keyboard.up(key); };
+  await page.screenshot({ path: `${out}/page-title.png` });
+  check('the title has one button', (await page.locator('#menu .eph-launch button:visible').allTextContents()).join() === 'Play');
+  await page.click('#play');
+  check('a flight starts', (await phase(page)) === 'flight');
+  for (const key of ['Space', 'KeyW']) {
+    await held(key, 900);
+    const fast = (await at(page)).speed;
+    await page.waitForTimeout(2200);
+    const slow = (await at(page)).speed;
+    // (a burn builds up: it takes ten seconds to be at its fastest)
+    check(`${key} burns, and lets go`, fast > 180 && slow < 130, `${fast.toFixed(0)} then ${slow.toFixed(0)} km/s`);
+  }
+  check('the speed is all there is to read in flight', /^[\d.]+ km\/s$/.test((await page.innerText('#flight')).trim().toLowerCase()), await page.innerText('#flight'));
+  await held('KeyS', 900);
+  await page.waitForTimeout(400);
+  const slowed = await at(page);
   await page.waitForTimeout(900);
-  const fast = parseInt(await text(page, 'speed'), 10);
-  await page.keyboard.press('KeyL');
-  const before = await text(page, 'clock');
-  await page.waitForTimeout(1300);
-  check('the journal stops the clock', (await text(page, 'clock')) === before && (await page.isVisible('#book')), before);
-  await page.keyboard.up('Space');
-  await page.click('#resume');
-  await page.waitForTimeout(2200);
-  const slow = parseInt(await text(page, 'speed'), 10);
-  // (a burn builds up: it takes ten seconds to be at its fastest)
-  check('Space burns, and lets go', fast > 180 && slow < 130, `${fast} then ${slow} km/s`);
-  await page.keyboard.press('KeyH');
-  const seconds = async () => { const [m, s] = (await text(page, 'clock')).split(':'); return m * 60 + +s; };
-  const from = await seconds();
-  await page.waitForTimeout(1800);
-  check('H holds still, and the clock runs on', from - (await seconds()) > 5 && (await text(page, 'speed')) === 'WAITING', `${from - (await seconds())} s went by`);
+  const still = await at(page);
+  check('S slows the ship, and it keeps the pace it is left with', !still.stands && still.speed > 15 && still.speed < 80 && Math.abs(still.speed - slowed.speed) < 2, `${slowed.speed.toFixed(1)} then ${still.speed.toFixed(1)} km/s`);
+  await held('KeyS', 1800);
+  await page.waitForTimeout(500);
+  const stopped = await at(page);
+  await page.waitForTimeout(500);
+  check('and stops it, for good', stopped.stands && (await at(page)).speed < 0.5);
+  // there the mouse turns the ship as far as it goes, and no further
+  await page.mouse.move(640, 360);
+  await page.waitForTimeout(700);
+  const ahead = await at(page);
+  await page.mouse.move(820, 360, { steps: 6 });
+  await page.waitForTimeout(800);
+  const aside = await at(page);
+  await page.waitForTimeout(800);
+  const later = await at(page), turned = apart(ahead, aside);
+  check('at a stop the mouse looks about, and the view stays where it is left', Math.abs(turned - 0.65) < 0.05 && apart(aside, later) < 0.005, `${(turned * 57.3).toFixed(0)} degrees, then ${(apart(aside, later) * 57.3).toFixed(1)} more`);
+  await held('KeyW', 300);
+  await page.waitForTimeout(1500);
+  const off = await at(page);
+  check('W goes on the way one looks', !off.stands && off.speed > 80 && apart(later, off) < 0.03, `${off.speed.toFixed(0)} km/s, ${(apart(later, off) * 57.3).toFixed(1)} degrees off`);
   await page.keyboard.press('Escape');
-  const paused = await text(page, 'clock');
-  await page.waitForTimeout(1200);
-  check('Escape stops the clock, and again starts it', (await page.isVisible('#pause')) && (await text(page, 'clock')) === paused, paused);
+  const paused = (await at(page)).age;
+  await page.waitForTimeout(600);
+  check('Escape stops the time, and again starts it', (await page.isVisible('#pause')) && (await at(page)).age === paused);
   await page.keyboard.press('Escape');
-  await page.waitForTimeout(1200);
-  const phase = () => page.getAttribute('#page', 'data-phase');
-  check('and the loop goes on', !(await page.isVisible('#pause')) && (await phase()) === 'survey' && (await text(page, 'clock')) !== paused);
+  await page.waitForTimeout(600);
+  check('and the flight goes on', !(await page.isVisible('#pause')) && (await phase(page)) === 'flight' && (await at(page)).age > paused);
   // full down with the mouse is where the speed is written: it still steers, and still burns
   await page.mouse.move(640, 655);
   await page.mouse.down();
   await page.waitForTimeout(500);
   const [, down, burns] = await page.evaluate(() => { const b = window.__EPHEMERIS_BLOOD, v = b.input.read(); return [v[0], v[1], v[7]]; });
   await page.mouse.up();
-  check('a mouse on the readout still flies the ship', down < -0.7 && burns === 1 && (await text(page, 'speed')) !== 'WAITING', `stick ${down.toFixed(2)}`);
+  check('a mouse on the speed still flies the ship', down < -0.7 && burns === 1, `stick ${down.toFixed(2)}`);
   await page.keyboard.press('Escape');
+  await page.click('#controls');
+  await page.screenshot({ path: `${out}/page-controls.png` });
+  const how = await page.isVisible('#hands');
+  await page.keyboard.press('Escape');
+  check('the controls can be read from the pause, and Escape leads back to it', how && !(await page.isVisible('#how')) && (await page.isVisible('#pause')));
+  await page.click('#pause [data-sound]');
+  check('and the sound turned off there', /off/i.test(await page.textContent('#pause [data-sound]')));
   await page.click('#leave');
   await page.waitForTimeout(200);
-  check('leaving a loop goes back to the title', (await phase()) === 'title');
-  // the end of a loop stands until somebody means to go on
-  await page.click('#begin');
-  await runOut(page);
-  for (let i = 0; i < 12; i++) { await page.keyboard.press('KeyD'); await page.waitForTimeout(280); }
-  const stands = await phase();
+  check('leaving goes back to the title', (await phase(page)) === 'title');
+  for (const key of ['KeyD', 'KeyL', 'Escape']) await page.keyboard.press(key);
+  await page.waitForTimeout(200);
+  const stands = await phase(page);
   await page.keyboard.press('Space');
   await page.waitForTimeout(200);
-  check('a steering key does not skip the end of a loop; Space does', stands === 'closed' && (await phase()) === 'survey', stands);
-}
-async function wholeLoop() {
-  // the pilot's own flight of the day, stick and burn, played back here
-  const day = '20270101', game = new Game(day);
-  game.frame(1 / 60, 0, 0, false);
-  const flight = fly(game).inputs;
-  const page = await open({ seed: day });
-  await page.click('#begin');
-  await page.evaluate((frames) => {
-    // the recorded flight, without waiting for the clock
-    const b = window.__EPHEMERIS_BLOOD, { exports: e, game } = b;
-    b.stop();
-    e.eph_start(game, 1, -1);
-    e.eph_act(game, 0);
-    e.eph_forget(game);
-    e.eph_start(game, 0, -1);
-    frames.forEach(([x, y, burn, act], i) => {
-      if (act) e.eph_act(game, act);
-      b.fly(1, [x, y, burn]);
-      if (i % 20 === 0) b.collect();
-    });
-    b.step(1 / 60);
-  }, flight);
-  check('the pilot charts the system', (await text(page, 'title')) === 'System charted', await text(page, 'blurb'));
-  await page.screenshot({ path: `${out}/page-charted.png` });
-  const log = await page.evaluate((d) => localStorage.getItem(`ephemeris.log.${d}`), day);
-  check('the log is saved', JSON.parse(log).logged.length === 5 && JSON.parse(log).best === 1, log);
-  const run = await page.evaluate(() => { const { exports: e, game } = window.__EPHEMERIS_BLOOD; e.eph_start(game, 0, -1); return JSON.parse(window.__EPHEMERIS_BLOOD.text(3)).logged.length; });
-  check('a charted day keeps its log when it is flown again', run === 5);
-  await page.reload();
-  await drawn(page);
-  check('and read back after a reload', (await text(page, 'guide')).endsWith('5/5') && (await text(page, 'begin')) === 'One-loop run');
-  await page.click('#guide');
-  check('the journal lists what each find told', (await page.locator('#bookbody article').count()) === 5);
+  check('a steering key does not leave the title; Space does', stands === 'title' && (await phase(page)) === 'flight', stands);
+  await page.context().close();
 }
 async function phone() {
   const page = await open(HAND);
   await page.screenshot({ path: `${out}/page-phone-title.png` });
-  await page.tap('#begin');
+  const play = await page.locator('#play').boundingBox();
+  check('a phone has the one button in reach', play.width > 200 && play.y > 422 && play.y + play.height < 844, `${play.width.toFixed(0)} by ${play.height.toFixed(0)}`);
+  await page.tap('#play');
   await page.waitForTimeout(300);
   const box = await page.locator('#burn').boundingBox();
   const cdp = await page.context().newCDPSession(page);
@@ -133,39 +129,61 @@ async function phone() {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await page.waitForTimeout(200);
   check('two thumbs: one burns, one steers', speed > 180 && stick && !(await page.isVisible('#stick')), `${speed} km/s`);
-}
-/** A flight that is left waits: paused, left and kept, the page closed on it, given up, of another day. */
-async function leaving(name, options, touch) {
-  const press = (page, id) => (touch ? page.tap(`#${id}`) : page.click(`#${id}`)), phase = (page) => page.getAttribute('#page', 'data-phase');
-  const page = await open(options), at = () => page.evaluate(() => { const b = window.__EPHEMERIS_BLOOD, room = (b.room ??= b.module.take(768)); b.exports.eph_debug(b.game, room, 96); const d = [...b.module.f64(room, 96)]; return { p: d.slice(0, 3), left: d[12], speed: d[11] }; });
-  const kept = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes('.flight.')).sort().join());
-  check(`${name}: nothing to go on with at first`, !(await page.isVisible('#again')) && (await kept()) === '');
-  await press(page, 'begin');
-  // some way into the loop, over a world
-  await page.evaluate(() => { const b = window.__EPHEMERIS_BLOOD; for (let i = 0; i < 1500; i++) { b.step(1 / 60); if (i === 900) { const w = JSON.parse(b.text(4)).find((p) => p.name.startsWith('TAUALK')); b.exports.eph_warp(b.game, w.x + w.radius * 1.02, w.y, w.z + 40, w.x + w.radius, w.y + 200, w.z + 200); } } });
+  // the other button slows the ship down, and at a stop a thumb looks about
+  const slow = await page.locator('#slow').boundingBox(), brake = { x: slow.x + slow.width / 2, y: slow.y + slow.height / 2, id: 4 };
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [brake] });
+  await page.waitForTimeout(1000);
+  await page.screenshot({ path: `${out}/page-phone-slow.png` });
+  const lit = await page.getAttribute('#slow', 'data-on');
+  await page.waitForTimeout(2600);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await page.waitForTimeout(400);
-  await press(page, 'menuback');
+  const from = await at(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 100, y: 400, id: 5 }] });
+  for (let x = 110; x <= 200; x += 10) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: 400, id: 5 }] });
+  await page.waitForTimeout(700);
+  const to = await at(page);
+  await page.waitForTimeout(600);
+  const rests = apart(to, await at(page));
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(400);
+  check('the button beside Burn stops it, and a thumb looks about', lit === 'true' && from.stands && Math.abs(apart(from, to) - 0.308) < 0.04 && rests < 0.005 && apart(to, await at(page)) < 0.005, `${from.speed.toFixed(1)} km/s, ${(apart(from, to) * 57.3).toFixed(0)} degrees`);
+  const { x, y, width, height } = await page.locator('#speed').boundingBox();
+  await page.touchscreen.tap(x + width / 2, y + height / 2);
+  await page.waitForTimeout(300);
+  check('and a tap on the speed does nothing', (await at(page)).stands);
+}
+/** A flight that is left waits: paused, left and kept, the page closed on it, begun afresh, of another day. */
+async function leaving(name, options, touch) {
+  const press = (page, id) => (touch ? page.tap(`#${id}`) : page.click(`#${id}`)), page = await open(options);
+  const rest = (page) => (touch ? press(page, 'menuback') : page.keyboard.press('Escape'));
+  const kept = async () => (await stored(page)).filter((k) => k.includes('.flight.')).join();
+  check(`${name}: nothing to go on with at first`, (await text(page, 'play')) === 'Play' && !(await page.isVisible('#afresh')) && (await kept()) === '');
+  await press(page, 'play');
+  // some way on, over a world
+  await page.evaluate(() => { const b = window.__EPHEMERIS_BLOOD; for (let i = 0; i < 1500; i++) { b.step(1 / 60); if (i === 900) { const w = JSON.parse(b.text(2)).find((p) => p.name.startsWith('TAUALK')); b.exports.eph_warp(b.game, w.x + w.radius * 1.02, w.y, w.z + 40, w.x + w.radius, w.y + 200, w.z + 200); } } });
+  await page.waitForTimeout(400);
+  await rest(page);
   await page.waitForTimeout(150);
-  const before = await at(), said = await text(page, 'pausetext');
+  const before = await at(page);
   await page.screenshot({ path: `${out}/page-${name}-pause.png` });
-  check(`${name}: the pause says that the flight is kept, and offers to leave it and to give it up`, /kept/.test(said) && /^Save/.test(await text(page, 'leave')) && (await page.isVisible('#giveup')), said);
+  check(`${name}: the pause offers to save the flight and leave it`, /^Save/.test(await text(page, 'leave')) && (await kept()) === 'ephemeris.flight.20261127');
   await press(page, 'leave');
   await page.waitForTimeout(250);
-  const blurb = await text(page, 'blurb'), first = await page.evaluate(() => [...document.querySelectorAll('.eph-launch .eph-actions button')].find((b) => b.offsetWidth).id);
   await page.screenshot({ path: `${out}/page-${name}-again.png` });
-  check(`${name}: the title offers it first, and says where it is and how much is left`, (await phase(page)) === 'title' && first === 'again' && /Loop 1 waits \w+ Storm Anchorage/.test(blurb) && /3:3\d until dark/.test(blurb), blurb);
+  check(`${name}: the title goes on with it, or starts over`, (await phase(page)) === 'title' && (await text(page, 'play')) === 'Continue' && (await page.isVisible('#afresh')));
   // the page is closed, and opened again
   await page.reload();
   await drawn(page);
-  await press(page, 'again');
+  await press(page, 'play');
   // a hand that comes too soon, while it is still being made ready, does not start it
   const hasty = await page.evaluate(() => document.getElementById('loading').dataset.open === 'true');
   if (hasty && !touch) await page.keyboard.press('KeyD', { delay: 60 });
   await page.waitForFunction(() => document.getElementById('loading').dataset.open === 'false', null, { timeout: 90000, polling: 50 });
   await page.waitForTimeout(900);
-  const back = await at();
+  const back = await at(page);
   await page.screenshot({ path: `${out}/page-${name}-poised.png` });
-  check(`${name}: it comes back where it was, and holds still until a hand is on it`, (await phase(page)) === 'survey' && (await page.isVisible('#poise')) && back.left === before.left && back.p.every((v, i) => v === before.p[i]) && back.speed === before.speed, `${back.left.toFixed(2)} s left, ${back.speed.toFixed(1)} km/s`);
+  check(`${name}: it comes back where it was, and holds still until a hand is on it`, (await phase(page)) === 'flight' && (await poised(page)) && back.age === before.age && back.p.every((v, i) => v === before.p[i]) && back.speed === before.speed, `${back.age.toFixed(2)} s in, ${back.speed.toFixed(1)} km/s`);
   if (touch) {
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 150, y: 500, id: 3 }] });
@@ -174,65 +192,84 @@ async function leaving(name, options, touch) {
   } else {
     await page.mouse.move(700, 300);
     await page.waitForTimeout(200);
-    check(`${name}: a mouse may look round first`, (await at()).left === before.left);
+    check(`${name}: a mouse may look round first`, (await at(page)).age === before.age);
     await page.keyboard.down('KeyD');
     await page.waitForTimeout(700);
     await page.keyboard.up('KeyD');
   }
-  const on = await at();
-  check(`${name}: and then it goes on`, !(await page.isVisible('#poise')) && on.left < before.left && on.left > before.left - 3, `${(before.left - on.left).toFixed(2)} s gone`);
+  const on = await at(page);
+  check(`${name}: and then it goes on`, !(await poised(page)) && on.age > before.age && on.age < before.age + 3, `${(on.age - before.age).toFixed(2)} s gone`);
   // gone without a word, in the middle of it: no more than some seconds are lost
   await page.waitForTimeout(300);
   await page.goto('about:blank');
   await page.goto(`${url}?seed=20261127`);
   await drawn(page);
-  await press(page, 'again');
+  await press(page, 'play');
   await page.waitForTimeout(200);
-  const lost = (await at()).left - on.left;
+  const lost = (await at(page)).age - on.age;
   check(`${name}: a page that is closed in flight keeps it as well`, Math.abs(lost) < 1.5, `${lost.toFixed(2)} s apart`);
-  // given up on purpose
-  await press(page, 'menuback');
-  await press(page, 'giveup');
+  // a new one takes its place
+  await rest(page);
+  await press(page, 'leave');
   await page.waitForTimeout(250);
-  check(`${name}: a loop that is given up is gone`, (await phase(page)) === 'title' && !(await page.isVisible('#again')) && !(await kept()).includes('loop'));
-  if (touch) return page.close();
-  // a loop that ends leaves none, and a drift does not take the place of a loop
-  await page.click('#begin');
-  await page.keyboard.press('Escape');
-  await page.click('#leave');
+  await press(page, 'afresh');
+  await page.waitForTimeout(400);
+  check(`${name}: whoever starts over is off at once, on a new flight`, (await phase(page)) === 'flight' && !(await poised(page)) && (await at(page)).age < 2);
+  await rest(page);
+  await press(page, 'leave');
   await page.waitForTimeout(200);
-  await page.click('#free');
-  await page.waitForTimeout(300);
-  await page.keyboard.press('Escape');
-  await page.click('#leave');
-  await page.waitForTimeout(200);
-  check(`${name}: a drift does not take the place of a loop, nor the loop its`, (await kept()).split(',').length === 2 && /Loop 2 waits/.test(await text(page, 'blurb')) && (await text(page, 'free')) === 'Back to drift', await kept());
-  await page.click('#again');
-  await page.keyboard.press('KeyD');
-  await runOut(page);
-  check(`${name}: a loop that has ended leaves none`, (await phase(page)) === 'closed' && !(await kept()).includes('loop'), await kept());
-  // another day's; and one that is damaged, or from another version
-  const other = await page.context().newPage();
-  await other.goto(`${url}?seed=20261126`);
-  await drawn(other);
-  await other.evaluate(() => localStorage.removeItem('ephemeris.flight.20261127.drift'));
-  await other.click('#begin');
+  check(`${name}: and there is that one only`, (await kept()) === 'ephemeris.flight.20261127' && (await text(page, 'play')) === 'Continue');
+  await page.context().close();
+}
+/** A flight in the system of another day; one that is damaged; and what the game kept when it was a loop. */
+async function otherFlights() {
+  const other = await open({ seed: '20261126' });
+  await other.click('#play');
   await other.waitForTimeout(500);
   await other.goto(`${url}?seed=20261127`);
   await drawn(other);
-  const where = await text(other, 'blurb');
-  await other.click('#again');
-  await other.waitForFunction(() => location.search.includes('20261126') && document.querySelector('#poise') && !document.querySelector('#poise').hidden, null, { timeout: 15000 });
-  check(`${name}: a flight of another day is gone on with in its own system`, /in the system of 2026.11.26/.test(where) && !(await other.evaluate(() => location.search)).includes('go='), where);
-  await other.evaluate(() => { window.__EPHEMERIS_BLOOD.stop(); });
-  const hurt = await other.evaluate(() => { const k = 'ephemeris.flight.20261126.loop', it = JSON.parse(localStorage.getItem(k)); it.state = `${it.state.slice(0, 400)}AAAA${it.state.slice(404)}`; return JSON.stringify(it); });
-  const last = await page.context().newPage();
-  await last.addInitScript((it) => { localStorage.setItem('ephemeris.flight.20261126.loop', it); localStorage.setItem('ephemeris.flight.20261126.drift', '{"junk":'); }, hurt);
-  last.on('pageerror', (error) => check(`no page error: ${error}`, false));
-  await last.goto(`${url}?seed=20261126`);
-  await drawn(last);
-  check(`${name}: a damaged one is let go of, and nothing breaks`, !(await last.isVisible('#again')) && (await phase(last)) === 'title');
-  await Promise.all([page.close(), other.close(), last.close()]);
+  const offered = await text(other, 'play');
+  await other.click('#play');
+  const there = await other.waitForFunction(() => window.__EPHEMERIS_BLOOD?.stats().poised, null, { timeout: 15000 }).then(() => true, () => false);
+  const address = await other.evaluate(() => location.search);
+  check('a flight of another day is gone on with in its own system', offered === 'Continue' && there && !address, address);
+  // from there a new one is of today, and starts without another word
+  await other.keyboard.press('Escape');
+  await other.click('#leave');
+  await other.waitForTimeout(200);
+  await other.click('#afresh');
+  const off = await other.waitForFunction(() => document.getElementById('page')?.dataset.phase === 'flight' && !location.search && window.__EPHEMERIS_BLOOD, null, { timeout: 15000 }).then(() => true, () => false);
+  await other.waitForTimeout(500);
+  await other.keyboard.press('Escape');
+  await other.waitForSelector('#pause[open]');
+  const today = `ephemeris.flight.${new Date().toISOString().slice(0, 10).replaceAll('-', '')}`, kept = (await stored(other)).filter((k) => k.includes('.flight.')).join();
+  check('and whoever starts over there is back in today’s', off && kept === today, kept);
+  // one of another day is not lost to a new one of this
+  await other.evaluate(() => { localStorage.setItem('ephemeris.flight.20261126', localStorage.getItem(Object.keys(localStorage).find((k) => k.includes('.flight.')))); });
+  await other.goto(`${url}?seed=20261125`);
+  await drawn(other);
+  await other.click('#afresh');
+  await other.waitForTimeout(400);
+  await other.keyboard.press('Escape');
+  await other.waitForSelector('#pause[open]');
+  check('a new flight leaves those of other days where they lie', (await stored(other)).filter((k) => k.includes('.flight.')).length === 3);
+  const hurt = await other.evaluate(() => { const it = JSON.parse(localStorage.getItem('ephemeris.flight.20261126')); it.state = `${it.state.slice(0, 400)}AAAA${it.state.slice(404)}`; return JSON.stringify(it); });
+  await other.context().close();
+  const last = await open({ seed: '20261126', before: (page) => page.addInitScript((it) => { localStorage.setItem('ephemeris.flight.20261126', it); localStorage.setItem('ephemeris.flight.20261125', '{"junk":'); }, hurt) });
+  check('a damaged one is let go of, and nothing breaks', (await text(last, 'play')) === 'Play' && (await phase(last)) === 'title');
+  await last.context().close();
+  const places = `1010000000000000000000000000000001${'0'.repeat(15)}`;
+  const old = await open({ before: (page) => page.addInitScript((places) => {
+    if (localStorage.getItem('ephemeris.places')) return;
+    const flight = (loop_name, clock) => JSON.stringify({ v: 1, id: '1 0.5', at: Date.now() - 6e4, says: { place: 'on Cinder Sound', loop_name, clock, logged: 3, run: false, world: 0 }, state: btoa('a flight of the game that was') });
+    for (const [key, value] of Object.entries({ 'log.20261127': '{"logged":["relay","wreck","bell"],"loops":2,"best":0,"time":0}', 'log.20261120': '{"logged":[],"loops":1,"best":0}', charted: '3', forgot: '{"20261120":1}', 'flight.20261127.loop': flight('LOOP 2', '1:23'), 'flight.20261127.drift': flight('', ''), 'flight.20261120.loop': flight('LOOP 1', '3:00'), places, volume: '0.3' })) localStorage.setItem(`ephemeris.${key}`, value);
+  }, places) });
+  const left = (await stored(old)).join();
+  check('what an old loop has left does no harm, and is cleared away', (await text(old, 'play')) === 'Play' && !(await old.isVisible('#afresh')) && left === 'ephemeris.places,ephemeris.volume', left);
+  await old.click('#play');
+  await old.waitForTimeout(300);
+  check('the places it found are still found', (await phase(old)) === 'flight' && (await old.evaluate(() => window.__EPHEMERIS_BLOOD.text(1))) === places);
+  await old.context().close();
 }
 /** The mean brightness of what is on the canvas as the page is about to be shown. */
 const watchCanvas = () => {
@@ -247,8 +284,8 @@ const watchCanvas = () => {
 async function lostAndDragged() {
   const page = await open();
   await page.evaluate(watchCanvas);
-  await page.click('#explore');
-  await page.click('section[data-world="1"] button');
+  await page.click('#play');
+  await above(page, 1);
   await page.waitForTimeout(1500);
   // a ResizeObserver made after the game's own is the last to look before the page is shown
   const seen = await page.evaluate(async () => {
@@ -267,29 +304,29 @@ async function lostAndDragged() {
     return out;
   });
   check('a window being dragged never shows black', seen.length > 20 && Math.min(...seen) > 20, `${seen.length} sizes, darkest ${Math.min(...seen).toFixed(0)} of 255`);
-  await page.keyboard.press('KeyL');
+  await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 1100, height: 640 });
   await page.waitForTimeout(400);
   const [behind, wide, sharp] = await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => { const b = window.__EPHEMERIS_BLOOD; b.step(0); done([window.__bright(), document.getElementById('view').width, b.pace.level.ratio]); })));
-  check('nor does the world behind an open book', behind > 20 && wide === Math.round(1100 * sharp), `${behind.toFixed(0)} of 255, ${wide} pixels for 1100`);
-  await page.keyboard.press('KeyL');
-  const at = () => page.evaluate(() => ({ frames: window.__EPHEMERIS_BLOOD.stats().frames, says: document.getElementById('trouble').hidden ? '' : document.getElementById('trouble').textContent }));
+  check('nor does the world behind the pause', behind > 20 && wide === Math.round(1100 * sharp), `${behind.toFixed(0)} of 255, ${wide} pixels for 1100`);
+  await page.keyboard.press('Escape');
+  const now = () => page.evaluate(() => ({ frames: window.__EPHEMERIS_BLOOD.stats().frames, says: document.getElementById('trouble').hidden ? '' : document.getElementById('trouble').textContent }));
   await page.evaluate(() => { window.__gone = window.__EPHEMERIS_BLOOD.renderer.gl.getExtension('WEBGL_lose_context'); window.__gone.loseContext(); });
   await page.waitForTimeout(300);
-  const [first, later] = [await at(), (await page.waitForTimeout(600), await at())];
-  check('a lost picture stops the clock, and says so', first.frames === later.frames && later.says.length > 0, later.says);
+  const [first, later] = [await now(), (await page.waitForTimeout(600), await now())];
+  check('a lost picture stops the time, and says so', first.frames === later.frames && later.says.length > 0, later.says);
   await page.evaluate(() => window.__gone.restoreContext());
   await page.waitForTimeout(150);
   const says = await page.evaluate(() => document.getElementById('loading').dataset.open === 'true' || window.__EPHEMERIS_BLOOD.renderer.has());
   // every shader is made again, and how long that takes is the machine's affair
   await page.waitForFunction(() => document.getElementById('loading').dataset.open === 'false' && window.__EPHEMERIS_BLOOD.renderer.has(), null, { timeout: 40000, polling: 50 });
   await page.waitForTimeout(100);
-  const back = { ...(await at()), bright: await page.evaluate(() => { window.__EPHEMERIS_BLOOD.step(0); return window.__bright(); }) };
+  const back = { ...(await now()), bright: await page.evaluate(() => { window.__EPHEMERIS_BLOOD.step(0); return window.__bright(); }) };
   check('and comes back where it was', says && back.frames > later.frames && !back.says && back.bright > 20, `${back.bright.toFixed(0)} of 255`);
   await page.close();
 }
 /** The screen before the game says how far it is, gives way to the title, and comes
- *  back for whoever is quicker than the shaders: not a second of the loop is lost to it. */
+ *  back for whoever is quicker than the shaders: not a second of the flight is lost to it. */
 async function loadingScreen() {
   // shaders of its own, which no machine has kept from last time
   const page = await open({ ready: null, before: (page) => page.addInitScript((salt) => {
@@ -311,13 +348,13 @@ async function loadingScreen() {
   const looks = await page.evaluate(() => window.__said.splice(0)), shut = looks.findIndex(([open]) => !open), first = looks.slice(0, shut).map(([, share]) => share);
   check('once the title is there it stays', shut > 0 && looks.slice(shut).every(([open]) => !open), `${looks.length - shut} looks after`);
   check('the loading screen fills and never goes back', first.length > 5 && first.every((v, i) => !i || v >= first[i - 1]) && first.at(-1) > 60, `${first.length} looks, last ${first.at(-1)}%`);
-  await page.click('#begin');
+  await page.click('#play');
   await page.waitForTimeout(600);
   await page.screenshot({ path: `${out}/page-loading-flight.png` });
   const waits = await page.evaluate(() => ({ open: document.getElementById('loading').dataset.open === 'true', made: window.__EPHEMERIS_BLOOD.renderer.made }));
   await page.waitForFunction(() => document.getElementById('loading').dataset.open === 'false', null, { timeout: 60000, polling: 20 });
-  const [clock, made] = await page.evaluate(() => [document.getElementById('clock').textContent, window.__EPHEMERIS_BLOOD.renderer.made]);
-  check('and a loop begun early waits for the rest, with its clock', waits.open && waits.made < 1 && made === 1 && /^(4:00|3:59)$/.test(clock), `begun at ${(waits.made * 100).toFixed(0)}%, ${clock} on the clock`);
+  const [{ age }, made] = [await at(page), await page.evaluate(() => window.__EPHEMERIS_BLOOD.renderer.made)];
+  check('and a flight begun early waits for the rest, and loses no time', waits.open && waits.made < 1 && made === 1 && age < 1, `begun at ${(waits.made * 100).toFixed(0)}%, ${age.toFixed(2)} s in`);
   await page.close();
 }
 /** The picture is taken away while the shaders are still being made: a lost context
@@ -378,8 +415,8 @@ async function leftovers() {
     b.stop();
     const round = (n) => {
       for (let i = 0; i < 12; i++) { const x = (n * 12 + i + 4) * 36000; e.eph_warp(game, x, 3000, x * 0.6, 0, 0, 0); for (let k = 0; k < 6; k++) b.step(1 / 60); }
-      for (let i = 0; i < 7; i++) { e.eph_start(game, 1, i); for (let k = 0; k < 6; k++) b.step(1 / 60); }
-      e.eph_start(game, 1, -1);
+      for (let i = 0; i < 7; i++) { e.eph_start(game, i); for (let k = 0; k < 6; k++) b.step(1 / 60); }
+      e.eph_start(game, -1);
       e.eph_warp(game, 14000, 9000, 9000, 0, 0, 0);
       for (let k = 0; k < 30; k++) b.step(1 / 60);
       return { ...window.__held };
@@ -437,55 +474,42 @@ function sharpness() {
 }
 /** Two pages of one browser: neither undoes what the other has found, kept or given up. */
 async function twoPages() {
-  const one = await open(), other = await one.context().newPage();
+  const one = await open(), other = await one.context().newPage(), flights = async () => (await stored(one)).filter((k) => k.includes('.flight.')).length;
   other.on('pageerror', (error) => check(`no page error: ${error}`, false));
-  const stored = () => one.evaluate(() => ({ log: JSON.parse(localStorage.getItem('ephemeris.log.20261127') ?? 'null'), flights: Object.keys(localStorage).filter((k) => k.includes('.flight.')).length, places: localStorage.getItem('ephemeris.places') }));
   await other.goto(`${url}?seed=20261127`);
   await drawn(other);
-  // one starts a loop and is paused; the other, open all the while, offers to go on with it
+  // one starts and is paused; the other, open all the while, offers to go on with it
   await one.bringToFront();
-  await one.click('#begin');
+  await one.click('#play');
   await one.waitForTimeout(700);
   await one.keyboard.press('Escape');
   await one.waitForSelector('#pause[open]');
   await other.bringToFront();
-  const offered = await other.waitForSelector('#again:not([hidden])', { timeout: 5000 }).then(() => true, () => false);
-  check('two pages: a flight that is left in one is offered in the other', offered, await text(other, 'blurb'));
+  const offered = await other.waitForSelector('#afresh:not([hidden])', { timeout: 5000 }).then(() => true, () => false);
+  check('two pages: a flight that is left in one is offered in the other', offered && (await text(other, 'play')) === 'Continue');
   // begun anew there, the first has no flight any more, and does not take away the new one
-  const start = async (page) => { await page.bringToFront(); await page.evaluate(() => { document.getElementById('begin').click(); }); await page.waitForTimeout(500); await page.keyboard.press('Escape'); await page.waitForTimeout(200); };
-  await start(other);
+  await other.click('#afresh');
+  await other.waitForTimeout(500);
+  await other.keyboard.press('Escape');
   const ended = await one.waitForFunction(() => document.getElementById('page').dataset.phase === 'title' && !document.querySelector('dialog[open]'), null, { timeout: 5000 }).then(() => true, () => false);
-  await one.evaluate(() => { document.getElementById('giveup').click(); });
-  check('two pages: a loop that is begun anew in one ends in the other, and stays', ended && (await stored()).flights === 1, await text(one, 'blurb'));
-  // given up there, it does not come back when the first is closed
-  await other.click('#giveup');
-  await other.waitForTimeout(200);
   await one.evaluate(() => { dispatchEvent(new Event('pagehide')); });
-  check('two pages: one that is given up stays gone when the other is closed', (await stored()).flights === 0);
+  check('two pages: one that starts over ends the flight in the other, and has its own', ended && (await flights()) === 1 && (await phase(other)) === 'flight');
   // what is found in one is not lost when the other writes its own
-  const find = (day) => other.evaluate((day) => { localStorage.setItem(`ephemeris.log.${day}`, '{"logged":["relay"],"loops":2,"best":0,"time":0}'); localStorage.setItem('ephemeris.places', `01${'0'.repeat(47)}`); }, day);
-  await find('20261127');
+  await other.evaluate(() => localStorage.setItem('ephemeris.places', `01${'0'.repeat(47)}`));
   await one.waitForTimeout(200);
-  const next = await text(one, 'blurb');
-  await start(one);
-  const { log, places } = await stored();
-  check('two pages: what one has found the other knows and keeps', log.logged.join() === 'relay' && log.loops === 3 && places[1] === '1' && /1 of 5/.test(next) && !/A relay calls/.test(next), `${JSON.stringify(log)}, ${next}`);
-  await one.click('#giveup');
-  // forgotten in one, it is forgotten in one that is at another day as well
-  const third = await one.context().newPage();
-  await third.goto(`${url}?seed=20261126`);
-  await drawn(third);
   await one.bringToFront();
-  await one.click('#forget');
-  await third.waitForTimeout(300);
-  await start(third);
-  check('two pages: what is forgotten in one does not come back from another day’s', !(await stored()).places.includes('1') && (await stored()).log.logged.length === 0, (await stored()).places);
+  await one.click('#afresh');
+  await above(one, 0);
+  await one.evaluate(() => { const b = window.__EPHEMERIS_BLOOD, p = b.module.take(192); b.exports.eph_place(b.game, 0, 0, p, 24); const [x, y, z] = b.module.f64(p, 3); b.exports.eph_warp(b.game, x, y, z, 0, 0, 0); });
+  await one.waitForFunction(() => localStorage.getItem('ephemeris.places').startsWith('11'), null, { timeout: 5000 }).catch(() => {});
+  const places = await one.evaluate(() => localStorage.getItem('ephemeris.places'));
+  check('two pages: what one has found the other knows and keeps', places.startsWith('11') && places.length === 49, places);
   await one.context().close();
 }
 async function landing() {
   const page = await open();
-  await page.click('#explore');
-  await page.click('section[data-world="6"] button');
+  await page.click('#play');
+  await above(page, 6);
   await page.waitForTimeout(5000);
   const { frames, cost } = await page.evaluate(async () => {
     const b = window.__EPHEMERIS_BLOOD, from = b.stats().frames;
@@ -495,8 +519,8 @@ async function landing() {
   check('a landing keeps up with the screen', frames >= 150, `${(frames / 3).toFixed(0)} fps, module ${cost[cost.length >> 1].toFixed(2)} ms a frame, worst ${cost.at(-1).toFixed(1)}`);
 }
 const PARTS = {
-  sharpness, flying: () => Promise.all([controls(), wholeLoop(), phone()]),
-  desk: () => leaving('desk', {}, false), hand: () => leaving('hand', HAND, true), twoPages,
+  sharpness, flying: () => Promise.all([controls(), phone()]),
+  desk: () => leaving('desk', {}, false), hand: () => leaving('hand', HAND, true), otherFlights, twoPages,
   lostAndDragged, lostEarly, loadingScreen, cannotStart, leftovers, waysDown,
   // alone, so nothing else shares the GPU
   landing,

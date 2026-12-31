@@ -1,0 +1,942 @@
+/// What stands on the bare planets beyond home: for each sort things of its own, most
+/// of them large, to fly round, through or under. They are painted by the shader
+/// (web/worlds/7_strange.js) in their planet's colors: here white is its stone, blue
+/// what else there is in it, and what is lit has the color of its fire.
+namespace eph
+
+/// What a model is made of: stone, the other stuff, and what glows.
+const STONE: u32 = 0xffffff
+const DIM: u32 = 0xa8a8a8
+const OTHER: u32 = 0x6060ff
+
+/// A thing being made: how it looks, and what of it a ship cannot fly through.
+struct Thing { m: Model, hull: Vec<Block> }
+
+priv fn Thing.new(seed: u32) -> Thing {
+    let t = Thing { m: Model.new(seed), hull: [] }
+    t.m.paint(STONE)
+    t
+}
+
+/// A limb of stone along a path, `r` thick at each point, out of true by `rough`. Closed at both ends.
+priv fn Thing.limb(mut t: Thing, path: [math.DVec3], r: [f64], n: u64, rough: f64) {
+    t.m.whole()
+    let side = math.DVec3.X
+    let before: Vec<math.DVec3> = []
+    for i in 0..path.len() {
+        let other = across_path(path, i, mut side)
+        let ring: Vec<math.DVec3> = []
+        for k in 0..n {
+            let a = ring_at(k, n)
+            let out = r[i] * (1.0 + rough * (2.0 * t.m.rand() - 1.0))
+            ring.push(path[i].add(side.scale(a.cos() * out)).add(other.scale(a.sin() * out)))
+        }
+        if i == 0 { for k in 0..n { t.m.tri(path[0], ring[(k + 1) % n], ring[k]) } }
+        if i > 0 {
+            for k in 0..n { t.m.quad(before[k], before[(k + 1) % n], ring[(k + 1) % n], ring[k]) }
+            t.hull.push(Block.Rod { a: path[i - 1], b: path[i], r: 0.46 * (r[i - 1] + r[i]) })
+        }
+        if i + 1 == path.len() { for k in 0..n { t.m.tri(path[i], ring[k], ring[(k + 1) % n]) } }
+        before = move ring
+    }
+}
+
+/// An upright limb of `n` sides through rings of (height, radius), about `at`.
+priv fn Thing.stack(mut t: Thing, at: math.DVec3, rings: [(f64, f64)], n: u64, rough: f64) {
+    let path = [at.add(v3(0.0, p.0, 0.0)) for p in rings]
+    let r = [p.1 for p in rings]
+    t.limb(path, r, n, rough)
+}
+
+/// A boulder.
+priv fn Thing.lump(mut t: Thing, at: math.DVec3, size: math.DVec3, turned: math.DVec3, rough: f64) {
+    t.m.put(at, turned, size)
+    t.m.rock(rough)
+    t.m.whole()
+    // as thick as it is on its thinnest side, along its longest
+    let r = 0.85 * std.f64.min(size.x, std.f64.min(size.y, size.z))
+    let long = if size.x >= size.y && size.x >= size.z { v3(size.x * 0.9 - r, 0.0, 0.0) } else if size.y >= size.z { v3(0.0, size.y * 0.9 - r, 0.0) } else { v3(0.0, 0.0, size.z * 0.9 - r) }
+    let to = turn(euler(turned), long)
+    t.hull.push(Block.Rod { a: at.sub(to), b: at.add(to), r })
+}
+
+/// A flat stone: an outline of `n` corners in its own XY, `thick` through.
+priv fn Thing.plate(mut t: Thing, at: math.DVec3, turned: math.DVec3, wide: f64, tall: f64, thick: f64, n: u64) {
+    t.m.put(at, turned, math.DVec3.ONE)
+    let front: Vec<math.DVec3> = []
+    for k in 0..n {
+        let a = ring_at(k, n) + 0.5 * (t.m.rand() - 0.5)
+        let r = t.m.span(0.66, 1.12)
+        front.push(v3(a.cos() * wide * r, a.sin() * tall * r, 0.0))
+    }
+    let h = v3(0.0, 0.0, thick * 0.5)
+    for k in 0..n {
+        let a = front[k]
+        let b = front[(k + 1) % n]
+        // (its edge is broken, and thinner)
+        let (c, d) = (a.scale(0.93), b.scale(0.93))
+        t.m.tri(h, c.add(h), d.add(h))
+        t.m.tri(h.neg(), d.sub(h), c.sub(h))
+        t.m.paint(OTHER)
+        t.m.quad(c.add(h), a, b, d.add(h))
+        t.m.quad(a, c.sub(h), d.sub(h), b)
+        t.m.paint(STONE)
+    }
+    let x = Xf.of(at, euler(turned), math.DVec3.ONE)
+    t.m.whole()
+    // rods side by side, that leave no room between them
+    let r = thick * 0.6
+    let many = std.f64.max(2.0, (0.86 * wide / r).ceil())
+    for k in 0..(many.to_u64() + 1) {
+        let u = (k.to_f64() / many * 2.0 - 1.0) * 0.86
+        let up = tall * 0.92 * (1.0 - u * u).sqrt()
+        t.hull.push(Block.Rod { a: x.at(v3(u * wide, -up, 0.0)), b: x.at(v3(u * wide, up, 0.0)), r })
+    }
+}
+
+priv fn crop(move things: Vec<Thing>, spacing: f64, reach: i64, cluster: u64, seated: bool, downhill: bool) -> Crop {
+    let models: Vec<Model> = []
+    let hulls: Vec<Vec<Block>> = []
+    for t in move things {
+        let Thing { m, hull } = move t
+        models.push(move m)
+        hulls.push(move hull)
+    }
+    Crop { models: move models, spacing, reach, cluster, solid: false, hulls: move hulls, seated, downhill }
+}
+
+/// Lies about, and is flown over.
+priv fn litter(move models: Vec<Model>, spacing: f64, reach: i64, cluster: u64) -> Crop { Crop { models: move models, spacing, reach, cluster, solid: false } }
+
+pub fn strange_crops(sort: u32) -> Vec<Crop> {
+    match sort {
+        0 => struck_crops()
+        1 => frozen_crops()
+        2 => burning_crops()
+        3 => layered_crops()
+        4 => salt_crops()
+        5 => needle_crops()
+        6 => arch_crops()
+        7 => maze_crops()
+        8 => dune_crops()
+        9 => spring_crops()
+        10 => splash_crops()
+        11 => slab_crops()
+        12 => sink_crops()
+        13 => column_crops()
+        14 => round_crops()
+        _ => glacier_crops()
+    }
+}
+
+// ---- struck: splinters of what fell, still standing where they went in ----
+
+priv fn struck_crops() -> Vec<Crop> {
+    let shards: Vec<Thing> = []
+    for i in 0..3u32 {
+        let t = Thing.new(7100 + i)
+        let lean = 0.35 + 0.18 * i.to_f64()
+        for k in 0..3 + i {
+            let a = k.to_f64() * 2.4 + i.to_f64()
+            let far = if k == 0 { 0.0 } else { 0.24 + 0.05 * k.to_f64() }
+            let tall = if k == 0 { 1.0 } else { t.m.span(0.25, 0.6) }
+            let foot = v3(far * a.sin(), -0.12, far * a.cos())
+            let to = v3(lean + 0.25 * t.m.rand(), 1.0, 0.3 * (t.m.rand() - 0.5)).scale(tall)
+            let w = 0.17 * (0.4 + 0.6 * tall)
+            t.limb([foot, foot.add(to.scale(0.34)), foot.add(to.scale(0.7)), foot.add(to)], [w, w * 1.12, w * 0.66, w * 0.05], 5, 0.26)
+        }
+        shards.push(move t)
+    }
+    [crop(move shards, STRUCK_CELL, 3, 1, true, false), litter(rubble(7110, 3), 3.6, 5, 3)]
+}
+
+/// Broken stone, a few pieces to a heap.
+priv fn rubble(seed: u32, many: u32) -> Vec<Model> {
+    [{
+        let m = Model.new(seed + i)
+        m.paint(STONE)
+        for k in 0..2 + i {
+            let a = k.to_f64() * 1.9 + i.to_f64() * 0.7
+            let far = if k == 0 { 0.0 } else { 1.0 }
+            let size = if k == 0 { 0.8 } else { 0.42 - 0.06 * k.to_f64() }
+            m.put(v3(far * a.sin(), 0.2 * size, far * a.cos()), v3(a, a * 2.1, 0.3), v3(size, size * 0.8, size))
+            m.rock(0.24)
+        }
+        m
+    } for i in 0..many]
+}
+
+// ---- frozen: slabs of the lid, driven up on end ----
+
+priv fn frozen_crops() -> Vec<Crop> {
+    let up: Vec<Thing> = []
+    for i in 0..4u32 {
+        let t = Thing.new(7200 + i)
+        for k in 0..3 + i {
+            let x = (k.to_f64() - 0.5 * (2 + i).to_f64()) * 0.42
+            let wide = t.m.span(0.34, 0.8)
+            let tall = t.m.span(0.4, 1.0) * (if k == 1 { 1.0 } else { 0.72 })
+            let tip = v3(-0.35 - 0.5 * t.m.rand(), 0.25 * (t.m.rand() - 0.5), 0.5 * (t.m.rand() - 0.5))
+            t.plate(v3(0.4 * (t.m.rand() - 0.5), 0.42 * tall, x), tip, wide, tall, 0.13, 6)
+        }
+        up.push(move t)
+    }
+    let bits: Vec<Model> = []
+    for i in 0..2u32 {
+        let t = Thing.new(7210 + i)
+        for k in 0..4u32 {
+            let a = k.to_f64() * 1.7
+            t.plate(v3(0.7 * a.sin(), 0.15, 0.7 * a.cos()), v3(-0.9 + 0.5 * t.m.rand(), a, 0.2), 0.45, 0.5, 0.14, 5)
+        }
+        bits.push(move t.m)
+    }
+    [crop(move up, 19.0, 6, 1, false, false), litter(move bits, 4.2, 5, 3)]
+}
+
+// ---- burning: chimneys of slag, lit from within ----
+
+priv fn burning_crops() -> Vec<Crop> {
+    let flues: Vec<Thing> = []
+    for i in 0..3u32 {
+        let t = Thing.new(7300 + i)
+        for k in 0..2 + 2 * i {
+            let a = k.to_f64() * 2.2 + i.to_f64()
+            let far = if k == 0 { 0.0 } else { 0.30 + 0.05 * k.to_f64() }
+            let tall = if k == 0 { 1.0 } else { t.m.span(0.3, 0.72) }
+            let w = 0.10 + 0.10 * tall
+            let at = v3(far * a.sin(), 0.0, far * a.cos())
+            t.m.paint(STONE)
+            t.stack(at, [(-0.1, w * 1.7), (0.12 * tall, w * 1.25), (0.3 * tall, w * 1.0), (0.42 * tall, w * 1.16), (0.6 * tall, w * 0.72), (0.72 * tall, w * 0.86), (0.9 * tall, w * 0.56), (tall, w * 0.66)], 8, 0.16)
+            // its mouth, and a crack down its side
+            t.m.light(OTHER, 1.6)
+            t.m.put(at.add(v3(0.0, tall * 1.004, 0.0)), math.DVec3.ZERO, v3(w * 0.46, 0.02, w * 0.46))
+            t.m.prism(7, 0.8)
+            t.m.whole()
+            for j in 0..5u64 {
+                let y = tall * (0.10 + 0.155 * j.to_f64())
+                let b = a + 0.22 * (j.to_f64() * 2.1).sin()
+                t.m.put(at.add(v3(w * 0.84 * b.sin(), y, w * 0.84 * b.cos())), v3(0.0, b, 0.35 * (j.to_f64() * 3.3).sin()), v3(w * 0.05, tall * 0.095, w * 0.26))
+                t.m.gem()
+                t.m.whole()
+            }
+        }
+        flues.push(move t)
+    }
+    [crop(move flues, 21.0, 6, 1, false, false), litter(rubble(7310, 3), 3.4, 5, 3)]
+}
+
+// ---- layered: what is left of beds that were here once, with a hard one on top ----
+
+priv fn layered_crops() -> Vec<Crop> {
+    let hoods: Vec<Thing> = []
+    for i in 0..4u32 {
+        let t = Thing.new(7400 + i)
+        for k in 0..1 + i {
+            let a = k.to_f64() * 2.4 + 0.6 * i.to_f64()
+            let far = if k == 0 { 0.0 } else { 0.42 + 0.06 * k.to_f64() }
+            let tall = if k == 0 { 1.0 } else { t.m.span(0.4, 0.85) }
+            let at = v3(far * a.sin(), 0.0, far * a.cos())
+            let rings: Vec<(f64, f64)> = [(-0.12, 0.24)]
+            let beds = 6u64
+            for j in 0..beds {
+                let y = j.to_f64() / beds.to_f64()
+                let w = (0.17 - 0.07 * y) * t.m.span(0.8, 1.25)
+                rings.push((tall * 0.84 * (y + 0.02), w))
+                rings.push((tall * 0.84 * (y + 0.72 / beds.to_f64()), w * 0.94))
+            }
+            t.stack(at, rings, 7, 0.10)
+            // the cap
+            t.stack(at.add(v3(0.03, 0.0, 0.02)), [(tall * 0.80, 0.10), (tall * 0.85, 0.235), (tall * 0.95, 0.25), (tall, 0.16)], 8, 0.14)
+        }
+        hoods.push(move t)
+    }
+    [crop(move hoods, 15.0, 6, 1, false, false), litter(rubble(7410, 2), 4.0, 5, 3)]
+}
+
+// ---- salt: crystals of it, perfectly square ----
+
+priv fn salt_cube(mut t: Thing, at: math.DVec3, turned: math.DVec3, half: f64, hollow: bool) {
+    t.m.put(at, turned, math.DVec3.splat(half))
+    if hollow {
+        // each face goes in by steps, as salt does that grew fast
+        for f in 0..6u64 {
+            let q = match f { 0 => math.DVec3.ZERO, 1 => v3(std.f64.PI, 0.0, 0.0), 2 => v3(std.f64.HALF_PI, 0.0, 0.0), 3 => v3(-std.f64.HALF_PI, 0.0, 0.0), 4 => v3(0.0, 0.0, std.f64.HALF_PI), _ => v3(0.0, 0.0, -std.f64.HALF_PI) }
+            let face = Xf.of(at, euler(turned), math.DVec3.splat(half)).mul(Xf.of(math.DVec3.ZERO, euler(q), math.DVec3.ONE))
+            t.m.frame(face)
+            let wide: f64 = 1.0
+            let y: f64 = 1.0
+            for s in 0..5u64 {
+                let in_ = wide - (if s == 0 { 0.13 } else { 0.15 })
+                t.m.paint(if s % 2 == 0 { STONE } else { OTHER })
+                let c = [v3(-1.0, 0.0, 1.0), v3(1.0, 0.0, 1.0), v3(1.0, 0.0, -1.0), v3(-1.0, 0.0, -1.0)]
+                for k in 0..4u64 {
+                    let a = c[k]
+                    let b = c[(k + 1) % 4]
+                    t.m.quad(v3(a.x * wide, y, a.z * wide), v3(b.x * wide, y, b.z * wide), v3(b.x * in_, y, b.z * in_), v3(a.x * in_, y, a.z * in_))
+                    t.m.quad(v3(a.x * in_, y, a.z * in_), v3(b.x * in_, y, b.z * in_), v3(b.x * in_, y - 0.13, b.z * in_), v3(a.x * in_, y - 0.13, a.z * in_))
+                }
+                wide = in_
+                y -= 0.13
+            }
+            t.m.quad(v3(-wide, y, wide), v3(wide, y, wide), v3(wide, y, -wide), v3(-wide, y, -wide))
+        }
+        t.m.paint(STONE)
+    } else {
+        // its edges are cut off a little, and catch the light
+        let e = 0.94
+        for s in [-1.0f64, 1.0] {
+            t.m.quad(v3(-e * s, -e, s), v3(e * s, -e, s), v3(e * s, e, s), v3(-e * s, e, s))
+            t.m.quad(v3(s, -e, e * s), v3(s, -e, -e * s), v3(s, e, -e * s), v3(s, e, e * s))
+            t.m.quad(v3(-e, s, e * s), v3(e, s, e * s), v3(e, s, -e * s), v3(-e, s, -e * s))
+        }
+        t.m.paint(OTHER)
+        for x in [-1.0f64, 1.0] { for z in [-1.0f64, 1.0] {
+            let k = x * z
+            let edge = [(v3(x, -e, z * e), v3(x * e, -e, z), v3(x * e, e, z), v3(x, e, z * e))
+                        (v3(-e, x, z * e), v3(-e, x * e, z), v3(e, x * e, z), v3(e, x, z * e))
+                        (v3(x * e, z, -e), v3(x, z * e, -e), v3(x, z * e, e), v3(x * e, z, e))]
+            for i in 0..3u64 {
+                let (a, b, c, d) = edge[i]
+                if (k > 0.0) != (i == 1) { t.m.quad(d, c, b, a) } else { t.m.quad(a, b, c, d) }
+            }
+        } }
+        t.m.paint(STONE)
+    }
+    t.m.whole()
+    t.hull.push(Block.Ball { at, r: half * 1.12 })
+    let x = Xf.of(at, euler(turned), math.DVec3.splat(half * 0.72))
+    for c in [v3(1.0, 1.0, 1.0), v3(-1.0, 1.0, 1.0), v3(1.0, 1.0, -1.0), v3(-1.0, 1.0, -1.0)] { t.hull.push(Block.Rod { a: x.at(c), b: x.at(v3(c.x, -1.0, c.z)), r: half * 0.27 }) }
+}
+priv fn salt_crops() -> Vec<Crop> {
+    let grown: Vec<Thing> = []
+    for i in 0..4u32 {
+        let t = Thing.new(7500 + i)
+        salt_cube(mut t, v3(0.0, 0.36, 0.0), v3(if i == 1 { 0.62 } else { 0.06 }, 0.3 * i.to_f64(), if i == 1 { 0.5 } else { 0.10 * i.to_f64() }), 0.5, i % 2 == 1)
+        for k in 0..2 + 2 * (i % 3) {
+            let a = k.to_f64() * 2.4 + 0.8 * i.to_f64()
+            let half = t.m.span(0.12, 0.31)
+            let far = 0.46 + half * 0.7
+            let tip = v3(0.5 * (t.m.rand() - 0.5), t.m.rand() * 1.5, 0.5 * (t.m.rand() - 0.5))
+            salt_cube(mut t, v3(far * a.sin(), half * t.m.span(0.3, 1.5), far * a.cos()), tip, half, k == 0 && i == 2)
+        }
+        grown.push(move t)
+    }
+    let bits: Vec<Model> = []
+    for i in 0..2u32 {
+        let t = Thing.new(7510 + i)
+        for k in 0..3 + i { let a = k.to_f64() * 2.1; salt_cube(mut t, v3(0.6 * a.sin(), 0.2, 0.6 * a.cos()), v3(a, 0.4 * a, 0.3), t.m.span(0.18, 0.42), false) }
+        bits.push(move t.m)
+    }
+    [crop(move grown, 29.0, 5, 1, false, false), litter(move bits, 5.0, 5, 2)]
+}
+
+// ---- needles: blades of lime, close together, some of them with a hole worn through ----
+
+priv fn needle_crops() -> Vec<Crop> {
+    let groves: Vec<Thing> = []
+    for i in 0..5u32 {
+        let t = Thing.new(7600 + i)
+        let many = 3 + i % 3 * 2
+        for k in 0..many {
+            let a = k.to_f64() * 2.4 + i.to_f64()
+            let far = 0.13 * k.to_f64().sqrt() * 1.35
+            let tall = if k == 0 { 1.0 } else { t.m.span(0.34, 0.86) }
+            let w = 0.055 + 0.045 * tall
+            let foot = v3(far * a.sin(), -0.1, far * a.cos())
+            let lean = v3(0.10 * (t.m.rand() - 0.5), 1.0, 0.10 * (t.m.rand() - 0.5)).scale(tall)
+            t.limb([foot, foot.add(lean.scale(0.22)), foot.add(lean.scale(0.48)), foot.add(lean.scale(0.74)), foot.add(lean)], [w * 1.35, w * 1.05, w * 0.86, w * 0.5, w * 0.03], 6, 0.24)
+        }
+        groves.push(move t)
+    }
+    let gates: Vec<Thing> = []
+    for i in 0..2u32 {
+        // two that lean together, and stand on one foot
+        let t = Thing.new(7620 + i)
+        let w = 0.13
+        t.limb([v3(-0.30, -0.1, 0.0), v3(-0.33, 0.24, 0.02), v3(-0.22, 0.5, 0.0), v3(-0.02, 0.68, 0.0), v3(0.05, 0.86, 0.02), v3(0.02, 1.12, 0.0)], [w * 1.4, w * 1.05, w * 0.95, w * 1.0, w * 0.62, w * 0.04], 7, 0.2)
+        t.limb([v3(0.30, -0.1, 0.03), v3(0.32, 0.22, 0.0), v3(0.24, 0.45, 0.0), v3(0.02, 0.66, 0.0)], [w * 1.3, w, w * 0.85, w * 0.8], 7, 0.2)
+        t.limb([v3(0.5, -0.1, 0.2), v3(0.5, 0.3, 0.2), v3(0.53, 0.62, 0.2)], [w * 0.8, w * 0.5, w * 0.03], 6, 0.2)
+        gates.push(move t)
+    }
+    [crop(move groves, 6.4, 6, 2, false, false), crop(move gates, 38.0, 5, 1, false, false)]
+}
+
+// ---- arches ----
+
+/// A bow of stone from one foot to the other, thickest at its feet.
+priv fn bow(mut t: Thing, from: math.DVec3, to: math.DVec3, high: f64, thick: f64, slump: f64) {
+    let path: Vec<math.DVec3> = []
+    let r: Vec<f64> = []
+    let steps = 20u64
+    for i in 0..steps + 1 {
+        let u = i.to_f64() / steps.to_f64()
+        let a = u * std.f64.PI
+        let p = from.lerp(to, 0.5 - 0.5 * a.cos())
+        let up = a.sin().pow(0.72)
+        path.push(p.add(v3(slump * a.sin(), high * up - 0.10, slump * 0.8 * (a * 2.0).sin())))
+        let foot = (2.0 * u - 1.0).abs()
+        r.push(thick * (0.72 + 0.75 * foot * foot * foot) * t.m.span(0.9, 1.12))
+    }
+    t.limb(path, r, 13, 0.07)
+}
+priv fn arch_crops() -> Vec<Crop> {
+    let bows: Vec<Thing> = []
+    for i in 0..5u32 {
+        let t = Thing.new(7700 + i)
+        match i {
+            0 => bow(mut t, v3(-0.8, 0.0, 0.0), v3(0.8, 0.0, 0.0), 0.92, 0.145, 0.05)
+            1 => {
+                bow(mut t, v3(-1.0, 0.0, 0.1), v3(0.18, 0.0, 0.0), 0.92, 0.13, 0.0)
+                bow(mut t, v3(0.16, 0.0, 0.0), v3(1.0, 0.0, -0.2), 0.60, 0.11, 0.05)
+            }
+            2 => bow(mut t, v3(-1.05, 0.0, 0.0), v3(1.05, 0.0, 0.0), 0.50, 0.09, 0.12)
+            3 => {
+                // one that has fallen: two horns, and what lies between them
+                t.limb([v3(-0.8, -0.1, 0.0), v3(-0.78, 0.25, 0.0), v3(-0.62, 0.55, 0.02), v3(-0.36, 0.74, 0.0)], [0.25, 0.17, 0.13, 0.07], 8, 0.14)
+                t.limb([v3(0.8, -0.1, 0.0), v3(0.8, 0.22, 0.02), v3(0.72, 0.42, 0.0)], [0.24, 0.16, 0.09], 8, 0.14)
+                t.lump(v3(0.1, 0.05, 0.1), v3(0.24, 0.13, 0.14), v3(0.2, 0.4, 0.3), 0.18)
+                t.lump(v3(-0.22, 0.03, -0.08), v3(0.15, 0.11, 0.12), v3(1.2, 0.9, 0.3), 0.18)
+                t.lump(v3(0.42, 0.04, 0.0), v3(0.13, 0.10, 0.17), v3(0.2, 1.9, 0.3), 0.18)
+            }
+            _ => {
+                // three legs that meet
+                let top = v3(0.0, 0.8, 0.0)
+                for k in 0..3u64 {
+                    let a = ring_at(k, 3) + 0.3
+                    let foot = polar(a, 0.86, -0.1)
+                    t.limb([foot, foot.lerp(top, 0.22).add(v3(0.0, 0.22, 0.0)), foot.lerp(top, 0.55).add(v3(0.0, 0.24, 0.0)), top], [0.20, 0.13, 0.12, 0.15], 8, 0.13)
+                }
+                t.lump(top.add(v3(0.0, 0.04, 0.0)), v3(0.24, 0.16, 0.22), v3(0.1, 0.4, 0.1), 0.12)
+            }
+        }
+        bows.push(move t)
+    }
+    [crop(move bows, 34.0, 5, 1, false, false), litter(rubble(7710, 3), 4.6, 5, 2)]
+}
+
+// ---- the maze: bridges that the water left, from one wall to the other ----
+
+priv fn maze_crops() -> Vec<Crop> {
+    let spans: Vec<Thing> = []
+    for i in 0..3u32 {
+        // it starts in one wall and ends in the other: +Z is across
+        let t = Thing.new(7800 + i)
+        let path: Vec<math.DVec3> = []
+        let r: Vec<f64> = []
+        for k in 0..10u64 {
+            let u = k.to_f64() / 9.0
+            let sag = 4.0 * u * (1.0 - u)
+            path.push(v3(0.05 * (u * 5.0 + i.to_f64()).sin(), -0.13 + 0.05 * sag, -0.18 + 1.36 * u))
+            r.push((0.17 - 0.085 * sag) * t.m.span(0.9, 1.15))
+        }
+        t.limb(path, r, 8, 0.13)
+        spans.push(move t)
+    }
+    let caps: Vec<Thing> = []
+    for i in 0..3u32 {
+        // a stone that stands on a small foot
+        let t = Thing.new(7810 + i)
+        t.stack(math.DVec3.ZERO, [(-0.1, 0.30), (0.12, 0.17), (0.30, 0.11), (0.40, 0.14)], 7, 0.14)
+        t.stack(v3(0.05, 0.0, 0.0), [(0.36, 0.12), (0.44, 0.40), (0.66, 0.50 - 0.06 * i.to_f64()), (0.86, 0.36), (0.94, 0.12)], 9, 0.15)
+        caps.push(move t)
+    }
+    [crop(move spans, 9.0, 7, 1, false, true), crop(move caps, 17.0, 5, 1, false, false), litter(rubble(7820, 2), 4.0, 5, 3)]
+}
+
+// ---- dunes: glass that lightning made of the sand, laid bare by the wind ----
+
+priv fn branch(mut t: Thing, from: math.DVec3, way: math.DVec3, long: f64, thick: f64, left: u64) {
+    let path: Vec<math.DVec3> = [from]
+    let r: Vec<f64> = [thick]
+    let at = from
+    let to = way
+    let steps = 4u64
+    for k in 1..steps + 1 {
+        to = unit(to.add(v3(t.m.rand() - 0.5, 0.22 * t.m.rand(), t.m.rand() - 0.5).scale(0.62)))
+        at = madd(at, to, long / steps.to_f64())
+        path.push(at)
+        r.push(thick * (1.0 - (if left == 0 { 0.92 } else { 0.42 }) * k.to_f64() / steps.to_f64()))
+    }
+    t.limb(path, r, 6, 0.18)
+    if left == 0 { return }
+    let many = 2 + (t.m.rand() * 1.6).to_u64()
+    for k in 0..many {
+        let a = ring_at(k, many) + 2.0 * t.m.rand()
+        let out = unit(to.add(polar(a, t.m.span(0.55, 0.95), 0.1)))
+        branch(mut t, path[steps - k % 2], out, long * t.m.span(0.6, 0.86), thick * 0.55, left - 1)
+    }
+}
+priv fn dune_crops() -> Vec<Crop> {
+    let glass: Vec<Thing> = []
+    for i in 0..4u32 {
+        let t = Thing.new(7903 + i)
+        branch(mut t, v3(0.0, -0.12, 0.0), v3(0.12, 1.0, 0.05), 0.46, 0.085, if i == 3 { 2 } else { 3 })
+        if i % 2 == 1 { branch(mut t, v3(0.42, -0.1, 0.2), v3(0.3, 1.0, 0.2), 0.3, 0.05, 1) }
+        glass.push(move t)
+    }
+    [crop(move glass, 31.0, 5, 1, false, false)]
+}
+
+// ---- springs: a chimney of basins where each comes up ----
+
+priv fn spring_crops() -> Vec<Crop> {
+    let vents: Vec<Thing> = []
+    for i in 0..3u32 {
+        let t = Thing.new(8000 + i)
+        let tiers = 4 + i
+        let y = -0.08
+        let w = 0.46
+        for k in 0..tiers {
+            // each basin runs over into the one under it
+            let tall = 1.0 / tiers.to_f64()
+            let lip = w * (1.0 - 0.13 * k.to_f64())
+            t.stack(v3(0.05 * (k.to_f64() * 2.0).sin(), y, 0.05 * (k.to_f64() * 2.0).cos()), [(0.0, lip * 0.50), (tall * 0.42, lip * 0.56), (tall * 0.80, lip * 0.95), (tall * 0.98, lip), (tall * 1.04, lip * 0.93)], 11, 0.06)
+            t.m.light(OTHER, 0.35)
+            t.m.put(v3(0.05 * (k.to_f64() * 2.0).sin(), y + tall * 1.045, 0.05 * (k.to_f64() * 2.0).cos()), math.DVec3.ZERO, v3(lip * 0.80, 0.012, lip * 0.80))
+            t.m.prism(11, 0.97)
+            t.m.whole()
+            t.m.paint(STONE)
+            y += tall
+            w *= 0.86
+        }
+        vents.push(move t)
+    }
+    let small: Vec<Model> = []
+    for i in 0..2u32 {
+        let t = Thing.new(8010 + i)
+        t.stack(math.DVec3.ZERO, [(-0.1, 0.7), (0.2, 0.52), (0.62, 0.30), (0.94, 0.24), (1.0, 0.17)], 9, 0.12)
+        small.push(move t.m)
+    }
+    [crop(move vents, SPRING_CELL, 3, 1, true, false), litter(move small, 6.5, 5, 2)]
+}
+
+// ---- splashed: crowns of glass, as they stood when it set ----
+
+priv fn drop(mut t: Thing, at: math.DVec3, r: f64, fine: bool) {
+    t.m.put(at, v3(at.x * 7.0, at.z * 5.0, 0.0), math.DVec3.splat(r))
+    if fine { t.m.dome() } else { t.m.ball() }
+    t.m.whole()
+    t.hull.push(Block.Ball { at, r })
+}
+priv fn splash_crops() -> Vec<Crop> {
+    let crowns: Vec<Thing> = []
+    for i in 0..3u32 {
+        let t = Thing.new(8100 + i)
+        let tines = 13 + 4 * i.to_u64()
+        let n = tines * 4
+        // the wall: rings of points, each higher and wider, its edge drawn up into the tines
+        let rings: [(f64, f64); 5] = [(0.90, -0.10), (0.93, 0.10), (1.0, 0.24), (1.10, 0.36), (1.20, 0.45)]
+        let tall = [t.m.span(0.55, 1.25) for _ in 0..tines]
+        let at: Vec<math.DVec3> = []
+        let inner: Vec<math.DVec3> = []
+        for j in 0..5u64 { for k in 0..n + 1 {
+            let a = ring_at(k % n, n)
+            let near = 0.5 + 0.5 * (a * tines.to_f64()).cos()
+            let one = tall[((k % n + 2) / 4) % tines]
+            let up = if j < 2 { 0.0 } else { (j.to_f64() - 1.0) / 3.0 }
+            let p = polar(a, rings[j].0 + 0.05 * up * near * one, rings[j].1 + 0.17 * up * up * near * near * one)
+            at.push(p)
+            inner.push(if j == 4 { p } else { v3(p.x * 0.955, p.y, p.z * 0.955) })
+        } }
+        let row = n + 1
+        for j in 0..4u64 { for k in 0..n {
+            t.m.paint(if j == 3 { OTHER } else { STONE })
+            let o = j * row + k
+            t.m.quad(at[o], at[o + 1], at[o + row + 1], at[o + row])
+            // and its inside, a little way in
+            t.m.quad(inner[o + 1], inner[o], inner[o + row], inner[o + row + 1])
+        } }
+        for k in 0..n { t.hull.push(Block.Rod { a: at[k], b: at[4 * row + k], r: 0.07 }) }
+        for k in 0..tines {
+            let foot = at[4 * row + k * 4]
+            let out = unit(v3(foot.x, 0.0, foot.z))
+            let long = 0.16 * tall[k] + 0.05
+            let tip = foot.add(out.scale(long * 0.45)).add(v3(0.0, long, 0.0))
+            t.m.paint(OTHER)
+            t.limb([madd(foot, UP, -0.09), foot.lerp(tip, 0.25), tip], [0.075, 0.038, 0.018], 5, 0.05)
+            drop(mut t, tip.add(v3(0.0, 0.025, 0.0)), 0.036 + 0.024 * tall[k], false)
+        }
+        t.m.paint(STONE)
+        // what sprang back up in the middle
+        if i > 0 {
+            let high = 0.7 + 0.35 * i.to_f64()
+            t.stack(math.DVec3.ZERO, [(-0.2, 0.40), (0.02, 0.22), (0.18 * high, 0.10), (0.55 * high, 0.06), (0.86 * high, 0.05)], 10, 0.03)
+            t.m.paint(OTHER)
+            drop(mut t, v3(0.0, high, 0.0), 0.15, true)
+            if i == 2 { drop(mut t, v3(0.02, high * 1.36, 0.01), 0.07, true) }
+            t.m.paint(STONE)
+        }
+        crowns.push(move t)
+    }
+    let beads: Vec<Model> = []
+    for i in 0..2u32 {
+        let t = Thing.new(8110 + i)
+        for k in 0..3 + i { let a = k.to_f64() * 2.3; drop(mut t, v3(0.9 * a.sin(), 0.10, 0.9 * a.cos() * 0.8), 0.34 - 0.06 * k.to_f64(), false) }
+        beads.push(move t.m)
+    }
+    [crop(move crowns, SPLASH_CELL, 3, 1, true, false), litter(move beads, 5.5, 5, 2)]
+}
+
+// ---- slabs: sheets of the hardest beds, still on edge, all one way ----
+
+priv fn slab_crops() -> Vec<Crop> {
+    let fins: Vec<Thing> = []
+    for i in 0..4u32 {
+        let t = Thing.new(8200 + i)
+        for k in 0..2 + i % 3 {
+            let tall = if k == 0 { 1.0 } else { t.m.span(0.45, 0.8) }
+            let x = if k == 0 { 0.0 } else { t.m.span(-0.6, 0.6) }
+            t.plate(v3(x, 0.36 * tall, -0.30 * k.to_f64()), v3(0.42, 0.10 * (t.m.rand() - 0.5), 0.35 * (t.m.rand() - 0.5)), 0.46 * tall + 0.16, 0.92 * tall, 0.11, 9)
+        }
+        fins.push(move t)
+    }
+    [crop(move fins, 17.0, 6, 1, false, false), litter(rubble(8210, 3), 4.0, 5, 3)]
+}
+
+// ---- sinks: towers that the plain left standing in its shafts ----
+
+priv fn sink_crops() -> Vec<Crop> {
+    let towers: Vec<Thing> = []
+    for i in 0..3u32 {
+        let t = Thing.new(8300 + i)
+        let rings: Vec<(f64, f64)> = []
+        for k in 0..12u64 {
+            let y = k.to_f64() / 11.0
+            rings.push((y * 1.02 - 0.03, (0.165 - 0.06 * smooth(clamp01(y * 1.4)) + 0.055 * y * y * y) * t.m.span(0.88, 1.12)))
+        }
+        t.stack(math.DVec3.ZERO, rings, 9, 0.11)
+        if i == 1 { t.stack(v3(0.20, 0.0, 0.10), [(-0.03, 0.10), (0.2, 0.07), (0.45, 0.055), (0.58, 0.012)], 7, 0.16) }
+        if i == 2 { t.stack(v3(-0.17, 0.0, 0.16), [(-0.03, 0.12), (0.3, 0.075), (0.62, 0.07), (0.72, 0.03)], 7, 0.16) }
+        towers.push(move t)
+    }
+    let tufts: Vec<Model> = []
+    for i in 0..3u32 {
+        // low cushions of what grows here
+        let m = Model.new(8310 + i)
+        m.paint(DIM)
+        for k in 0..3 + i {
+            let a = k.to_f64() * 2.4
+            let far = 0.55 * k.to_f64().sqrt()
+            let s = m.span(0.3, 0.6)
+            m.put(v3(far * a.sin(), 0.1, far * a.cos()), v3(0.0, a, 0.0), v3(s, s * 0.6, s))
+            m.rock(0.14)
+        }
+        tufts.push(move m)
+    }
+    [crop(move towers, SINK_CELL, 3, 1, true, false), litter(move tufts, 3.4, 6, 3)]
+}
+
+// ---- columns: organ pipes ----
+
+priv fn column_crops() -> Vec<Crop> {
+    let organs: Vec<Thing> = []
+    for i in 0..4u32 {
+        let t = Thing.new(8400 + i)
+        let r = 0.085
+        let reach = 3i64
+        for a in -reach..reach + 1 { for b in -reach..reach + 1 {
+            if (a + b).abs() > reach { continue }
+            let x = r * 1.732 * (a.to_f64() + 0.5 * b.to_f64())
+            let z = r * 1.5 * b.to_f64()
+            let off = (x * x + z * z).sqrt() / (r * 1.732 * 3.0)
+            // a heap, a wall with a broken end, or a stair
+            let high = match i {
+                0 => 1.0 - 0.75 * off * off
+                1 => clamp01(1.05 - 1.6 * (z / 0.4).abs()) * (0.85 + 0.4 * x)
+                2 => 0.12 + 0.95 * clamp01(0.5 + 1.1 * x)
+                _ => 0.35 + 0.65 * off
+            } * t.m.span(0.82, 1.06)
+            if high < 0.08 { continue }
+            t.m.put(v3(x, -0.12, z), v3(0.0, std.f64.PI, 0.0), v3(r * 0.985, high + 0.12, r * 0.985))
+            t.m.paint(if t.m.rand() < 0.2 { DIM } else { STONE })
+            t.m.prism(6, 1.0)
+            t.m.whole()
+            t.hull.push(Block.Rod { a: v3(x, -0.1, z), b: v3(x, high - r * 0.6, z), r: r * 0.95 })
+        } }
+        organs.push(move t)
+    }
+    let stubs: Vec<Model> = []
+    for i in 0..2u32 {
+        let m = Model.new(8410 + i)
+        m.paint(STONE)
+        for k in 0..5 + 2 * i {
+            let a = k.to_f64() * 1.05
+            let far = if k == 0 { 0.0 } else { 0.6 }
+            m.put(v3(far * a.sin(), -0.1, far * a.cos()), math.DVec3.ZERO, v3(0.34, m.span(0.35, 1.0), 0.34))
+            m.prism(6, 1.0)
+        }
+        stubs.push(move m)
+    }
+    [crop(move organs, 23.0, 6, 1, false, false), litter(move stubs, 5.0, 5, 2)]
+}
+
+// ---- round: balls, and some that broke open ----
+
+priv fn ball_solid(split: u64) -> Solid {
+    let ico = icosahedron()
+    for _ in 0..split { ico = ico.split() }
+    from_ico(ico)
+}
+priv fn round_crops() -> Vec<Crop> {
+    let whole: Vec<Thing> = []
+    for i in 0..2u32 {
+        let t = Thing.new(8500 + i)
+        t.m.put(v3(0.0, 0.62, 0.0), v3(0.4 * i.to_f64(), 0.0, 0.3), math.DVec3.ONE)
+        // (one for the large, and one for the many that are not)
+        t.m.solid(ball_solid(if i == 0 { 3 } else { 2 }))
+        t.hull.push(Block.Ball { at: v3(0.0, 0.62, 0.0), r: 0.99 })
+        whole.push(move t)
+    }
+    for i in 0..2u32 {
+        // half of one, on its side: a shell, and crystals that grew in it
+        let t = Thing.new(8510 + i)
+        let tip = if i == 0 { v3(-1.05, 0.4, 0.0) } else { v3(-0.5, 0.0, 0.25) }
+        let base = Xf.of(v3(0.0, 0.52, 0.0), euler(tip), math.DVec3.ONE)
+        t.m.frame(base)
+        let n = 28u64
+        let rows = 7u64
+        let p: Vec<math.DVec3> = []
+        for j in 0..rows + 1 { for k in 0..n + 1 { let b = -std.f64.HALF_PI * (1.0 - j.to_f64() / rows.to_f64()); p.push(polar(ring_at(k % n, n), b.cos(), b.sin())) } }
+        let row = n + 1
+        for j in 0..rows { for k in 0..n {
+            t.m.paint(STONE)
+            let o = j * row + k
+            t.m.quad(p[o], p[o + 1], p[o + row + 1], p[o + row])
+            t.m.paint(OTHER)
+            t.m.quad(p[o + 1].scale(0.8), p[o].scale(0.8), p[o + row].scale(0.8), p[o + row + 1].scale(0.8))
+        } }
+        t.m.paint(DIM)
+        for k in 0..n {
+            let o = rows * row + k
+            t.m.quad(p[o], p[o + 1], p[o + 1].scale(0.8), p[o].scale(0.8))
+        }
+        for k in 0..60u64 {
+            let a = k.to_f64() * 2.399963
+            let down = 0.05 + 0.93 * (k.to_f64() + 0.5) / 60.0
+            let flat = (1.0 - down * down).sqrt()
+            let foot = v3(flat * a.sin(), -down, flat * a.cos()).scale(0.82)
+            let to = foot.neg().scale(t.m.span(0.24, 0.52))
+            let w = t.m.span(0.035, 0.075)
+            t.m.light(OTHER, t.m.span(0.15, 0.7))
+            let q = arc(UP, unit(to))
+            t.m.frame(base.mul(Xf.of(foot, q, v3(w, to.length() * 0.75, w))))
+            t.m.prism(6, 0.9)
+            t.m.frame(base.mul(Xf.of(foot.add(to.scale(0.75)), q, v3(w * 0.9, to.length() * 0.25, w * 0.9))))
+            t.m.prism(6, 0.0)
+        }
+        t.m.whole()
+        // (hollow: a ship can go in)
+        for j in 0..4u64 { for k in 0..14u64 { t.hull.push(Block.Ball { at: base.at(p[j * 2 * row + k * 2].scale(0.88)), r: 0.13 }) } }
+        whole.push(move t)
+    }
+    let small: Vec<Model> = []
+    for i in 0..2u32 {
+        let m = Model.new(8520 + i)
+        for k in 0..2 + 2 * i {
+            let a = k.to_f64() * 2.4
+            let s = m.span(0.22, 0.6)
+            m.paint(STONE)
+            m.put(v3(0.9 * a.sin(), 0.5 * s, 0.9 * a.cos()), math.DVec3.ZERO, math.DVec3.splat(s))
+            m.solid(ball_solid(1))
+        }
+        small.push(move m)
+    }
+    [crop(move whole, BALL_CELL, 5, 1, true, false), litter(move small, 6.0, 5, 2)]
+}
+
+// ---- glaciers: stones that the ice has carried, each on a foot of ice that its shade has kept ----
+
+priv fn glacier_crops() -> Vec<Crop> {
+    let tables: Vec<Thing> = []
+    for i in 0..3u32 {
+        let t = Thing.new(8600 + i)
+        t.m.paint(OTHER)
+        t.stack(math.DVec3.ZERO, [(-0.12, 0.42), (0.10, 0.25), (0.36, 0.15), (0.62, 0.20)], 9, 0.12)
+        t.m.paint(STONE)
+        t.stack(v3(0.10, 0.0, 0.05), [(0.58, 0.30), (0.64, 0.74 - 0.08 * i.to_f64()), (0.84, 0.70), (0.95, 0.42), (1.0, 0.12)], 7, 0.2)
+        tables.push(move t)
+    }
+    let blades: Vec<Thing> = []
+    for i in 0..3u32 {
+        // ice that broke where it goes over an edge
+        let t = Thing.new(8610 + i)
+        t.m.paint(OTHER)
+        for k in 0..4 + i {
+            let a = k.to_f64() * 2.4
+            let far = 0.24 * k.to_f64().sqrt()
+            let tall = t.m.span(0.4, 1.0)
+            let foot = v3(far * a.sin(), -0.1, far * a.cos())
+            let lean = v3(0.35 * (t.m.rand() - 0.5), tall, 0.35 * (t.m.rand() - 0.5))
+            t.limb([foot, foot.add(lean.scale(0.5)), foot.add(lean)], [0.16, 0.13, 0.035], 4, 0.25)
+        }
+        blades.push(move t)
+    }
+    let horns: Vec<Thing> = []
+    for i in 0..4u32 {
+        // peaks that the ice has cut from every side, with snow on some of their faces
+        let t = Thing.new(8630 + i)
+        let n = 5 + (i % 2).to_u64()
+        let rings: [(f64, f64); 6] = [(-0.25, 0.86), (0.08, 0.60), (0.32, 0.36), (0.58, 0.20), (0.82, 0.085), (1.0, 0.0)]
+        let before: Vec<math.DVec3> = []
+        for j in 0..6u64 {
+            let ring: Vec<math.DVec3> = []
+            for k in 0..n * 2 {
+                // a ridge, and the hollow beside it
+                let sharp = if k % 2 == 0 { 1.12 } else { 0.70 }
+                let a = ring_at(k, n * 2) + 0.16 * j.to_f64() * (if i % 2 == 0 { 1.0 } else { -0.7 }) + 0.2 * (t.m.rand() - 0.5)
+                ring.push(polar(a, rings[j].1 * sharp * t.m.span(0.88, 1.14), rings[j].0 + (if j == 0 || j == 5 { 0.0 } else { 0.07 * (t.m.rand() - 0.5) + (if k % 2 == 0 { 0.04 } else { -0.04 }) })).add(v3(0.10 * rings[j].0 * rings[j].0, 0.0, 0.0)))
+            }
+            if j > 0 {
+                for k in 0..n * 2 {
+                    let e = (k + 1) % (n * 2)
+                    // (it lies on the side away from the sun)
+                    t.m.paint(if j > 1 && (ring_at(k, n * 2) + 0.7 * j.to_f64()).sin() > 0.45 - 0.16 * j.to_f64() { OTHER } else { STONE })
+                    t.m.quad(before[k], before[e], ring[e], ring[k])
+                }
+                t.hull.push(Block.Rod { a: v3(0.0, rings[j - 1].0, 0.0), b: v3(0.08 * rings[j].0, rings[j].0 * 0.94, 0.0), r: 0.36 * (rings[j - 1].1 + rings[j].1) })
+                // and each of its ridges
+                if j < 5 { for k in 0..n { t.hull.push(Block.Rod { a: before[k * 2].mul(v3(0.74, 1.0, 0.74)), b: ring[k * 2].mul(v3(0.74, 1.0, 0.74)), r: 0.13 * (rings[j - 1].1 + rings[j].1) }) } }
+            }
+            before = move ring
+        }
+        horns.push(move t)
+    }
+    [crop(move tables, 27.0, 5, 1, false, false), crop(move blades, 9.0, 6, 2, false, false), litter(rubble(8620, 2), 4.0, 5, 3), crop(move horns, 21.0, 6, 1, false, false)]
+}
+
+// ---- which of them stands where, and how large ----
+
+/// Some size between two, few of them large.
+priv fn sized(t: f64, lo: f64, hi: f64) -> f64 { lo + (hi - lo) * t * t }
+
+/// What was drawn for one thing.
+@derive(Copy)
+struct Lot { size: f64, which: f64, luck: f64 }
+priv fn Lot.pick(l: Lot, n: u64) -> u64 { (l.which * n.to_f64()).to_u64() % n }
+/// What lies about: one of `n`, of some size, in so many places of all.
+priv fn Lot.bits(l: Lot, n: u64, lo: f64, hi: f64, much: f64) -> Option<Plant> {
+    let s = sized(l.size, lo, hi)
+    if l.luck > much { return .None }
+    .Some(Plant { model: l.pick(n), wide: s, tall: s, sink: 0.05 * s })
+}
+/// What stands: one of `n`, `s` large, how far it may lean, and how far it goes in.
+priv fn Lot.one(l: Lot, n: u64, s: f64, lean: f64, sink: f64) -> Option<Plant> { .Some(Plant { model: l.pick(n), wide: s, tall: s, lean: lean * (2.0 * l.size - 1.0), sink: sink * s }) }
+
+/// What stands at a spot of a bare planet, if anything does. `id` is that of the seat, for
+/// a crop that is `seated`.
+pub fn strange_plant(g: Ground, c: u64, id: f64, land: Land, mut r: Rng) -> Option<Plant> {
+    let l = Lot { size: r.next(), which: r.next(), luck: r.next() }
+    let (size, which, luck) = (l.size, l.which, l.luck)
+    let tall = mix(0.8, 1.35, g.own[0])
+    let thick = g.own[2]
+    match g.sort {
+        0 => {
+            if c == 1 { return l.bits(3, 0.08, 0.5, 0.35 + 0.5 * land.matter) }
+            // in about one crater in two
+            if id < 0.45 || luck > 0.5 + 0.5 * thick { return .None }
+            l.one(3, struck_wide(id) * mix(0.45, 0.8, size) * tall, 0.0, 0.0)
+        }
+        1 => {
+            if c == 1 { return l.bits(2, 0.12, 0.9, 0.15 + 0.7 * land.matter) }
+            if luck > (0.10 + 0.25 * thick) * (1.0 + 2.0 * land.wear) { return .None }
+            l.one(4, sized(size, 2.4, 11.0) * tall, 0.1, 0.04)
+        }
+        2 => {
+            if land.wear > 0.25 || (c == 0 && land.matter > 0.5) { return .None }
+            if c == 1 { return l.bits(3, 0.08, 0.6, 0.2 + 0.6 * land.matter) }
+            if luck > 0.18 + 0.4 * thick { return .None }
+            l.one(3, sized(size, 3.0, 10.5) * tall, 0.06, 0.03)
+        }
+        3 => {
+            if c == 1 { return l.bits(2, 0.08, 0.6, 0.4) }
+            if luck > 0.14 + 0.4 * thick { return .None }
+            l.one(4, sized(size, 3.0, 10.0) * tall, 0.03, 0.03)
+        }
+        4 => {
+            if c == 1 { return if land.wear > 0.3 || luck < 0.12 { l.bits(2, 0.15, 0.8, 1.0) } else { .None } }
+            if luck > 0.2 + 0.4 * thick { return .None }
+            l.one(4, sized(size, 3.5, 17.0) * tall, 0.0, 0.05)
+        }
+        5 => {
+            if c == 1 {
+                if luck > 0.5 || land.matter < 0.2 { return .None }
+                return l.one(2, sized(size, 11.0, 22.0) * tall, 0.0, 0.04)
+            }
+            if luck > land.matter * 0.95 { return .None }
+            l.one(5, (2.2 + 6.8 * size * size * (0.5 + 0.5 * land.matter)) * tall, 0.05, 0.05)
+        }
+        6 => {
+            if c == 1 { return l.bits(3, 0.12, 1.1, 0.12 + 0.4 * land.wear) }
+            if luck > 0.3 + 0.45 * thick { return .None }
+            l.one(5, sized(size, 5.5, 19.0) * tall, 0.03, 0.05)
+        }
+        7 => {
+            if c == 0 {
+                // from one wall to the other, a third of the way down
+                if land.wear < 0.5 || land.matter > 0.05 || luck > 0.6 + 0.4 * thick { return .None }
+                let deep = maze_deep(g)
+                return .Some(Plant { model: l.pick(3), wide: 2.0 * maze_half(g) + 3.4, tall: 2.0 * maze_half(g) + 3.4, sink: land.height + (0.24 + 0.12 * size) * deep })
+            }
+            if c == 1 {
+                if land.wear > 0.05 || luck > 0.1 + 0.3 * thick { return .None }
+                return l.one(3, sized(size, 1.8, 6.0) * tall, 0.05, 0.03)
+            }
+            l.bits(2, 0.1, 0.7, 0.2 + 0.5 * land.matter)
+        }
+        8 => {
+            if luck > 0.25 + 0.5 * thick { return .None }
+            l.one(4, sized(size, 4.0, 13.0) * tall, 0.15, 0.04)
+        }
+        9 => {
+            if c == 1 { return if land.wear > 0.1 { .None } else { l.bits(2, 0.3, 1.5, 0.25) } }
+            if luck > 0.75 { return .None }
+            l.one(3, spring_tall(g, id) * mix(0.5, 1.0, size), 0.0, 0.05)
+        }
+        10 => {
+            if c == 1 { return l.bits(2, 0.12, 0.9, 0.12 + 0.8 * land.matter) }
+            let s = splash_wide(g, id)
+            .Some(Plant { model: l.pick(3), wide: s, tall: s * mix(0.8, 1.25, size), sink: 0.02 * s })
+        }
+        11 => {
+            if c == 1 { return l.bits(3, 0.1, 0.7, 0.35) }
+            if land.wear > 0.6 || luck > 0.18 + 0.45 * thick { return .None }
+            let s = sized(size, 3.0, 12.0) * tall
+            .Some(Plant { model: l.pick(4), wide: s, tall: s, sink: 0.05 * s, faces: .Some(strange_axis(g)) })
+        }
+        12 => {
+            if c == 1 { return if land.matter > 0.05 || land.wear > 0.1 { .None } else { l.bits(3, 0.12, 0.65, 0.5) } }
+            if luck > 0.8 { return .None }
+            // up to the plain again, and past it
+            let s = sink_deep(g, id) * mix(0.9, 2.1, size)
+            .Some(Plant { model: l.pick(3), wide: std.f64.min(s, sink_wide(g, id) * 1.9), tall: s, sink: 0.0 })
+        }
+        13 => {
+            if c == 1 { return l.bits(2, 0.3, 1.5, 0.22) }
+            if luck > 0.16 + 0.4 * thick { return .None }
+            l.one(4, sized(size, 4.0, 14.0) * tall, 0.05, 0.05)
+        }
+        14 => {
+            if c == 1 { return l.bits(2, 0.12, 0.8, 0.35) }
+            let s = ball_wide(g, id)
+            // the large ones are those that broke
+            let m = if s > 3.0 && which > 0.62 { 2 + (size * 2.0).to_u64() % 2 } else if s > 3.5 { 0 } else { 1 }
+            .Some(Plant { model: m, wide: s, tall: s, sink: 0.05 * s })
+        }
+        _ => {
+            if c == 2 { return if land.wear > 0.5 { l.bits(2, 0.1, 0.8, 0.15 + 0.8 * land.matter) } else { .None } }
+            if c == 3 {
+                // on the high ground, and what is high already is higher for them
+                if land.wear > 0.02 || luck > 0.25 + 0.5 * thick { return .None }
+                let s = mix(6.0, 15.0, size) * tall
+                return .Some(Plant { model: l.pick(4), wide: s * mix(0.7, 1.0, which), tall: s, sink: 0.04 * s })
+            }
+            if land.wear < 0.9 { return .None }
+            if c == 0 {
+                if luck > 0.25 + 0.4 * thick { return .None }
+                return l.one(3, sized(size, 2.4, 8.0) * tall, 0.08, 0.02)
+            }
+            if luck > 0.10 + 1.2 * land.matter { return .None }
+            l.one(3, sized(size, 0.8, 3.6), 0.1, 0.05)
+        }
+    }
+}

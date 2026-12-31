@@ -44,6 +44,8 @@ struct Draw {
     /// Out in space, seen from under a world's sky: behind all that is that
     /// world's own, whichever of the two is nearer.
     out: bool = false
+    /// Mostly in the ground: drawn after that, which hides it before it costs anything.
+    buried: bool = false
     /// Drawn once for each of these, if there is a mesh of them.
     list: u32 = 0
     count: u64 = 0
@@ -122,8 +124,62 @@ priv fn draw_places(gr: Ground, m: Xf, extra: [f32; 52], signals: [f32; 32], nea
         let e = extra
         // (what stands somewhere has its own way up: where the ground has the ship's)
         put3(mut e, 31, m.dir(gr.sites[i].up))
-        out.push(Draw { program: P_SCENERY, mesh: place_mesh(gr.kind, i), model: local.mul(gr.sites[i].frame()), size: nearer, extra: e, signals })
+        let at = gr.sites[i].frame()
+        // (what the sand leaves bare in the pits is seen as the ground is: where it stands)
+        let high = if i == 1 { -at.t.length() } else { at.t.length() }
+        if nearer > 0.0 && gr.kind == 1 { out.push(Draw { program: P_SCENERY, mesh: place_mesh(gr.kind, i), model: local.mul(at), extra: e, signals }) }
+        out.push(Draw { program: P_SCENERY, mesh: place_mesh(gr.kind, i), model: local.mul(at), size: nearer, extra: over_sand(e, nearer, high), signals })
     }
+}
+
+/// While the ball gives way to the tiles, all that stands on them is drawn nearer than it is, or
+/// the ball would cover it. On the Dial most of it goes far down into the sand, and that came out
+/// of the ground there: of what is drawn with this, only what is over the sand is to be seen.
+/// `high` is how far from the middle of the world it has its foot, local km; a list knows that.
+/// It is less than nothing for the clock: the vault of its hall is higher than the sand far round,
+/// but lies under the slopes of its pit, and is cut off as well.
+priv fn over_sand(e: [f32; 52], nearer: f64, high: f64) -> [f32; 52] {
+    let out = e
+    if nearer > 0.0 && e[0] == 1.0 { out[27] = high.to_f32() }
+    out
+}
+
+/// What grows on a world, from a few radii over it on.
+priv fn draw_growth(s: Scatter, m: Xf, extra: [f32; 52], signals: [f32; 32], up: math.DVec3, nearer: f64, mut out: Vec<Draw>) {
+    for bed in s.beds {
+        for i in 0..bed.meshes.len() {
+            if bed.counts[i] == 0 { continue }
+            // (through the surface of a sea the cheaper of two looks will do, near and far)
+            let dim = bed.above && bed.crop.swap > 0.0
+            if dim && i < bed.meshes.len() / 2 { continue }
+            let e = extra
+            put3(mut e, 31, up)
+            // from how far off to how far this likeness of it is drawn
+            let (from, until) = bed.span(i)
+            e[34] = from.to_f32()
+            e[35] = until.to_f32()
+            // (under a sea nothing is seen from that far)
+            if !bed.crop.wet { e[39] = (THINS * extra[14].to_f64()).to_f32() }
+            if bed.crop.wet {
+                e[37] = (if dim { 0.0 } else if i < bed.meshes.len() / 2 { bed.crop.swap } else { -bed.crop.swap }).to_f32()
+                e[38] = bed.crop.tall.to_f32()
+            }
+            out.push(Draw { program: P_SCENERY, mesh: bed.meshes[i], cull: if bed.crop.wet { CULL_NONE } else { CULL_BACK }, model: m, list: bed.lists[i], count: bed.counts[i], size: nearer, extra: over_sand(e, nearer, 1.0), signals })
+        }
+    }
+    for t in s.stands { for l in 0..3u64 {
+        if t.counts[l] == 0 { continue }
+        let (from, until) = t.span(l)
+        let e = extra
+        put3(mut e, 31, up)
+        e[34] = from.to_f32()
+        e[35] = until.to_f32()
+        // (by this a shader tells them from a crop: `params[1]`)
+        e[37] = 100.0
+        // (less than nothing: it goes by the edge, and not by how far off it is)
+        if !t.landmark() { e[39] = -e[14] }
+        out.push(Draw { program: P_SCENERY, mesh: t.meshes[l], model: m, list: t.lists[l], count: t.counts[l], size: nearer, extra: over_sand(e, nearer, 1.0), signals })
+    } }
 }
 
 /// Everything a world draws while the ship is near its ground. `seen` is how much of
@@ -133,36 +189,19 @@ priv fn draw_world(g: Game, gr: Ground, m: Xf, extra: [f32; 52], signals: [f32; 
     let s = g.surface
     let low = s.altitude / gr.scale
     let local = Xf { x: m.x.scale(gr.scale), y: m.y.scale(gr.scale), z: m.z.scale(gr.scale), t: m.t }
-    for bed in s.scatter.beds {
-        for i in 0..bed.meshes.len() {
-            if bed.counts[i] == 0 { continue }
-            // (through the surface of a sea the cheaper of two looks will do, near and far)
-            let dim = bed.above && bed.crop.swap > 0.0
-            if dim && i < bed.meshes.len() / 2 { continue }
-            let e = extra
-            put3(mut e, 31, s.up)
-            // from how far off to how far this likeness of it is drawn
-            let (from, until) = bed.span(i)
-            e[34] = from.to_f32()
-            e[35] = until.to_f32()
-            if bed.crop.wet {
-                e[37] = (if dim { 0.0 } else if i < bed.meshes.len() / 2 { bed.crop.swap } else { -bed.crop.swap }).to_f32()
-                e[38] = bed.crop.tall.to_f32()
-            }
-            out.push(Draw { program: P_SCENERY, mesh: bed.meshes[i], cull: if bed.crop.wet { CULL_NONE } else { CULL_BACK }, model: m, list: bed.lists[i], count: bed.counts[i], size: nearer, extra: e, signals })
-        }
-    }
+    if s.spot is .Some(spot) { if s.garden(spot.key()) is .Some(i) { draw_growth(s.gardens[i].scatter, m, extra, signals, s.up, nearer, mut out) } }
     draw_places(gr, m, extra, signals, nearer, if s.flood.close > 0.0 && s.cam_deep > 0.0 { .Some(s.q) } else { .None }, mut out)
     if seen > 0.0 { for p in s.show.parts {
+        if p.seen <= 0.0 { continue }
         let e = extra
         for i in 0..16u64 { e[36 + i] = p.params[i] }
         if p.effect == 0 {
             put3(mut e, 31, if p.at.t.length_sq() > 1.0 { m.dir(unit(p.at.t)) } else { s.up })
-            out.push(Draw { program: P_SCENERY, mesh: p.mesh, model: local.mul(p.at), alpha: seen, size: nearer, extra: e, signals })
+            out.push(Draw { program: P_SCENERY, mesh: p.mesh, model: local.mul(p.at), alpha: seen * p.seen, size: if p.buried { 0.0 } else { nearer }, buried: p.buried, extra: if p.buried { e } else { over_sand(e, nearer, p.at.t.length()) }, signals })
         } else {
             // a ball about the middle of the world is a sky of its own
             let layer = if p.mesh == M_SPHERE && p.at.t == math.DVec3.ZERO { L_SKY } else { L_EFFECT }
-            out.push(Draw { program: P_EFFECT + p.effect, mesh: p.mesh, blend: ALPHA, model: local.mul(p.at), alpha: seen, layer, extra: e, signals })
+            out.push(Draw { program: P_EFFECT + p.effect, mesh: p.mesh, blend: ALPHA, model: local.mul(p.at), alpha: seen * p.seen, layer, extra: e, signals })
         }
     } }
     // (from the bottom of a deep sea nothing is seen of its surface)
@@ -195,31 +234,92 @@ priv fn ball_left(g: Game, at: (u64, u64)) -> f64 {
         edge = std.f64.min(edge, dist(g.rig.pos, c.at(p.node)) - p.radius)
     } }
     let low = up / ground_scale(g, at)
-    smoothstep(up / edge, 0.80, 0.94) * smoothstep(low, SKY_TOP, SKY_TOP * 1.2)
+    // (slowly: the two are not alike to the last grain)
+    smoothstep(up / edge, 0.66, 0.96) * smoothstep(low, SKY_TOP, SKY_TOP * 1.2)
 }
 
 /// Radians across half the star of place `p`, as the ship sees it.
 priv fn Game.sun_width(g: Game, p: u64) -> f64 {
     if g.places[p].bodies.len() == 0 || g.places[p].bodies[0].ground.is_some() { return 0.02 }
     let star = g.places[p].bodies[0]
-    std.f64.min(1.0, star.radius / dist(g.places[p].at(star.node), g.cam)).asin()
+    std.f64.min(1.0, (if p == 0 { 1.0 } else { star.drawn() }) * star.radius / dist(g.places[p].at(star.node), g.cam)).asin()
+}
+
+/// Radii over a world up to which the sun stands where the world's light comes
+/// from, and from which on it stands where it is.
+const SUN_HELD: f64 = 0.2
+const SUN_FREE: f64 = 3.0
+
+/// How firmly a world holds the sun, 1 to 0, for an eye `up` radii over it.
+/// On the way up what is left to let go shrinks by as much in every second: a
+/// ship climbs so many times higher in a second, not so many km. So it is even
+/// over the logarithm of the height, with soft ends.
+priv fn sun_hold(up: f64) -> f64 {
+    if up <= SUN_HELD { return 1.0 }
+    if up >= SUN_FREE { return 0.0 }
+    let way = (up / SUN_HELD).ln() / (SUN_FREE / SUN_HELD).ln()
+    let gone = if way < 0.2 { 3.125 * way * way } else if way > 0.8 { 1.0 - 3.125 * (1.0 - way) * (1.0 - way) } else { 1.25 * (way - 0.1) }
+    (1.0 + SUN_HELD) * (1.0 - gone) / (1.0 + up)
 }
 
 /// Near a world its light comes from one direction all over, as if the star
 /// were far off, though it is not: seen from the ground it would stand up to
-/// fifteen degrees from where the light says. So on the way down the star is
-/// turned round the eye to where its light comes from.
+/// fifteen degrees from where the light says. So low down the star of place `p`
+/// is turned round the eye to where it stands from the middle of that world, and
+/// on the way up it is let go, by a few degrees a second. Between two worlds both
+/// have a hold on it, the nearer one more: it must not jump where one becomes
+/// the nearest.
 priv fn sun_turn(g: Game, p: u64) -> math.DQuat {
-    let .Some(at) = g.landed() else { return math.DQuat.IDENTITY }
     let c = g.places[p]
-    if at.0 != p || c.bodies.len() == 0 || c.bodies[0].ground.is_some() { return math.DQuat.IDENTITY }
-    let world = c.bodies[at.1]
-    let light = g.sun_over(p, c.at(world.node))
-    let seen = unit(c.at(c.bodies[0].node).sub(g.cam))
-    slerp(math.DQuat.IDENTITY, arc(seen, light), 1.0 - smoothstep(g.surface.altitude / world.radius, 0.2, 0.9))
+    if c.bodies.len() == 0 || c.bodies[0].ground.is_some() { return math.DQuat.IDENTITY }
+    let all = 0.0
+    let back = math.DVec3.ZERO
+    for b in c.bodies {
+        if b.ground.is_none() { continue }
+        let off = g.cam.sub(c.at(b.node))
+        let up = std.f64.max(0.002, off.length() / b.radius - 1.0)
+        let hold = sun_hold(up)
+        if hold <= 0.0 { continue }
+        // one that holds it whole has it alone; of two such, the nearer
+        let weight = hold / (1.0 - hold + 0.001 * up * up)
+        all += weight
+        back = back.add(off.scale(weight * hold))
+    }
+    if all == 0.0 { return math.DQuat.IDENTITY }
+    let to = c.at(c.bodies[0].node).sub(g.cam)
+    arc(unit(to), unit(to.add(back.scale(1.0 / all))))
 }
 
-priv fn draw_bodies(g: Game, p: u64, mut out: Vec<Draw>, mut dots: Vec<f32>) {
+/// The pieces of a ring that is near enough for them to be seen. `rings` is how many
+/// such rings there are so far.
+priv fn draw_pieces(mut g: Game, ring: Ring, told: [f32; 52], aspect: f64, mut rings: u32, mut out: Vec<Draw>) {
+    // to a corner of the picture, and some more: the title looks past its planet
+    let high = (g.rig.sees() * std.f64.PI / 360.0).tan() * (if g.phase == .Title { 1.6 } else { 1.05 })
+    let sees = 1.0 / (1.0 + high * high * (1.0 + aspect * aspect)).sqrt()
+    let id = M_PIECES + rings * PIECE_LISTS
+    let any = false
+    for made in ring_pieces(ring, g.pieces, g.lat, g.cam, turn(g.cam_q, FORWARD), sees) {
+        let count = made.1.len() / LIST_STRIDE.to_u64()
+        if count > 0 {
+            any = true
+            g.depot.put(id, LIST_STRIDE, made.1.clone(), [])
+            out.push(Draw { program: P_PIECE, mesh: made.0, cull: CULL_BACK, list: id, count, extra: told })
+        }
+        id += 1
+    }
+    if any { rings += 1 }
+}
+
+/// How far a body beyond home has come in: out of the distance, not out of nothing, for
+/// sectors stream in past 24,000 km.
+priv fn let_in(away: f64) -> f64 { 1.0 - smoothstep(away, 20000.0, 26500.0) }
+
+/// A star's light comes before the star. Half of a disc is a ghost, with the sky seen through
+/// it: so it forms in a light that is as bright, and nearly all there when it begins.
+priv fn light_in(away: f64) -> f64 { 1.0 - smoothstep(away, 22500.0, 26500.0) }
+priv fn star_in(away: f64) -> f64 { 1.0 - smoothstep(away, 20000.0, 23500.0) }
+
+priv fn draw_bodies(mut g: Game, p: u64, aspect: f64, mut rings: u32, mut out: Vec<Draw>, mut dots: Vec<f32>) {
     let c = g.places[p]
     let turned = sun_turn(g, p)
     for i in 0..c.bodies.len() {
@@ -228,9 +328,10 @@ priv fn draw_bodies(g: Game, p: u64, mut out: Vec<Draw>, mut dots: Vec<f32>) {
         if n.hidden { continue }
         let m = from_camera(g, n.world)
         if b.ground.is_none() { m.t = turn(turned, m.t) }
-        // out of the distance, not out of nothing: sectors stream in past 24,000 km
-        let seen = if p == 0 { 1.0 } else { 1.0 - smoothstep(m.t.length(), 20000.0, 26500.0) }
-        if seen <= 0.0 { continue }
+        let away = m.t.length()
+        let seen = if p == 0 { 1.0 } else if b.ground.is_none() { star_in(away) } else { let_in(away) }
+        let light = if p == 0 { 1.0 } else { light_in(away) }
+        if seen <= 0.0 && (b.ground.is_some() || light <= 0.0) { continue }
         let solid = if seen < 1.0 { ALPHA } else { OPAQUE }
         if b.level == 0 {
             push3(mut dots, m.t)
@@ -241,7 +342,7 @@ priv fn draw_bodies(g: Game, p: u64, mut out: Vec<Draw>, mut dots: Vec<f32>) {
         if b.ground is .Some(gr) {
             if b.level == 0 && !here { continue }
             let extra = ground_extra(g, p, i, gr, n.world, here)
-            let signals = signals_of(gr.kind, g.tide(), g.age())
+            let signals = signals_of(gr, g.tide(), g.age())
             if here {
                 out.push(Draw { program: P_GROUND, mesh: M_TERRAIN, cull: CULL_BACK, model: m, extra, signals })
                 let left = ball_left(g, (p, i))
@@ -260,34 +361,37 @@ priv fn draw_bodies(g: Game, p: u64, mut out: Vec<Draw>, mut dots: Vec<f32>) {
                 out.push(Draw { program: P_GROUND, mesh: b.mesh, blend: solid, cull: CULL_BACK, model: m, alpha: seen, extra, signals })
                 // (from farther than this no place on a world is as much as a dot)
                 if b.pixels > 30.0 { draw_places(gr, m, extra, signals, 0.0, .None, mut out) }
+                if g.surface.garden(Spot { uid: c.uid, body: i }.key()) is .Some(k) { draw_growth(g.surface.gardens[k].scatter, m, extra, signals, unit(m.t.neg()), 0.0, mut out) }
             }
             let shell = m.mul(around(b.radius * 1.125))
             // seen from inside there is nothing of it
             if m.t.length() > b.radius * 1.06 { out.push(Draw { program: P_AIR, mesh: M_SPHERE, blend: ADD, cull: CULL_FRONT, model: shell, alpha: seen, layer: over, extra, signals }) }
         } else {
-            // a star does not fade in, or it would be a pale disc: it grows from a point
-            if b.mesh != 0 { out.push(Draw { program: P_STAR, mesh: b.mesh, cull: CULL_BACK, model: m.mul(around(0.1 + 0.9 * seen)), color: star_color(b.seed, p == 0) }) }
+            let size = if p == 0 { 1.0 } else { b.drawn() }
             // from afar a star is a glow; near by it has an air of its own, and fire
             // standing in it
             let near = 1.0 - smoothstep(m.t.length() / b.radius, 9.0, 16.0)
-            let lit = seen * (1.0 - 0.8 * g.dark)
+            // (first: a star that has only come in half covers half of it, and one that has all of it)
+            let wide = if b.sort == STAR_DWARF && p != 0 { 6.5 } else { 8.0 }
+            let covered: [f32; 52] = [0.0; 52]
+            covered[0] = (size / (wide / 2.0)).to_f32()
+            out.push(Draw { program: P_GLOW, mesh: M_QUAD, blend: ADD, model: m, color: star_color(b, p == 0), alpha: (if b.sort == STAR_GIANT && p != 0 { 0.6 } else { 0.82 }) * light * (1.0 - 0.75 * near), size: b.radius * wide, extra: covered })
+            // it is let in as large as it is: what grows as one comes near is seen to grow
+            if b.mesh != 0 && seen > 0.0 { out.push(Draw { program: P_STAR, mesh: b.mesh, blend: solid, cull: CULL_BACK, model: m.mul(around(size)), color: star_color(b, p == 0), alpha: seen, extra: star_told(b, p == 0, near) }) }
             if near > 0.0 {
                 let e: [f32; 52] = [0.0; 52]
-                e[0] = b.radius.to_f32()
+                e[0] = (b.radius * size).to_f32()
                 e[1] = 3.4
                 e[2] = ((b.seed % 97).to_f64() / 97.0).to_f32()
-                out.push(Draw { program: P_CORONA, mesh: M_SPHERE, blend: ADD, cull: CULL_FRONT, model: m.mul(around(b.radius * 3.5)), color: star_color(b.seed, p == 0), alpha: near * lit, extra: e })
+                e[3] = (if p == 0 { STAR_USUAL } else { b.sort }).to_f32()
+                out.push(Draw { program: P_CORONA, mesh: M_SPHERE, blend: ADD, cull: CULL_FRONT, model: m.mul(around(b.radius * size * 3.5)), color: star_color(b, p == 0), alpha: near * seen, extra: e })
             }
-            out.push(Draw { program: P_GLOW, mesh: M_QUAD, blend: ADD, model: m, color: star_color(b.seed, p == 0), alpha: 0.82 * lit * (1.0 - 0.75 * near), size: b.radius * 8.0 })
         }
-        if b.ring is .Some(roll) {
-            // beyond home a ring lies round the axis its planet turns on
-            let q = if p == 0 { math.DQuat.from_rotation_z(roll).mul(math.DQuat.from_rotation_x(-1.28)) } else { math.DQuat.from_rotation_z(-n.rot.z).mul(math.DQuat.from_rotation_x(-std.f64.HALF_PI)) }
-            let disc = m.mul(Xf.of(math.DVec3.ZERO, q, math.DVec3.splat(b.radius)))
-            let e: [f32; 52] = [0.0; 52]
-            if b.ground is .Some(gr) { e[0] = gr.number.to_f32() }
-            put3(mut e, 28, g.sun_over(p, n.world.t))
+        if ring_of(c, p == 0, i) is .Some(ring) {
+            let e = ring_told(ring, g.cam, g.sun_over(p, n.world.t))
+            let disc = from_camera(g, ring.frame.mul(around(b.radius)))
             out.push(Draw { program: P_RINGS, mesh: M_DISC, blend: ALPHA, model: disc, alpha: seen, layer: over, extra: e })
+            draw_pieces(mut g, ring, e, aspect, mut rings, mut out)
         }
     }
 }
@@ -297,17 +401,30 @@ priv fn draw_nodes(g: Game, c: Content, mood: Mood, mut out: Vec<Draw>) {
     let near = if c.uid == 0 { 0u64 } else { g.index_of(c.uid) ?? 0 }
     // a sector fades up from black as it streams in
     let shown = smooth(clamp01(c.age / 1.4))
+    // what goes round a sun with planets comes in with it, and stands by it where it is drawn.
+    // (Cinders do not: they are too small to see from there, and a rock comes in from black)
+    let aside = math.DVec3.ZERO
+    let whole = 1.0
+    if c.kind == SUN_KIND && c.uid != 0 {
+        let to = c.at(c.bodies[0].node).sub(g.cam)
+        aside = turn(sun_turn(g, near), to).sub(to)
+        whole = star_in(to.length())
+    }
     for n in c.nodes {
         let p = n.paint
         if p.program == P_NONE || n.hidden || (n.parent > 0 && c.nodes[n.parent.to_u64()].hidden) { continue }
-        let alpha = p.alpha * (if p.program == P_MOON { 1.0 } else { shown })
+        let alpha = p.alpha * (if n.by_star && p.program != P_ROCK { whole } else { 1.0 }) * (if p.program == P_MOON { 1.0 } else { shown })
         if alpha <= 0.0 || !shows_from(p, dist(g.cam, n.world.t)) { continue }
         let blend = if p.additive { ADD } else if is_solid(p.program) { OPAQUE } else if alpha < 1.0 || is_volume(p.program) { ALPHA } else { OPAQUE }
         let cull = if is_volume(p.program) { CULL_FRONT } else if p.program == P_ROCK || p.program == P_MOON { CULL_BACK } else { CULL_NONE }
         let extra = node_told(g, c, n, g.sun_over(near, n.world.t), mood)
         // a flare is as large as what it is on
         let size = if p.program == P_FLARE && n.parent > 0 { p.size * c.nodes[n.parent.to_u64()].world.x.length() } else { p.size }
-        out.push(Draw { program: p.program, mesh: p.mesh, mode: p.mode, blend, cull, model: from_camera(g, n.world), color: p.color, alpha, size, list: p.list, count: p.count, extra })
+        // a moon is round however near it is
+        let mesh = if p.mesh == M_ROCK && n.world.x.length() > 0.04 * dist(g.cam, n.world.t) { M_MOON } else { p.mesh }
+        let m = from_camera(g, n.world)
+        if n.by_star { m.t = m.t.add(aside) }
+        out.push(Draw { program: p.program, mesh, mode: p.mode, blend, cull, model: m, color: p.color, alpha, size, list: p.list, count: p.count, extra })
     }
 }
 
@@ -318,12 +435,44 @@ priv fn lit_by(g: Game) -> u64 {
     if g.absolute().length() < 45000.0 { 0 } else { g.nearest.place }
 }
 
+/// The star that lights the ship is another one all of a sudden: over the ground of a planet it is
+/// that planet's. The light does not jump there, it swings over, in so many seconds.
+const SWINGS_IN: f64 = 3.0
+
+/// `by` is whose star it is, the place's own number; `now` where the light comes from, and
+/// `left` how many seconds it still has to swing. None of it is kept with a flight: who takes one
+/// up in the middle of a swing finds it done.
+@derive(Copy)
+pub struct Sunlight { by: Option<u32> = .None, now: math.DVec3 = math.DVec3.ZERO, left: f64 = 0.0 }
+
+pub fn step_sunlight(mut g: Game, dt: f64) {
+    // (the way through the hole has a dark of its own between the two)
+    if g.hole.transit >= 0.0 {
+        g.sunlight = Sunlight {}
+        return
+    }
+    let by = g.places[lit_by(g)].uid
+    let s = g.sunlight
+    if s.by is .Some(last) { if last != by { s.left = SWINGS_IN } }
+    s.by = .Some(by)
+    let sun = g.sun_over(lit_by(g), g.rig.pos)
+    // (a share of what is left of the way at a time, each from where the light is: between two
+    // stars that are opposite each other the way round is chosen once)
+    let before = smoothstep(s.left, 0.0, SWINGS_IN)
+    s.left = std.f64.max(0.0, s.left - dt)
+    s.now = if s.left <= 0.0 { sun } else { turn(slerp(math.DQuat.IDENTITY, arc(unit(s.now), unit(sun)), 1.0 - smoothstep(s.left, 0.0, SWINGS_IN) / before), s.now) }
+    g.sunlight = s
+}
+
+/// Where the light on the ship comes from.
+priv fn sun_on_ship(g: Game) -> math.DVec3 { if g.sunlight.left > 0.0 { g.sunlight.now } else { g.sun_over(lit_by(g), g.rig.pos) } }
+
 /// The light on the ship where it is.
 pub fn hull_light(g: Game) -> HullLight {
-    let sun = g.sun_over(lit_by(g), g.rig.pos)
+    let sun = sun_on_ship(g)
     // the ground hides the sun from whoever is behind it
     let near = g.surface.proximity
-    let day = mix(1.0, smoothstep(g.surface.up.dot(sun), -0.12, 0.12), near) * (1.0 - 0.9 * g.dark)
+    let day = mix(1.0, smoothstep(g.surface.up.dot(g.sun_over(lit_by(g), g.rig.pos)), -0.12, 0.12), near)
     // and a deep sea takes it away by and by
     if g.surface.flood.close > 0.0 { day *= (-0.035 * g.surface.deep).exp() * (1.0 - smoothstep(g.surface.deep, 40.0, 70.0)) }
     let mood = g.mood()
@@ -441,12 +590,12 @@ priv fn tell_beyond(g: Game, m: Mouth, mut e: [f32; 52]) {
     let went = g.hole.transit >= 0.0 || g.hole.leaving
     // the other mouth: there is none yet, before the first fall comes near
     let other = if !m.home { HOLE_HOME } else if went { g.hole.far ?? HOLE_HOME } else if g.hole.next is .Some(b) { b.mouth } else { return }
-    let view = if !m.home { HOME_VIEW } else if went { g.hole.view } else if g.hole.next is .Some(b) { next_view(g, b) } else { return }
+    let view = if !m.home { HOME_VIEW } else if went { g.hole.view } else if g.hole.next is .Some(b) { b.marvel } else { return }
     let trip = if went || !m.home { g.hole.trips } else { g.hole.trips + 1 }
     let ahead = way_out(!m.home, other, view)
     // where a ship that goes in would come out, and what it would see
     let there = madd(other, ahead, THROAT * (if m.home { MOUTH_FAR } else { MOUTH_HOME }))
-    let mood = if m.home { far_mood(marvel_of(g.seed, if g.phase == .Survey { 1 } else { trip }), ahead) } else { mood_at(there) }
+    let mood = if m.home { far_mood(marvel_of(g.seed, trip), ahead) } else { mood_at(there) }
     let sky = sky_told(mood, there)
     for i in 0..24u64 { e[8 + i] = sky[i] }
     // from this side's frame to that one's: as it was when the ship went in, or
@@ -483,12 +632,12 @@ priv fn under_sky(g: Game, mut list: Vec<Draw>) -> f64 {
     for i in 0..list.len() {
         let p = list[i].program
         if list[i].layer != L_SPACE { continue }
-        if p == P_RINGS || p == P_DOTS || p == P_POINTS || dist(list[i].model.t.add(g.cam), center) > top { list[i].out = true }
+        if p == P_RINGS || p == P_PIECE || p == P_DOTS || p == P_POINTS || dist(list[i].model.t.add(g.cam), center) > top { list[i].out = true }
     }
     // under a sea, or in the halls under the sand, there is no sky to see
     if g.surface.cam_deep > 0.0 && g.surface.flood.stuff != .Vapor { return 0.0 }
     // the same day as in web/shaders/world.js
-    let day = smoothstep(g.surface.up.dot(g.sun_over(at.0, center)), -0.22, 0.32) * (1.0 - 0.93 * g.dark) * (1.0 - smoothstep(low, 9.0, 152.0))
+    let day = smoothstep(g.surface.up.dot(g.sun_over(at.0, center)), -0.22, 0.32) * (1.0 - smoothstep(low, 9.0, 152.0))
     // where there is no air the sky is black at noon
     if body.ground is .Some(gr) { day *= strange_air(gr) }
     1.0 - smoothstep(day, 0.55, 0.9)
@@ -496,24 +645,38 @@ priv fn under_sky(g: Game, mut list: Vec<Draw>) -> f64 {
 
 /// What the light of day hides: the sky's own colors, stars, gas and wrecks. A
 /// sun, a planet or a moon still shows, as ours does.
-priv fn is_deep(d: Draw) -> bool { d.out && d.program != P_GROUND && d.program != P_AIR && d.program != P_STAR && d.program != P_GLOW && d.program != P_CORONA && d.program != P_MOON && d.program != P_RINGS }
+priv fn is_deep(d: Draw) -> bool { d.out && d.program != P_GROUND && d.program != P_AIR && d.program != P_STAR && d.program != P_GLOW && d.program != P_CORONA && d.program != P_MOON && d.program != P_RINGS && d.program != P_PIECE }
+
+/// What is too far off to be more than a dot: where it is, and how bright.
+priv fn far_dots(g: Game) -> Vec<f32> {
+    let dots: Vec<f32> = []
+    for i in 0..g.beacons.len() / 4 {
+        let at = math.DVec3.new(g.beacons[i * 4].to_f64(), g.beacons[i * 4 + 1].to_f64(), g.beacons[i * 4 + 2].to_f64()).sub(g.cam)
+        let shine = g.beacons[i * 4 + 3]
+        if shine > 1.0 {
+            // a star's dot goes as its light comes
+            let left = 1.0 - light_in(at.length())
+            // (the least that shows: any fainter, and 1 + left is 1 again, a whole one)
+            if left < 0.004 { continue }
+            shine = (1.0 + left).to_f32()
+        }
+        push3(mut dots, at)
+        dots.push(shine)
+    }
+    dots
+}
 
 /// The frame's draws in the order to make them, flattened into `out`.
 /// Returns how many.
 pub fn Game.draw(mut g: Game, aspect: f64, mut out: Vec<f32>) -> u64 {
     let list: Vec<Draw> = []
-    if g.phase == .Closed { draw_trail(mut g, aspect, mut list) }
-    let dots: Vec<f32> = []
-    for i in 0..g.beacons.len() / 4 {
-        push3(mut dots, math.DVec3.new(g.beacons[i * 4].to_f64(), g.beacons[i * 4 + 1].to_f64(), g.beacons[i * 4 + 2].to_f64()).sub(g.cam))
-        dots.push(g.beacons[i * 4 + 3])
-    }
+    let dots = far_dots(g)
     let mood = g.mood()
+    let rings: u32 = 0
     for p in 0..g.places.len() {
-        draw_bodies(g, p, mut list, mut dots)
+        draw_bodies(mut g, p, aspect, mut rings, mut list, mut dots)
         draw_nodes(g, g.places[p], mood, mut list)
     }
-    if g.phase == .Survey { draw_nodes(g, g.relics.c, mood, mut list) }
     if g.wonder is .Some(w) { if g.beyond() { draw_nodes(g, w.c, mood, mut list) } }
     // both mouths of the Eyelet
     draw_mouth(g, g.hole.home(), mut list)
@@ -541,11 +704,13 @@ pub fn Game.draw(mut g: Game, aspect: f64, mut out: Vec<f32>) -> u64 {
         let puffs = g.surface.wake.points(anchor, ground_scale(g, at), g.cam)
         if puffs.len() > 0 {
             let kind = g.places[at.0].bodies[at.1].kind_code().to_u32()
+            let dust = dust_color(kind, g.surface.over_sea)
+            if g.places[at.0].bodies[at.1].ground is .Some(gr) { if gr.kind == 7 { dust = strange_dust(gr) } }
             // as bright as the day is where they fly
             let sun = g.surface.up.dot(g.sun_over(at.0, anchor.t))
-            let day = 0.22 + 0.78 * smoothstep(sun, -0.2, 0.3) * (1.0 - 0.9 * g.dark)
+            let day = 0.22 + 0.78 * smoothstep(sun, -0.2, 0.3)
             g.depot.put(M_WAKE, 5, move puffs, [])
-            list.push(Draw { program: P_PUFFS, mesh: M_WAKE, mode: POINTS, blend: ALPHA, color: dust_color(kind, g.surface.over_sea), alpha: day, layer: L_NEAR })
+            list.push(Draw { program: P_PUFFS, mesh: M_WAKE, mode: POINTS, blend: ALPHA, color: dust, alpha: day, layer: L_NEAR })
         }
     }
     g.depot.put(M_DOTS, 4, move dots, [])
@@ -564,7 +729,7 @@ pub fn Game.draw(mut g: Game, aspect: f64, mut out: Vec<f32>) -> u64 {
         // how far off its middle is, but for what is of the world at hand
         let own = d.program == P_SCENERY || d.mesh == M_TERRAIN
         // sand and ice before the ground that lies under them
-        solid.push((if d.program == P_SCENERY { 0 } else if d.program == P_FLOOD { 1 } else if own { 2 } else { 3 }, if own { 0.0 } else { d.model.t.length_sq() }, i))
+        solid.push((if d.buried { 2 } else if d.program == P_SCENERY { 0 } else if d.program == P_FLOOD { 1 } else if own { 2 } else { 3 }, if own { 0.0 } else { d.model.t.length_sq() }, i))
     }
     solid.sort_by { a, b => if a.0 != b.0 { a.0.cmp(b.0) } else if a.1 < b.1 { .Less } else if a.1 > b.1 { .Greater } else { a.2.cmp(b.2) } }
     for o in solid { write(mut out, list[o.2]) }
@@ -610,4 +775,46 @@ pub fn Game.draw(mut g: Game, aspect: f64, mut out: Vec<f32>) -> u64 {
         write(mut out, list[o.2])
     } }
     out.len() / DRAW_FLOATS
+}
+
+test "a star's dot goes little by little as its light comes, whatever sector the ship is in" {
+    let g = Game.new(seed_of("20261127"), Vec.filled<bool>(PLACE_ROOM, false))
+    g.start(.None)
+    for kind in [SUN_KIND, PAIR_KIND] {
+        // the first of the kind that is well clear of home
+        let star = math.DVec3.ZERO
+        for x in 4i64..9 { for y in 0i64..4 {
+            let c = (x, y, 1i64)
+            let r = cell_stream(c, g.seed)
+            let head = draw_header(mut r, c)
+            if head.kind == kind && star == math.DVec3.ZERO { star = head.at }
+        } }
+        assert star != math.DVec3.ZERO
+        for way in [v3(1.0, 0.0, 0.0), unit(v3(-0.4, 0.7, 0.6)), unit(v3(0.3, -0.5, 0.8))] {
+            let was = 1.0
+            for i in 0..36u64 {
+                let away = 27000.0 - i.to_f64() * 200.0
+                g.warp(star.add(way.scale(away)), .Some(star))
+                let dots = far_dots(g)
+                let seen = 0.0
+                for k in 0..dots.len() / 4 {
+                    let at = v3(dots[k * 4].to_f64(), dots[k * 4 + 1].to_f64(), dots[k * 4 + 2].to_f64()).add(g.cam)
+                    if dist(at, star.sub(g.origin)) < 5.0 { seen = dots[k * 4 + 3].to_f64() - 1.0 }
+                }
+                if i == 0 { assert seen > 0.95 }
+                assert (seen - was).abs() < 0.1
+                was = seen
+            }
+            assert was == 0.0
+            // and in the last km there is none so faint that it is taken for a whole one
+            for i in 0..30u64 {
+                g.cam = star.sub(g.origin).add(way.scale(22500.0 + i.to_f64() * 0.05))
+                let dots = far_dots(g)
+                for k in 0..dots.len() / 4 {
+                    let at = v3(dots[k * 4].to_f64(), dots[k * 4 + 1].to_f64(), dots[k * 4 + 2].to_f64()).add(g.cam)
+                    if dist(at, star.sub(g.origin)) < 5.0 { assert dots[k * 4 + 3] > 1.0 }
+                }
+            }
+        }
+    }
 }

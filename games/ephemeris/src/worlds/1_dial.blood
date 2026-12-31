@@ -1,24 +1,22 @@
 /// The Sunken Dial: a world that is a sundial, with its clockwork under the
 /// sand. The shadow of one great spire goes round it like a hand, a mark a
 /// minute. Sand in the sun is as hard as rock; sand in the shade lets the ship
-/// through, into the halls of the machine. All loop long the sand runs out,
+/// through, into the halls of the machine. As the tide goes the sand runs out,
 /// and the wheels come up.
 namespace eph
 
 pub const DIAL_ROUTE: Route = Route {
     name: "The Sunken Dial"
-    biome: "One spire · walking dunes · clockwork under the sand"
-    rule: "THE SPIRE’S SHADOW OPENS THE SAND"
     places: [
-        Place { name: "Needle Gate", note: "Even at noon these needles throw a second shadow. The bright head of the spire casts it.", lat: 21.837, lon: -26.865, turn: 27.9, level: 0.0, goal: math.DVec3 { x: 0.0, y: 7.0, z: 0.0 }, reach: 3.4 }
-        Place { name: "Sand Clock", note: "A dial under a mountain, counting in grains. Its long hand points right at the exit.", lat: 34.561, lon: -21.594, turn: 92.95, level: -12.0, goal: math.DVec3 { x: 0.0, y: 4.0, z: 5.0 }, reach: 3.6, gate: "UNDER THE SAND · GO IN BY THE SPIRE’S SHADOW" }
-        Place { name: "Wind Stairs", note: "A child has scratched a sunrise on every step. There are thousands.", lat: 30.403, lon: -15.419, turn: 85.3, level: 0.0, goal: math.DVec3 { x: 0.0, y: 9.0, z: -4.0 }, reach: 3.4 }
-        Place { name: "The Following Town", note: "It rolled after the great shadow, so that its doors in the sand stayed open. One noon nobody pushed.", lat: 35.56, lon: -26.324, turn: 56.7, level: 5.0, goal: math.DVec3 { x: -2.2, y: 1.6, z: 0.0 }, reach: 3.2 }
-        Place { name: "The Mainspring", note: "It still drives the wheels. There is a notch in the wall for every day someone wound it. The last one is half cut.", lat: 37.012, lon: -16.248, turn: -144.8, level: -12.5, goal: math.DVec3 { x: 0.0, y: 6.0, z: 0.0 }, reach: 3.4, gate: "UNDER THE SAND · GO IN BY THE SPIRE’S SHADOW" }
+        Place { name: "Needle Gate", lat: 21.837, lon: -26.865, turn: 27.9, level: 0.0, goal: math.DVec3 { x: 0.0, y: 7.0, z: 0.0 }, reach: 3.4 }
+        Place { name: "Sand Clock", lat: 34.561, lon: -21.594, turn: 92.95, level: -12.0, goal: math.DVec3 { x: 0.0, y: 4.0, z: 5.0 }, reach: 3.6 }
+        Place { name: "Wind Stairs", lat: 30.403, lon: -15.419, turn: 85.3, level: 0.0, goal: math.DVec3 { x: 0.0, y: 9.0, z: -4.0 }, reach: 3.4 }
+        Place { name: "The Following Town", lat: 35.56, lon: -26.324, turn: 56.7, level: 5.0, goal: math.DVec3 { x: -2.2, y: 1.6, z: 0.0 }, reach: 3.2 }
+        Place { name: "The Mainspring", lat: 37.012, lon: -16.248, turn: -144.8, level: -12.5, goal: math.DVec3 { x: 0.0, y: 6.0, z: 0.0 }, reach: 3.4 }
     ]
     far: [
-        Place { name: "The Second Hand", note: "They raised another spire, to count the seconds, and it fell the same day. Down here its hand still goes round.", lat: -34.162, lon: 13.077, turn: 45.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: -8.6, z: 0.0 }, reach: 3.8 }
-        Place { name: "The Jewel", note: "The spire goes right through the world, and this is its other end. It turns on a ruby, like the pin of any good clock.", lat: -29.76818, lon: 157.99918, turn: 0.0, level: 1.8, goal: math.DVec3 { x: 4.6, y: 10.4, z: 0.0 }, reach: 3.6 }
+        Place { name: "The Second Hand", lat: -34.162, lon: 13.077, turn: 45.0, level: 0.0, goal: math.DVec3 { x: 0.0, y: -8.6, z: 0.0 }, reach: 3.8 }
+        Place { name: "The Jewel", lat: -29.76818, lon: 157.99918, turn: 0.0, level: 1.8, goal: math.DVec3 { x: 4.6, y: 10.4, z: 0.0 }, reach: 3.6 }
     ]
 }
 
@@ -189,7 +187,7 @@ priv fn dial_mountain(q: math.DVec3) -> f64 {
     13.0 * t * t.sqrt().sqrt()
 }
 
-/// The sand stands still for a loop, so the ground can know it too.
+/// The dunes never move, so the ground can know it too.
 pub fn dial_wave(at: math.DVec3, t: f64, age: f64) -> f64 {
     // the shader reads it on the datum, so a ship over or under it must too
     let far = at.length()
@@ -217,8 +215,8 @@ priv fn dial_sand(q: math.DVec3, w: DialWork) -> f64 {
     h + dial_mountain(q)
 }
 
-/// Full as the loop begins, and six km lower as it ends.
-pub fn dial_flood(t: f64) -> Flood { Flood { stuff: .Solid, level: 3.0 - 6.0 * smooth(clamp01(t / LOOP_SECONDS)) } }
+/// Full as the tide begins, and six km lower as it turns.
+pub fn dial_flood(t: f64) -> Flood { Flood { stuff: .Solid, level: 3.0 - 6.0 * smooth(clamp01(t / TIDE_SECONDS)) } }
 
 /// The storm that goes round the dial behind the hand: where its middle is.
 /// It is as wide as it is dark: under it there is no sun.
@@ -255,17 +253,6 @@ priv fn dial_spire_shade(q: math.DVec3, sun: math.DVec3) -> f64 {
     let r = madd(v, sun, -on).length()
     let ring = if on > 0.0 { smoothstep(DIAL_EYE_OUT - r, -soft, soft) * smoothstep(r - DIAL_EYE_IN, -soft, soft) } else { 0.0 }
     std.f64.max(shaft, ring)
-}
-
-/// Seconds until the spire's shadow lies on a point, if it does before `left`
-/// of them have gone.
-priv fn dial_due(q: math.DVec3, age: f64, left: f64) -> Option<f64> {
-    let t = 0.0
-    while t <= left {
-        if dial_spire_shade(q, dial_sun(age + t)) > 0.5 { return .Some(t) }
-        t += 1.0
-    }
-    .None
 }
 
 /// The same of the spire that fell: it is of the one stone, and in its shade,
@@ -429,13 +416,13 @@ priv fn dial_plate(x: f64, z: f64) -> Land {
     let h = -12.5 + 0.7 * smoothstep(step, 0.45, 0.52) * (1.0 - smoothstep(step, 0.93, 1.0))
     let matter: f64 = 0.5
     if r > 78.0 && r < 111.0 {
-        // the shadow falls on a mark at each whole minute of the loop
+        // the shadow falls on a mark at each whole minute of the first tide
         let first = std.f64.atan2(DIAL_SPIRE.x, DIAL_SPIRE.z)
         let minute = HOME_SPIN * 60.0
         let k = ((std.f64.atan2(x * DIAL_SPIRE.y, z) - first) / minute).round()
         let hour = first + k * minute
         let off = (x * hour.cos() * DIAL_SPIRE.y - z * hour.sin()).abs() / std.f64.hypot(hour.sin(), hour.cos() * DIAL_SPIRE.y)
-        // the five of a loop are taller
+        // the five of that tide are taller
         let tall = if k >= 0.0 && k < 5.0 { 8.0 } else { 5.2 }
         let body = 1.0 - smoothstep(off, 1.5, 3.2)
         let ends = smoothstep(r, 79.0, 81.5) * (1.0 - smoothstep(r, 106.5, 109.0))
@@ -2432,16 +2419,13 @@ pub struct DialLife {
     /// them against hard sand since the ship last flew level.
     press: f64 = 0.0
     skid: f64 = 0.0
-    /// What was last said about why the sand is hard, and seconds until it may be
-    /// said again.
-    why: u64 = 0
-    quiet: f64 = 0.0
-    under: bool = false
-    told: [bool; 12] = [false; 12]
     /// The great parts within sight, and where the ship was when they were looked for.
     @Keep(skip) parts: Vec<DialPart> = []
     @Keep(skip) looked: math.DVec3 = math.DVec3.ZERO
 }
+
+/// How far the ship is with the gate here, for checks/gates.mjs: 1 while it skids.
+pub fn DialLife.trial(l: DialLife) -> f64 { if l.skid > 1.0 { 1.0 } else { 0.0 } }
 
 /// Something of the machine's that lies about: a model from `dial_movers`, its
 /// frame, how large it is, and from how far off it is worth drawing.
@@ -2449,7 +2433,7 @@ pub struct DialLife {
 struct DialPart { model: u64, at: Xf, size: f64, see: f64 }
 
 /// Lays a part on the sand, `x` km right and `z` km behind the middle of a
-/// work, its origin `y` km over the sand as it lies when a loop begins.
+/// work, its origin `y` km over the sand as it lies when a flight begins.
 priv fn dial_lay(work: Site, x: f64, z: f64, y: f64, rot: math.DVec3, size: f64, model: u64, see: f64) -> DialPart {
     let up = unit(work.planet(v3(x, 0.0, z)))
     let aft = unit(madd(work.aft, up, -work.aft.dot(up)))
@@ -2513,6 +2497,18 @@ priv fn dial_along(z: f64) -> Xf {
     Xf { x: DIAL_HAND_X, y: up, z: DIAL_HAND_Z.scale(a.cos()).sub(DIAL_HAND.scale(a.sin())), t: up.scale(DIAL_R) }
 }
 
+/// What is left of the spire that fell, beside the shaft that is a place.
+priv fn dial_ruin() -> Vec<DialPart> {
+    let lie = [Xf.of(v3(3.4, 1.6, 45.0), euler(v3(0.05, 0.1, 0.6)), math.DVec3.ONE), Xf.of(v3(-3.6, 2.4, -44.0), euler(v3(0.02, -0.09, 1.1)), math.DVec3.ONE), Xf.of(v3(-1.0, 2.6, -74.0), euler(v3(0.0, 0.16, 0.1)), math.DVec3.ONE)]
+    let out: Vec<DialPart> = []
+    for k in 0..3u64 {
+        let part = lie[k]
+        out.push(DialPart { model: DIAL_M_FALLEN + k, at: dial_along(part.t.z).mul(Xf { t: v3(part.t.x, part.t.y, 0.0), ..part }), size: 1.0, see: STANDS })
+    }
+    out
+}
+priv fn dial_spire_at() -> Xf { Xf { x: DIAL_E, y: DIAL_SPIRE, z: DIAL_N.neg(), t: DIAL_SPIRE.scale(DIAL_R) } }
+
 /// Everything great within sight of `q`.
 priv fn dial_look(q: math.DVec3) -> Vec<DialPart> {
     let out: Vec<DialPart> = []
@@ -2521,37 +2517,34 @@ priv fn dial_look(q: math.DVec3) -> Vec<DialPart> {
     let k0 = (q.z / DIAL_CELL).floor().to_i64()
     for i in i0 - 3..i0 + 4 { for j in j0 - 3..j0 + 4 { for k in k0 - 3..k0 + 4 {
         let w = dial_work(i, j, k)
-        if w.size == 2 && dist(w.at, q) < 230.0 { dial_scene(w, mut out) }
+        if w.size == 2 && dist(w.at, q) < STANDS + 40.0 { dial_scene(w, mut out) }
     } } }
-    if q.dot(DIAL_HAND) > 0.0 {
-        let lie = [Xf.of(v3(3.4, 1.6, 45.0), euler(v3(0.05, 0.1, 0.6)), math.DVec3.ONE), Xf.of(v3(-3.6, 2.4, -44.0), euler(v3(0.02, -0.09, 1.1)), math.DVec3.ONE), Xf.of(v3(-1.0, 2.6, -74.0), euler(v3(0.0, 0.16, 0.1)), math.DVec3.ONE)]
-        for k in 0..3u64 {
-            let part = lie[k]
-            out.push(DialPart { model: DIAL_M_FALLEN + k, at: dial_along(part.t.z).mul(Xf { t: v3(part.t.x, part.t.y, 0.0), ..part }), size: 1.0, see: 400.0 })
-        }
-    }
+    for p in dial_ruin() { out.push(p) }
     out
 }
 
-/// Says something the first time only.
-priv fn DialLife.tell(mut l: DialLife, i: u64, mut out: Push, text: str) {
-    if l.told[i] { return }
-    l.told[i] = true
-    out.say = text.clone()
-}
-
-/// Draws a model that stands up out of its place as it comes into sight, over
-/// the last fifth of the way it is seen from.
-priv fn dial_rise(mut show: Show, model: u64, at: Xf, far: f64, see: f64, glow: f64) {
-    let k = 1.0 - smoothstep(far, see * 0.8, see)
-    if k > 0.01 { show.model(model, dial_scaled(at, k), glow) }
+/// All the works there are, for whoever sees them from farther off than they are drawn here.
+pub fn dial_stands() -> Vec<Stand> {
+    let parts: Vec<DialPart> = []
+    let n = (DIAL_R / DIAL_CELL).ceil().to_i64() + 1
+    for i in -n..n { for j in -n..n { for k in -n..n {
+        let far = v3(i.to_f64() + 0.5, j.to_f64() + 0.5, k.to_f64() + 0.5).scale(DIAL_CELL).length()
+        if (far - DIAL_R).abs() > DIAL_CELL * 0.9 { continue }
+        let w = dial_work(i, j, k)
+        if w.size == 2 { dial_scene(w, mut parts) }
+    } } }
+    // (a wheel is two of its sizes wide; the rest are made as large as they are, some 14 km)
+    let out = [Stand { model: p.model, at: dial_scaled(p.at, p.size), size: (if p.model == DIAL_M_WHOLE || p.model == DIAL_M_PART { 2.0 } else { 14.0 }) * p.size } for p in parts]
+    for p in dial_ruin() { out.push(Stand { model: p.model, at: p.at, size: 40.0 }) }
+    out.push(Stand { model: DIAL_M_SPIRE, at: dial_spire_at(), size: 160.0 })
+    out
 }
 
 priv fn dial_scaled(f: Xf, k: f64) -> Xf { Xf { x: f.x.scale(k), y: f.y.scale(k), z: f.z.scale(k), t: f.t } }
 
 /// The key in the mainspring, which still turns.
 priv fn dial_key_at(g: Ground, age: f64) -> DialPart {
-    DialPart { model: DIAL_M_KEY, at: g.sites[4].frame().mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(age * 0.12), math.DVec3.ONE)), size: 1.0, see: 220.0 }
+    DialPart { model: DIAL_M_KEY, at: g.sites[4].frame().mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(age * 0.12), math.DVec3.ONE)), size: 1.0, see: 1500.0 }
 }
 
 /// How high the vanes over the clock and the mainspring are, km over the datum.
@@ -2596,40 +2589,53 @@ priv fn dial_show(g: Ground, mut l: DialLife, e: Env, mut show: Show) {
         l.looked = e.q
         l.parts = dial_look(e.q)
     }
-    for p in l.parts { dial_rise(mut show, p.model, dial_scaled(p.at, p.size), dist(p.at.t, e.q), p.see, 0.0) }
-    for w in DIAL_WHEELS {
-        let far = dist(w.at.scale(DIAL_R), e.q)
-        dial_rise(mut show, DIAL_M_WHEEL + w.shape, w.frame(), far, w.size + 180.0, 0.0)
+    for p in l.parts {
+        let there = stands_near(dist(p.at.t, e.q))
+        if there <= 0.0 { continue }
+        show.model(p.model, dial_scaled(p.at, p.size), 0.0)
+        show.let_in(there)
     }
-    if g.near(5, e.q).length() < 60.0 {
+    for w in DIAL_WHEELS {
+        // (little of one is ever out of the sand, and from space that is painted on)
+        let see = w.size + 260.0
+        let there = 1.0 - smoothstep(dist(w.at.scale(DIAL_R), e.q), see * 0.7, see)
+        if there <= 0.0 { continue }
+        show.model(DIAL_M_WHEEL + w.shape, w.frame(), 0.0)
+        show.bury()
+        show.let_in(there)
+    }
+    if g.near(5, e.q).length() < 500.0 {
         // it goes by whole seconds, with a start
         let beat = e.age.floor() + smoothstep(e.age - e.age.floor(), 0.0, 0.14)
         show.model(DIAL_M_SECONDS, g.sites[5].frame().mul(Xf.of(v3(0.0, -12.2, 0.0), math.DQuat.from_rotation_y(-beat / 60.0 * std.f64.TAU), math.DVec3.ONE)), 0.0)
+        show.bury()
     }
     let far = dist(g.sites[6].up.scale(DIAL_R + 10.0), e.q)
-    if far < 420.0 {
+    if far < 1500.0 {
         // the stone takes light from whatever comes near it
         let beat = (e.age * std.f64.PI * 0.5).sin()
         let jewel = g.sites[6].frame()
-        dial_rise(mut show, DIAL_M_RUBY, jewel, far, 420.0, 0.25 + 0.5 * beat * beat * beat * beat + 1.3 * (1.0 - smoothstep(far, 6.0, 26.0)))
-        if far < 220.0 { show.model(DIAL_M_PIVOT, jewel.mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(e.age * 0.35), math.DVec3.ONE)), 0.0) }
+        show.model(DIAL_M_RUBY, jewel, 0.25 + 0.5 * beat * beat * beat * beat + 1.3 * (1.0 - smoothstep(far, 6.0, 26.0)))
+        { show.model(DIAL_M_PIVOT, jewel.mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(e.age * 0.35), math.DVec3.ONE)), 0.0) }
     }
     let key = dial_key_at(g, e.age)
     if dist(key.at.t, e.q) < key.see {
-        dial_rise(mut show, key.model, key.at, dist(key.at.t, e.q), key.see, 0.0)
+        show.model(key.model, key.at, 0.0)
         for i in [1u64, 4] {
             let (at, here) = dial_vane_at(i, e.age)
             show.model(DIAL_M_VANE, at, 0.5 * here)
         }
     }
-    show.model(DIAL_M_SPIRE, Xf { x: DIAL_E, y: DIAL_SPIRE, z: DIAL_N.neg(), t: DIAL_SPIRE.scale(DIAL_R) }, 0.0)
+    show.model(DIAL_M_SPIRE, dial_spire_at(), 0.0)
+    show.let_in(stands_near(dist(dial_spire_at().t, e.q)))
     let level = dial_flood(e.t).level
     for i in 0..16u64 {
         let gear = DIAL_GEARS[i]
         let f = dial_gear_frame(gear, e.age)
         let far = dist(f.t, e.q)
-        if far > 110.0 { continue }
+        if far > 500.0 { continue }
         show.model(DIAL_M_WHOLE, dial_scaled(f, gear.size), 0.0)
+        show.bury()
         // sand runs down past the wheels that cut through it
         if e.deep > 0.0 && far < 60.0 && gear.way != 0 {
             let up = level + 0.6 - gear.y
@@ -2643,19 +2649,28 @@ priv fn dial_show(g: Ground, mut l: DialLife, e: Env, mut show: Show) {
     }
     for i in 0..36u64 {
         let f = dial_frame(i.to_f64() * 10.0, DIAL_RAIL, 5.0)
-        if dist(f.t, e.q) < 90.0 { show.model(DIAL_M_TRACK, f, 0.0) }
+        let far = dist(f.t, e.q)
+        if far < 600.0 {
+            show.model(DIAL_M_TRACK, f, 0.0)
+            show.bury()
+            show.let_in(1.0 - smoothstep(far, 380.0, 600.0))
+        }
     }
     let clock = g.sites[1].frame()
-    if dist(clock.t, e.q) < 60.0 {
+    if dist(clock.t, e.q) < 500.0 {
         // a heap that grows, a short hand that goes once round, a lamp for each twenty seconds
-        let k = clamp01(e.t / LOOP_SECONDS)
+        let k = clamp01(e.t / TIDE_SECONDS)
         show.model(DIAL_M_HEAP, clock.mul(Xf.of(v3(0.0, 0.3, 0.0), math.DQuat.IDENTITY, v3(2.6 + 4.6 * k, 1.2 + 3.6 * k, 2.6 + 4.6 * k))), 0.05)
+        show.bury()
         show.model(DIAL_M_HAND, clock.mul(Xf.of(v3(0.0, 5.7, 0.0), math.DQuat.from_rotation_y(-k * std.f64.TAU), math.DVec3.ONE)), 0.0)
+        show.bury()
         for i in 0..(k * 12.0).to_u64() + 1 {
             let a = (i % 12).to_f64() / 12.0 * std.f64.TAU
             show.model(DIAL_M_LAMP, clock.mul(Xf.of(v3(a.sin() * 9.9, 1.4, -a.cos() * 9.9), math.DQuat.IDENTITY, math.DVec3.ONE)), 0.0)
+            show.bury()
         }
         show.model(DIAL_M_WHOLE, clock.mul(Xf.of(v3(2.3, 24.9, -DIAL_WELL_FAR), math.DQuat.from_rotation_z(e.age * 0.4), math.DVec3.splat(1.1))), 0.0)
+        show.bury()
         // the grains it counts in, and daylight down the well
         dial_column(mut show, clock.mul(Xf { t: v3(0.0, 27.0 + level - 3.0, 0.0), ..XF_ID }), 1.1, 0.55, 26.0 + level - 3.0 - 1.5 - 3.6 * k, 0.0)
         dial_column(mut show, clock.mul(Xf { t: v3(0.0, 19.0, -DIAL_WELL_FAR), ..XF_ID }), 3.6, 5.0, 19.0, 1.0)
@@ -2953,23 +2968,21 @@ priv fn dial_off_roof(e: Env, mut vel: math.DVec3) -> bool {
 
 /// The breath of the halls, that goes out by the well and takes a ship with
 /// it; from above there is no getting down against it.
-priv fn dial_breath(mut l: DialLife, e: Env, mut out: Push) {
+priv fn dial_breath(e: Env, mut out: Push) {
     let r = dist(e.q, DIAL_WELL.scale(e.q.length()))
     let high = e.q.length() - DIAL_R
     if r > 4.6 || high > 28.0 { return }
     let near = 1.0 - smoothstep(r, 3.0, 4.6)
     if e.deep > 0.0 {
         out.wind = out.wind.add(e.up.scale(9.0 * near)).add(DIAL_WELL.sub(e.up).scale(DIAL_R * 1.4 * near))
-        if near > 0.6 && high > -5.0 { l.tell(7, mut out, "THE WELL TAKES YOU UP AND OUT") }
     } else {
         out.wind = out.wind.add(e.up.scale(16.0 * near * (1.0 - smoothstep(high, 12.0, 28.0))))
         out.shake = std.f64.max(out.shake, 0.4 * near)
-        if near > 0.5 && !l.under && !l.told[7] { l.tell(8, mut out, "THE WELL ONLY BREATHES OUT · THE WAY IN IS THE SPIRE’S SHADOW") }
     }
 }
 
 /// What carries the ship: devils, the storm, and the wind that climbs the stairs.
-priv fn dial_winds(g: Ground, mut l: DialLife, e: Env, mut out: Push) {
+priv fn dial_winds(g: Ground, e: Env, mut out: Push) {
     if e.deep > 0.0 { return }
     let level = DIAL_R + dial_flood(e.t).level
     for i in 0..DIAL_DEVILS {
@@ -2984,7 +2997,6 @@ priv fn dial_winds(g: Ground, mut l: DialLife, e: Env, mut out: Push) {
         let away = flat.scale(1.0 / r)
         out.wind = out.wind.add(up.cross(away).scale(6.0 * near)).add(away.scale(-3.0 * near)).add(up.scale(7.0 * near * near))
         out.shake = std.f64.max(out.shake, 0.7 * near)
-        if near > 0.6 { l.tell(4, mut out, "CAUGHT IN A DUST DEVIL") }
     }
     let storm = dial_storm(e.age)
     let r = dist(storm.scale(e.q.length()), e.q)
@@ -2994,7 +3006,6 @@ priv fn dial_winds(g: Ground, mut l: DialLife, e: Env, mut out: Push) {
         let gust = 0.7 + 0.3 * (e.age * 1.7).sin()
         out.wind = out.wind.add(unit(storm.cross(DIAL_SPIRE)).scale(-4.0 * near * gust))
         out.shake = std.f64.max(out.shake, 0.45 * near * gust)
-        if near > 0.7 { l.tell(5, mut out, "THE STORM HIDES THE SUN") }
     }
     let p = g.sites[2].local(e.q)
     let over = p.y - dial_tread(p.z)
@@ -3002,7 +3013,6 @@ priv fn dial_winds(g: Ground, mut l: DialLife, e: Env, mut out: Push) {
         let near = 1.0 - smoothstep(p.x.abs(), 2.2, 3.4)
         out.wind = out.wind.add(g.sites[2].up.scale(5.0 * near)).add(g.sites[2].aft.scale(-6.4 * near))
         out.shake = std.f64.max(out.shake, 0.2 * near)
-        l.tell(6, mut out, "THE WIND CLIMBS THE STAIRS")
     }
 }
 
@@ -3012,12 +3022,11 @@ priv fn dial_winds(g: Ground, mut l: DialLife, e: Env, mut out: Push) {
 const DIAL_DIVE: f64 = 0.42
 const DIAL_DIP: f64 = 0.2
 
-/// A ship against the sand: in, if it is loose; or else why not. One that has
+/// A ship against the sand: in, if it is loose. One that has
 /// come skidding over hard sand, nose down, skids on over the loose: it must
 /// let the nose up first, or lift off. Else whoever only pushes at what is
 /// under the sand would fall in when the shadow came by, and learn nothing.
-priv fn dial_press(g: Ground, mut l: DialLife, e: Env, high: f64, loose: bool, mut out: Push) {
-    l.quiet -= e.dt
+priv fn dial_press(mut l: DialLife, e: Env, high: f64, loose: bool, mut out: Push) {
     let on = high < 0.42
     let nose = -e.nose.dot(e.up)
     if on && nose > 0.12 { l.press += e.dt } else { l.press = 0.0 }
@@ -3025,75 +3034,6 @@ priv fn dial_press(g: Ground, mut l: DialLife, e: Env, high: f64, loose: bool, m
     if l.press > 0.0 && !loose { l.skid += e.dt }
     let skids = l.skid > 1.0
     if loose && !skids && high < 3.0 && nose > (if on { DIAL_DIP } else { DIAL_DIVE }) { out.open = true }
-    if l.press < 0.7 { return }
-    let why: u64 = if dial_packed(e.q) { 1 } else if !loose { 2 } else if skids { 3 } else { 4 }
-    if l.quiet > (if why == l.why { 0.0 } else { 16.0 }) { return }
-    l.why = why
-    l.quiet = 20.0
-    out.say = match why {
-        1 => "THE MOUNTAIN PACKS ITS SAND HARD · GO IN BESIDE IT, BY THE SPIRE’S SHADOW"
-        2 => "${if dial_small_shade(g, l.parts, e, dial_sun(e.age)) { "THIS SHADE IS TOO SMALL" } else { "SAND IN THE SUN IS HARD" }} · ONLY THE GREAT SPIRE’S SHADOW OPENS IT"
-        3 => "YOU ARE SKIDDING · LET THE NOSE UP, THEN DIVE INTO THE SHADOW"
-        _ => "THE SAND IS LOOSE HERE · NOSE DOWN"
-    }
-}
-
-/// Whether something other than the great spire keeps the sun from the ship: a
-/// wall, a mark, the works of a place, a dune.
-priv fn dial_small_shade(g: Ground, parts: [DialPart], e: Env, sun: math.DVec3) -> bool {
-    if e.q.dot(sun) < 0.0 { return false }
-    let level = DIAL_R + dial_flood(e.t).level
-    let near = [i for i in 0..g.sites.len() if g.near(i, e.q).length() < 60.0]
-    let blocks = [dial_blocks(i) for i in near]
-    let key = dial_key_at(g, e.age)
-    let solids = [dial_solids(p.model) for p in parts]
-    let teeth = dial_solids(key.model)
-    for k in 1..48u64 {
-        let q = madd(e.q, sun, 0.7 * k.to_f64())
-        if q.length() < level + dial_wave(q, e.t, e.age) { return true }
-        let on = DIAL_R / q.length()
-        if q.dot(DIAL_SPIRE) > 0.97 * DIAL_R && q.length() - DIAL_R < dial_plate(q.dot(DIAL_E) * on, q.dot(DIAL_N) * on).height { return true }
-        for i in 0..near.len() {
-            let p = g.sites[near[i]].local(q)
-            for b in blocks[i] { if b.clear(mut p, 0.3) { return true } }
-        }
-        for i in 0..parts.len() { if dial_part_at(parts[i], solids[i], q) { return true } }
-        if dial_part_at(key, teeth, q) { return true }
-        for f in DIAL_GEARS {
-            let at = dial_gear_frame(f, e.age)
-            let rel = q.sub(at.t)
-            if rel.length_sq() < f.size * f.size && rel.dot(at.z).abs() < 0.8 { return true }
-        }
-    }
-    false
-}
-
-/// Whether a point is in what is solid of a great part.
-priv fn dial_part_at(part: DialPart, solids: [Block], q: math.DVec3) -> bool {
-    let rel = q.sub(part.at.t)
-    if rel.length_sq() > 900.0 * std.f64.max(1.0, part.size * part.size / 400.0) { return false }
-    let p = v3(rel.dot(part.at.x), rel.dot(part.at.y), rel.dot(part.at.z)).scale(1.0 / part.size)
-    for b in solids { if b.clear(mut p, 0.3 / part.size) { return true } }
-    false
-}
-
-/// At a door that only the spire's shadow opens: when it comes there. Not to
-/// whoever has been through one, nor over what was said a moment ago.
-priv fn dial_doors(g: Ground, mut l: DialLife, e: Env, high: f64, mut out: Push) {
-    for door in [(1u64, 10u64), (4, 11)] {
-        let p = g.near(door.0, e.q)
-        if l.told[door.1] || l.told[1] || l.quiet > 16.0 || out.say != "" || high > 14.0 || std.f64.hypot(p.x, p.z) > 34.0 { continue }
-        // beside the mountain, on the side of the spire; or over the door itself
-        let up = g.sites[door.0].up
-        let at = if door.0 == 1 { unit(up.lerp(DIAL_SPIRE, 26.0 / (DIAL_R * dist(up, DIAL_SPIRE)))) } else { up }
-        let place = if door.0 == 1 { "BESIDE THE MOUNTAIN" } else { "OVER THE MAINSPRING" }
-        l.tell(door.1, mut out, match dial_due(at.scale(DIAL_R), e.age, LOOP_SECONDS - e.t) {
-            .Some(t) => if t > 0.0 { "THE SPIRE’S SHADOW IS $place IN ${clock_text(t)} · THE ARROW POINTS TO IT" } else { "THE SPIRE’S SHADOW IS $place NOW" }
-            .None => "THE SPIRE’S SHADOW OPENS THE SAND · THE ARROW POINTS TO IT"
-        })
-        l.why = 0
-        l.quiet = 20.0
-    }
 }
 
 pub fn dial_step(g: Ground, mut l: DialLife, e: Env, mut show: Show) -> Push {
@@ -3114,22 +3054,15 @@ pub fn dial_step(g: Ground, mut l: DialLife, e: Env, mut show: Show) -> Push {
     }
     if e.deep > 0.0 && dial_off_walls(e, mut vel) { met = true }
     if high > 0.0 {
-        dial_press(g, mut l, e, high, loose, mut out)
-        dial_doors(g, mut l, e, high, mut out)
+        dial_press(mut l, e, high, loose, mut out)
     }
     if e.deep > 0.1 {
-        if !l.under { l.tell(1, mut out, if e.q.dot(dial_sun(e.age)) < 0.0 { "ALL THE SAND IS LOOSE AT NIGHT" } else { "THE SHADOW LETS YOU THROUGH" }) }
         if !loose && dist(e.q, DIAL_WELL.scale(e.q.length())) > 4.4 && dial_off_roof(e, mut vel) {
             met = true
-            if e.deep < 0.5 { l.tell(2, mut out, "THE SAND ABOVE IS SUNLIT · FIND THE SPIRE’S SHADOW, OR THE WELL") }
         }
     }
-    dial_breath(mut l, e, mut out)
-    l.under = e.deep > 0.1
-    dial_winds(g, mut l, e, mut out)
-    // through the eye of the spire
-    let eye = e.q.sub(DIAL_SPIRE.scale(DIAL_R + DIAL_EYE_TALL))
-    if eye.length() < DIAL_EYE_IN && eye.dot(DIAL_N).abs() < 1.5 { l.tell(3, mut out, "THROUGH THE EYE OF THE SPIRE") }
+    dial_breath(e, mut out)
+    dial_winds(g, e, mut out)
     if met {
         out.throw = .Some(vel)
         out.free = 0.05

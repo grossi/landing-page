@@ -1,0 +1,286 @@
+/// The rings of a planet, from near by. From far they are a sheet, painted by how
+/// far out it is (`rings` in web/shaders/space.js). Near the eye that sheet thins
+/// out, and there are the pieces it is made of: ice and rock of five sizes.
+///
+/// Each size has a square of the plane to itself that repeats, just wide enough
+/// for the largest of it to be a pixel across where the next one begins. So every
+/// piece has its place in the ring, however one comes to it, and is let in where
+/// it is too small to be noticed; it never changes its size.
+namespace eph
+
+pub const P_PIECE: u32 = 35
+/// The pieces that show, a list for each shape and fineness. They are made anew
+/// for every frame, and each ring that is near has its own.
+pub const M_PIECES: u32 = 1900000
+pub const PIECE_LISTS: u32 = 15
+/// Two likenesses of the first three rocks that are coarser than any in a field.
+const M_CHIP: u32 = 88
+const PIECE_SHAPES: u64 = 3
+/// Pixels to a radian on a screen of 1080 lines, and at how many pixels of radius
+/// a piece takes the next finer likeness.
+const PIECE_LENS: f64 = 810.0
+const PIECE_FINER: [f64; 4] = [3.0, 8.0, 20.0, 45.0]
+
+/// Which way the rings at home lean: as the noon of the outer world as a flight begins.
+const RING_NOON: f64 = 0.302 - std.f64.PI
+/// Where a ring begins and ends, in radii of its planet.
+pub const RING_IN: f64 = 1.24
+pub const RING_OUT: f64 = 2.28
+
+const PIECE_SIZES: u64 = 5
+/// Km across half the least piece there is; each size goes up to twice that, and
+/// the next goes on from there.
+const PIECE_LEAST: f64 = 0.3
+/// How many of its own radii off a piece begins to show, and is all there.
+const PIECE_FAR: f64 = 640.0
+const PIECE_NEAR: f64 = 380.0
+/// Pieces in one square, and how many cells it has each way: they lie in these by
+/// turns, so that a cell nobody looks at is left out whole.
+const PIECE_COUNT: u64 = 5120
+const PIECE_CELLS: u64 = 16
+const PIECE_EACH: u64 = 20
+/// How thick the ring is, km, for the least of them. The large lie flatter.
+const PIECE_DEEP: f64 = 30.0
+
+/// One of a square: where in it, how high, how large, and which way it lies.
+@derive(Copy)
+pub struct Piece { x: f64, y: f64, z: f64, big: f64, chance: f64, own: f64, turned: math.DQuat }
+
+pub fn make_pieces() -> Vec<Piece> {
+    let r = Rng.new(0x1ce5)
+    let out = Vec.with_capacity<Piece>(PIECE_COUNT)
+    for i in 0..PIECE_COUNT {
+        let cell = i / PIECE_EACH
+        let x = ((cell % PIECE_CELLS).to_f64() + r.next()) / PIECE_CELLS.to_f64()
+        let y = ((cell / PIECE_CELLS).to_f64() + r.next()) / PIECE_CELLS.to_f64()
+        let z = r.gaussish()
+        let big = (2.0f64).pow(r.next())
+        let chance = r.next()
+        let own = r.next()
+        out.push(Piece { x, y, z, big, chance, own, turned: anywhere(mut r) })
+    }
+    out
+}
+
+pub fn stock_rings(mut d: Depot, lat: [f32], levels: Vec<Ico>) {
+    for i in 0..PIECE_SHAPES { for l in 0..2u64 {
+        d.put(M_CHIP + (l * PIECE_SHAPES + i).to_u32(), MODEL_STRIDE, stone(lat, levels[l], QUARRIES[i], 700 + i.to_u32()), [])
+    } }
+}
+
+/// What a ring looks like: twelve numbers for one beyond home, and none at home.
+/// A shader may not draw them by itself: from a sine it gets others on another GPU, and
+/// on some from one frame to the next.
+@derive(Copy)
+pub struct RingLook { pub home: bool, pub of: [f64; 12] }
+
+pub fn ring_look(home: bool, number: u32) -> RingLook {
+    let of: [f64; 12] = [0.0; 12]
+    // (a stream of its own, so that a ring does not go with the bands of its planet)
+    let r = Rng.new(number ^ 0x21f6)
+    if !home { for k in 0..12u64 { of[k] = r.next() } }
+    RingLook { home, of }
+}
+
+/// How thickly a ring is strewn `r` radii out, 0..1: what the sheet's shader has as
+/// its cover, but for its finest strands.
+pub fn ring_cover(look: RingLook, lat: [f32], r: f64) -> f64 {
+    if look.home {
+        let wave = 0.5 + 0.5 * (105.0 * r + 3.0 * (r * 24.0).sin()).sin()
+        let gap = smoothstep((r - 1.75).abs() - 0.029, 0.0, 0.012) * smoothstep((r - 2.03).abs() - 0.012, 0.0, 0.008)
+        let edge = smoothstep(r, 1.24, 1.52) * (1.0 - smoothstep(r, 2.0, 2.28))
+        return gap * edge * (0.525 + 0.18 * wave + 0.16 * (32.0 * r).sin())
+    }
+    let n = look.of
+    let from = 1.26 + 0.5 * n[0]
+    let until = std.f64.min(2.27, from + 0.10 + 0.95 * n[1] * n[1])
+    let x = (r - from) / (until - from)
+    if x <= 0.0 || x >= 1.0 { return 0.0 }
+    let belts = 0.5 + 0.5 * shader_noise(lat, v3(r * mix(5.0, 22.0, n[2]), n[3] * 90.0, 1.5), 1.0)
+    let a = smoothstep(x, 0.0, 0.05) * (1.0 - smoothstep(x, 0.93, 1.0)) * (0.10 + 0.75 * smoothstep(belts, 0.25, 0.7))
+    for i in 0..2u64 {
+        let at = mix(0.2, 0.85, n[5 + i])
+        let wide = 0.010 + 0.05 * n[7 + i]
+        a *= 0.06 + 0.94 * smoothstep((x - at).abs(), wide * 0.8, wide * 1.2)
+    }
+    a
+}
+
+/// A ring as it lies: its own frame, with the way out of its plane as Z, its
+/// planet's radius and its look.
+@derive(Copy)
+pub struct Ring { pub frame: Xf, pub radius: f64, pub look: RingLook }
+
+/// The ring of body `i` of a place, if it has one.
+pub fn ring_of(c: Content, home: bool, i: u64) -> Option<Ring> {
+    let b = c.bodies[i]
+    let .Some(roll) = b.ring else { return .None }
+    let n = c.nodes[b.node]
+    // It does not turn with its planet, or it would carry its pieces off from whoever
+    // stands still among them. Beyond home it lies round the axis its planet turns on
+    let q = if home { math.DQuat.from_rotation_y(RING_NOON).mul(math.DQuat.from_rotation_z(roll)).mul(math.DQuat.from_rotation_x(-1.28)) } else { math.DQuat.from_rotation_x(n.rot.x - std.f64.HALF_PI) }
+    let number: u32 = match b.ground { .Some(gr) => gr.number, .None => 0 }
+    .Some(Ring { frame: Xf.of(n.world.t, q, math.DVec3.ONE), radius: b.radius, look: ring_look(home, number) })
+}
+
+/// A place in a ring's frame.
+priv fn Ring.within(r: Ring, p: math.DVec3) -> math.DVec3 {
+    let to = p.sub(r.frame.t)
+    v3(to.dot(r.frame.x), to.dot(r.frame.y), to.dot(r.frame.z))
+}
+
+/// How far a place in its frame is from the ring, at the least.
+priv fn ring_gap(r: Ring, q: math.DVec3) -> f64 {
+    let out = (q.x * q.x + q.y * q.y).sqrt()
+    let off = std.f64.max(0.0, std.f64.max(r.radius * RING_IN - out, out - r.radius * RING_OUT))
+    (off * off + q.z * q.z).sqrt()
+}
+
+/// Goes through the pieces about the place `q` of a ring's frame that are less than
+/// `far` of their own radii from it and at least of size `least`: `each` is told
+/// where one is in that frame, its radius, how far off it is, and which it is. Those
+/// farther than `sees`, a cosine, from the way `nose` are left out, if not to the last one.
+priv fn pieces_about(r: Ring, pieces: [Piece], lat: [f32], q: math.DVec3, far: f64, least: u64, nose: math.DVec3, sees: f64, each: (math.DVec3, f64, f64, Piece) -> ()) {
+    let gap = ring_gap(r, q)
+    for k in least..PIECE_SIZES {
+        let size = PIECE_LEAST * (2.0f64).pow(k.to_f64())
+        let reach = size * 2.0 * far
+        let deep = PIECE_DEEP * (1.0 - 0.13 * k.to_f64())
+        if gap > reach + deep { continue }
+        let wide = size * 4.0 * PIECE_FAR
+        let shift = k.to_f64() * 0.37
+        let cell = wide / PIECE_CELLS.to_f64()
+        // half a cell from corner to corner, and what is in it
+        let round = cell * 0.7072 + size * 2.0
+        for c in 0..PIECE_CELLS * PIECE_CELLS {
+            let u = ((c % PIECE_CELLS).to_f64() + 0.5) / PIECE_CELLS.to_f64() + shift - q.x / wide
+            let v = ((c / PIECE_CELLS).to_f64() + 0.5) / PIECE_CELLS.to_f64() + shift - q.y / wide
+            let to = v3((u - u.round()) * wide, (v - v.round()) * wide, -q.z)
+            let off = to.length_sq().sqrt()
+            let all = round + deep * 0.5
+            if off > reach + all { continue }
+            // nothing of it is in the ring
+            let out = std.f64.hypot(q.x + to.x, q.y + to.y)
+            if out + round < r.radius * RING_IN || out - round > r.radius * RING_OUT { continue }
+            // (the cosine of a sum, for a ball that stands `all` round its middle)
+            if off > all {
+                let lean = all / off
+                let edge = sees * (1.0 - lean * lean).sqrt() - (1.0 - sees * sees).sqrt() * lean
+                if to.dot(nose) < off * edge { continue }
+            }
+            for i in c * PIECE_EACH..(c + 1) * PIECE_EACH {
+                let p = pieces[i]
+                let s = size * p.big
+                let most = s * far
+                let z = p.z * deep - q.z
+                if z > most || z < -most { continue }
+                // the one of its likes that is nearest
+                let x = p.x + shift - q.x / wide
+                let dx = (x - x.round()) * wide
+                if dx > most || dx < -most { continue }
+                let y = p.y + shift - q.y / wide
+                let dy = (y - y.round()) * wide
+                let d2 = dx * dx + dy * dy + z * z
+                if d2 > most * most { continue }
+                let d = d2.sqrt()
+                if dx * nose.x + dy * nose.y + z * nose.z + s * 2.0 < d * sees { continue }
+                let at = v3(q.x + dx, q.y + dy, q.z + z)
+                let out = (at.x * at.x + at.y * at.y).sqrt() / r.radius
+                if out < RING_IN || out > RING_OUT || p.chance > ring_cover(r.look, lat, out) * 1.3 { continue }
+                each(at, s, d, p)
+            }
+        }
+    }
+}
+
+/// What a ring's shaders are told of it: its look, its planet's radius and where
+/// that is from the camera, and the way to the sun.
+pub fn ring_told(r: Ring, cam: math.DVec3, sun: math.DVec3) -> [f32; 52] {
+    let e: [f32; 52] = [0.0; 52]
+    for k in 0..12u64 { e[k] = r.look.of[k].to_f32() }
+    e[12] = r.radius.to_f32()
+    e[13] = if r.look.home { 1.0 } else { 0.0 }
+    put3(mut e, 16, r.frame.t.sub(cam))
+    put3(mut e, 28, sun)
+    e
+}
+
+/// The pieces of a ring that show, as lists for the draws: which mesh each is for,
+/// and the list. `nose` is where the camera looks, and `sees` the cosine of how far
+/// from there a corner of the picture is.
+pub fn ring_pieces(r: Ring, pieces: [Piece], lat: [f32], cam: math.DVec3, nose: math.DVec3, sees: f64) -> Vec<(u32, Vec<f32>)> {
+    let lists = [Vec.new<f32>() for _ in 0..PIECE_LISTS]
+    let q = r.within(cam)
+    let ahead = v3(nose.dot(r.frame.x), nose.dot(r.frame.y), nose.dot(r.frame.z))
+    if ring_gap(r, q) < PIECE_LEAST * 32.0 * PIECE_FAR {
+        pieces_about(r, pieces, lat, q, PIECE_FAR, 0, ahead, sees) { at, s, d, p =>
+            let to = r.frame.dir(at.sub(q))
+            // one that the camera is about to be inside of gives way to what is behind it
+            let shown = (1.0 - smoothstep(d / s, PIECE_NEAR, PIECE_FAR)) * smoothstep(d / s, 1.35, 1.9)
+            let px = s / d * PIECE_LENS
+            let fine: u64 = 0
+            while fine < 4 && px > PIECE_FINER[fine] { fine += 1 }
+            let shape = (p.own * 2999.0).to_u64() % PIECE_SHAPES
+            let out = (at.x * at.x + at.y * at.y).sqrt() / r.radius
+            list(mut lists[fine * PIECE_SHAPES + shape], Xf.of(to, p.turned, math.DVec3.splat(s)), p.own, (p.chance - 0.3) * 0.4 / s.sqrt(), out, shown)
+        }
+    }
+    let out: Vec<(u32, Vec<f32>)> = []
+    for i in 0..lists.len() {
+        let shape = i % PIECE_SHAPES
+        let mesh = match i / PIECE_SHAPES { 0 => M_CHIP + shape.to_u32(), 1 => M_CHIP + (PIECE_SHAPES + shape).to_u32(), 2 => M_STONE + shape.to_u32(), 3 => M_STONE_MID + shape.to_u32(), _ => M_STONE_FINE + shape.to_u32() }
+        out.push((mesh, lists[i].clone()))
+    }
+    out
+}
+
+/// How much a ship at `ship` goes along with a ring: 1 among its pieces, 0 well away.
+pub fn ring_hold(r: Ring, ship: math.DVec3) -> f64 { 1.0 - smoothstep(ring_gap(r, r.within(ship)), 40.0, 300.0) }
+
+/// The pieces of a ring part a ship's way, as rocks do: planet km a second.
+pub fn ring_push(r: Ring, pieces: [Piece], lat: [f32], ship: math.DVec3, dt: f64) -> math.DVec3 {
+    let q = r.within(ship)
+    if q.z.abs() > PIECE_DEEP + 30.0 || ring_gap(r, q) > 60.0 { return math.DVec3.ZERO }
+    let sum = math.DVec3.ZERO
+    // (what is smaller than the ship just goes by)
+    pieces_about(r, pieces, lat, q, 4.0, 2, math.DVec3.ZERO, -1.0) { at, s, d, _p =>
+        let edge = s * 1.15 + 2.2
+        let soft = edge * 1.6
+        if d < soft {
+            let give = 150.0 * (1.0 - smoothstep(d, edge, soft))
+            if d < edge && dt > 0.0 { give += (edge - d) * std.f64.min(12.0, 1.0 / dt) }
+            sum = madd(sum, q.sub(at), give / std.f64.max(d, 1.0e-6))
+        }
+    }
+    r.frame.dir(sum)
+}
+
+test "a ring has gaps, and nothing past its edges" {
+    let lat = make_lattice()
+    let home = ring_look(true, 0)
+    assert ring_cover(home, lat, 1.6) > 0.3
+    assert ring_cover(home, lat, 1.75) == 0.0
+    for look in [home, ring_look(false, 214), ring_look(false, 961)] {
+        assert ring_cover(look, lat, RING_IN) == 0.0 && ring_cover(look, lat, RING_OUT) == 0.0
+    }
+}
+
+test "a ship does not end up in a piece of a ring" {
+    let lat = make_lattice()
+    let pieces = make_pieces()
+    let ring = Ring { frame: XF_ID, radius: 1950.0, look: ring_look(true, 0) }
+    // the largest pieces about a place in the thick of it
+    let q = v3(3100.0, 200.0, 0.0)
+    let tried: u64 = 0
+    pieces_about(ring, pieces, lat, q, 60.0, 3, math.DVec3.ZERO, -1.0) { at, s, _d, _p =>
+        if tried < 12 {
+            tried += 1
+            let ship = at.add(v3(s * 0.3, s * 0.2, s * 0.1))
+            for _ in 0..90 { ship = madd(ship, ring_push(ring, pieces, lat, ship, 1.0 / 60.0), 1.0 / 60.0) }
+            assert dist(ship, at) > s * 1.05
+        }
+    }
+    assert tried > 4
+    // and far from the plane there is nothing in its way
+    assert ring_push(ring, pieces, lat, v3(3100.0, 0.0, 300.0), 0.016).length_sq() == 0.0
+}

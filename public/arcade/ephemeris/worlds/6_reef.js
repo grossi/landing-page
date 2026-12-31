@@ -54,12 +54,13 @@ vec3 swum(vec3 p, vec3 n, float own) {
   }
   if (params[1] < 2.5) {
     // strewn: a box of water 26 km wide goes with the eye, and what leaves it on one side comes
-    // in on the other, small and out of the haze
+    // in on the other, out of the haze
     const float BOX = 26.;
     bool bell = t > 0.;
     vec3 h = lot(own), home = h * BOX + 1.4 * sin(time * vec3(.11, .13, .1) * (.6 + h.x) + h.yzx * 40.);
     vec3 rel = fract((home - eyeAt) / BOX) * BOX - BOX * .5;
-    float deep = under - dot(rel, shipDir), night = 1. - smoothstep(-.22, .32, dot(skyUp, sun)), size = 1. - smoothstep(.34 * BOX, .47 * BOX, length(rel));
+    float deep = under - dot(rel, shipDir), night = 1. - smoothstep(-.22, .32, dot(skyUp, sun)), size = 1.;
+    come = 1. - smoothstep(.34 * BOX, .47 * BOX, length(rel));
     if (bell) {
       // they stay in the dusk, and come up with it at night
       size *= smoothstep(0., 7., deep - mix(17., 4., night)) * smoothstep(68., 58., deep) * (.22 + .75 * h.y * h.y);
@@ -70,7 +71,7 @@ vec3 swum(vec3 p, vec3 n, float own) {
       size *= smoothstep(0., 12., deep - mix(30., 9., night));
       light_ *= .25 + 2. * smoothstep(.3, 1., sin(time * (.4 + .5 * h.y) + own * 13.));
     }
-    if (size <= .001) return vec3(0.);
+    if (size * come <= .001) return vec3(0.);
     vec3 up = normalize(shipDir + (bell ? .5 : 0.) * (h.zxy - .5)), side = normalize(cross(up, h - .5)), way = cross(up, side);
     leaf.xyz = turn * (side * n.x + up * n.y + way * n.z);
     vec3 mid = turn * rel;
@@ -124,8 +125,8 @@ vec3 grown() {
   vec3 upright = turn * normalize(it), from_ = (model * vec4(it, 1.)).xyz - shipAt;
   float away = length(from_ + upright * clamp(-dot(from_, upright), 0., params[2] * unit)) / unit;
   // it comes up out of the haze, and one look of it goes over into the other
-  come = 1. - smoothstep(sight * .72, sight * .98, away);
-  p *= come > 0. ? mix(.4, 1., come) : 0.;
+  come = (1. - smoothstep(sight * .6, sight * .98, away)) * inSpace(it, away);
+  p *= step(1e-6, come);
   float swap = abs(params[1]);
   if (swap > 0.) {
     float to = smoothstep(swap / 1.1, swap * 1.1, away);

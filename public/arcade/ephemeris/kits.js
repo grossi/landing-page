@@ -10,20 +10,23 @@
 import { HEAD, KIT, PLANET, PROGRAM, STRIDE } from './layout.js';
 import { apart, largest } from './vectors.js';
 
-const KINDS = 9, PLACES = 7;
+// (from FIRST_SORT on a kit is that of one sort of bare planet: `kit_of` in src/kit.blood)
+const KINDS = 25, PLACES = 7, FIRST_SORT = 9;
 const NEAR = 55, FAR = 28; // pixels of a world's radius from which its models are had, and let go
 const EASE = 0.45; // seconds for what came late, or stands there all at once, to come in
 const COARSE = 1.1; // pixels of coarseness from which the finer likeness begins to come, and by twice that is there
 const MOST = 1.2e6; // bytes handed to the GPU in a frame
 const PATIENCE = 0.25; // seconds a start waits for the models of its world: what is later than that eases in
 const { GROUND, SCENERY, EFFECT } = PROGRAM;
+// of what grows, 1 is the coarsest of all, a speck of a few faces (src/kit.blood): what will do for each, the best first
+const FINER = [[0], [1, 3, 2, 0], [2, 0], [3, 2, 0]], FINER_BUILT = [[0], [1, 0], [2, 1, 0], [3, 2, 1, 0]];
 
 export const isKit = (id) => id >= KIT.FIRST;
 const kindOf = (id) => Math.floor((id - KIT.FIRST) / KIT.ROOM);
 /** 0 what grows, 1 what moves, from 2 on the places. */
 const partOf = (id) => { const at = (id - KIT.FIRST) % KIT.ROOM; return at < 512 ? 0 : at < 1024 ? 1 : 2 + Math.floor((at - 1024) / 4); };
 // (what stands where a flight begins comes first)
-const partsOf = (kind) => (kind < 7 ? [2, 0, 1].concat(Array.from({ length: PLACES - 1 }, (_, i) => i + 3)) : kind === 7 ? [0] : []);
+const partsOf = (kind) => (kind < 7 ? [2, 0, 1].concat(Array.from({ length: PLACES - 1 }, (_, i) => i + 3)) : kind >= FIRST_SORT ? [0] : []);
 
 /** `ask(kind, part, done)` has a worker make one part of a kit; `renderer()` takes the meshes. */
 export function createKits({ ask, renderer }) {
@@ -63,7 +66,7 @@ export function createKits({ ask, renderer }) {
     turn(planets, now) {
       clock = now;
       const seen = new Map();
-      for (const p of planets) seen.set(p.kind, Math.max(seen.get(p.kind) ?? 0, p.pixels));
+      for (const p of planets) seen.set(p.kit, Math.max(seen.get(p.kit) ?? 0, p.pixels));
       for (let kind = 0; kind < KINDS; kind++) {
         const k = all[kind], px = seen.get(kind) ?? 0, must = pinned?.includes(kind) || first === kind;
         if (!k.wanted && (must || px > NEAR)) {
@@ -137,7 +140,7 @@ export function createLooks(meshes) {
     /** The list as it is to be drawn, how many, and which of them no eye would see. */
     unfold(d, count, s, high) {
       const now = s.now ?? 0, lens = (s.lens[1] * high) / 2, V = s.view, L = s.lens, M = HEAD.model, P = HEAD.place;
-      if (out.length < (count + 160) * STRIDE) { out = new Float32Array((count + 160) * STRIDE); hidden = new Uint8Array(count + 160); }
+      if (out.length < (count * 2 + 8) * STRIDE) { out = new Float32Array((count * 2 + 160) * STRIDE); hidden = new Uint8Array(count * 2 + 160); }
       let world = null, n = 0;
       for (let i = 0; i < count && !world; i++) if (d[i * STRIDE] === GROUND && d[i * STRIDE + PLANET.tiled] > 0) world = d.subarray(i * STRIDE, i * STRIDE + STRIDE);
       if (now !== last) { before = last; last = now; }
@@ -162,10 +165,8 @@ export function createLooks(meshes) {
         if (id !== SCENERY && id < EFFECT) { put(at, mesh, d[at + HEAD.alpha], 0); continue; }
         if (d[at + HEAD.list] > 0) {
           // what grows says itself how fine it is to be, but not every model has a likeness as coarse
-          let l = mesh % 4;
-          while (l > 0 && !(meshes.get(mesh - (mesh % 4) + l)?.born >= 0)) l--;
-          const m = meshes.get(mesh - (mesh % 4) + l);
-          if (m?.born >= 0) put(at, mesh - (mesh % 4) + l, d[at + HEAD.alpha] * smooth(now - m.born, 0, EASE), 0);
+          const l = (partOf(mesh) ? FINER_BUILT : FINER)[mesh % 4].find((l) => meshes.get(mesh - (mesh % 4) + l)?.born >= 0);
+          if (l !== undefined) put(at, mesh - (mesh % 4) + l, d[at + HEAD.alpha] * smooth(now - meshes.get(mesh - (mesh % 4) + l).born, 0, EASE), 0);
           continue;
         }
         const [x, y, z] = d.subarray(at + P, at + P + 3), size = largest(d, at + M);

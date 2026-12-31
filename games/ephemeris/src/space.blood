@@ -1,6 +1,15 @@
 /// Space as it streams in round the ship, and the origin that goes with it.
 namespace eph
 
+/// Where a flight starts, and which way it looks: over the top of the sun, so that a
+/// ship that only burns flies out into the open.
+pub const SPAWN: math.DVec3 = math.DVec3 { x: 0.0, y: 680.0, z: HOME_EXTENT + 2400.0 }
+pub fn spawn_heading() -> math.DVec3 { math.DVec3.new(0.0, std.f64.sin(0.085), -std.f64.cos(0.085)) }
+
+/// Where the world's clock starts, from the seed, so the comet starts each day
+/// elsewhere on its orbit.
+pub fn clock_offset(seed: u32) -> f64 { (seed % 1400).to_f64() / 10.0 }
+
 // ---- space, streamed ----
 
 priv fn cell_at(p: math.DVec3) -> (i64, i64, i64) {
@@ -76,16 +85,19 @@ pub fn Game.stream(mut g: Game, now: bool) {
     g.queue = g.queue.slice(budget, g.queue.len())
 }
 
-/// Dots for the sectors past the streamed ones.
+/// Dots for the sectors past the streamed ones. That of a star stays until the star's own light
+/// is there, and counts one more than how much of it is seen.
 priv fn find_beacons(mut g: Game, here: (i64, i64, i64)) {
     g.beacons.clear()
     for dx in -2i64..3 { for dy in -2i64..3 { for dz in -2i64..3 {
         let c = (here.0 + dx, here.1 + dy, here.2 + dz)
-        if gap(c, here) < 2 || is_kept(c) { continue }
+        if is_kept(c) { continue }
         let r = cell_stream(c, g.seed)
         let head = draw_header(mut r, c)
+        let star = head.kind == SUN_KIND || head.kind == PAIR_KIND
+        if gap(c, here) < 2 && !star { continue }
         push3(mut g.beacons, head.at.sub(g.origin))
-        g.beacons.push(beacon_brightness(head.kind).to_f32())
+        g.beacons.push(if star { 2.0 } else { beacon_brightness(head.kind).to_f32() })
     } } }
 }
 
@@ -116,11 +128,12 @@ pub fn Game.warp(mut g: Game, at: math.DVec3, look: Option<math.DVec3>) {
     g.vel = math.DVec3.ZERO
     g.thrust = 0.0
     g.surface.reset(mut g.depot)
+    g.surface.unsow([], mut g.depot)
     // (they are of the sectors that go now)
     g.nearest = Near {}
     g.solid = Near {}
     g.drag = 1.0
-    g.announced.clear()
+    g.sunlight = Sunlight {}
     // the trail stays where it was
     g.jets = Jets.new()
     if look is .Some(p) {

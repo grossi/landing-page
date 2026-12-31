@@ -217,6 +217,17 @@ pub fn Block.clear(b: Block, mut p: math.DVec3, r: f64) -> bool {
     }
 }
 
+/// The same block of a model that is made `wide` times as wide, and `tall` times as tall.
+pub fn Block.sized(b: Block, wide: f64, tall: f64) -> Block {
+    let s = math.DVec3.new(wide, tall, wide)
+    match b {
+        .Ball { at, r } => Block.Ball { at: at.mul(s), r: r * std.f64.min(wide, tall) }
+        .Rod { a, b: end, r } => Block.Rod { a: a.mul(s), b: end.mul(s), r: r * wide }
+        .Slab { at, half, turn: angle } => Block.Slab { at: at.mul(s), half: half.mul(s), turn: angle }
+        .Pipe { a, b: end, r, wall, door } => Block.Pipe { a: a.mul(s), b: end.mul(s), r: r * wide, wall: wall * wide, door }
+    }
+}
+
 priv fn push_off(mut p: math.DVec3, at: math.DVec3, r: f64) -> bool {
     let out = p.sub(at)
     let d = out.length_sq()
