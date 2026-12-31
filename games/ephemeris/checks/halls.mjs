@@ -1,11 +1,11 @@
 // The halls of the bare planets (src/worlds/7_halls.blood), without a browser:
-//   node checks/halls.mjs [sort ...]
-// 0. Each lies on its ground, and no two touch, on all planets near home, those with a landmark too. 1. The hull is where the walls are drawn, and nowhere else. 2. From inside as much of the sky is open in the coarser
+//   node checks/halls.mjs [--lie] [sort ...]     --lie: only the first of these
+// 0. Each lies on its ground, no two touch, and nothing else large stands in one, on all planets near home, those with a landmark too. 1. The hull is where the walls are drawn, and nowhere else. 2. From inside as much of the sky is open in the coarser
 // likenesses as in the fine one: no hole closes with the distance. 3. The ship gets in, stops, looks all round and is
 // put down and taken up in there, and one that is left inside a wall, as a flight from before there were halls may be, is out
 // of it at once. It is never in the hull, nor does its camera go through a wall that is drawn: on fast dives and runs at the
 // walls the camera may clip an edge, in ten frames of some four thousand at the most.
-import { args, finish, say } from '../tools/common.mjs';
+import { args, finish, flag, say } from '../tools/common.mjs';
 import { near } from '../tools/planets.mjs';
 import { HEAD, KIT, PLANET, PROGRAM, STRIDE } from '../web/layout.js';
 import { Game, e, numbers } from './core.mjs';
@@ -19,9 +19,10 @@ const HALLS = {
   14: { crop: 2, mid: [0, 0.65, 0], way: [[0, 0.68, 1.9], [0, 0.66, 0]], roof: () => { const a = random() * 6.2832, r = 0.6 * Math.sqrt(random()); return [r * Math.sin(a), 0.6, r * Math.cos(a)]; } },
   15: { crop: 4, mid: [0, 0.15, 0], way: [[0, 0.2, 2.0], [0, 0.16, 0]], roof: () => [0.4 * random() - 0.2, 0.2, 2 * random() - 1] },
 };
-const day = '20261231', all = near(day, 5), sorts = args.length ? args.map(Number) : Object.keys(HALLS).map(Number);
+const how = flag('--lie'), day = '20261231', all = near(day, 5), sorts = args.length ? args.map(Number) : Object.keys(HALLS).map(Number);
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], long = (v) => Math.hypot(...v), unit = (v) => v.map((c) => c / long(v));
 const turn = ([x, y, z, w], [a, b, c]) => { const u = 2 * (y * c - z * b), v = 2 * (z * a - x * c), t = 2 * (x * b - y * a); return [a + w * u + y * t - z * v, b + w * v + z * u - x * t, c + w * t + x * v - y * u]; };
+const airs = (k, at, t) => { let n = 0; const v = numbers([...at, t], 6 * 5000, (a, c, o, m) => { n = e.eph_airs(k, a, c, o, m); }); return Array.from({ length: n }, (_, i) => v.slice(i * 6, i * 6 + 3)); };
 /** The faces of each likeness of a model, corners by threes. */
 function likenesses(kit, crop) {
   const head = e.blood_alloc(32, 16) >>> 0, made = e.eph_kit(kit, 0), out = new Map(), base = KIT.FIRST + kit * KIT.ROOM + crop * 64;
@@ -51,7 +52,7 @@ const draw = (g, test) => { const d = g.list(); for (let i = 0; i < g.draws; i++
 for (const sort of sorts) {
   const { crop, mid, way, roof } = HALLS[sort], p = all.find((q) => q.make === 7 + 16 * sort), models = likenesses(9 + sort, crop), hulls = [0, 1, 2].map((m) => { let n = 0; const v = numbers([], 7 * 800, (a, l, o, c) => { n = e.eph_hull(p.make, crop, m, o, c); }); return Array.from({ length: n }, (_, i) => v.slice(i * 7, i * 7 + 7)); });
   // ---- 0: how they lie ----
-  { let many = 0, seats = 0, off = 0, close = 0, worst = 0; let points = 0; const wide = { 12: 1, 13: 1.16, 14: 1, 15: 1.38 }[sort];
+  { let many = 0, seats = 0, off = 0, close = 0, worst = 0, among = 0, across = 0, others = 0, snow = 0; let points = 0; const wide = { 12: 1, 13: 1.16, 14: 1, 15: 1.38 }[sort];
     for (const o of all.filter((w) => w.make % 16 === 7 && (w.make >> 4 === sort || w.sort === `more${{ 13: '07', 15: '10' }[sort]}`)).slice(0, 14)) {
       const k = e.eph_baker(o.seed, o.make, 0, o.radius), R = o.radius / Math.min(1, o.radius / 620); let n = 0;
       // (over the landmark, if it has one)
@@ -59,9 +60,16 @@ for (const sort of sorts) {
       const rim = its.flatMap((t) => Array.from({ length: 16 }, (_, i) => { const a = i * 0.3927, l = sort === 13 || sort === 15 ? [0.45 * Math.sin(a) * t[9], 0, (sort === 13 ? 1 : 1.25) * Math.cos(a) * t[9]] : [(sort === 12 ? 0.95 : 0.5) * Math.sin(a) * t[9], 0, (sort === 12 ? 0.95 : 0.5) * Math.cos(a) * t[9]]; return turn(t.slice(5, 9), l).map((c, j) => c + t[2 + j]); }));
       if (rim.length) { const high = []; for (let i = 0; i < rim.length; i += 2000) { const some = rim.slice(i, i + 2000); high.push(...numbers(some.flatMap((q) => unit(q)), some.length * 3, (a, c, w, m) => e.eph_land(k, a, c, w, m))); } rim.forEach((q, i) => { const t = its[i >> 4], up = (long(q) - R - high[i * 3]) / t[9]; worst = Math.max(worst, up); if (up > 0.17) off++; }); }
       its.forEach((a, i) => { for (const b of its.slice(i + 1)) if (long(sub(a.slice(2, 5), b.slice(2, 5))) < wide * (a[9] + b[9])) close++; });
+      // (what else has a hull and stands in one of them, or so near that it goes into its wall)
+      const FOOT = { 12: [0.7], 13: [0.85, 1.15], 14: [0.95], 15: [0.5, 1.34] }[sort], own_ = (h, q) => turn([-h[5], -h[6], -h[7], h[8]], sub(q, h.slice(2, 5))).map((c) => c / h[9]);
+      const near_ = new Map(), at_ = (q) => q.map((c) => Math.floor(c / 40)); for (const t of its) { const [a, b, c] = at_(t.slice(2, 5)); for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (let l = -1; l < 2; l++) { const name = [a + i, b + j, c + l].join(); near_.set(name, [...(near_.get(name) ?? []), t]); } }
+      for (let i = 0; i < n; i++) { const t = v.slice(i * 12, i * 12 + 12); if (t[0] === crop) continue; others++; let is = 0; for (const h of near_.get(at_(t.slice(2, 5)).join()) ?? []) { const l = own_(h, t.slice(2, 5)), w = (0.4 * t[9]) / h[9], [x, z] = FOOT; if (z ? Math.abs(l[0]) < x && Math.abs(l[2]) < z : Math.hypot(l[0], l[2]) < x) is = 2; else if (z ? Math.abs(l[0]) < x + w && Math.abs(l[2]) < z + w : Math.hypot(l[0], l[2]) < x + w) is ||= 1; } among += is === 2; across += is === 1; }
+      // (and an avalanche that goes through the roof of one, over a round of them)
+      if (sort === 15) for (let t = 0; t < 110; t += 5) for (const q of airs(k, (o.mark === 'none' ? unit([0.61, 0.5, 0.615]) : unit(o.way)).map((c) => c * (R + 6)), 3000 + t)) if ((near_.get(at_(q).join()) ?? []).some((h) => { const l = own_(h, q); return Math.abs(l[0]) < 0.45 && Math.abs(l[2]) < 1.3 && l[1] < 0.45; })) snow++;
       many += its.length; points += rim.length; seats++; e.eph_baker_free(k);
     }
-    say(many > 0 && off < points / 2000 && !close, `sort ${sort}: ${many} halls on ${seats} planets; ${off} of ${points} points of their rims hang more than a sixth of their size over the ground (at most ${worst.toFixed(2)}), ${close} touch another`); }
+    say(many > 0 && off < points / 2000 && !close && !among && !across && !snow, `sort ${sort}: ${many} halls on ${seats} planets; ${off} of ${points} points of their rims hang more than a sixth of their size over the ground (at most ${worst.toFixed(2)}), ${close} touch another, and of ${others} other large things ${among} stand in one and ${across} in its wall${sort === 15 ? `; ${snow} puffs of avalanches are in one` : ''}`); }
+  if (how) continue;
   // ---- 1: hull and walls, in parts of its size ----
   for (let m = 0; m < 3; m++) {
     const faces = models.get(m * 4).filter(([a, b, c]) => long(cross(sub(b, a), sub(c, a))) > 1e-7), hull = hulls[m]; let bare = 0, points = 0, out = 0, worst = 0, sticks = 0;

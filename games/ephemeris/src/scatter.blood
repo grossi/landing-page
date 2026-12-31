@@ -455,7 +455,7 @@ priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32]
                     round = std.f64.atan2(flat.x, flat.z)
                 }
                 if is_hall(g, layer) {
-                    let .Some(turned) = hall_stands(g, lat, i, j, k) else { continue }
+                    let .Some(turned) = halls.stands(g, lat, i, j, k) else { continue }
                     round = turned
                 } else if c.hulls.len() > 0 && in_hall(g, lat, mut halls, root, plant.wide) { continue }
                 let q = upright_.mul(math.DQuat.from_rotation_y(round)).mul(math.DQuat.from_rotation_z(plant.lean))

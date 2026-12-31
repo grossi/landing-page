@@ -105,9 +105,22 @@ pub fn hall_stands(g: Ground, lat: [f32], x: i64, y: i64, z: i64) -> Option<f64>
     .None
 }
 
-/// What is known of the halls about a ship: by the number of the seat whether one stands there.
-pub struct Halls { known: Map<i64, bool> }
-pub fn Halls.new() -> Halls { Halls { known: [] } }
+/// What is known of the halls about a ship: for each seat how the hall there is turned, or -1 where none stands;
+/// and for each cube of the cells the halls that something in it could stand in, four numbers each: where the
+/// middle is, and how large it is.
+pub struct Halls { known: Map<i64, f64>, about: Map<i64, Vec<f64>> }
+pub fn Halls.new() -> Halls { Halls { known: [], about: [] } }
+
+/// `hall_stands`, worked out once for each seat.
+pub fn Halls.stands(mut s: Halls, g: Ground, lat: [f32], x: i64, y: i64, z: i64) -> Option<f64> {
+    let key = ((x + 4096) << 28) + ((y + 4096) << 14) + z + 4096
+    let turned = s.known.get(key) ?? -2.0
+    if turned < -1.5 {
+        turned = hall_stands(g, lat, x, y, z) ?? -1.0
+        let _ = s.known.insert(key, turned)
+    }
+    if turned < 0.0 { .None } else { .Some(turned) }
+}
 
 /// Whether a thing `wide` km across, that is to stand at `way`, would stand in a hall or in its door.
 pub fn in_hall(g: Ground, lat: [f32], mut halls: Halls, way: math.DVec3, wide: f64) -> bool {
@@ -115,16 +128,24 @@ pub fn in_hall(g: Ground, lat: [f32], mut halls: Halls, way: math.DVec3, wide: f
     if g.kind != STRANGE_BARE || g.other != ALONE || (g.sort != COLUMNS && g.sort != GLACIERS) { return false }
     let q = way.scale(g.stretch)
     let size = hall_cell(g.sort)
-    let c = cell_of(lat, q, 1.0 / size, g.salt)
-    let r = c.at.length()
-    if (r - g.stretch).abs() > SEAT_HIGH * size || !hall_there(g, c.id) { return false }
-    if dist(q, c.at.scale(g.stretch / r)) > 1.5 * hall_size(g, c.id) + 0.7 * wide { return false }
-    let (x, y, z) = ((c.at.x / size).floor().to_i64(), (c.at.y / size).floor().to_i64(), (c.at.z / size).floor().to_i64())
+    let (x, y, z) = ((q.x / size).floor().to_i64(), (q.y / size).floor().to_i64(), (q.z / size).floor().to_i64())
     let key = ((x + 4096) << 28) + ((y + 4096) << 14) + z + 4096
-    if halls.known.contains(key) { return halls.known.get(key) ?? false }
-    let there = hall_stands(g, lat, x, y, z).is_some()
-    let _ = halls.known.insert(key, there)
-    there
+    if !halls.about.contains(key) {
+        // (all seats round it: the nearest may hold none, and the hall of another reach here)
+        let some: Vec<f64> = []
+        for a in -1i64..2 { for b in -1i64..2 { for c in -1i64..2 {
+            let (seat, id) = cell_point(lat, x + a, y + b, z + c, g.salt)
+            if (seat.length() - g.stretch / size).abs() > SEAT_HIGH || !hall_there(g, id) { continue }
+            if halls.stands(g, lat, x + a, y + b, z + c).is_none() { continue }
+            let at = unit(seat).scale(g.stretch)
+            for v in [at.x, at.y, at.z, hall_size(g, id)] { some.push(v) }
+        } } }
+        let _ = halls.about.insert(key, move some)
+    }
+    if halls.about.get_view(key) is .Some(some) { for i in 0..some.len() / 4 {
+        if dist(q, v3(some[i * 4], some[i * 4 + 1], some[i * 4 + 2])) < 1.5 * some[i * 4 + 3] + 0.7 * wide { return true }
+    } }
+    false
 }
 
 /// (that there is one is known by then: `hall_stands`)
