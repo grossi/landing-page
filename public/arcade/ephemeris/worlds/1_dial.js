@@ -520,7 +520,16 @@ vec3 inward(vec3 v) {
   return vec3(v.x * c + v.z * s, v.y, v.z * c - v.x * s);
 }
 void scenery(vec3 from, inout vec3 color, inout float glow) {
-  if (ours() < 1.) return;
+  if (ours() < 1.) {
+    // (what is large on a like of it is worn, and has run where it is wet: src/worlds/9_likes.blood)
+    if (foot <= 0. && glow < .3) {
+      float px = length(fwidth(from)) / unit;
+      float run = mix(.5, grain(vec3(spot.x * 4., spot.y * .3, spot.z * 4.)), seen(.25, px));
+      color *= .66 + .30 * mix(.5, grain(spot * .9 + 3.), seen(1., px)) + .24 * mix(.5, grain(spot * 5.), seen(.2, px)) + .14 * mix(.5, grain(spot * 23.), seen(.04, px));
+      color *= 1. - .30 * smoothstep(.52, .78, run);
+    }
+    return;
+  }
   vec3 q = anchor + eyeAt + inward(from) / unit, up = normalize(q);
   vec3 n_ = normalize(cross(dFdx(from), dFdy(from)));
   if (dot(n_, from) > 0.) n_ = -n_;

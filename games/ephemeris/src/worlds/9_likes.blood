@@ -11,15 +11,23 @@ const LIKE_APART: f64 = 250.0
 const LIKE_MOST: u64 = 220
 
 /// The kinds that have any.
-pub fn like_has(kind: u32) -> bool { kind == 6 }
+pub fn like_has(kind: u32) -> bool { kind == 1 || kind == 6 }
 
-pub fn like_models(kind: u32) -> Vec<Model> { if kind == 6 { [tall_ribs(), tall_arches(), tall_masts(), tall_ring()] } else { [] } }
+pub fn like_models(kind: u32) -> Vec<Model> {
+    match kind {
+        1 => [works_wheel(), works_hand(), works_gate(), works_spring()]
+        6 => [tall_ribs(), tall_arches(), tall_masts(), tall_ring()]
+        _ => []
+    }
+}
+/// The limbs of model `i`, as the tubes that both the model and its hull are made of: a path, and how thick it is at each point.
+priv fn like_limbs(kind: u32, i: u64) -> Vec<(Vec<math.DVec3>, Vec<f64>)> { if kind == 1 { works_limbs(i) } else { tall_limbs(i) } }
 
 /// What of model `i` the ship cannot fly through, and how far any of that is from its foot.
 pub fn like_hull(kind: u32, i: u64) -> Vec<Block> {
-    if kind != 6 { return [] }
+    if !like_has(kind) { return [] }
     let out: Vec<Block> = []
-    for (path, r) in tall_limbs(i) { for k in 1..path.len() {
+    for (path, r) in like_limbs(kind, i) { for k in 1..path.len() {
         // (a rod is as thick all along: one that grows thinner is of several)
         let n = 1 + ((r[k] - r[k - 1]).abs() * 5.0).to_u64()
         for j in 0..n {
@@ -41,7 +49,7 @@ pub fn like_stands(g: Ground, lat: [f32]) -> Vec<Stand> {
     let two = (one + 1 + r.below(LIKE_MODELS - 1)) % LIKE_MODELS
     let n = std.num.min(LIKE_MOST, (4.0 * std.f64.PI * g.stretch * g.stretch / (LIKE_APART * LIKE_APART)).to_u64())
     let from = std.f64.TAU * r.next()
-    let feet = [[limb.0[0] for limb in tall_limbs(i)] for i in 0..LIKE_MODELS]
+    let feet = [[limb.0[0] for limb in like_limbs(g.kind, i)] for i in 0..LIKE_MODELS]
     for i in 0..n {
         // evenly round it, and each a little off
         let y = 1.0 - (2.0 * i.to_f64() + 1.0) / n.to_f64()
@@ -52,18 +60,237 @@ pub fn like_stands(g: Ground, lat: [f32]) -> Vec<Stand> {
         let model = if r.next() < 0.5 { one } else { two }
         let turned = std.f64.TAU * r.next()
         let size = 0.8 + 0.5 * r.next()
-        let at = upright(d, d.scale(g.stretch)).mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(turned), math.DVec3.splat(size)))
+        let at = upright(d, d.scale(g.stretch + like_floor(g, lat, d))).mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(turned), math.DVec3.splat(size)))
         if r.next() < 0.15 || !like_holds(g, lat, at, feet[model]) { continue }
         out.push(Stand { model: LIKE_FROM + model, at, size: 40.0 * size, own: r.next() })
     }
     out
 }
 
-/// Whether one may stand at `at`, on `feet`: on a Sea all of them in open water, clear of reefs and land at low tide.
+/// How high the ground is that they stand on there: on a Sea the water, on a Dial the sand, or the rock where that is higher.
+priv fn like_floor(g: Ground, lat: [f32], d: math.DVec3) -> f64 {
+    if g.kind != 1 { return 0.0 }
+    std.f64.max(g.probe(lat, d).land.height, dial_flood(0.0).level + dial_wave_of(d.scale(g.stretch), g.form))
+}
+
+/// How far a point on a Dial is over the ground when the sand stands the lowest.
+priv fn works_over(g: Ground, lat: [f32], q: math.DVec3) -> f64 {
+    let d = unit(q)
+    q.length() - g.stretch - std.f64.max(g.probe(lat, d).land.height, dial_flood(TIDE_SECONDS).level + dial_wave_of(d.scale(g.stretch), g.form))
+}
+
+/// Whether one may stand at `at`, on `feet`: on a Sea all of them in open water, clear of reefs and land at low tide; on a
+/// Dial where the ground under it is nearly level, and each foot under the sand at the ebb as well.
 priv fn like_holds(g: Ground, lat: [f32], at: Xf, feet: [math.DVec3]) -> bool {
+    if g.kind == 1 {
+        let here = at.t.length() - g.stretch
+        for (x, z) in [(26.0f64, 0.0f64), (-26.0, 0.0), (0.0, 14.0), (0.0, -14.0)] { if (like_floor(g, lat, unit(at.at(v3(x, 0.0, z)))) - here).abs() > 6.0 { return false } }
+        for f in feet { if f.y < 0.0 && works_over(g, lat, at.at(f)) > -0.5 { return false } }
+        return true
+    }
     if g.probe(lat, unit(at.t)).land.height > -7.0 { return false }
     for f in feet { if g.probe(lat, unit(at.at(f))).land.height > -7.0 { return false } }
     true
+}
+
+// ---- the Dials ----
+
+/// What of the works is under the sand goes so far down.
+const WORKS_DEEP: f64 = -26.0
+const WORKS_BRASS: [u32; 5] = [0xb08a48, 0xa27c3e, 0x94743c, 0x7f9a78, 0xb89150]
+const WORKS_STEEL: [u32; 4] = [0x54688c, 0x475a7e, 0x5f7396, 0x4d6080]
+const WORKS_BONE: [u32; 4] = [0xe0d5bb, 0xd2c4a6, 0xc7b896, 0xdacdb0]
+
+/// Where on the wheel's rim it is at `a`, `r` from its middle: it leans, and most of it is under the sand.
+priv fn works_rim(a: f64, r: f64) -> math.DVec3 { v3(a.cos() * r, 9.0 + a.sin() * r * 0.94, a.sin() * r * 0.34) }
+
+priv fn works_limbs(i: u64) -> Vec<(Vec<math.DVec3>, Vec<f64>)> {
+    let out: Vec<(Vec<math.DVec3>, Vec<f64>)> = []
+    match i {
+        // the rim of a wheel, and what is left of its spokes
+        0 => {
+            let path = [works_rim(-0.80 + (std.f64.PI + 1.60) * j.to_f64() / 30.0, 33.0) for j in 0..31u64]
+            out.push((move path, Vec.filled<f64>(31, 2.3)))
+            for (a, long) in [(0.32f64, 24.0f64), (1.15, 9.0), (1.98, 27.0), (2.75, 14.0)] {
+                out.push(([works_rim(a, 32.0), works_rim(a, 33.0 - long * 0.5), works_rim(a, 33.0 - long)], [1.5, 1.2, 1.0]))
+            }
+        }
+        // a hand that fell: its eye is in the sand, and its point up in the air on a drum it broke
+        1 => {
+            out.push(([v3(-55.0, -16.1, 0.0), v3(-34.0, -6.0, 0.0), v3(-10.0, 5.5, 0.0), v3(16.0, 18.0, 0.0), v3(29.0, 24.3, 0.0), v3(43.0, 31.0, 0.0)], [2.6, 2.6, 2.1, 1.7, 1.6, 0.3]))
+            out.push(([v3(19.0, WORKS_DEEP, 0.0), v3(19.0, 5.0, 0.0), v3(19.0, 16.4, 0.0)], [4.6, 4.2, 3.6]))
+        }
+        // two posts and a beam, and a bob that hangs still between them
+        2 => {
+            for side in [-1.0f64, 1.0] { out.push(([v3(side * 15.0, WORKS_DEEP, 0.0), v3(side * 14.0, 6.0, 0.0), v3(side * 12.0, 27.0, 0.0), v3(side * 9.4, 35.0, 0.0), v3(side * 4.8, 39.6, 0.0), v3(0.0, 41.0, 0.0)], [3.4, 2.7, 2.1, 2.0, 2.0, 2.1])) }
+            out.push(([v3(0.0, 40.0, 0.0), v3(0.0, 13.0, 0.0)], [0.5, 0.5]))
+            out.push(([v3(0.0, 9.0, -0.9), v3(0.0, 9.0, 0.9)], [5.0, 5.0]))
+        }
+        // a mainspring that has let go: it climbs as it winds in
+        _ => {
+            let path = [works_coil(-0.16 + 1.16 * j.to_f64() / 70.0) for j in 0..71u64]
+            out.push((move path, Vec.filled<f64>(71, 1.5)))
+            out.push(([v3(0.0, WORKS_DEEP, 0.0), v3(0.0, 8.0, 0.0)], [3.4, 2.7]))
+        }
+    }
+    out
+}
+priv fn works_coil(u: f64) -> math.DVec3 {
+    let a = u * 3.6 * std.f64.TAU
+    // (its outer end goes down under the sand)
+    if u < 0.0 { return v3(a.cos() * (27.0 - 12.0 * u), -5.0 + 62.0 * u, a.sin() * (27.0 - 12.0 * u)) }
+    let r = 27.0 - 21.0 * u.pow(0.8)
+    v3(a.cos() * r, -5.0 + 33.0 * u * u.sqrt(), a.sin() * r)
+}
+
+/// A bar of four sides through `path`, `wide` across `flat` and `high` the other way: rims, springs, hands.
+priv fn works_bar(mut m: Model, path: [math.DVec3], flat: [math.DVec3], wide: [f64], high: [f64], colors: [u32], seed: u64) {
+    let before: [math.DVec3; 4] = [math.DVec3.ZERO; 4]
+    for i in 0..path.len() {
+        let to = if i + 1 < path.len() { path[i + 1].sub(path[i]) } else { path[i].sub(path[i - 1]) }
+        let x = flat[i]
+        let y = unit(to.cross(x))
+        let now: [math.DVec3; 4] = [madd(madd(path[i], x, -wide[i]), y, -high[i]), madd(madd(path[i], x, wide[i]), y, -high[i]), madd(madd(path[i], x, wide[i]), y, high[i]), madd(madd(path[i], x, -wide[i]), y, high[i])]
+        if i > 0 { for k in 0..4u64 {
+            // (each side one tone for some way: metal, not masonry)
+            m.paint(colors[(k * 2 + (i + seed) / 4) % colors.len()])
+            m.quad(before[k], before[(k + 1) % 4], now[(k + 1) % 4], now[k])
+        } }
+        if i == 0 { m.quad(now[3], now[2], now[1], now[0]) }
+        if i + 1 == path.len() { m.quad(now[0], now[1], now[2], now[3]) }
+        before = now
+    }
+}
+
+priv fn works_wheel() -> Model {
+    let m = Model.new(971)
+    m.whole()
+    let n = 72u64
+    let face = unit(v3(0.0, -0.34, 0.94))
+    let from = -0.80
+    let path = [works_rim(from + (std.f64.PI + 1.60) * j.to_f64() / n.to_f64(), 33.0) for j in 0..n + 1]
+    works_bar(mut m, path, Vec.filled<math.DVec3>(n + 1, face), Vec.filled<f64>(n + 1, 2.4), Vec.filled<f64>(n + 1, 1.9), WORKS_BRASS, 0)
+    // teeth; some have gone
+    for k in 0..46u64 {
+        if k == 7 || k == 19 || k == 20 || k == 33 || k == 41 { continue }
+        let a = from + 0.06 + 4.66 * k.to_f64() / 46.0
+        let half = 0.024
+        for side in 0..1u64 {
+            let edge = [works_rim(a - half, 34.6), works_rim(a - half * 0.55, 38.4), works_rim(a + half * 0.55, 38.4), works_rim(a + half, 34.6)]
+            m.paint(WORKS_BRASS[(k + side) % 3])
+            m.quad(madd(edge[0], face, 2.0), madd(edge[1], face, 1.8), madd(edge[2], face, 1.8), madd(edge[3], face, 2.0))
+            m.quad(madd(edge[3], face, -2.0), madd(edge[2], face, -1.8), madd(edge[1], face, -1.8), madd(edge[0], face, -2.0))
+            m.paint(WORKS_BRASS[4])
+            for j in 0..3u64 { m.quad(madd(edge[j], face, -2.0), madd(edge[j + 1], face, -1.8), madd(edge[j + 1], face, 1.8), madd(edge[j], face, 2.0)) }
+        }
+    }
+    let s: u64 = 0
+    for (p, r) in works_limbs(0) {
+        s += 1
+        if s == 1 { continue }
+        let (q, thick) = tall_finer(p, r, 3)
+        works_bar(mut m, q, Vec.filled<math.DVec3>(q.len(), face), thick, [t * 0.8 for t in thick], WORKS_BRASS, s * 3)
+        if s == 4 { continue }
+        // where it broke: splinters, each of a length of its own
+        let (end, out) = (q[q.len() - 1], unit(q[q.len() - 1].sub(q[0])))
+        let over = unit(out.cross(face))
+        for k in 0..4u64 {
+            let (u, v) = ([-0.55f64, 0.5, -0.45, 0.55][k], [-0.4f64, -0.35, 0.4, 0.38][k])
+            let root = madd(madd(end, face, u * thick[thick.len() - 1]), over, v * thick[thick.len() - 1])
+            let tip = madd(madd(root, out, 0.9 + 0.75 * ((k * 5 + s * 3) % 4).to_f64()), face, 0.35 * u)
+            let ring = [madd(madd(root, face, 0.45), over, 0.36), madd(madd(root, face, -0.45), over, 0.36), madd(madd(root, face, -0.45), over, -0.36), madd(madd(root, face, 0.45), over, -0.36)]
+            m.paint(WORKS_BRASS[(k + s) % 3])
+            for j in 0..4u64 { m.tri(ring[j], ring[(j + 1) % 4], tip) }
+        }
+    }
+    // the one whole spoke still has a piece of the hub
+    let hub = [works_rim(1.98 - 1.25 + 2.7 * j.to_f64() / 12.0, 5.4) for j in 0..13u64]
+    works_bar(mut m, hub, Vec.filled<math.DVec3>(13, face), Vec.filled<f64>(13, 2.7), Vec.filled<f64>(13, 1.5), WORKS_BRASS, 5)
+    m
+}
+
+priv fn works_hand() -> Model {
+    let m = Model.new(972)
+    m.whole()
+    let limbs = works_limbs(1)
+    let along = unit(v3(77.0, 37.0, 0.0))
+    let (tail, tip) = (limbs[0].0[0], limbs[0].0[5])
+    // a long blade, that swells into a spade before its point
+    let n = 30u64
+    let path = [tail.lerp(tip, k.to_f64() / n.to_f64()) for k in 0..n + 1]
+    let wide = [works_blade(std.f64.max(0.0, (k.to_f64() / n.to_f64() * 98.0 - 21.0) / 77.0)) for k in 0..n + 1]
+    works_bar(mut m, path, Vec.filled<math.DVec3>(n + 1, math.DVec3.Z), wide, [0.95 - 0.7 * smoothstep(k.to_f64() / n.to_f64(), 0.8, 1.0) for k in 0..n + 1], WORKS_STEEL, 1)
+    // the eye it turned on
+    m.paint(WORKS_STEEL[2])
+    let up = math.DVec3.Z.cross(along)
+    m.frame(Xf { x: along.scale(7.0), y: math.DVec3.Z.scale(7.0), z: up.scale(-1.0), t: madd(tail, along, 27.0) })
+    m.arc(0.0, std.f64.TAU, 0.42, 2.2, 28)
+    m.whole()
+    // the drum under it
+    let (q, thick) = tall_finer(limbs[1].0, limbs[1].1, 3)
+    tall_rock(mut m, q, thick, 14, WORKS_BONE, WORKS_BONE, 0.7)
+    m
+}
+priv fn works_blade(u: f64) -> f64 { mix(1.5, 1.1, u) + 3.4 * smoothstep(u, 0.62, 0.74) * (1.0 - smoothstep(u, 0.76, 0.98)) - 0.95 * smoothstep(u, 0.9, 1.0) }
+
+priv fn works_gate() -> Model {
+    let m = Model.new(973)
+    m.whole()
+    let limbs = works_limbs(2)
+    for k in 0..2u64 {
+        let (q, thick) = tall_finer(limbs[k].0, limbs[k].1, 5)
+        tall_rock(mut m, q, thick, 12, WORKS_BONE, WORKS_BONE, 1.3 + 2.0 * k.to_f64())
+        // bands of brass round the posts
+        for y in [4.0f64, 14.0, 24.0] {
+            for i in 1..q.len() { if q[i - 1].y < y && q[i].y >= y {
+                m.paint(WORKS_BRASS[(y.to_u64() / 2 + k) % 3])
+                m.put(q[i], math.DVec3.ZERO, v3(thick[i] * 1.22, 1.3, thick[i] * 1.22))
+                m.prism(14, 0.94)
+                m.whole()
+            } }
+        }
+    }
+    works_bar(mut m, [v3(0.0, 40.0, 0.0), v3(0.0, 26.0, 0.0), v3(0.0, 13.0, 0.0)], Vec.filled<math.DVec3>(3, math.DVec3.X), [0.45, 0.45, 0.45], [0.3, 0.3, 0.3], WORKS_STEEL, 0)
+    // the bob: a lens of brass
+    m.paint(WORKS_BRASS[4])
+    for side in [-1.0f64, 1.0] { for k in 0..28u64 {
+        let (a, b) = (ring_at(k, 28), ring_at(k + 1, 28))
+        let ring = [(5.2f64, 0.25f64), (3.6, 0.95), (1.4, 1.35), (0.0, 1.45)]
+        for j in 1..4u64 {
+            m.paint(WORKS_BRASS[if j == 2 { 1 } else if j == 1 { 0 } else { 4 }])
+            let (p, q) = (ring[j - 1], ring[j])
+            m.quad(v3(a.cos() * p.0, 9.0 + a.sin() * p.0, side * p.1), v3(b.cos() * p.0, 9.0 + b.sin() * p.0, side * p.1), v3(b.cos() * q.0, 9.0 + b.sin() * q.0, side * q.1), v3(a.cos() * q.0, 9.0 + a.sin() * q.0, side * q.1))
+        }
+    } }
+    m
+}
+
+priv fn works_spring() -> Model {
+    let m = Model.new(974)
+    m.whole()
+    let n = 174u64
+    let path = [works_coil(-0.16 + 1.16 * k.to_f64() / n.to_f64()) for k in 0..n + 1]
+    // a ribbon on edge, rolled over at both its edges, and in lengths that are riveted together
+    for y in [-2.55f64, 2.55] { works_bar(mut m, [madd(p, UP, y) for p in path], Vec.filled<math.DVec3>(n + 1, UP), Vec.filled<f64>(n + 1, 0.30), Vec.filled<f64>(n + 1, 0.62), [0x94743c, 0xa27c3e, 0x7f9a78], 1) }
+    for k in 1..12u64 {
+        let i = k * 14
+        works_bar(mut m, [path[i], path[i + 1]], [UP, UP], [2.3, 2.3], [0.50, 0.50], [0x8a7a4a, 0x7a6c42], k)
+        for side in [-1.0f64, 1.0] { for j in 0..4u64 { for end in 0..2u64 {
+            let along = unit(path[i + 1].sub(path[i]))
+            let out = unit(along.cross(UP))
+            m.paint(WORKS_BRASS[(j + end) % 2])
+            m.put(madd(madd(madd(path[i + end], along, if end == 0 { 0.35 } else { -0.35 }), UP, -1.65 + 1.1 * j.to_f64()), out, side * 0.50), math.DVec3.ZERO, math.DVec3.splat(0.17))
+            m.gem()
+        } } }
+        m.whole()
+    }
+    works_bar(mut m, path, Vec.filled<math.DVec3>(n + 1, UP), Vec.filled<f64>(n + 1, 2.6), Vec.filled<f64>(n + 1, 0.32), [0x5f7396, 0x8a7a4a, 0x54688c, 0x7c8f72, 0x475a7e], 2)
+    // the arbor it was wound on, and the post in the middle of the sand
+    m.paint(WORKS_BRASS[0])
+    m.put(v3(0.0, WORKS_DEEP, 0.0), math.DVec3.ZERO, v3(3.4, 36.0, 3.4))
+    m.prism(12, 0.8)
+    m.whole()
+    m
 }
 
 // ---- the Seas ----
@@ -71,7 +298,6 @@ priv fn like_holds(g: Ground, lat: [f32], at: Xf, feet: [math.DVec3]) -> bool {
 /// All that stands in the water goes down to its bed, out of sight.
 const TALL_DEEP: f64 = -165.0
 
-/// The limbs of model `i`, as the tubes that both the model and its hull are made of: a path, and how thick it is at each point.
 priv fn tall_limbs(i: u64) -> Vec<(Vec<math.DVec3>, Vec<f64>)> {
     let out: Vec<(Vec<math.DVec3>, Vec<f64>)> = []
     match i {
@@ -344,5 +570,18 @@ test "there is room among the movers for what the likes have" {
 }
 
 test "nothing of a large thing is farther from its foot than is looked for" {
-    for i in 0..LIKE_MODELS { for b in like_hull(6, i) { if b is .Rod { a, b: end, r } { assert a.length() + r < LIKE_REACH && end.length() + r < LIKE_REACH } } }
+    for kind in 0..7u32 { for i in 0..LIKE_MODELS { for b in like_hull(kind, i) { if b is .Rod { a, b: end, r } { assert a.length() + r < LIKE_REACH && end.length() + r < LIKE_REACH } } } }
+}
+
+test "nothing on a Dial hangs over the sand, not even at the ebb" {
+    let lat = make_lattice()
+    let stood: [u64; 4] = [0; 4]
+    for seed in 0..24u32 {
+        let g = Ground.new(seed * 131 + 7, [250.0f64, 620.0, 1100.0][(seed % 3).to_u64()], 1 + 16 * (seed / 3 % 4), false)
+        for t in like_stands(g, lat) {
+            stood[t.model - LIKE_FROM] += 1
+            for (path, _) in works_limbs(t.model - LIKE_FROM) { if path[0].y < 0.0 { assert works_over(g, lat, t.at.at(path[0])) < 0.0 } }
+        }
+    }
+    for n in stood { assert n > 60 }
 }

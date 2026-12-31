@@ -51,7 +51,7 @@ Kinds 1, 2, 3 and 6 have likes beyond home in four forms: `g.form`, which is 0 a
 
 ## What the likes have that home has not
 
-`9_likes.blood` has the large things of the likes, four to a kind of world, of which `like_stands` deals each planet two and says where they stand; `like_holds` says whether the ground there will do. They are made from the same limbs as what is solid of them (`tall_limbs`, `like_hull`). A kind that is to have some needs its models in `like_models`, no more than `LIKE_FROM` movers of its own, and its own shader has to bear with being told `params` 2 and 4 to 15 (`Scatter.show_likes`). The models are a part of the kit that home never asks for (`OWN` in web/kits.js). What is higher than the clouds, 16 km, is cut by them at one height, for they are a shell without thickness: `pierces` in the world's module lets it meet them softly.
+`9_likes.blood` has the large things of the likes, four to a kind of world, of which `like_stands` deals each planet two and says where they stand; `like_holds` says whether the ground there will do. They are made from the same limbs as what is solid of them (`like_limbs`, `like_hull`). A kind that is to have some needs its models in `like_models`, no more than `LIKE_FROM` movers of its own, and its own shader has to bear with being told `params` 2 and 4 to 15 (`Scatter.show_likes`). The models are a part of the kit that home never asks for (`OWN` in web/kits.js). What is higher than the clouds, 16 km, is cut by them at one height, for they are a shell without thickness: `pierces` in the world's module lets it meet them softly.
 
 ## Another form of giant
 
