@@ -9,8 +9,9 @@
 //
 // So each is begun, looked in on without waiting, drawn with once where nobody
 // sees it, in every way it will be, and given out only then. What is needed first is
-// made first. A flight waits for the heavy ones, whose first draw would be felt; the
-// light ones may be made behind it, one at a time.
+// made first. A flight waits for the heavy ones, whose first draw would be felt, and
+// the light ones are made behind it, one at a time. Where it has waited too long it
+// begins without some of the heavy ones, and those are made behind it as well.
 const LANES = 12; // how many are being linked at a time
 
 /** `rehearse(program)` draws with a new one in every way it will be drawn with. */
@@ -78,9 +79,8 @@ export function createPrograms(gl, { prologue, units, rehearse }) {
     /** How much of that there is, 0 to 1. */
     get fitness() { let done = 0, of = 0; for (const p of all.values()) if (!p.light) { of++; done += p.ready; } return of ? done / of : 1; },
     /** Goes on with them; for every frame, before it is drawn. `most` is how many
-     *  may be drawn with for the first time: each can hold up a picture. With `lightOnly`
-     *  none that is heavy. */
-    turn(most = 1, lightOnly = false) {
+     *  may be drawn with for the first time: each can hold up a picture. */
+    turn(most = 1) {
       // one that is gone answers no to everything, and no shader is to blame
       if (count === all.size || gl.isContextLost()) return;
       if (fence) {
@@ -99,7 +99,7 @@ export function createPrograms(gl, { prologue, units, rehearse }) {
         linked.add(p);
         if (!side) break; // nobody can say, so the page may have to wait, but for one at a time
       }
-      trying = [...linked].filter((p) => p.light || !lightOnly).sort((a, b) => a.rank - b.rank).slice(0, side ? most : 1);
+      trying = [...linked].sort((a, b) => a.rank - b.rank).slice(0, side ? most : 1);
       if (!trying.length) return;
       // all of the asking before any of the drawing: what is asked after a first draw waits for it
       // (it may be lost at any of these)

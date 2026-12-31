@@ -290,7 +290,7 @@ function makeReady() {
   // in flight one, and none in a frame that is late already; but in the end it is its turn
   const late = beat > usual * 1.4 + 4 && ++passed < 40;
   if (!late) passed = 0;
-  warmed = flying() && !held ? renderer.warm(late ? 0 : 1, true) : renderer.warm(4);
+  warmed = renderer.warm(!flying() || held ? 4 : late ? 0 : 1);
 }
 function draw(s, list, count, w, h, live) {
   look(renderer.lacks(list, count, !(s.scale > 0) || s.altitude > FAR_OFF * s.scale).length + (kits.waits ? 1 : 0));

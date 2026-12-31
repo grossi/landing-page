@@ -298,8 +298,8 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     /** True when something large can be uploaded without the page having to wait. */
     get open() { return !programs.busy && !behind(); },
     /** Goes on with the shaders, before a frame; `most` as in programs.js. True when all are ready. */
-    warm(most, lightOnly) {
-      programs.turn(most, lightOnly);
+    warm(most) {
+      programs.turn(most);
       return programs.done === programs.of;
     },
     /** How far along they are, 0 to 1; and those that a flight waits for. */
