@@ -51,6 +51,8 @@ pub struct Surface {
     /// What grows on the planets that are near. It is there long before the tiles are, and
     /// stays as long after them.
     pub gardens: Vec<Garden>
+    /// What is known of the places where something happens by itself: found again whenever it is not there.
+    pub lore: Lore
     /// The crops of each kind of world, and each sort of bare planet, once they are known: to work them out takes a while.
     crops: Map<u64, Vec<Sown>>
     /// The blocks of the nearest place.
@@ -81,7 +83,7 @@ pub fn Surface.new() -> Surface {
         spot: .None, tiles: Tiles.new(), center: math.DVec3.ZERO, was: math.DVec3.ZERO, inverse: math.DQuat.IDENTITY
         up: UP, dir: UP, q: math.DVec3.ZERO, altitude: std.f64.INFINITY, proximity: 0.0, flood: Flood {}, deep: 0.0, cam_deep: 0.0, sunk: false
         launch_ready: false, gardens: [], crops: [], blocks: [], blocks_of: 99, life: Life.new()
-        show: Show { parts: [], movers: [] }, wind: math.DVec3.ZERO, grip: 1.0, shake: 0.0, song: 0.0, wrong: 0.0, hit: 0.0, wake: Wake.new(), over_sea: false, arm: 1.0, was_deep: false
+        show: Show { parts: [], movers: [] }, wind: math.DVec3.ZERO, grip: 1.0, shake: 0.0, song: 0.0, wrong: 0.0, hit: 0.0, wake: Wake.new(), lore: Lore.new(), over_sea: false, arm: 1.0, was_deep: false
     }
 }
 
