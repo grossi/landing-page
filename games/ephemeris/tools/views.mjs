@@ -63,7 +63,7 @@ export const stand = (page, p, view) => page.evaluate(([p, view]) => {
     if (view === 'cliff') {
       if (p.mark !== 'meet') return null;
       // over the border at two places, some way from each other: where the land climbs the most over 12 km
-      const k = e.eph_baker(p.seed, p.make, 0, p.radius), from = b.module.take(30000), to = b.module.take(30000), stretch = p.radius / scale, step = 1.5 / stretch, side = cross(p.way, p.pole);
+      const k = e.eph_baker(p.seed, p.dealt, 0, p.radius), from = b.module.take(30000), to = b.module.take(30000), stretch = p.radius / scale, step = 1.5 / stretch, side = cross(p.way, p.pole);
       const climb = (turn) => {
         const mid = p.way.map((v, i) => v * Math.cos(turn) + side[i] * Math.sin(turn)), dirs = [];
         for (let i = 0; i < 1000; i++) { const a = (i - 500) * Math.min(step, 0.0007), d = mid.map((v, j) => v * Math.cos(a) + p.pole[j] * Math.sin(a)); dirs.push(d); }
@@ -83,7 +83,7 @@ export const stand = (page, p, view) => page.evaluate(([p, view]) => {
       there();
     } else if (view === 'markin') {
       // the lowest of the ground about its middle, and the lowest some forty km on from there
-      const k = e.eph_baker(p.seed, p.make, 0, p.radius), from = b.module.take(30000), to = b.module.take(30000), stretch = p.radius / scale;
+      const k = e.eph_baker(p.seed, p.dealt, 0, p.radius), from = b.module.take(30000), to = b.module.take(30000), stretch = p.radius / scale;
       const lowest = (mid, near, far) => {
         const u = Math.abs(mid[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], a = cross(mid, u), n = Math.hypot(...a), c = cross(mid, a.map((v) => v / n)), dirs = [];
         for (let i = 0; i < 1000; i++) { const r = near + ((far - near) * i) / 1000, t = i * 2.39996, d = mid.map((v, j) => v + r * ((a[j] / n) * Math.cos(t) + c[j] * Math.sin(t))), l = Math.hypot(...d); dirs.push(d.map((v) => v / l)); }

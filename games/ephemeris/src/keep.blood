@@ -15,7 +15,8 @@
 /// What is kept has a shape: the names and the kinds of all of it, in order. A
 /// flight of another shape is from another version of the game and is refused, and
 /// so is one that was cut short or changed. `KEEP_VERSION` is for a change that
-/// the shape does not show, such as ground that lies elsewhere.
+/// the shape does not show, such as ground that lies elsewhere and would bury a ship. (Ground that only lies lower
+/// does not raise it: a ship over it hangs higher than it did, and nobody loses a flight. See `Ground.lie`.)
 namespace eph
 
 const KEEP_VERSION: u64 = 6

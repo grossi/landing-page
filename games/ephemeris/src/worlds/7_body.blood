@@ -1,0 +1,184 @@
+/// The body of a bare planet: a shape as large as the planet itself, that all its ground lies on. It only goes
+/// down from the level the planet would have without one: so what counts on that level, a flight that was kept
+/// over it too, is never under the ground. The same sums are in `lie` in web/worlds/7_strange.js, for all that
+/// is not ground and has to follow it: clouds, mist, the rim of the air.
+///
+/// A planet that has a landmark, or two lands, has none; nor has one that is a sea (`SPLASHED`).
+namespace eph
+
+pub const HALVES: u32 = 1
+pub const RIDGE: u32 = 2
+pub const SWELLS: u32 = 3
+/// Where the shape begins in the number a planet is made by (`Ground.dealt`).
+pub const BODY_FROM: u32 = 65536
+
+/// Three axes of its own, and how deep it goes, as a share of the radius.
+@derive(Copy)
+pub struct Bulk { pub kind: u32 = 0, pub a: math.DVec3 = UP, pub b: math.DVec3 = UP, pub c: math.DVec3 = UP, pub deep: f64 = 0.0 }
+
+/// Where the four swells lie, by the three axes, and how high each is.
+const SWELLS_AT: [[f64; 4]; 4] = [[1.0, 0.1, 0.0, 1.0], [-0.45, 0.9, 0.15, 0.8], [-0.35, -0.5, 0.85, 0.9], [-0.3, -0.45, -0.8, 0.7]]
+
+/// The shapes, each as many times as it has a share, in the order they are dealt in. There may be more or fewer kinds:
+/// the steps of `body_dealt` go through all nine seats in every direction.
+const BODY_SEATS: [u32; 9] = [HALVES, SWELLS, RIDGE, HALVES, SWELLS, RIDGE, HALVES, HALVES, RIDGE]
+
+/// Which shape a planet would have, dealt by its place. To the next cell in any direction, and to the next planet of
+/// a star, it is another in eight cases of nine. 0 is none.
+pub fn body_dealt(cell: (i64, i64, i64), i: u64) -> u32 {
+    let (x, y, z) = cell
+    BODY_SEATS[(((x + 8 * y + 2 * z + 2 * i.to_i64()) % 9 + 9) % 9).to_u64()]
+}
+
+/// Its axes. The other two follow from the first, by sums without a root: the shader does them for each pixel.
+pub fn body_of(g: Ground, kind: u32) -> Bulk {
+    if kind == 0 || g.kind != STRANGE_BARE || g.home || g.other != ALONE || g.mark.kind != 0 || g.sort == SPLASHED { return Bulk {} }
+    let r = Rng.new(g.number ^ 0x626f6479)
+    let a = unit(v3(r.mid(), r.mid(), r.mid()))
+    let side = if a.z < 0.0 { -1.0 } else { 1.0 }
+    let k = -1.0 / (side + a.z)
+    let m = a.x * a.y * k
+    Bulk { kind, a, b: v3(1.0 + side * a.x * a.x * k, side * m, -side * a.x), c: v3(m, side + a.y * a.y * k, -a.y), deep: (if kind == HALVES { 0.15 } else if kind == RIDGE { 0.17 } else { 0.16 }) + 0.03 * r.mid() }
+}
+
+/// By what its two halves are told apart at `d`: under 0 high, over it low.
+priv fn halved(s: Bulk, d: math.DVec3) -> f64 { d.dot(s.a) + 0.10 * (3.0 * d.dot(s.b) + 1.0).sin() + 0.06 * (7.0 * d.dot(s.c)).sin() }
+
+/// How far down it goes at the way up `d`, 0 where it is highest and 1 where it is lowest.
+pub fn body_low(s: Bulk, d: math.DVec3) -> f64 {
+    let x = d.dot(s.a)
+    if s.kind == HALVES { return smoothstep(halved(s, d), -0.22, 0.26) }
+    if s.kind == RIDGE { return (x * x + 0.0004).sqrt() }
+    let most: f64 = 0.0
+    for k in 0..4u64 {
+        let near = std.f64.max(0.0, x * SWELLS_AT[k][0] + d.dot(s.b) * SWELLS_AT[k][1] + d.dot(s.c) * SWELLS_AT[k][2])
+        most += SWELLS_AT[k][3] * near * near * near * near
+    }
+    1.0 - std.f64.min(1.0, most)
+}
+
+/// How high the body lies at the way up `d`, local km over the level of the planet: never over it.
+pub fn Ground.lie(g: Ground, d: math.DVec3) -> f64 { if g.body.kind == 0 { 0.0 } else { -g.stretch * g.body.deep * body_low(g.body, d) } }
+
+/// How long on it is what is a km long on the ball: less where it lies low.
+pub fn Ground.drawn(g: Ground, d: math.DVec3) -> f64 { 1.0 + g.lie(d) / g.stretch }
+
+/// The way down on it at `d`, as long as it is steep: its tangent. None on a planet without one.
+pub fn Ground.falls(g: Ground, d: math.DVec3) -> math.DVec3 {
+    if g.body.kind == 0 { return math.DVec3.ZERO }
+    let (u, v) = sides(d)
+    let e = 0.004
+    let here = g.lie(d)
+    let (s, t) = (g.lie(unit(madd(d, u, e))) - here, g.lie(unit(madd(d, v, e))) - here)
+    u.scale(-s / (e * g.stretch)).add(v.scale(-t / (e * g.stretch)))
+}
+
+/// A place over it as it would be over a planet without one: as high over the level as it is over the body.
+/// What is sought by its place on the ball has to be sought from there.
+pub fn Ground.evened(g: Ground, q: math.DVec3) -> math.DVec3 {
+    if g.body.kind == 0 { return q }
+    let far = q.length()
+    q.scale((far - g.lie(q.scale(1.0 / far))) / far)
+}
+
+/// How much higher than `q` the ground of a bare planet may be round about, within some three hundred km: by the body,
+/// and by how deep `q` is under the level, in a gorge or a basin. So much more is seen past the edge that a ball would have.
+pub fn Ground.rises(g: Ground, q: math.DVec3) -> f64 {
+    if g.kind != STRANGE_BARE { return 0.0 }
+    let sunk = std.f64.max(0.0, g.stretch - g.evened(q).length())
+    if g.body.kind == 0 { return sunk }
+    let d = unit(q)
+    let (u, v) = sides(d)
+    let (here, most) = (g.lie(d), 0.0f64)
+    for k in 0..16u64 {
+        let w = ring_at(k, 8)
+        let off = if k < 8 { 0.25 } else { 0.50 }
+        most = std.f64.max(most, g.lie(unit(d.add(u.scale(off * w.cos())).add(v.scale(off * w.sin())))) - here)
+    }
+    most + sunk
+}
+
+test "the next planet mostly has another body, whichever way one goes, and no layer has one only" {
+    for step in [(1i64, 0i64, 0i64, 0u64), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)] {
+        let (alike, all) = (0u64, 0u64)
+        for x in -5..5i64 { for y in -5..5i64 { for z in -5..5i64 { for i in 0..4u64 {
+            all += 1
+            if body_dealt((x, y, z), i) == body_dealt((x + step.0, y + step.1, z + step.2), i + step.3) { alike += 1 }
+        } } } }
+        assert alike * 5 < all
+    }
+    // (lone planets are the first of their cell: a layer of them, across each of the three ways)
+    for across in 0..3u64 { for at in -4..5i64 {
+        let seen: [u64; 4] = [0; 4]
+        for u in -5..6i64 { for v in -5..6i64 { seen[body_dealt(if across == 0 { (at, u, v) } else if across == 1 { (u, at, v) } else { (u, v, at) }, 0).to_u64()] += 1 } }
+        assert seen[0] == 0
+        for k in 1..4u64 { assert seen[k] * 8 > 121 }
+    } }
+}
+
+test "one sees farther from a hollow in a body, by how deep it is" {
+    let g = Ground.new(977, 300.0, STRANGE_BARE + 16 * 11 + BODY_FROM * HALVES, false)
+    assert g.body.kind == HALVES
+    for k in 0..40u64 {
+        let y = 1.0 - 2.0 * (k.to_f64() + 0.5) / 40.0
+        let r = (1.0 - y * y).sqrt()
+        let d = v3(r * (2.39996 * k.to_f64()).cos(), y, r * (2.39996 * k.to_f64()).sin())
+        let level = g.stretch + g.lie(d)
+        assert (g.rises(d.scale(level - 10.0)) - g.rises(d.scale(level + 5.0)) - 10.0).abs() < 1.0e-6
+        // (it is asked from where the ship is: from a place that was evened before, what it is sunk is lost)
+        let twice = g.rises(g.evened(d.scale(level - 10.0)))
+        assert (twice - g.rises(d.scale(level - 10.0))).abs() > 1.0 || g.lie(d) > -10.0
+    }
+}
+
+test "a body only goes down, is as deep as it is meant to be, and nowhere steeper than one can stand on" {
+    let seen: [u64; 4] = [0; 4]
+    for seed in 0u32..400 {
+        for kind in 1u32..4 {
+            let g = Ground.new(seed * 131 + 7, 200.0 + 3.0 * seed.to_f64(), STRANGE_BARE + 16 * (seed % 16) + BODY_FROM * kind, false)
+            seen[g.body.kind.to_u64()] += 1
+            if g.body.kind == 0 { continue }
+            assert g.body.kind == kind && g.mark.kind == 0 && g.sort != SPLASHED && g.dealt() == STRANGE_BARE + 16 * (seed % 16) + BODY_FROM * kind
+            let (least, most, steep) = (1.0e9f64, -1.0e9f64, 0.0f64)
+            for k in 0..300u64 {
+                let y = 1.0 - 2.0 * (k.to_f64() + 0.5) / 300.0
+                let r = (1.0 - y * y).sqrt()
+                let d = v3(r * (2.39996 * k.to_f64()).cos(), y, r * (2.39996 * k.to_f64()).sin())
+                let h = g.lie(d)
+                least = std.f64.min(least, h)
+                most = std.f64.max(most, h)
+                steep = std.f64.max(steep, g.falls(d).length())
+                assert (g.evened(d.scale(g.stretch + h + 7.0)).length() - g.stretch - 7.0).abs() < 1.0e-6
+            }
+            assert most <= 0.0 && most > -0.03 * g.stretch && least < -0.11 * g.stretch && least > -0.19 * g.stretch
+            assert steep < 0.62
+        }
+    }
+    // two in three may have one, and those next to each other mostly not the same
+    for k in 1..4u64 { assert seen[k] > 180 && seen[k] < 300 }
+}
+
+test "from no side more than half of a planet has the color of what lies low" {
+    let whole = 0.0f64
+    for kind in 1u32..4 { for seed in 0u32..24 {
+        let g = Ground.new(seed * 977 + 11, 300.0, STRANGE_BARE + 16 * 11 + BODY_FROM * kind, false)
+        if g.body.kind == 0 { continue }
+        for e in 0..40u64 {
+            let y = 1.0 - 2.0 * (e.to_f64() + 0.5) / 40.0
+            let eye = v3((1.0 - y * y).sqrt() * (2.39996 * e.to_f64()).cos(), y, (1.0 - y * y).sqrt() * (2.39996 * e.to_f64()).sin())
+            let (sum, all) = (0.0f64, 0.0f64)
+            for k in 0..240u64 {
+                let v = 1.0 - 2.0 * (k.to_f64() + 0.5) / 240.0
+                let d = v3((1.0 - v * v).sqrt() * (2.39996 * k.to_f64()).cos(), v, (1.0 - v * v).sqrt() * (2.39996 * k.to_f64()).sin())
+                let seen = d.dot(eye)
+                if seen <= 0.0 { continue }
+                all += seen
+                // (as in `faced` in web/worlds/7_strange.js, but for its noise)
+                sum += seen * 0.7 * (if kind == HALVES { smoothstep(halved(g.body, d), 0.60, 0.90) } else if kind == RIDGE { smoothstep(body_low(g.body, d), 0.66, 0.90) } else { smoothstep(body_low(g.body, d), 0.72, 0.95) })
+            }
+            whole = std.f64.max(whole, sum / all)
+        }
+    } }
+    // (that color covers seven tenths where it is whole)
+    assert whole > 0.15 && whole < 0.36
+}

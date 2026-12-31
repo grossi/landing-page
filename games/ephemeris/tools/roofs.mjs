@@ -20,7 +20,7 @@ const middle = (l, q = 0.5) => [...l].sort((a, b) => a - b)[Math.floor(q * (l.le
 for (const form of forms) {
   const its = all.filter((p) => p.make === 7 + 16 * form).slice(0, spots), hulls = new Map(), found = [], steps = [], insides = [], inside = []; let things = 0;
   for (const [n, p] of its.entries()) {
-    const k = e.eph_baker(p.seed, p.make, 0, p.radius), R = p.radius / Math.min(1, p.radius / 620), way = unit([0.61 - n * 0.7, 0.5 + n * 0.2, 0.615 - n * 0.3]), at = way.map((c) => c * (R + 3));
+    const k = e.eph_baker(p.seed, p.dealt, 0, p.radius), R = p.radius / Math.min(1, p.radius / 620), way = unit([0.61 - n * 0.7, 0.5 + n * 0.2, 0.615 - n * 0.3]), at = way.map((c) => c * (R + 3));
     let many = 0; const rows = numbers(way.map((c) => c * (R + 40)), 60000, (a, c, o, m) => { many = e.eph_things(k, p.make, a, c, o, m); });
     const good = [], inner = [];
     for (let i = 0; i < many; i++) {

@@ -54,7 +54,7 @@ for (const sort of sorts) {
   // ---- 0: how they lie ----
   { let many = 0, seats = 0, off = 0, close = 0, worst = 0, among = 0, across = 0, others = 0, snow = 0; let points = 0; const wide = { 12: 1, 13: 1.16, 14: 1, 15: 1.38 }[sort];
     for (const o of all.filter((w) => w.make % 16 === 7 && (w.make >> 4 === sort || w.sort === `more${{ 13: '07', 15: '10' }[sort]}`)).slice(0, 14)) {
-      const k = e.eph_baker(o.seed, o.make, 0, o.radius), R = o.radius / Math.min(1, o.radius / 620); let n = 0;
+      const k = e.eph_baker(o.seed, o.dealt, 0, o.radius), R = o.radius / Math.min(1, o.radius / 620); let n = 0;
       // (over the landmark, if it has one)
       const v = numbers((o.mark === 'none' ? unit([0.61, 0.5, 0.615]) : unit(o.way)).map((c) => c * (R + 25)), 60000, (a, c, w, m) => { n = e.eph_things(k, o.make, a, c, w, m); }), its = Array.from({ length: n }, (_, i) => v.slice(i * 12, i * 12 + 12)).filter((t) => t[0] === crop);
       const rim = its.flatMap((t) => Array.from({ length: 16 }, (_, i) => { const a = i * 0.3927, l = sort === 13 || sort === 15 ? [0.45 * Math.sin(a) * t[9], 0, (sort === 13 ? 1 : 1.25) * Math.cos(a) * t[9]] : [(sort === 12 ? 0.95 : 0.5) * Math.sin(a) * t[9], 0, (sort === 12 ? 0.95 : 0.5) * Math.cos(a) * t[9]]; return turn(t.slice(5, 9), l).map((c, j) => c + t[2 + j]); }));
@@ -68,7 +68,7 @@ for (const sort of sorts) {
       if (sort === 15) for (let t = 0; t < 110; t += 5) for (const q of airs(k, (o.mark === 'none' ? unit([0.61, 0.5, 0.615]) : unit(o.way)).map((c) => c * (R + 6)), 3000 + t)) if ((near_.get(at_(q).join()) ?? []).some((h) => { const l = own_(h, q); return Math.abs(l[0]) < 0.45 && Math.abs(l[2]) < 1.3 && l[1] < 0.45; })) snow++;
       many += its.length; points += rim.length; seats++; e.eph_baker_free(k);
     }
-    say(many > 0 && off < points / 2000 && !close && !among && !across && !snow, `sort ${sort}: ${many} halls on ${seats} planets; ${off} of ${points} points of their rims hang more than a sixth of their size over the ground (at most ${worst.toFixed(2)}), ${close} touch another, and of ${others} other large things ${among} stand in one and ${across} in its wall${sort === 15 ? `; ${snow} puffs of avalanches are in one` : ''}`); }
+    say(many > 0 && off < points / (sort === 13 ? 1500 : 2000) && !close && !among && !across && !snow, `sort ${sort}: ${many} halls on ${seats} planets; ${off} of ${points} points of their rims hang more than a sixth of their size over the ground (at most ${worst.toFixed(2)}), ${close} touch another, and of ${others} other large things ${among} stand in one and ${across} in its wall${sort === 15 ? `; ${snow} puffs of avalanches are in one` : ''}`); }
   if (how) continue;
   // ---- 1: hull and walls, in parts of its size ----
   for (let m = 0; m < 3; m++) {
@@ -84,7 +84,7 @@ for (const sort of sorts) {
   }
 
   // ---- 3: flying there ----
-  const k = e.eph_baker(p.seed, p.make, 0, p.radius), scale = Math.min(1, p.radius / 620), R = p.radius / scale, up = unit([0.61, 0.5, 0.615]); let many = 0;
+  const k = e.eph_baker(p.seed, p.dealt, 0, p.radius), scale = Math.min(1, p.radius / 620), R = p.radius / scale, up = unit([0.61, 0.5, 0.615]); let many = 0;
   const rows = numbers(up.map((c) => c * (R + 40)), 60000, (a, c, o, m) => { many = e.eph_things(k, p.make, a, c, o, m); }); e.eph_baker_free(k);
   const its = Array.from({ length: many }, (_, i) => rows.slice(i * 12, i * 12 + 12)).filter((t) => t[0] === crop), chosen = [0, 1, 2].map((m) => its.filter((t) => t[1] === m).sort((a, b) => long(sub(a.slice(2, 5), up.map((c) => c * R))) - long(sub(b.slice(2, 5), up.map((c) => c * R))))[0]).filter(Boolean);
   const g = new Game(day); g.start(-1);

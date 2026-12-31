@@ -56,7 +56,7 @@ pub fn strange_make(day: u32, cell: (i64, i64, i64), i: u64, radius: f64) -> u32
         deck[j] = card
     }
     let card = deck[strange_seat(cell, i)].to_u32()
-    if card < STRANGE_SORTS { STRANGE_BARE + 16 * paired(card, day, cell, i) + LOOK_FROM * strange_look(day, cell, i) } else { [1u32, 2, 3, 6][(card - STRANGE_SORTS).to_u64()] + 16 * like_form(day, cell, i) }
+    if card < STRANGE_SORTS { STRANGE_BARE + 16 * paired(card, day, cell, i) + LOOK_FROM * strange_look(day, cell, i) + BODY_FROM * body_dealt(cell, i) } else { [1u32, 2, 3, 6][(card - STRANGE_SORTS).to_u64()] + 16 * like_form(day, cell, i) }
 }
 
 /// Where in the deck a planet draws: two that draw at the same place are of the same sort, whatever the day.
@@ -280,7 +280,15 @@ pub fn tell_second(g: Ground, mut e: [f32; 52]) {
 pub fn strange_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land {
     if g.other != ALONE { return meeting(g, lat, q, n) }
     let land = sort_land(g.sort, g, lat, q, n)
-    if g.mark.kind == 0 { land } else { marked(g, lat, q.scale(1.0 / g.stretch), n, land) }
+    // (what steps down it, or has water in it that must lie level, has the body in its own sums)
+    if g.mark.kind == 0 { if g.body.kind == 0 || lies_level(g.sort) { land } else { Land { height: land.height + g.lie(q.scale(1.0 / g.stretch)), ..land } } } else { marked(g, lat, q.scale(1.0 / g.stretch), n, land) }
+}
+priv fn lies_level(sort: u32) -> bool { sort == SPRINGS || sort == COLUMNS || sort == SINKS || sort == BURNING || sort == SALT }
+/// How the body lies at `q`; and where `within` is 1 all as it does at the way up `mid`, so that what is there is level.
+priv fn level_at(g: Ground, q: math.DVec3, mid: math.DVec3, within: f64) -> f64 {
+    if g.body.kind == 0 { return 0.0 }
+    let here = g.lie(q.scale(1.0 / g.stretch))
+    if within <= 0.0 { here } else { mix(here, g.lie(unit(mid)), within) }
 }
 pub fn sort_land(sort: u32, g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land {
     match sort {
@@ -418,6 +426,7 @@ priv fn strange_frozen(g: Ground, lat: [f32], n: math.DVec3) -> Land {
 pub const CONE_CELL: f64 = 92.0
 priv fn strange_burning(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land {
     let h = 3.2 * fbm(lat, n, 0.007, 3)
+    let low = g.lie(q.scale(1.0 / g.stretch))
     let heat = 0.0
     let ash = 0.0
     let s = seat_at(g, lat, q, CONE_CELL)
@@ -439,6 +448,7 @@ priv fn strange_burning(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> 
         let stream = (1.0 - smoothstep(run, 0.035, 0.12)) * smoothstep(x, mouth, mouth * 1.2) * (1.0 - smoothstep(x, 0.45 + 0.5 * s.id, 1.1 + 0.4 * s.id))
         heat = std.f64.max(heat, s.there * stream * 0.95)
         h -= 0.5 * s.there * stream
+        low = level_at(g, q, q.sub(s.way), s.there * (1.0 - smoothstep(x, mouth, mouth * 1.8)))
         ash = s.there * (1.0 - smoothstep(x, 0.5, 1.5))
     }
     // and small ones, flat
@@ -452,10 +462,11 @@ priv fn strange_burning(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> 
             h += edge * 1.6 * (1.0 - smoothstep(x, 1.0, 5.0))
             h -= edge * 2.8 * (1.0 - smoothstep(x, 0.78, 1.0))
             heat = std.f64.max(heat, edge * (1.0 - smoothstep(x, 0.55, 0.82)))
+            if x < 2.0 { low = mix(low, level_at(g, q, c.at.sub(math.DVec3.splat(521.3)).sub(g.offset), 1.0), edge * (1.0 - smoothstep(x, 1.0, 2.0))) }
             ash = std.f64.max(ash, edge * (1.0 - smoothstep(x + 1.1 * ragged, 1.4, 5.0)))
         }
     }
-    Land { height: h, matter: clamp01(ash), wear: clamp01(heat) }
+    Land { height: h + low, matter: clamp01(ash), wear: clamp01(heat) }
 }
 
 /// Laid down one bed on another and worn back to tables with steps up to them. The
@@ -477,13 +488,25 @@ priv fn strange_salt(g: Ground, lat: [f32], n: math.DVec3) -> Land {
     let w = (c.next - c.near) * size * 0.5
     let wall = (-(w * w) / 0.16).exp()
     let wet = smoothstep(noise(lat, n, 0.013) + 0.5 * noise(lat, n, 0.031) + 0.3 * (c.id - 0.5), 0.18, 0.24)
+    // (on the slope of a body water lies level in its pan, one lower than the next, and where that would be too deep there is none)
+    let low = 0.0
+    if g.body.kind != 0 {
+        let d = unit(n.sub(g.offset))
+        if wet > 0.0 { wet *= 1.0 - smoothstep(g.falls(d).length(), 0.24, 0.32) }
+        low = mix(g.lie(d), if wet > 0.0 { g.lie(unit(c.at.sub(g.offset))) } else { 0.0 }, wet)
+    }
     // each pan is a dish, a little higher or lower than the next
-    Land { height: 0.5 * fbm(lat, n, 0.006, 2) + (0.25 + 0.4 * g.own[0]) * wall * (0.7 + 0.6 * c.id) - 0.12 * wet, matter: wet * (1.0 - wall), wear: wall }
+    Land { height: low + 0.5 * fbm(lat, n, 0.006, 2) + (0.25 + 0.4 * g.own[0]) * wall * (0.7 + 0.6 * c.id) - 0.12 * wet, matter: wet * (1.0 - wall), wear: wall }
 }
 
 /// Lime cut by rain into blades: the forests of them stand on beds of their own.
 /// `matter` is where they stand.
-pub fn needles_stand(g: Ground, lat: [f32], n: math.DVec3) -> f64 { smoothstep(noise(lat, n, 0.0105) + 0.4 * noise(lat, n, 0.027) + 0.5 * (g.own[2] - 0.5), -0.34, -0.16) }
+pub fn needles_stand(g: Ground, lat: [f32], n: math.DVec3) -> f64 {
+    let much = smoothstep(noise(lat, n, 0.0105) + 0.4 * noise(lat, n, 0.027) + 0.5 * (g.own[2] - 0.5), -0.34, -0.16)
+    // (on the slopes of a body they thin out, and none stands where it is steep: one sees all of a slope at once)
+    if much > 0.0 && g.body.kind != 0 { much *= 1.0 - smoothstep(g.falls(unit(n.sub(g.offset))).length(), 0.13, 0.25) }
+    much
+}
 priv fn strange_needles(g: Ground, lat: [f32], n: math.DVec3) -> Land {
     let stand = needles_stand(g, lat, n)
     let h = 3.0 * fbm(lat, n, 0.012, 3)
@@ -560,7 +583,8 @@ priv fn strange_springs(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> 
     let raw = 9.5 * fbm(lat, n, 0.0155, 3) + 0.8 * noise(lat, n, 0.085)
     if s.there > 0.0 { raw += s.there * spring_tall(g, s.id) * (-std.f64.max(0.0, s.off - 4.5) / 8.5).exp() * (1.0 + 0.2 * noise(lat, n, 0.06)) }
     let step = mix(0.7, 1.4, g.own[1])
-    let x = raw / step
+    // (on the slope of a body it goes down in as many steps as that takes)
+    let x = (raw + g.lie(q.scale(1.0 / g.stretch))) / step
     let k = x.floor()
     let f = x - k
     let riser = smoothstep(f, 0.70, 1.0)
@@ -629,6 +653,8 @@ priv fn strange_sinks(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> La
         lake = 1.0 - smoothstep(x, r - 4.8, r - 3.4)
     }
     // small ones between
+    let low = if s.there > 0.0 { level_at(g, q, q.sub(s.way), smoothstep(s.there, 0.0, 0.6) * (1.0 - smoothstep(s.off, sink_wide(g, s.id) - 2.0, sink_wide(g, s.id) + 5.0))) } else { g.lie(q.scale(1.0 / g.stretch)) }
+    h += low
     if wall + lake > 0.0 { return Land { height: h, matter: clamp01(wall), wear: clamp01(lake) } }
     let c = cell(lat, n, 1.0 / 21.0)
     if c.id > 0.55 {
@@ -648,7 +674,7 @@ priv fn strange_columns(g: Ground, lat: [f32], n: math.DVec3) -> Land {
     let c = cell(lat, n, 1.0 / size)
     let hill = fbm(lat, c.at, 0.0088, 3)
     let step = 0.8
-    let raw = mix(9.0, 19.0, g.own[0]) * hill
+    let raw = mix(9.0, 19.0, g.own[0]) * hill + (if g.body.kind == 0 { 0.0 } else { g.lie(unit(c.at.sub(g.offset))) })
     let h = (raw / step + 0.9 * c.id).floor() * step
     let joint = 1.0 - smoothstep((c.next - c.near) * size, 0.10, 0.55)
     Land { height: h - 0.35 * joint, matter: smoothstep(c.id + 0.6 * noise(lat, n, 0.02), 0.62, 0.7), wear: joint }
@@ -726,7 +752,7 @@ test "nobody meets a sort twice in the same colors on a short flight" {
             for i in first..first + many {
                 let make = strange_make(day, (x, y, z), i, 200.0)
                 if make % 16 != STRANGE_BARE { continue }
-                looks[(make / LOOK_FROM).to_u64()] += 1
+                looks[(make / LOOK_FROM % 64).to_u64()] += 1
                 // (one with two lands may have its first from another card)
                 if lands_of(make / 16 % 64).1 == ALONE { met.push((lands_of(make / 16 % 64).0 * 8 + make / LOOK_FROM % 8, x, y, z, i)) }
             }
@@ -744,7 +770,7 @@ test "nobody meets a sort twice in the same colors on a short flight" {
 test "what stands on a planet is seen against its ground, and no two of its sets are alike" {
     for s in 0..16u64 { for k in 0..8u64 {
         let its = STRANGE_COLORS[s][k]
-        assert apart(its[0], its[1]) > 40 && apart(its[0], its[2]) > 40 && apart(its[0], its[3]) > 20
+        assert apart(its[0], its[1]) > 40 && apart(its[0], its[2]) > 40 && apart(its[0], its[3]) > 20 && apart(its[3], its[5]) > 40
         for j in 0..k { assert apart(its[0], STRANGE_COLORS[s][j][0]) > 24 }
     } }
 }

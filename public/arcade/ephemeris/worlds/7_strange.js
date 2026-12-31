@@ -13,6 +13,28 @@ const SORTS = { STRUCK: 0, FROZEN: 1, BURNING: 2, LAYERED: 3, SALT: 4, SPRINGS: 
 export default {
   air: [0.6, 0.6, 0.6], night: [0.17, 0.18, 0.23], thick: 0.8, steep: true, tinted: true, thins: 'thinned()', fuller: 18, meets: 7,
 
+  // The body of a planet that has one, by three axes of its own: the same sums as `Ground.lie` in
+  // src/worlds/7_body.blood. (It has no landmark, whose signals these are else.)
+  lies: /* glsl */ `
+bool bodied() { return signals[18] < .5 && signals[22] > .5; }
+// where on it a way up is, along its axes
+vec3 upon(vec3 d) {
+  vec3 a = vec3(signals[19], signals[20], signals[21]);
+  float side = a.z < 0. ? -1. : 1., k = -1. / (side + a.z), m = a.x * a.y * k;
+  return vec3(dot(d, a), dot(d, vec3(1. + side * a.x * a.x * k, side * m, -side * a.x)), dot(d, vec3(m, side + a.y * a.y * k, -a.y)));
+}
+float halved(vec3 p) { return p.x + .10 * sin(3. * p.y + 1.) + .06 * sin(7. * p.z); }
+// 0 where it is highest and 1 where it is lowest
+float low_(vec3 p) {
+  float x = p.x, y = p.y, z = p.z;
+  if (signals[22] < 1.5) return smoothstep(-.22, .26, halved(p));
+  if (signals[22] < 2.5) return sqrt(x * x + .0004);
+  vec4 near_ = max(vec4(0.), vec4(x + .1 * y, -.45 * x + .9 * y + .15 * z, -.35 * x - .5 * y + .85 * z, -.3 * x - .45 * y - .8 * z));
+  near_ *= near_;
+  return 1. - min(1., dot(near_ * near_, vec4(1., .8, .9, .7)));
+}
+float lie(vec3 d) { return bodied() ? -stretch * signals[23] * low_(upon(d)) : 0.; }`,
+
   begins: /* glsl */ `
 ${Object.entries(SORTS).map(([name, n]) => `const int ${name} = ${n};`).join(' ')}
 const int BASIN = 1, RIFT = 2, PEAK = 3, HALF = 4, TOWER = 6;
@@ -215,7 +237,7 @@ void common_(in Site s, int sort, inout Skin k) {
     k.bump -= .10 * signals[11] * where_ * one.y / (1. + signals[10] * 4.);
     if (sort == GLACIERS) { shine *= other; color = mix(color, FIRE * .8, one.x * other * .35); }
   }
-  if (sort == GLACIERS) { float snow = smoothstep(2.5, 6., s.height + 3. * (patch_ - .5)) * smoothstep(.62, .84, s.flat_); color = mix(color, ELSE_ * (.8 + .25 * grit), snow); }
+  if (sort == GLACIERS) { float snow = smoothstep(2.5, 6., s.height - lie(s.up) + 3. * (patch_ - .5)) * smoothstep(.62, .84, s.flat_); color = mix(color, ELSE_ * (.8 + .25 * grit), snow); }
   if (signals[12] > 0. && s.grainy < .2) {
     // ripples in what is loose
     float x = dot(s.q, vec3(1.9, 1.1, -1.5)) + 1.5 * grain(s.q * .8), wave_ = abs(2. * fract(x) - 1.), there = seen(.17, s.grainy) * signals[12] * (sort == 6 ? s.matter : 1. - .5 * s.wear) * (1. - wall);
@@ -235,6 +257,18 @@ void common_(in Site s, int sort, inout Skin k) {
   k.color = color * (1. + rough * (.18 * (mid_ - .5) + .22 * (small_ - .5)));
   k.shine = shine;
   k.bump += rough * (.03 * fine(s, 2.) + .012 * mid_ + .0035 * small_);
+}
+// What lies lowest on the body of its planet has more of the color that is least like most of its ground. It is a
+// patch on one side, never the half of what one sees of it: src/worlds/7_body.blood has a test for that
+void faced(in Site s, int sort, inout Skin k) {
+  vec3 p = upon(s.up);
+  // (where the patch begins, and where it is whole)
+  vec2 from = signals[22] < 1.5 ? vec2(.60, .90) : signals[22] < 2.5 ? vec2(.66, .90) : vec2(.72, .95);
+  float low = signals[22] < 1.5 ? halved(p) : low_(p);
+  if (low < from.x - .08) return;
+  float much = .7 * smoothstep(from.x, from.y, low + .16 * (lumps(s.q, .011) - .5));
+  vec3 to = distance(MARKS, MOST) > distance(ELSE_, MOST) ? MARKS : ELSE_, light = vec3(.35, .5, .15);
+  k.color = mix(k.color, to * clamp(dot(k.color, light) / max(.05, dot(MOST, light)), .3, 1.5), much);
 }
 void sorted(in Site s, int sort, inout Skin k) {
   if (sort == STRUCK) struck(s, k); else if (sort == FROZEN) frozen(s, k); else if (sort == BURNING) burning(s, k); else if (sort == LAYERED) layered(s, k); else common_(s, sort, k);
@@ -363,6 +397,8 @@ void surface(in Site s, inout Skin k) {
 #endif
 #ifdef FULLER
   landmark(s, sort, k);
+#else
+  if (bodied()) faced(s, sort, k);
 #endif
 }`,
 
@@ -385,12 +421,13 @@ vec3 misted(vec3 color, vec3 from) {
   mat3 back = transpose(mat3(model));
   vec3 eye_ = -(back * model[3].xyz) / unit, q = eye_ + back * from / unit;
   float r = length(q), h0 = length(eye_) - stretch, h1 = r - stretch;
+  if (bodied()) { h0 -= lie(normalize(eye_)); h1 -= lie(q / r); }
   if (min(h0, h1) > signals[27] + 5. * signals[28]) return color;
   float d = length(from) / unit, rise = h0 - h1, all_ = abs(rise) < .02 ? d * clamp(10. * (above(h1 - .05) - above(h1 + .05)), 0., 1.) : d * (above(h1) - above(h0)) / rise;
   return mix(color, mistColor(mat3(model) * (q / r)), .96 * (1. - exp(-all_ * misty(q))));
 }
 // and how much of the sky it hides
-float mistOver(vec3 ray) { return signals[28] <= 0. ? 0. : .96 * (1. - exp(-above(eyeHigh()) * misty(eyeHere()) / max(.04, dot(ray, skyUp)))); }
+float mistOver(vec3 ray) { return signals[28] <= 0. ? 0. : .96 * (1. - exp(-above(eyeHigh() - lie(normalize(eyeHere()))) * misty(eyeHere()) / max(.04, dot(ray, skyUp)))); }
 
 // Light in the air round its magnetic poles, where the ice and the glass are. \`d\` is a way
 // up on the planet: the same from under it and from space.

@@ -63,6 +63,8 @@
 //   meets    what that number is for a planet with two lands. Its ground is drawn once for each
 //            (gl.js), in a program where MEETS is defined, and `surface` leaves out what is the other's
 //   tinted   true if `begins` sets CLOUD, the color of its clouds from space too
+//   lies     GLSL: `float lie(vec3 up)`, local km: how high the body lies that all its ground is on, and `bool
+//            bodied()`, whether that is no ball: clouds and the rim of its air follow it. Both may read only stretch and signals
 //   thins    a GLSL expression, 0..1: how much of its air there is where the ship is
 //   effects  [{ vertex, fragment, add, soft, over }]: programs for `Show.effect`, first is 1.
 //            `add` is light, laid on what is behind; `over` says that its color is
@@ -90,6 +92,8 @@ const ELSEWHERE = `
 `, HERE = '\n#undef grain\n#undef mist\n';
 const vec = (v) => `vec3(${v.map((x) => Number(x).toFixed(4)).join(', ')})`;
 
+/** Where a line of sight comes nearest to the middle of a world that is no ball: how high it lies there. */
+const EDGE = `float edge_(vec3 ray) { return lie(normalize(transpose(mat3(model)) * (ray * dot(model[3].xyz, ray) - model[3].xyz))); }`;
 const UNIFORMS = `
 uniform float radius, unit, stretch, altitude, level, stuff, under, time, tide, seed, alpha, tiled, sunWide, hides;
 uniform vec4 before;
@@ -102,7 +106,9 @@ const KIT = (w) => `
 ${UNIFORMS} ${NOISE} ${ELSEWHERE}
 ${w.tinted ? '' : 'const '}vec3 CLOUD = ${vec(w.cloud ?? [1, 0.95, 0.86])};
 ${w.begins ? `vec3 AIR = ${vec(w.air)}, NIGHT = ${vec(w.night)}; float AIRS = 1.;
-${w.begins}` : `const vec3 AIR = ${vec(w.air)}, NIGHT = ${vec(w.night)}; const float AIRS = 1.;`}
+${w.begins}` : `const vec3 AIR = ${vec(w.air)}, NIGHT = ${vec(w.night)}; const float AIRS = 1.;`}${w.lies ? `
+${w.lies}
+${EDGE}` : ''}
 #define MURK (${w.murkAt ?? vec(w.murk ?? [0.02, 0.1, 0.14])})
 const float THICK = ${Number(w.thick ?? 1).toFixed(3)}, MURKY = ${Number(w.murky ?? 0.3).toFixed(3)};
 
@@ -234,7 +240,7 @@ const WEATHER = (w) => `${CLOUDS(w)}
 ${OVER(w)}`;
 const CLOUDS = (w) => `${AIRED}
 ${w.clouds || 'float cover(vec3 q) { return 0.; }'}
-${DECK}
+${DECK(w)}
 float painted() { return smoothstep(75., 185., altitude / unit); }
 vec3 clouded(float c, vec3 up, vec3 ray, float range) {
   float day = dayAt(up), high = dot(up, sun), light = clamp(dot(sun, ray), 0., 1.), much = painted();
@@ -246,7 +252,7 @@ ${w.tinted ? '  top *= CLOUD;\n' : ''}  if (much == 1.) return top;
 }`;
 const OVER = (w) => `${w.tinted ? `// 0 past the edge of the world, seen from space, where the shell of the clouds would stand out over low
 // ground. The same for the ball and for the shell, or the one could not take over from the other
-float inside_(vec3 ray) { return 1. - painted() * smoothstep(stretch - 13., stretch - 3., length(cross(model[3].xyz, ray)) / unit); }
+float inside_(vec3 ray) { return 1. - painted() * smoothstep(stretch - 13., stretch - 3., length(cross(model[3].xyz, ray)) / unit${w.lies ? ' - edge_(ray)' : ''}); }
 ` : ''}// how much darker the clouds make what is under them: less and less toward the night
 float shaded_(float c, vec3 up, mat3 back) { return dayAt(up) > 0. ? .45 * smoothstep(0., .4, dayAt(up)) * cover(normalize(back * (up + sun * .012)) * (stretch + ALOFT)) * (1. - c) * painted() : 0.; }
 // what is seen of a spot of the ball, \`from\` the eye, through its weather and its air
@@ -337,7 +343,7 @@ const groundMain = `
 const groundDecl = (w) => `layout(location = 2) in vec4 slope4; layout(location = 3) in vec2 aux; layout(location = 4) in vec4 elder; layout(location = 5) in vec2 elderLand; ${groundVertex(w)}`;
 /** How high the clouds are, local km over the datum: over a tide that stands higher
  *  than they do elsewhere, they ride up. */
-const DECK = 'const float ALOFT = 16.;\nfloat deckAt(vec3 up) { return stuff > .5 ? max(ALOFT, level + wave(up * stretch) + 3.) : ALOFT; }';
+const DECK = (w) => `const float ALOFT = 16.;\nfloat deckAt(vec3 up) { return stuff > .5 ? max(ALOFT, level + wave(up * stretch) + 3.) : ALOFT${w.lies ? ' + lie(up)' : ''}; }`;
 const waves = (w) => w.wave || 'float wave(vec3 q) { return 0.; }';
 
 const site = `
@@ -676,7 +682,9 @@ ${w.pierces ? `  // The clouds are a shell with no thickness, and what stands up
   }
 ` : ''}  pixel = vec4(${drowned(w, 'out_', 'range * (1. - min(.5, g * .3))', 'normalize(from)')}, cover_);
 }`)],
-    air: [vertex('radial = mat3(model) * position; eye = -world;', 'out vec3 radial, eye;'), fragment(`${DEPTH} ${kit}
+    air: [w.lies ? vertex('radial = mat3(model) * hugs(); eye = -world;', `out vec3 radial, eye; uniform float signals[32], stretch;
+${w.lies}
+vec3 hugs() { return position * (1. + lie(normalize(position)) / stretch); }`, 'hugs()') : vertex('radial = mat3(model) * position; eye = -world;', 'out vec3 radial, eye;'), fragment(`${DEPTH} ${kit}
 in vec3 radial, eye;
 void main() {
   writeDepth();
@@ -758,12 +766,19 @@ void main() { gl_Position = sunMatrix * vec4(placed(), 1.); }`, fragment('void m
   // size first, and here laid into the picture, on the same ball, by a look at that
   const laid = `uniform sampler2D layer; uniform vec2 across; void main() { writeDepth(); pixel = texture(layer, gl_FragCoord.xy / across); }`;
   out.weatherLaid = [vertex(''), fragment(`${DEPTH} ${laid}`)];
-  if (w.clouds) out.clouds = [vertex('local = position; eye = -world;', `out vec3 local, eye;
+  if (w.clouds) out.clouds = [vertex(`local = position; eye = -world;${w.lies ? ' slope_ = sloped();' : ''}`, `out vec3 local, eye;
 ${NOISE} uniform float time, tide, signals[32], radius, unit, tiled, stretch, level, stuff;
 ${waves(w)}
-${DECK}
-vec3 raised() { vec3 up = normalize(position); return position * (stretch + deckAt(up)) / (stretch + ALOFT); }`, 'raised()'), fragment(`${DEPTH} ${kit}
-in vec3 local, eye;
+${w.lies ?? ''}${w.lies ? '\n' : ''}${DECK(w)}
+vec3 raised() { vec3 up = normalize(position); return position * (stretch + deckAt(up)) / (stretch + ALOFT); }${w.lies ? `
+out vec3 slope_;
+vec3 sloped() {
+  vec3 up = normalize(position);
+  if (!bodied()) return up;
+  vec3 a = normalize(abs(up.y) < .9 ? vec3(up.z, 0., -up.x) : vec3(0., -up.z, up.y)), b = cross(up, a), at = up * (stretch + deckAt(up)), p = normalize(up + a * .01), q = normalize(up + b * .01);
+  return normalize(cross(p * (stretch + deckAt(p)) - at, q * (stretch + deckAt(q)) - at));
+}` : ''}`, 'raised()'), fragment(`${DEPTH} ${kit}
+in vec3 local, eye;${w.lies ? ' in vec3 slope_;' : ''}
 ${HERE}${waves(w)}${ELSEWHERE}
 ${WEATHER(w)}
 void main() {
@@ -771,7 +786,7 @@ void main() {
   vec3 ray = -normalize(eye), up = normalize(local);
   // (nothing hides them here: what lies behind the world is left out)
   float along = dot(model[3].xyz, ray), off = length(model[3].xyz - ray * along) / unit;
-  if (along > 0. && off < stretch && length(eye) > along) discard;
+  if (along > 0. && off < stretch${w.lies ? ' + edge_(ray)' : ''} && length(eye) > along) discard;
   float range = length(eye) / unit;
   pixel_ = max(length(dFdx(eye)), length(dFdy(eye))) / unit;
   float much = painted();${w.tinted ? '\n  // (this is painted at half size, and the ball it takes over from is not: as fine as that, from space)\n  pixel_ *= mix(1., .5, much);' : ''}
@@ -779,7 +794,7 @@ void main() {
   // from space no cloud stands out past the edge of the world
   // (nor does the shadow of one fall there)
   float within = ${w.tinted ? 'inside_(ray)' : '1. - much * smoothstep(stretch - 2., stretch + 4., length(cross(model[3].xyz, ray)) / unit)'};
-  c *= within;
+  c *= within;${w.lies ? '\n  // (one can look along a deck that lies on a hollow slope, and would see where it ends)\n  if (bodied()) c *= smoothstep(.015, .13, abs(dot(normalize(mat3(model) * slope_), ray)));' : ''}
   mat3 turn = mat3(model);
   vec3 up_ = normalize(turn * up);
   float a = c * smoothstep(.3, 3., range) * .9, dim = much > 0. ? shaded_(c, up_, transpose(turn)) * within : 0.;
