@@ -2018,6 +2018,8 @@ const LIB_GALE: f64 = 19.0
 const LIB_HEDGE: f64 = 36.0
 const LIB_ROUND: f64 = 30.0
 const LIB_SIDES: u64 = 5
+/// Seconds that fallen seed gives light.
+const LIB_GLOWS: f64 = 20.0
 /// Seconds a pair takes to be in the way of the wind, whether it is seen to stand or not.
 const LIB_ROOTS: f64 = 2.8
 
@@ -2119,7 +2121,8 @@ priv fn lib_halo(mut show: Show, at: math.DVec3, color: math.DVec3, wide: f64, s
     show.effect(2, M_QUAD, Xf { t: at, ..XF_ID }, q)
 }
 
-/// The light under a pair of trees.
+/// The light under a pair of trees, and on the ground where seed for one has fallen: `t` seconds ago. That goes
+/// out again, for no tree comes while one looks.
 priv fn lib_glow(mut show: Show, path: math.DVec3, far: f64, t: f64) {
     let strong = 0.50 * smoothstep(far, 1.5, 5.0) * (1.0 - smoothstep(far, 14.0, 26.0)) * smoothstep(t, 1.0, 4.0)
     if strong > 0.01 { lib_halo(mut show, madd(path, unit(path), 1.1), v3(1.0, 0.86, 0.36), 5.5, strong) }
@@ -2147,17 +2150,19 @@ priv fn lib_plant_wake(g: Ground, lat: [f32], mut l: LibraryLife, e: Env) {
     l.last = e.q
 }
 
-/// The oldest make room, but nobody sees them go either.
-priv fn lib_make_room(g: Ground, mut l: LibraryLife, e: Env) {
-    if l.wake.len() <= LIB_MOST { return }
+/// The oldest make room, but nobody sees them go either. Answers whether there is room for more: where
+/// all can be seen there may be twice as many, and then no seed takes.
+priv fn lib_make_room(g: Ground, mut l: LibraryLife, e: Env) -> bool {
+    if l.wake.len() < LIB_MOST { return true }
     for i in 0..l.wake.len() - 1 {
-        if l.wake[i].grove < 0.0 || lib_hides(g, e, l.wake[i].at) || l.wake.len() > 2 * LIB_MOST {
+        if lib_hides(g, e, l.wake[i].at) {
             // (no wind runs over the gap)
             l.wake[i + 1].follows = false
             let _ = l.wake.remove(i) ?? l.wake[0]
-            return
+            return true
         }
     }
+    l.wake.len() < 2 * LIB_MOST
 }
 
 /// How much is there of what stands `far` off and is some 8 km high: it comes in as large as a dozen pixels.
@@ -2213,8 +2218,7 @@ pub fn library_step(g: Ground, lat: [f32], mut l: LibraryLife, e: Env, mut show:
         if l.falling {
             l.seed -= e.dt
             if dist(l.last, e.q) >= LIB_STRIDE {
-                lib_plant_wake(g, lat, mut l, e)
-                lib_make_room(g, mut l, e)
+                if lib_make_room(g, mut l, e) { lib_plant_wake(g, lat, mut l, e) }
             }
         }
         lib_halo(mut show, e.q, v3(1.0, 0.82, 0.42), if l.falling { 3.4 } else { 1.7 }, 0.30 * smoothstep(l.seed, 0.0, 3.0))
@@ -2229,11 +2233,11 @@ pub fn library_step(g: Ground, lat: [f32], mut l: LibraryLife, e: Env, mut show:
             l.wake[i].grove = s.grove
         }
         if s.grove >= 0.0 {
-            // (which of the three it is goes by when it was sown: its number changes as others go)
-            lib_show(mut show, LIB_ARCHES + (s.born * 10.0).to_u64() % 3, s.at, 0.0, s.grove)
+            // (which of the three it is goes by where it stands: its number changes as others go)
+            lib_show(mut show, LIB_ARCHES + (hash_coords((s.path.x * 32.0).to_i64(), (s.path.y * 32.0).to_i64(), (s.path.z * 32.0).to_i64(), 31) % 3).to_u64(), s.at, 0.0, s.grove)
             show.let_in(lib_there(far))
         }
-        if far < 26.0 { lib_glow(mut show, s.path, far, t) }
+        if far < 26.0 && (s.grove >= 0.0 || t < LIB_GLOWS) { lib_glow(mut show, s.path, far, if s.grove >= 0.0 { t } else { std.f64.min(t, (LIB_GLOWS - t) * 0.5) }) }
         if i == 0 || !s.follows || t < 5.0 { continue }
         if lib_carry(l.wake[i - 1].path, s.path, e, 2.3) is .Some(c) {
             if best is .Some(b) { if b.0 <= c.0 { continue } }
@@ -2631,7 +2635,29 @@ test "a pair of trees comes to stand behind the ship, as tall as it is, and the 
             tall = std.f64.max(tall, p.at.y.length())
         }
     }
-    assert tall > 0.0 && l.wake.len() <= LIB_MOST + 1 && l.wake.len() > LIB_MOST - 2
+    assert tall > 0.0 && l.wake.len() == LIB_MOST
     // and the last few, too near for nobody to see them, are seed yet
     assert l.wake[l.wake.len() - 1].grove < 0.0 && l.wake[0].grove >= 0.0
+}
+
+test "where every tree can be seen none goes, and their number still has an end" {
+    let lat = make_lattice()
+    let g = Ground.new(1, 524.0, 2, true)
+    let show = Show { parts: [], movers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] }
+    let l = LibraryLife {}
+    let d = spot(12.4, -41.6)
+    let ahead = north_of(d)
+    let side = ahead.cross(d)
+    let first = math.DVec3.ZERO
+    for k in 0..5000u64 {
+        // round and round in a ring 40 km wide, and the eye over it
+        let a = 0.02 * k.to_f64()
+        let q = unit(madd(madd(d.scale(g.stretch), ahead, 20.0 * a.cos()), side, 20.0 * a.sin())).scale(g.stretch + 3.0)
+        l.seed = 5.0
+        show.parts.clear()
+        let e = Env { q, vel: unit(madd(side.scale(a.cos()), ahead, -a.sin())).scale(8.0), up: unit(q), alt: 1.0, dt: 0.02, age: 1.0 + 0.02 * k.to_f64(), eye: d.scale(g.stretch + 90.0), look: d.neg(), sees: 0.6, sun: d }
+        let _ = library_step(g, lat, mut l, e, mut show)
+        if k == 100 { first = l.wake[0].path }
+    }
+    assert l.wake.len() == 2 * LIB_MOST && l.wake[0].path == first
 }

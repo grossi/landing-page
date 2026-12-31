@@ -123,7 +123,10 @@ pub struct Env {
 pub fn Env.hides(e: Env, at: math.DVec3, wide: f64, radius: f64) -> bool {
     if !e.misses(at, wide, radius) { return false }
     // (shadows are thrown near the ship only: `REACH` in web/shadows.js, to the corners of that)
-    let way = 2.0 * wide / std.f64.max(0.05, e.sun.dot(unit(at)))
+    let high = e.sun.dot(unit(at))
+    // (and by night there are none: `lit` in web/shaders/world.js)
+    if high < -0.12 { return true }
+    let way = 2.0 * wide / std.f64.max(0.05, high)
     let steps = (way / wide).ceil().to_u64()
     for i in 1..steps + 1 {
         let p = madd(at, e.sun, -wide * i.to_f64())
@@ -498,4 +501,6 @@ test "a thing comes to stand behind the eye or under the horizon, but not where 
     // but not one that is low before it, nor from very far
     assert Env { sun: unit(madd(up.scale(0.12), ahead, 1.0)), ..e }.hides(spots[0], 8.0, radius)
     assert low.hides(unit(madd(q, ahead, -200.0)).scale(radius + 3.0), 8.0, radius)
+    // by night there is no shadow
+    assert Env { sun: unit(madd(up.scale(-0.3), ahead, -1.0)), ..e }.hides(spots[0], 8.0, radius)
 }
