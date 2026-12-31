@@ -489,7 +489,8 @@ pub fn Game.frame(mut g: Game, real: f64, hands: Hands, width: f64, height: f64)
     }
 
     if flying && g.hole.transit < 0.0 {
-        let push = math.DVec3.ZERO
+        // (the mountains of the belt also over a world: two of them reach into it)
+        let push = if g.landed().is_some() { turn_aside(g.places[0], g.rig.pos, dt) } else { math.DVec3.ZERO }
         for p in 0..g.places.len() { for i in 0..g.places[p].bodies.len() {
             if ring_of(g.places[p], p == 0, i) is .Some(ring) { push = push.add(ring_push(ring, g.pieces, g.lat, g.rig.pos, dt)) }
         } }

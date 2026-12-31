@@ -8,8 +8,6 @@ namespace eph
 pub const M_STONE: u32 = 50
 pub const M_STONE_MID: u32 = 55
 pub const M_STONE_FINE: u32 = 60
-/// One stretch of the home belt, a list for each shape of rock.
-pub const M_BELT: u32 = 65
 pub const M_NUCLEUS: u32 = 86
 pub const M_SLAB: u32 = 87
 const SHAPES: u64 = 5
@@ -120,8 +118,6 @@ pub fn stock_deep(mut d: Depot, levels: Vec<Ico>) {
     }
     d.put(M_NUCLEUS, MODEL_STRIDE, stone(lat, levels[4], QUARRIES[5], 733), [])
     d.put(M_SLAB, 3, slab().fill(), [])
-    let stretch = belt_lists()
-    for i in 0..SHAPES { d.put(M_BELT + i.to_u32(), LIST_STRIDE, stretch[i].clone(), []) }
 }
 
 // ---- lists ----
@@ -340,63 +336,200 @@ const PLAIN: f64 = 5200.0
 /// Whether a node is worth drawing from this far.
 pub fn shows_from(p: Paint, away: f64) -> bool { (p.near <= 0.0 || away < p.near) && away >= p.far }
 
-/// The belt repeats this many times round the sun. What is drawn, and what
-/// the ship can hit, is the one stretch of it that is near.
+/// The belt goes round the sun in so many stretches. What is drawn of its small rocks is
+/// the one stretch of it that is near: the same list for each, of which each has its own
+/// share, in its own places.
 const BELT_PARTS: f64 = 14.0
-const BELT_COUNT: u64 = 1300
-const BELT_NEAR: f64 = 1100.0
-const BELT_IN: f64 = 4420.0 * STRETCH
-const BELT_OUT: f64 = 4980.0 * STRETCH
+const BELT_NEAR: f64 = 1050.0
+/// It lies across the way of the fourth world, which reaches from 4,200 to 5,520 km, and ends
+/// short of the fifth.
+const BELT_IN: f64 = 4850.0
+const BELT_OUT: f64 = 5640.0
+/// So it goes round with the fourth, and that has swept its own stretch of it empty: this one,
+/// with its middle there. Else a world would have mountains flying through it.
+const SWEPT_PART: f64 = 10.0
+pub const BELT_SWEPT: f64 = (SWEPT_PART + 0.5) * std.f64.TAU / BELT_PARTS
+/// The way the shepherd keeps clear between the two lanes: its middle, and half its width.
+const BELT_GAP: f64 = 5260.0
+const GAP_WIDE: f64 = 140.0
+const SHEPHERD: f64 = 95.0
+const SHEPHERD_AT: f64 = 0.9
 
-/// Its rocks in one stretch: angle, height and distance from the sun stand
-/// where the place would.
-priv fn belt_lists() -> Vec<Vec<f32>> {
-    let r = Rng.new(0xbe17)
+/// What the belt is made of. Rock keeps to the sun's side of the gap and ice to the far
+/// side; and where two great ones met, over three stretches of it, lie their splinters.
+/// How many in a stretch at most, and in which stretches there are any, a bit for each.
+@derive(Copy)
+struct Clan { look: u64, small: u64, parts: u64 }
+const CLANS: [Clan; 4] = [
+    Clan { look: 1, small: 700, parts: 16383 }, Clan { look: 4, small: 340, parts: 9955 }
+    Clan { look: ICE, small: 760, parts: 16383 }, Clan { look: CINDERS, small: 600, parts: 112 }
+]
+const SPLINTERS: u64 = 3
+
+/// Which clan lies there, in the belt's own frame.
+priv fn clan_at(at: math.DVec3, r: f64) -> u64 {
+    let part = (std.f64.rem_euclid(std.f64.atan2(at.z, at.x), std.f64.TAU) / std.f64.TAU * BELT_PARTS).to_u64()
+    if part >= 4 && part < 7 && r < 0.6 { return SPLINTERS }
+    if at.length() > BELT_GAP { 2 } else if r > 0.7 { 1 } else { 0 }
+}
+
+/// Whether none of a list of small rocks can be seen from there: only the stretch at hand and those
+/// beside it are ever near enough, and its clan may have none in them.
+pub fn belt_hides(n: Node, eye: math.DVec3) -> bool {
+    if n.paint.program != P_ROCK || n.paint.told[8] <= 0.0 { return false }
+    let to = eye.sub(n.world.t)
+    let (x, y, z) = (to.dot(unit(n.world.x)), to.dot(unit(n.world.y)), to.dot(unit(n.world.z)))
+    let far = v3(x, 0.0, z).length()
+    // (the splinters are flung widest: 480 km inward, 450 up and down)
+    if far < BELT_IN - 480.0 - BELT_NEAR || far > BELT_OUT + BELT_NEAR || y.abs() > 450.0 + BELT_NEAR { return true }
+    let part = (std.f64.rem_euclid(std.f64.atan2(z, x), std.f64.TAU) / std.f64.TAU * BELT_PARTS).to_u64()
+    let any = n.paint.told[11].to_f64().to_u64()
+    let many = BELT_PARTS.to_u64()
+    for k in [part + many - 1, part, part + 1] { if (any >> (k % many)) & 1 == 1 { return false } }
+    true
+}
+
+/// How far an angle of the belt is from the middle of the swept stretch: 1 at its ends.
+priv fn from_swept(a: f64) -> f64 { (std.f64.rem_euclid(a - BELT_SWEPT + std.f64.PI, std.f64.TAU) - std.f64.PI).abs() / (std.f64.PI / BELT_PARTS) }
+
+/// Out of the gap, to the side it is on.
+priv fn cleared(far: f64) -> f64 {
+    let off = far - BELT_GAP
+    if off.abs() >= GAP_WIDE { return far }
+    // (what was in it lies along its edges, the thicker the nearer)
+    BELT_GAP + (if off < 0.0 { -1.0 } else { 1.0 }) * (GAP_WIDE * 1.5 - 0.5 * off.abs())
+}
+
+/// The axes of one of a clan: a splinter is long.
+priv fn belt_rock(clan: u64, at: math.DVec3, q: math.DQuat, size: f64) -> Xf {
+    Xf.of(at, q, if clan == SPLINTERS { v3(size * 0.5, size * 1.7, size * 0.6) } else { math.DVec3.splat(size) })
+}
+
+/// The belt: the rocks one sees from every distance, some of them mountains, the small ones
+/// near by, the dust they all lie in, and the shepherd in its gap. Returns what turns, and
+/// the shepherd.
+pub fn belt(mut c: Content, mut d: Depot, rocks: Vec<math.DVec3>) -> (u64, u64) {
+    let ring = c.add(Node { parent: 0 })
+    c.frame = ring
+    let r = Rng.new(0xbe18)
+    let afar = [Vec.new<f32>() for _ in 0..CLANS.len() * SHAPES]
+    let great = [Vec.new<f32>() for _ in 0..CLANS.len() * SHAPES]
+    let i: u64 = 0
+    for from in rocks {
+        let out = v3(from.x, 0.0, from.z).length()
+        let u = r.next()
+        // (the sector strews them from 4,450 to 4,950)
+        let lane = cleared(mix(BELT_IN, BELT_OUT, clamp01((out / STRETCH - 4450.0) / 500.0)))
+        // one in thirty is a mountain, and parts a ship's way: those of ice are smaller, and
+        // well inside, so that none pushes a ship down to the ground of the fifth world
+        let icy = lane > BELT_GAP
+        let large = 42.0 + (if icy { 14.0 } else { 48.0 }) * u
+        let high = std.f64.min(lane, if icy { BELT_OUT - 160.0 } else { BELT_OUT })
+        let stands = v3(from.x * high / out, from.y, from.z * high / out)
+        // (nor does one stand in another, or in the shepherd's way)
+        let mountain = i % 30 == 7 && dist(stands, polar(SHEPHERD_AT, BELT_GAP, 0.0)) > SHEPHERD + large * 1.8 + 20.0
+        for s in c.stones { if dist(stands, s.at) < s.r + s.long.length() + large * 1.8 + 20.0 { mountain = false } }
+        let size = if mountain { large } else { 9.0 + 24.0 * u * u * u }
+        let far = if mountain { high } else { std.f64.min(lane, BELT_OUT - size * 1.1) }
+        let at = v3(from.x * far / out, from.y, from.z * far / out)
+        i += 1
+        if from_swept(std.f64.atan2(at.z, at.x)) < (if mountain { 1.0 } else { 0.72 + 0.28 * r.next() }) { continue }
+        let clan = clan_at(at, r.next())
+        let q = anywhere(mut r)
+        let shape = r.below(SHAPES)
+        let m = belt_rock(clan, at, q, size)
+        // (one that is drawn out would flow, turned within its length)
+        let turns = r.mid() * (if mountain || clan == SPLINTERS { 0.0 } else { 0.3 })
+        let k = clan * SHAPES + shape
+        if mountain {
+            list(mut great[k], m, r.next(), turns, r.next(), r.next())
+            let long = clan == SPLINTERS
+            c.stones.push(Stone { at, r: size * (if long { 0.7 } else { 1.05 }), long: if long { m.y.scale(0.6) } else { math.DVec3.ZERO } })
+        } else { list(mut afar[k], m, r.next(), turns, r.next(), r.next()) }
+    }
+    for clan in 0..CLANS.len() {
+        let paint = rock_paint(CLANS[clan].look)
+        let near = paint
+        near.told[8] = (std.f64.TAU / BELT_PARTS).to_f32()
+        near.told[9] = BELT_NEAR.to_f32()
+        near.told[11] = CLANS[clan].parts.to_f32()
+        near.told[12] = BELT_GAP.to_f32()
+        near.told[13] = GAP_WIDE.to_f32()
+        near.told[14] = BELT_OUT.to_f32()
+        near.told[15] = SWEPT_PART.to_f32()
+        near.near = BELT_OUT + BELT_NEAR
+        let small = belt_small(clan)
+        for i in 0..SHAPES {
+            belted(mut c, mut d, ring, M_STONE + i.to_u32(), afar[clan * SHAPES + i].clone(), paint)
+            belted(mut c, mut d, ring, M_STONE_MID + i.to_u32(), great[clan * SHAPES + i].clone(), paint)
+            belted(mut c, mut d, ring, M_STONE + i.to_u32(), small[i].clone(), near)
+        }
+    }
+    let haze: [f32; 28] = [0.0; 28]
+    tell(mut haze, 0, 0xc9987a, 0.0)
+    haze[4] = BELT_IN.to_f32()
+    haze[5] = BELT_OUT.to_f32()
+    haze[6] = BELT_GAP.to_f32()
+    haze[7] = GAP_WIDE.to_f32()
+    tell(mut haze, 8, 0x9dbdd0, BELT_SWEPT)
+    let flat = v3(std.f64.HALF_PI, 0.0, 0.0)
+    let _ = c.add(Node { parent: ring.to_i64(), rot: flat, size: math.DVec3.splat(BELT_OUT * 2.2), paint: Paint { program: P_HAZE, mesh: M_QUAD, additive: true, told: haze } })
+    // large enough to lie by; and its two small ones go before it and after
+    let told: [f32; 28] = [0.0; 28]
+    told[0] = 1.0
+    told[1] = 41.0
+    let shepherd = c.add(Node { parent: ring.to_i64(), pos: polar(SHEPHERD_AT, BELT_GAP, 0.0), size: math.DVec3.splat(SHEPHERD), paint: Paint { program: P_MOON, mesh: M_ROCK, told } })
+    for (a, size) in [(SHEPHERD_AT - 0.062, 17.0f64), (SHEPHERD_AT + 0.05, 11.0)] {
+        let _ = c.add(Node { parent: ring.to_i64(), pos: polar(a, BELT_GAP, 14.0), size: math.DVec3.splat(size), paint: Paint { program: P_MOON, mesh: M_ROCK, told } })
+        c.stones.push(Stone { at: polar(a, BELT_GAP, 14.0), r: size * 1.05 })
+    }
+    (ring, shepherd)
+}
+
+priv fn belted(mut c: Content, mut d: Depot, ring: u64, mesh: u32, move of: Vec<f32>, paint: Paint) {
+    let before = c.nodes.len()
+    listed(mut c, mut d, mesh, move of, paint)
+    if c.nodes.len() > before { c.nodes[before].parent = ring.to_i64() }
+}
+
+/// The small rocks of a clan in one stretch: angle, height and distance from the sun stand
+/// where the place would. The shader leaves some out in each stretch, and moves the rest.
+priv fn belt_small(clan: u64) -> Vec<Vec<f32>> {
+    let r = Rng.new(0xbe17 + clan.to_u32())
     let out = [Vec.new<f32>() for _ in 0..SHAPES]
-    for i in 0..BELT_COUNT {
-        // most are small, a few are mountains
+    for i in 0..CLANS[clan].small {
+        // most are small, a few are hills
         let u = r.next()
         let size = if i % 40 == 0 { 14.0 + 16.0 * u } else { 1.2 + 9.0 * u * u * u }
         let a = r.next() * std.f64.TAU / BELT_PARTS
-        let y = r.gaussish() * 230.0
-        let from_mid = r.gaussish() * 1.5
-        let at = v3(a, y, mix(BELT_IN, BELT_OUT, 0.5 + 0.5 * from_mid))
-        list(mut out[i % SHAPES], Xf.of(at, anywhere(mut r), math.DVec3.splat(size)), r.next(), r.mid() * 0.6, r.next(), r.next())
+        // (ice lies flatter, and splinters are flung high)
+        let y = r.gaussish() * (match clan { 2 => 150.0, SPLINTERS => 340.0, _ => 230.0 })
+        let lane = match clan {
+            2 => mix(BELT_GAP, BELT_OUT, 0.5 + 0.8 * r.gaussish())
+            SPLINTERS => mix(BELT_IN, BELT_OUT, 0.45 + 0.9 * r.gaussish())
+            _ => mix(BELT_IN, BELT_GAP, 0.5 + 0.8 * r.gaussish())
+        }
+        let side = if clan == SPLINTERS { cleared(lane) } else if clan == 2 { std.f64.max(cleared(lane), BELT_GAP + GAP_WIDE) } else { std.f64.min(cleared(lane), BELT_GAP - GAP_WIDE) }
+        let q = anywhere(mut r)
+        list(mut out[i % SHAPES], belt_rock(clan, v3(a, y, side), q, size), r.next(), r.mid() * (if clan == SPLINTERS { 0.0 } else { 0.6 }), r.next(), r.next())
     }
     out
 }
 
-/// The belt: the drawn rocks at every distance, the near ones, and the dust
-/// they all lie in.
-pub fn belt(mut c: Content, mut d: Depot, rocks: Vec<math.DVec3>) -> u64 {
-    let ring = c.add(Node { parent: 0 })
-    let r = Rng.new(0xbe18)
-    let far = [Vec.new<f32>() for _ in 0..SHAPES]
-    for at in rocks {
-        let u = r.next()
-        list(mut far[r.below(SHAPES)], Xf.of(at, anywhere(mut r), math.DVec3.splat(9.0 + 24.0 * u * u * u)), r.next(), r.mid() * 0.3, r.next(), r.next())
-    }
-    let paint = rock_paint(0)
-    for i in 0..SHAPES {
-        let count = far[i].len() / 16
-        let id = d.add(LIST_STRIDE, far[i].clone(), 0)
-        c.owned.push(id)
-        let _ = c.add(Node { parent: ring.to_i64(), paint: Paint { mesh: M_STONE + i.to_u32(), list: id, count, ..paint } })
-    }
-    let near = paint
-    near.told[8] = (std.f64.TAU / BELT_PARTS).to_f32()
-    near.told[9] = BELT_NEAR.to_f32()
-    near.near = BELT_OUT + BELT_NEAR
-    for i in 0..SHAPES {
-        let _ = c.add(Node { parent: ring.to_i64(), paint: Paint { mesh: M_STONE + i.to_u32(), list: M_BELT + i.to_u32(), count: BELT_COUNT / SHAPES, ..near } })
-    }
-    let haze: [f32; 28] = [0.0; 28]
-    tell(mut haze, 0, 0xc9a27e, 0.0)
-    haze[4] = BELT_IN.to_f32()
-    haze[5] = BELT_OUT.to_f32()
-    let flat = v3(std.f64.HALF_PI, 0.0, 0.0)
-    let _ = c.add(Node { parent: ring.to_i64(), rot: flat, size: math.DVec3.splat(BELT_OUT * 2.2), paint: Paint { program: P_HAZE, mesh: M_QUAD, additive: true, told: haze } })
-    ring
+/// The belt goes round, and whoever has stopped in it goes along: planet km a second. Its
+/// mountains part the way of any ship.
+priv fn belt_push(c: Content, ship: math.DVec3, dt: f64, calm: f64) -> math.DVec3 {
+    let m = c.nodes[c.frame].world
+    let up = unit(m.y)
+    let to = ship.sub(m.t)
+    let high = to.dot(up)
+    let flat = madd(to, up, -high)
+    let far = flat.length()
+    if far < BELT_IN - 1500.0 || far > BELT_OUT + 1500.0 { return math.DVec3.ZERO }
+    let within = (1.0 - smoothstep(high.abs(), 400.0, 1100.0)) * smoothstep(far, BELT_IN - 900.0, BELT_IN - 250.0) * (1.0 - smoothstep(far, BELT_OUT + 250.0, BELT_OUT + 900.0))
+    // (in the ring of a world one goes with that already)
+    for i in 0..c.bodies.len() { if ring_of(c, true, i) is .Some(ring) { within *= 1.0 - ring_hold(ring, ship) } }
+    turn_aside(c, ship, dt).add(flat.cross(up).scale(home_speed(3) * within * calm))
 }
 
 // ---- slabs ----
@@ -843,6 +976,7 @@ pub fn sector_push(c: Content, ship: math.DVec3, t: f64, dt: f64, calm: f64) -> 
         4 => sum = carry_round(c, ship)
         5 => sum = lane_draw(c, ship)
         7 => return swarm_push(c, ship, t, calm)
+        HOME_KIND => sum = belt_push(c, ship, dt, calm)
         _ => {}
     }
     for n in c.nodes {
@@ -925,9 +1059,9 @@ priv fn lane_draw(c: Content, ship: math.DVec3) -> math.DVec3 {
 }
 
 /// Rocks part the ship's way: a cushion about each, and a hard edge at last.
-priv fn turn_aside(c: Content, ship: math.DVec3, dt: f64) -> math.DVec3 {
+pub fn turn_aside(c: Content, ship: math.DVec3, dt: f64) -> math.DVec3 {
     // a place may be made larger than life: its stones are in km as it stands
-    let m = c.nodes[0].world
+    let m = c.nodes[c.frame].world
     let to = ship.sub(m.t)
     let (x, y, z) = (unit(m.x), unit(m.y), unit(m.z))
     let p = v3(to.dot(x), to.dot(y), to.dot(z))
@@ -943,7 +1077,8 @@ priv fn turn_aside(c: Content, ship: math.DVec3, dt: f64) -> math.DVec3 {
         let edge = s.r * 1.18 + 4.0
         let give = 260.0 * (1.0 - smoothstep(n, edge, soft))
         // back at the edge within a few frames, however fast it came in
-        if n < edge && dt > 0.0 { give += (edge - n) * std.f64.min(12.0, 1.0 / dt) }
+        // (at once where they are mountains. One step may still be longer than a mountain is wide)
+        if n < edge && dt > 0.0 { give += (edge - n) * (if c.frame != 0 { 1.0 / dt } else { std.f64.min(12.0, 1.0 / dt) }) }
         sum = madd(sum, off, give / n)
     }
     x.scale(sum.x).add(y.scale(sum.y)).add(z.scale(sum.z))
@@ -1299,4 +1434,96 @@ test "home keeps its sky, and each region has one of its own" {
         assert dist(m.axis, last.axis) < 0.05 && dist(m.cool, last.cool) < 0.03
         last = m
     }
+}
+
+test "whatever the day, the belt's mountains stand clear of each other, of the shepherd and of every world" {
+    for seed in 1u32..25 {
+        let d = Depot.new()
+        let home = build_home(seed * 7919, mut d)
+        let shepherd = home.pois[home.pois.len() - 1]
+        assert shepherd.name == "THE SHEPHERD" && home.stones.len() > 8
+        for i in 0..home.stones.len() {
+            let s = home.stones[i]
+            assert dist(s.at, polar(SHEPHERD_AT, BELT_GAP, 0.0)) > SHEPHERD + s.r
+            for k in 0..i { assert dist(s.at, home.stones[k].at) > s.r + home.stones[k].r }
+        }
+        // for a day and a night none of it comes into a world, or pushes a ship to the ground of one
+        for hour in 0..24 {
+            home.step(0.0, hour.to_f64() * 3600.0, 0.0)
+            let ring = home.nodes[home.frame].world
+            for b in home.bodies {
+                let world = home.at(b.node)
+                assert dist(world, home.at(shepherd.node)) > b.radius + SHEPHERD + 40.0
+                for s in home.stones { assert dist(world, ring.at(s.at)) - s.long.length() > b.radius + s.r * 1.6 + 38.0 }
+            }
+        }
+    }
+}
+
+test "whoever stops in the belt goes along with it, but in a ring only with the ring" {
+    let d = Depot.new()
+    let home = build_home(77, mut d)
+    let shepherd = home.pois[home.pois.len() - 1]
+    let t = 40.0
+    home.step(0.0, t, 0.0)
+    let ship = home.at(shepherd.node).add(v3(0.0, 260.0, 0.0))
+    let by = ship
+    for _ in 0..600 {
+        ship = madd(ship, sector_push(home, ship, t, 1.0 / 60.0, 1.0), 1.0 / 60.0)
+        // one that flies is left to fly
+        assert sector_push(home, by, t, 1.0 / 60.0, 0.0).length() == 0.0
+        t += 1.0 / 60.0
+        home.step(1.0 / 60.0, t, 0.0)
+    }
+    assert (dist(ship, home.at(shepherd.node)) - 260.0).abs() < 1.0
+    assert dist(ship, by) > 10.0
+    let tried: u64 = 0
+    for i in 0..home.bodies.len() {
+        let .Some(ring) = ring_of(home, true, i) else { continue }
+        for k in 0..60 {
+            let a = k.to_f64() / 60.0 * std.f64.TAU
+            let at = ring.frame.at(v3(a.cos(), a.sin(), 0.0).scale(ring.radius * 1.6))
+            if ring_hold(ring, at) < 1.0 { continue }
+            tried += 1
+            assert sector_push(home, at, t, 0.0, 1.0).length() == 0.0
+        }
+    }
+    assert tried > 60
+}
+
+test "no ship comes into a mountain of the belt, over a world or at ten times its cruise" {
+    let (over, tried): (u64, u64) = (0, 0)
+    for seed in 1u32..40 {
+        if over >= 2 { break }
+        let g = Game.new(seed * 7919, Vec.filled<bool>(PLACE_ROOM, false))
+        g.start(.None)
+        g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0)
+        for i in 0..g.places[0].stones.len() {
+            let s = g.places[0].stones[i]
+            if s.long.length_sq() > 0.0 { continue }
+            let at = g.places[0].nodes[g.places[0].frame].world.at(s.at)
+            let near = false
+            for b in g.places[0].bodies { if b.ground.is_some() && dist(at, g.places[0].at(b.node)) < b.radius * 1.8 { near = true } }
+            let stands = at.add(g.origin)
+            // (all of them on the first day; then those that a world is near to)
+            if !near && seed > 1 { continue }
+            for fast in [1.0f64, 10.0] {
+                let from = madd(stands, unit(v3(0.2, 0.9, -0.3)), 200.0 + s.r)
+                g.warp(from, .Some(stands))
+                let least = std.f64.INFINITY
+                for _ in 0..200 {
+                    // (its own speed, and the rest by hand, for the burn takes time to get there)
+                    let hull = g.places[0].nodes[g.places[0].frame].world.at(s.at)
+                    if fast > 1.0 { g.vel = unit(hull.sub(g.rig.pos)).scale(CRUISE * fast) }
+                    g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0)
+                    if near && g.landed().is_some() { over += 1 }
+                    least = std.f64.min(least, dist(g.rig.pos, g.places[0].nodes[g.places[0].frame].world.at(s.at)))
+                }
+                tried += 1
+                assert least > s.r
+                assert least < s.r * 2.0 + 60.0
+            }
+        }
+    }
+    assert over >= 2 && tried > 10
 }
