@@ -27,8 +27,14 @@ float halved(vec3 p) { return p.x + .10 * sin(3. * p.y + 1.) + .06 * sin(7. * p.
 // 0 where it is highest and 1 where it is lowest
 float low_(vec3 p) {
   float x = p.x, y = p.y, z = p.z;
-  if (signals[22] < 1.5) return smoothstep(-.22, .26, halved(p));
-  if (signals[22] < 2.5) return sqrt(x * x + .0004);
+  int kind = int(signals[22] + .5);
+  if (kind == 1) return smoothstep(-.22, .26, halved(p));
+  if (kind == 2) return sqrt(x * x + .0004);
+  if (kind == 4) return .30 * (1. - x * x) + .70 * (1. - smoothstep(0., .75, abs(x)));
+  if (kind == 7) return 1. - x * x;
+  if (kind == 8) return smoothstep(.20, .98, x);
+  if (kind == 5) { vec3 q = p * p; return (1. - 1. / (sqrt(sqrt(dot(q, q))) * 1.3160740)) / .2401643; }
+  if (kind == 6) { vec4 q = exp(2.8867513 * vec4(x + y + z, x - y - z, y - x - z, z - x - y)); return clamp((1.0007572 - .2 * log(q.x + q.y + q.z + q.w)) / .4469, 0., 1.); }
   vec4 near_ = max(vec4(0.), vec4(x + .1 * y, -.45 * x + .9 * y + .15 * z, -.35 * x - .5 * y + .85 * z, -.3 * x - .45 * y - .8 * z));
   near_ *= near_;
   return 1. - min(1., dot(near_ * near_, vec4(1., .8, .9, .7)));
@@ -263,10 +269,11 @@ void common_(in Site s, int sort, inout Skin k) {
 void faced(in Site s, int sort, inout Skin k) {
   vec3 p = upon(s.up);
   // (where the patch begins, and where it is whole)
-  vec2 from = signals[22] < 1.5 ? vec2(.60, .90) : signals[22] < 2.5 ? vec2(.66, .90) : vec2(.72, .95);
-  float low = signals[22] < 1.5 ? halved(p) : low_(p);
-  if (low < from.x - .08) return;
-  float much = .7 * smoothstep(from.x, from.y, low + .16 * (lumps(s.q, .011) - .5));
+  int kind = int(signals[22] + .5);
+  vec2 from = kind == 1 ? vec2(.60, .90) : kind == 2 ? vec2(.66, .90) : kind == 3 ? vec2(.72, .95) : kind == 4 ? vec2(.95, 1.) : kind == 7 ? vec2(.965, 1.) : kind == 8 ? vec2(.84, 1.) : kind == 6 ? vec2(.66, .96) : vec2(.80, 1.);
+  float low = kind == 1 ? halved(p) : low_(p), ragged = kind == 4 || kind == 7 ? .03 : .16;
+  if (low < from.x - .5 * ragged) return;
+  float much = .7 * smoothstep(from.x, from.y, low + ragged * (lumps(s.q, .011) - .5));
   vec3 to = distance(MARKS, MOST) > distance(ELSE_, MOST) ? MARKS : ELSE_, light = vec3(.35, .5, .15);
   k.color = mix(k.color, to * clamp(dot(k.color, light) / max(.05, dot(MOST, light)), .3, 1.5), much);
 }
