@@ -111,6 +111,14 @@ vec3 facing_(vec3 at, vec4 tree) {
 const rosy = /* glsl */ `
 vec3 rosy(vec3 c) { return c / mix(vec3(1.), MURK / .17, .55 * smoothstep(0., 1., under)); }`;
 
+// How far `wave` lifts a pixel's spot, looked for once: every call in one is about one spot.
+// The ground's program holds both of the texts that need it.
+const lift = /* glsl */ `
+#ifndef LIFT
+#define LIFT
+float lift_ = -1.;
+#endif`;
+
 // a square that always faces the eye, `size` km across
 const facing = /* glsl */ `
 vec3 billboard(vec2 p, float size) {
@@ -128,7 +136,7 @@ export default {
   wave: /* glsl */ `
 ${year}
 ${trees}
-float lift_ = -1.; // looked for once: every call in a pixel is about one spot
+${lift}
 float wave(vec3 q) {
   if (lift_ < 0.) lift_ = tiled > .5 || length(model[3].xyz) < 5. * stretch * unit ? 0. : 54. * column(normalize(q), 0., length(q)).w;
   if (lift_ > 0.) return lift_;
@@ -248,16 +256,19 @@ void paint(in Site s, inout Skin k) {
 // what is seen past a painted tree: its shade on that, and the light about its trunk
 float past_ = 1.;
 vec3 halo_ = vec3(0.);
+${lift}
 void surface(inout Site s, inout Skin k) {
   vec3 p = transpose(mat3(model)) * (-eye - model[3].xyz) / unit;
   // (nearer than this the trees themselves stand there: library_stands in Blood)
-  vec4 tree = tiled < .5 && length(p) > 5. * stretch ? column(s.up, 26., stretch) : vec4(0.);
+  float away = length(model[3].xyz) / (stretch * unit); // the eye's, in radii
+  vec4 tree = tiled < .5 && away > 5. ? column(s.up, 26., stretch) : vec4(0.);
   if (tree.w != 0. && length(p) >= stretch + 3.5) {
     // in a great tree's column: the tree, the ground behind it, or the sky
     vec3 ray = transpose(mat3(model)) * normalize(-eye), at;
     float leaf, light, day = dayAt(mat3(model) * tree.xyz);
     float far = meet(p, ray, tree, stretch, false, leaf, light, at);
-    halo_ = vec3(1., .78, .40) * exp(-light * light * .022) * mix(1.1, .55, day);
+    // (gone by the time the trees that stand there take over, for they have none)
+    halo_ = vec3(1., .78, .40) * exp(-light * light * .022) * mix(1.1, .55, day) * smoothstep(5., 7., away);
     if (far >= 0.) {
       vec3 live = season(grove(tree.xyz * stretch)), n = facing_(at, tree);
       vec3 leaves = mix(vec3(.010, .040, .045), live * .66, clamp(.15 + .45 * n.y + 1.1 * (grain(at * .42) * .6 + grain(at * 1.1) * .4 - .45), 0., 1.));
@@ -273,6 +284,7 @@ void surface(inout Site s, inout Skin k) {
     // the ground is the one behind it from here on
     vec3 q = p + ray * (-b - sqrt(h));
     s.up = normalize(q); s.q = q; s.p = q;
+    lift_ = 0.; // (and the water on it lies where water lies, column or not)
     float lod = log2(max(1., s.grainy / texel));
     vec4 a = textureLod(skinA, s.up, lod), d = textureLod(skinB, s.up, lod);
     s.n = normalize(a.xyz * 2. - 1.); s.height = d.r; s.matter = a.w; s.wear = d.g;
