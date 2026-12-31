@@ -1,5 +1,6 @@
 // The meshes on the GPU: those the game sends, the models of the worlds (kits.js) and the
 // tiles of the ground. A mesh may be drawn once for each of a list, which is a mesh as well.
+import { handDown } from './elders.js';
 import { HEAD, MESH, PIECE_ROOM, TILE_FLOATS, TILE_INDEX, TILE_SLOTS } from './layout.js';
 import { long } from './vectors.js';
 
@@ -9,7 +10,7 @@ const TILES = 11, THINGS = 16, PLANTS = 7;
 // how many floats there are to a point, and of each part: attribute, floats or how it is packed, offset in floats
 const LAYOUTS = {
   3: { floats: 3, parts: [[0, 3, 0]] }, 4: { floats: 4, parts: [[0, 3, 0], [1, 1, 3]] }, 5: { floats: 5, parts: [[0, 3, 0], [1, 2, 3]] }, 8: { floats: 8, parts: [[0, 3, 0], [1, 3, 3], [2, 2, 6]] },
-  [TILES]: { floats: 11, parts: [[0, 3, 0], [1, 3, 3], [2, 'normal', 6], [3, 2, 7], [4, 'normal', 9], [5, 'pair', 10]] },
+  [TILES]: { floats: 11, parts: [[0, 3, 0], [1, 3, 3], [2, 'normal', 6], [3, 2, 7], [4, 'normal', 9], [5, 'pair', 10], [6, 'halves', 7]] },
   kit: { floats: 6, parts: [[0, 3, 0], [1, 'color', 3], [2, 2, 4]] },
   [THINGS]: { floats: 16, list: true, parts: [[4, 3, 0], [5, 3, 3], [6, 3, 6], [7, 3, 9], [8, 4, 12]] },
   [PLANTS]: { floats: 8, list: true, parts: [[4, 3, 0], [5, 'halves', 3], [6, 1, 4], [7, 'turn', 5], [8, 'color', 7]] },
@@ -122,7 +123,7 @@ export function createMeshes(gl, kept) {
     sizes,
     tile(slot, verts) {
       gl.bindBuffer(gl.ARRAY_BUFFER, ground.vbo);
-      gl.bufferSubData(gl.ARRAY_BUFFER, slot * TILE_FLOATS * 4, verts);
+      gl.bufferSubData(gl.ARRAY_BUFFER, slot * TILE_FLOATS * 4, handDown(verts));
     },
     stitch(slot, index) {
       gl.bindVertexArray(ground.vao);
