@@ -423,14 +423,23 @@ async function loadingScreen() {
   const looks = await page.evaluate(() => window.__said.splice(0)), shut = looks.findIndex(([open]) => !open), first = looks.slice(0, shut).map(([, share]) => share);
   check('once the title is there it stays', shut > 0 && looks.slice(shut).every(([open]) => !open), `${looks.length - shut} looks after`);
   check('the loading screen fills and never goes back', first.length > 5 && first.every((v, i) => !i || v >= first[i - 1]) && first.at(-1) > 60, `${first.length} looks, last ${first.at(-1)}%`);
+  // (all of it is noted in the page: on a machine that is busy the answer to a question comes late)
+  await page.evaluate(() => {
+    const began = performance.now(), screen = document.getElementById('loading'), look = () => {
+      const b = window.__EPHEMERIS_BLOOD, open = screen.dataset.open === 'true', now = { waited: (performance.now() - began) / 1000, made: b.renderer.fitness, age: b.module.debug(b.game).age };
+      if (open && !window.__waits) window.__waits = now;
+      if (!open && b.stats().phase === 'flight' && (window.__waits || now.waited > 1)) window.__begins = now; else setTimeout(look, 10);
+    };
+    document.getElementById('play').addEventListener('click', () => look());
+  });
   await page.click('#play');
   await page.waitForTimeout(600);
   await page.screenshot({ path: `${out}/page-loading-flight.png` });
-  const waits = await page.evaluate(() => ({ open: document.getElementById('loading').dataset.open === 'true', made: window.__EPHEMERIS_BLOOD.renderer.fitness }));
-  await page.waitForFunction(() => document.getElementById('loading').dataset.open === 'false', null, { timeout: 60000, polling: 20 });
-  const [{ age }, made] = [await at(page), await page.evaluate(() => window.__EPHEMERIS_BLOOD.renderer.fitness)];
-  // (the light shaders are made behind the flight)
-  check('and a flight begun early waits for all that would hold it up, and loses no time', waits.open && waits.made < 1 && made === 1 && age < 1, `begun at ${(waits.made * 100).toFixed(0)}%, ${age.toFixed(2)} s in`);
+  const begins = await page.waitForFunction(() => window.__begins, null, { timeout: 60000, polling: 50 }).then((h) => h.jsonValue(), () => null), waits = await page.evaluate(() => window.__waits ?? null);
+  // (the light shaders are made behind the flight. And whoever has waited 25 s, `PATIENCE` in web/host.js, begins without some of the
+  // heavy ones, if all that the first view needs is there: that is meant, and on a machine under load it comes to that)
+  const patient = begins?.made < 1 && begins.waited >= 25;
+  check('and a flight begun early waits for all that would hold it up, and loses no time', waits?.made < 1 && (begins?.made === 1 || patient) && begins?.age < 1, begins ? `begun at ${((waits?.made ?? 1) * 100).toFixed(0)}% of the heavy shaders, off with ${(begins.made * 100).toFixed(0)}% after ${begins.waited.toFixed(1)} s${patient ? ', as long as it waits' : ''}, ${begins.age.toFixed(2)} s in` : `not off after 60 s, ${((waits?.made ?? 1) * 100).toFixed(0)}% when it began to wait`);
   await page.close();
 }
 /** The picture is taken away while the shaders are still being made: a lost context

@@ -161,7 +161,8 @@ void drowned_(in Site s, float deep, float day, inout Skin k) {
   float some = smoothstep(0., 1., deep);
   k.glow += (vec3(.010, .042, .042) + k.color * .35) * (.25 + .75 * day) * exp(-deep * .05) * some;
   k.color *= 1. + .9 * some;
-  float net = abs(grain(s.p * 1.3 + vec3(0., time * .11, time * .05)) - .5) + abs(grain(s.p * 1.9 - vec3(time * .09, 0., 0.)) - .5);
+  // (Site.p hops by 512 km, which is no whole round of these: what is missing is put back. checks/hops.mjs)
+  float net = abs(grain(s.p * 1.3 + mod(anchor * 1.3, 256.) + vec3(0., time * .11, time * .05)) - .5) + abs(grain(s.p * 1.9 + mod(anchor * 1.9, 256.) - vec3(time * .09, 0., 0.)) - .5);
   k.glow += vec3(.36, .58, .42) * pow(1. - clamp(net * 1.7, 0., 1.), 4.) * exp(-deep * .12) * day * .7 * some;
 }
 void paint(in Site s, inout Skin k) {
@@ -339,7 +340,7 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   // no swell finer than a pixel
   n = normalize(mix(n, mat3(model) * s.up, smoothstep(.05, .4, s.grainy)));
   // still water: a breath on it, and rings from a ship that skims
-  float a = grain(p * 1.6 + vec3(0., time * .16, 0.)), b = grain(p * 4.3 - vec3(time * .21, 0., time * .1));
+  float a = grain(p * 1.6 + mod(anchor * 1.6, 256.) + vec3(0., time * .16, 0.)), b = grain(p * 4.3 + mod(anchor * 4.3, 256.) - vec3(time * .21, 0., time * .1));
   vec3 m = normalize(n + (vec3(a, b, 1. - a) - .5) * .05 * near);
   vec3 off = ray * s.range - lampPosition / unit;
   float ship = length(off);

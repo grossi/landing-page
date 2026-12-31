@@ -93,8 +93,7 @@ vec4 bladeAt(vec3 d) {
   }
   return vec4(d, 0.);
 }
-// Squeezes noise into streaks along the wind. The parts are whole 64ths, so
-// that the streaks do not jump when Site.p moves on by 64 km.
+// Squeezes noise into streaks along the wind. (Near by: STREAKS)
 vec3 streak(vec3 p) { return mat3(.09375, 0., .125, 0., 1., 0., .125, 0., .984375) * p; }
 float crackAt(vec3 d) {
   return 5. * smoothstep(-.5, 1.4, sin(dot(d, vec3(7.1, 3.7, -5.3))) + sin(dot(d, vec3(-6.1, 11.3, 2.9))));
@@ -259,6 +258,10 @@ vec3 ${name}(vec3 d) {
   return mix(vec3(.1, 1., .5), vec3(1., .2, .55), smoothstep(.0, .13, off)) * curtain * (1. - .92 * dayAt(mat3(model) * d)) * (1. - pressure()) * .8;
 }`;
 
+/** `streak` near by, from Site.p. That hops by 512 km, which is no whole round of noise so squeezed: what is missing
+ *  is put back, and for whole numbers of these streaks as well. (checks/hops.mjs) */
+const STREAKS = 'streak(s.p) + mod(streak(anchor), 256.)';
+
 export default {
   air: [0.13, 0.31, 0.6], night: [0.065, 0.13, 0.24], thick: 0.26,
   murk: [0.02, 0.2, 0.36], murky: 0.024, roofed: true,
@@ -404,7 +407,7 @@ void surface_(in Site s, inout Skin k) {
   if (near_ > 0.) grit = speck(s.p * 16., .0625, s.grainy) * .6 + speck(s.p * 64., .0156, s.grainy) * .4;
   float white = smoothstep(.52, .73, s.matter), wall = 1. - smoothstep(.72, .93, s.flat_);
   if (near_ > 0. && wall < 1.) {
-    vec3 along = streak(s.p);
+    vec3 along = ${STREAKS};
     // rime: ribs that the wind cut, steep on one side
     // (what the light falls across near by is blended to the last bit, or it is terraced)
     float a = 1. - abs(2. * (s.range < 6. ? even(along * 2. + .4 * grit) : speck(along * 2. + .4 * grit, .5, s.grainy)) - 1.), b = 1. - abs(2. * speck(along * 5., .2, s.grainy) - 1.);
@@ -537,7 +540,7 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
     return vec4(light_ * (.3 + .8 * day), 1.);
   }
   // rime dusted over it by the wind: it lies in streams, and their edges are needles
-  vec3 along = streak(s.p);
+  vec3 along = ${STREAKS};
   float fray = .5, dust = 0., close = 1. - smoothstep(1.5, 6., s.range);
   // from higher up it is a paler ice, not a scatter of dots
   float far_ = smoothstep(.1, .27, s.grainy);
