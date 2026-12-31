@@ -166,7 +166,7 @@ pub fn Surface.grow(mut s: Surface, spot: Spot, g: Ground, lat: [f32], anchor: X
 pub fn Surface.prepare_launch(mut s: Surface, spot: Spot, g: Ground, lat: [f32]) {
     // one kind of crop a frame, against the first landing
     for k in 0..9u64 { if k != 7 && !s.crops.contains(k) { return s.learn(k) } }
-    for sort in 0..STRANGE_SORTS.to_u64() { if !s.crops.contains(7 + 16 * sort) { return s.learn(7 + 16 * sort) } }
+    for form in strange_forms() { if !s.crops.contains((7 + 16 * form).to_u64()) { return s.learn((7 + 16 * form).to_u64()) } }
     if s.launch_ready || s.spot.is_some() || g.sites.len() == 0 { return }
     let at = g.sites[0].planet(math.DVec3.new(0.0, ENTRY_HEIGHT, ENTRY_DISTANCE))
     let d = unit(at)

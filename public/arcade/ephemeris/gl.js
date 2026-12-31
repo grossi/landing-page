@@ -163,6 +163,24 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       gl.uniform1f(u.moteSize, forSort(m.size, d, at) ?? 0.004);
     }
   }
+  // Of a planet with two lands the ground is drawn once for each, and each leaves out what is the
+  // other's: one shader that could paint either, from pixel to pixel, took ten times as long.
+  const second = new Float32Array(32);
+  function drawLands(u, d, at) {
+    const own = at + SIGNALS, its = at + PLANET.params;
+    gl.uniform1f(u.whose, -1);
+    gl.uniform2f(u.across, d[its + 1], d[own + 6]);
+    meshes.draw(d, at);
+    // (`tell_second` in src/worlds/7_strange.blood: its sort, five colors, and ten of its skin)
+    second.set(d.subarray(own, own + 32));
+    second[0] = d[its];
+    second.set(d.subarray(its + 1, its + 6), 2);
+    second.set(d.subarray(its + 6, its + 16), 8);
+    gl.uniform1fv(u.signals, second);
+    gl.uniform1f(u.whose, 1);
+    gl.uniform2f(u.across, d[own + 2], d[own + 6]);
+    meshes.draw(d, at);
+  }
   /** Goes on with a program, for the draws of this frame. */
   const begin = (p, s) => { gl.useProgram(p.program); frameUniforms(p, s); };
   const draw = (p, d, at, s) => { drawUniforms(p, d, at, s); meshes.draw(d, at); };
@@ -258,7 +276,8 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       cover(id === SCENERY || id === PIECE);
       if (id === HOLE) bend.tell(p.at, d, at);
       if (tile !== undefined) small.tellTile(p.at, tile, d, at);
-      meshes.draw(d, at, id === MOTES ? forSort(worlds[d[at + PLANET.kind]].motes?.count, d, at) ?? 0 : undefined);
+      if (p.at.whose) drawLands(p.at, d, at);
+      else meshes.draw(d, at, id === MOTES ? forSort(worlds[d[at + PLANET.kind]].motes?.count, d, at) ?? 0 : undefined);
     }
     gl.bindVertexArray(null);
     gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);

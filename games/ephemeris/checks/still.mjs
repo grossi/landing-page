@@ -1,6 +1,6 @@
 // Nothing on a world may change its size, rise or slide to come into view: it is there from
 // far off, or it is let in, grain by grain, while it is small.
-//   node checks/still.mjs [world 0..6, or sort00..sort15 ...] [--numbers | --shader] [--sudden]
+//   node checks/still.mjs [world 0..6, or sort00..sort15, pair00..pair11 ...] [--numbers | --shader] [--sudden]
 // The bare planets beyond home are looked at by their sort (1 and 3: they draw nothing by themselves).
 // --numbers does without a browser (1 to 3), --shader is only what needs one (4); --sudden
 // lists what is drawn from some height on, and how large it would have been before.
@@ -19,8 +19,8 @@ import { args, finish, flag, say } from '../tools/common.mjs';
 import { near as planets } from '../tools/planets.mjs';
 import { Game, e, numbers } from './core.mjs';
 
-const numbersOnly = flag('--numbers'), shaderOnly = flag('--shader'), sudden_ = flag('--sudden'), asked = args.length ? args : [0, 1, 2, 3, 4, 5, 6, ...Array.from({ length: 16 }, (_, i) => `sort${String(i).padStart(2, '0')}`)];
-const sorts = asked.filter((a) => /^sort/.test(a)), kinds = asked.filter((a) => !/^sort/.test(a)).map(Number);
+const numbersOnly = flag('--numbers'), shaderOnly = flag('--shader'), sudden_ = flag('--sudden'), asked = args.length ? args : [0, 1, 2, 3, 4, 5, 6, ...Array.from({ length: 16 }, (_, i) => `sort${String(i).padStart(2, '0')}`), ...Array.from({ length: 12 }, (_, i) => `pair${String(i).padStart(2, '0')}`)];
+const sorts = asked.filter((a) => /^(sort|pair)/.test(a)), kinds = asked.filter((a) => !/^(sort|pair)/.test(a)).map(Number);
 const LENS = 841; // pixels of 1080 that a thing as large as it is far off is high
 /** The most that a plant may be high where it begins to come in, in the middle and for one in a hundred. */
 const USUAL = 8, MOST = 20;
@@ -66,7 +66,7 @@ const groundOf = (g) => { const d = g.list(); for (let i = 0; i < g.draws; i++) 
 
 /** 3: whether anything is handed over too late on the way down on the burn to a planet about `mid`. */
 function descends(name, f, mid, radius) {
-  const known = new Set(), bare = /^sort/.test(name);
+  const known = new Set(), bare = /^(sort|pair)/.test(name);
   let late = 0, came = 0;
   // (put down there, and not flown there: what is to be seen from there comes first)
   for (let i = 0; i < 90; i++) f.frame(0, 0, 0, false, { w: 1920, h: 1080 });
@@ -179,7 +179,7 @@ for (const kind of shaderOnly ? [] : kinds) {
 
 for (const sort of shaderOnly ? [] : sorts) {
   // (one that is alone, for those of a star go round it)
-  const p = planets('20261127', 5).find((q) => q.sort === sort && !q.star), mid = [p.x, p.y, p.z], way = [0.61, 0.5, 0.615], kit = 9 + Number(sort.slice(4));
+  const alone = (reach) => planets('20261127', reach).find((q) => q.sort === sort && !q.star), p = alone(5) ?? alone(9), mid = [p.x, p.y, p.z], way = [0.61, 0.5, 0.615], kit = 9 + (p.make >> 4);
   const over = (g, radii) => { g.start(-1); e.eph_warp(g.h, ...mid.map((v, i) => v + way[i] * p.radius * radii), ...mid); };
   const g = open(), f = open();
   over(g, 1.004 + 3 / Math.max(620, p.radius));

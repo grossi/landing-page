@@ -824,12 +824,12 @@ priv fn Lot.one(l: Lot, n: u64, s: f64, lean: f64, sink: f64) -> Option<Plant> {
 
 /// What stands at a spot of a bare planet, if anything does. `id` is that of the seat, for
 /// a crop that is `seated`.
-pub fn strange_plant(g: Ground, c: u64, id: f64, land: Land, mut r: Rng) -> Option<Plant> {
+pub fn strange_plant(sort: u32, g: Ground, c: u64, id: f64, land: Land, mut r: Rng) -> Option<Plant> {
     let l = Lot { size: r.next(), which: r.next(), luck: r.next() }
     let (size, which, luck) = (l.size, l.which, l.luck)
     let tall = mix(0.8, 1.35, g.own[0])
     let thick = g.own[2]
-    match g.sort {
+    match sort {
         0 => {
             if c == 1 { return l.bits(3, 0.08, 0.5, 0.35 + 0.5 * land.matter) }
             // in about one crater in two

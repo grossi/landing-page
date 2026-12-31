@@ -9,7 +9,7 @@ namespace eph
 pub const M_KIT: u32 = 2000000
 const KIT_ROOM: u32 = 2048
 
-/// Which kit a world has: one for each kind, and one for each sort of bare planet.
+/// Which kit a world has: one for each kind, and one for each form of bare planet.
 pub fn kit_of(make: u32) -> u32 { if make % 16 == 7 { 9 + make / 16 } else { make % 16 } }
 priv fn made_of(kit: u32) -> u32 { if kit >= 9 { 7 + 16 * (kit - 9) } else { kit } }
 
@@ -376,7 +376,9 @@ test "a coarser model keeps its size, and is much less" {
 }
 
 test "a world's kit has room for all it is made of" {
-    for kit in 0u32..9 + STRANGE_SORTS {
+    let kits = [k for k in 0u32..9]
+    for f in strange_forms() { kits.push(9 + f) }
+    for kit in kits {
         let beds = crops_of(made_of(kit))
         assert kit_of(made_of(kit)) == kit || kit == 7
         assert beds.len() <= 6 && movers_of(made_of(kit) % 16).len() <= MOVERS

@@ -14,8 +14,8 @@ const { GROUND, SCENERY, HOLE, EFFECT } = PROGRAM;
 // dims the sky behind everything as day comes up over it
 const HUSH = [`${HEAD}layout(location = 0) in vec3 position; void main() { gl_Position = vec4(position.xy * 2., 0., 1.); ${AT_END} }`, fragment('uniform vec4 color; void main() { pixel = color; }')];
 /** What there may be of one program: the usual, for near by, for within a deep sea, and to lay what was painted small;
- *  and the first two again for a planet that has more to it than others of its kind (`fuller`). */
-const USUAL = 0, NEAR = 1, DEEP = 2, LAID = 3, FULLER = 4, ENDS = ['', 'Near', 'Deep', 'Laid', 'Fuller', 'NearFuller'];
+ *  and the first two again for a planet that has more to it than others of its kind (`fuller`), or two lands (`meets`). */
+const USUAL = 0, NEAR = 1, DEEP = 2, LAID = 3, FULLER = 4, MEETS = 6, ENDS = ['', 'Near', 'Deep', 'Laid', 'Fuller', 'NearFuller', 'Meets', 'NearMeets'];
 
 export function createChoice(programs) {
   programs.declare({ gasNoise: GAS, ...space.SOURCES, ...eyelet.SOURCES, hush: HUSH, ...BLOOM });
@@ -45,7 +45,8 @@ export function createChoice(programs) {
     // within a deep sea there are shaders of its own, and the tiles of the world at hand have one too
     const deep = ROWS[id]?.own && d[at + PLANET.under] > 0 && nameOf(id, kind, DEEP);
     const usual = id === GROUND && d[at + PLANET.tiled] > 0 ? NEAR : USUAL, fuller = id === GROUND ? worlds[kind].fuller : undefined;
-    return deep || nameOf(id, kind, fuller !== undefined && d[at + SIGNALS + fuller] > 0 ? FULLER + usual : usual);
+    const has = fuller === undefined ? 0 : d[at + SIGNALS + fuller];
+    return deep || nameOf(id, kind, has > 0 ? (has === worlds[kind].meets ? MEETS : FULLER) + usual : usual);
   }
   /** The program for a draw, or null while it is not ready. */
   const find = (d, at) => programs.get(keyOf(d, at));
@@ -79,7 +80,7 @@ export function createChoice(programs) {
       }
       const missing = [...need].filter((key) => !programs.get(key));
       if (missing.length) programs.want(missing);
-      return missing.filter((key) => !far || !key.includes(':') || /^(ground(Near)?(Fuller)?|air|flood):/.test(key));
+      return missing.filter((key) => !far || !key.includes(':') || /^(ground(Near)?(Fuller|Meets)?|air|flood):/.test(key));
     },
     /** The shaders of these worlds first. */
     hurry: (kinds) => programs.want(kinds.flatMap((kind) => [...whole(kind), ...ofWorld(kind)])),

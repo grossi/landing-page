@@ -41,8 +41,10 @@ export const stand = (page, p, view) => page.evaluate(([p, view]) => {
     return { scale };
   }
   // its landmark, from so many tenths of a radius (`mark20`), from the side with the sky behind it
-  // (`marked`), from low down some way before it (`marklow`), and from over its lowest ground (`markin`)
-  if (view.startsWith('mark')) {
+  // (`marked`), from low down some way before it (`marklow`), from over its lowest ground (`markin`);
+  // and along the cliff where two lands meet, from the lower one (`cliff`)
+  if (view.startsWith('mark') || view === 'cliff') {
+    if (p.mark === 'none') return null;
     // which way it is turned: where the eye is in its own frame, from three sides
     const own = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((w) => {
       e.eph_warp(g, ...at(w, 4 * q.radius), q.x, q.y, q.z);
@@ -57,7 +59,28 @@ export const stand = (page, p, view) => page.evaluate(([p, view]) => {
     let aside = cross(m, sun);
     const k = Math.hypot(...aside);
     aside = aside.map((v) => v / k);
-    if (view === 'markin') {
+    if (view === 'cliff') {
+      if (p.mark !== 'meet') return null;
+      // over the border at two places, some way from each other: where the land climbs the most over 12 km
+      const k = e.eph_baker(p.seed, p.make, 0, p.radius), from = b.module.take(30000), to = b.module.take(30000), stretch = p.radius / scale, step = 1.5 / stretch, side = cross(p.way, p.pole);
+      const climb = (turn) => {
+        const mid = p.way.map((v, i) => v * Math.cos(turn) + side[i] * Math.sin(turn)), dirs = [];
+        for (let i = 0; i < 1000; i++) { const a = (i - 500) * Math.min(step, 0.0007), d = mid.map((v, j) => v * Math.cos(a) + p.pole[j] * Math.sin(a)); dirs.push(d); }
+        b.module.f64(from, 3000).set(dirs.flat());
+        e.eph_land(k, from, 3000, to, 3000);
+        const high = Array.from(b.module.f64(to, 3000)).filter((_, i) => i % 3 === 0), mean = (i, n) => { let s = 0; for (let j = 0; j < n; j++) s += high[i + j]; return s / n; }, n = Math.round(8 / (Math.min(step, 0.0007) * stretch));
+        let best = n * 3;
+        for (let i = n * 3; i < 1000 - n * 3; i++) if (mean(i + n, n * 2) - mean(i - n * 3, n * 2) > mean(best + n, n * 2) - mean(best - n * 3, n * 2)) best = i;
+        return [dirs[best - n], high[best - n], dirs[best], high[best]];
+      };
+      const [here, low] = climb(0), [, , on, next] = climb(45 / stretch);
+      e.eph_baker_free(k);
+      const there = () => e.eph_warp(g, ...at(turned(here), q.radius + (low + 4.5) * scale), ...at(turned(on), q.radius + (next + 1) * scale));
+      there();
+      b.fly(110, [0, 0], { each: 10 });
+      q = find();
+      there();
+    } else if (view === 'markin') {
       // the lowest of the ground about its middle, and the lowest some forty km on from there
       const k = e.eph_baker(p.seed, p.make, 0, p.radius), from = b.module.take(30000), to = b.module.take(30000), stretch = p.radius / scale;
       const lowest = (mid, near, far) => {

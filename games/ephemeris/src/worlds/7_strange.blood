@@ -56,7 +56,7 @@ pub fn strange_make(day: u32, cell: (i64, i64, i64), i: u64, radius: f64) -> u32
         deck[j] = card
     }
     let card = deck[((x * 5 + y * 11 + z * 10 + i.to_i64() * 3) % 20 + 20).to_u64() % DECK].to_u32()
-    if card < STRANGE_SORTS { STRANGE_BARE + 16 * card } else { [1u32, 2, 3, 6][(card - STRANGE_SORTS).to_u64()] }
+    if card < STRANGE_SORTS { STRANGE_BARE + 16 * paired(card, day, cell, i) } else { [1u32, 2, 3, 6][(card - STRANGE_SORTS).to_u64()] }
 }
 
 /// How a planet's axis leans, how far round it is to begin with, and how far
@@ -116,32 +116,73 @@ const STRANGE_SKIN: [[f64; 10]; 16] = [
     [1.2, 0.3, 0.11, 0.8, 0.0, 0.0, 0.3, 1.0, 0.0, 0.2]
 ]
 
-/// The color of its dust.
-pub fn strange_dust(g: Ground) -> u32 { STRANGE_COLORS[g.sort.to_u64()][(g.own[5] * 4.0).to_u64() % 4][0] }
+/// The color of its dust under the way up `d`.
+pub fn strange_dust(g: Ground, d: math.DVec3) -> u32 { colors_of(g, g.other != ALONE && border(g.mark, d) > 0.0)[0] }
+
+/// Which set of colors it has. The second of two lands has the one that is least like the first's.
+priv fn colors_of(g: Ground, second: bool) -> [u32; 6] {
+    let set = (g.own[5] * 4.0).to_u64() % 4
+    let first = STRANGE_COLORS[g.sort.to_u64()][set]
+    if !second { return first }
+    let best = STRANGE_COLORS[g.other.to_u64()][0]
+    let most = -1i64
+    for k in 0..4u64 {
+        let its = STRANGE_COLORS[g.other.to_u64()][k]
+        let off: i64 = 0
+        for shift in [16u32, 8, 0] { off += (((its[0] >> shift) & 255).to_i64() - ((first[0] >> shift) & 255).to_i64()).abs() }
+        if off > most {
+            most = off
+            best = its
+        }
+    }
+    best
+}
 
 /// What its shaders are told: its sort and air, six colors, each in one number, `STRANGE_SKIN`,
 /// and then its landmark and its weather (`tell_marks`).
 pub fn strange_signals(g: Ground) -> [f32; 32] {
     let out: [f32; 32] = [0.0; 32]
     let s = g.sort.to_u64()
+    let colors = colors_of(g, false)
     out[0] = s.to_f32()
     out[1] = strange_air(g).to_f32()
-    let set = (g.own[5] * 4.0).to_u64() % 4
     // (24 bits are all that such a number holds to the last)
-    for c in 0..6u64 { out[2 + c] = STRANGE_COLORS[s][set][c].to_f32() }
+    for c in 0..6u64 { out[2 + c] = colors[c].to_f32() }
     for k in 0..10u64 { out[8 + k] = STRANGE_SKIN[s][k].to_f32() }
-    tell_marks(g, STRANGE_COLORS[s][set][0], STRANGE_COLORS[s][set][2], mut out)
+    tell_marks(g, colors[0], colors[2], mut out)
     out
+}
+
+/// The same for what stands on the second of two lands: all of it as on a planet of that sort,
+/// but for the air.
+pub fn second_signals(g: Ground) -> [f32; 32] {
+    let out = strange_signals(g)
+    if g.other == ALONE { return out }
+    let colors = colors_of(g, true)
+    out[0] = g.other.to_f32()
+    for c in 0..5u64 { out[2 + c] = colors[c].to_f32() }
+    for k in 0..10u64 { out[8 + k] = STRANGE_SKIN[g.other.to_u64()][k].to_f32() }
+    out
+}
+
+/// And for the ground, which has both: from `params[0]` on the second sort, five colors, and ten of its skin.
+pub fn tell_second(g: Ground, mut e: [f32; 52]) {
+    if g.kind != STRANGE_BARE || g.other == ALONE { return }
+    let its = second_signals(g)
+    e[36] = its[0]
+    for c in 0..5u64 { e[37 + c] = its[2 + c] }
+    for k in 0..10u64 { e[42 + k] = its[8 + k] }
 }
 
 // ---- its land ----
 
 pub fn strange_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land {
-    let land = sort_land(g, lat, q, n)
+    if g.other != ALONE { return meeting(g, lat, q, n) }
+    let land = sort_land(g.sort, g, lat, q, n)
     if g.mark.kind == 0 { land } else { marked(g, lat, q.scale(1.0 / g.stretch), n, land) }
 }
-priv fn sort_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land {
-    match g.sort {
+pub fn sort_land(sort: u32, g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land {
+    match sort {
         0 => strange_struck(g, lat, q, n)
         1 => strange_frozen(g, lat, n)
         2 => strange_burning(g, lat, q, n)
@@ -543,7 +584,7 @@ priv fn strange_glaciers(g: Ground, lat: [f32], n: math.DVec3) -> Land {
 }
 
 test "planets beyond home are of every sort, and those next to each other differ" {
-    let seen = Vec.filled<u64>(400, 0)
+    let seen = Vec.filled<u64>(1000, 0)
     for x in -9..10i64 { for y in -9..10i64 { for z in -9..10i64 {
         let one = strange_make(77, (x, y, z), 0, 900.0)
         // (a giant's form is in there too)
@@ -556,6 +597,13 @@ test "planets beyond home are of every sort, and those next to each other differ
     assert seen[0] == 0 && seen[4] == 0 && seen[5] == 0
     for k in [1u64, 2, 3, 6, 8] { assert seen[k] > 100 }
     for s in 0..STRANGE_SORTS.to_u64() { assert seen[7 + 16 * s] > 100 }
+    // one in eight or so has two lands, and there are some of each pair
+    let two: u64 = 0
+    for f in strange_forms() { if f >= STRANGE_SORTS {
+        assert seen[(7 + 16 * f).to_u64()] > 10
+        two += seen[(7 + 16 * f).to_u64()]
+    } }
+    assert two > 600 && two < 1100
 }
 
 test "each sort has ground of its own, and stands clear of the clouds" {

@@ -29,14 +29,15 @@ A world is two files: `src/worlds/N_name.blood` (its shape, what stands on it, i
 
 ## Another sort of bare planet
 
-A sort is a row in five places of `7_strange.blood` (its name, air, colors, `STRANGE_SKIN`, `strange_land`), its things in `7_things.blood` (`strange_crops`, `strange_plant`), and a line of `common_` in `7_strange.js` if it needs more than its row of `STRANGE_SKIN` says. `STRANGE_SORTS`, `DECK` and `KINDS` in `web/kits.js` count them.
+A sort is a row in five places of `7_strange.blood` (its name, air, colors, `STRANGE_SKIN`, `strange_land`), its things in `7_things.blood` (`strange_crops`, `strange_plant`), and a line of `common_` in `7_strange.js` if it needs more than its row of `STRANGE_SKIN` says. `STRANGE_SORTS`, `DECK` and `KINDS` in `web/kits.js` count them, the last with the pairs of `7_meets.blood` as well.
 
 - The ship sees some 50 km from low down, for even the large planets curve away: what is to stand on the skyline must come every 20 to 60 km.
 - The ground's mesh has a corner every seventeenth of the distance. Broad land reads at any distance; a sharp outline has to be a thing. A hill that carries one wants a flat top as wide as its foot, or it floats from afar.
 - `Crop.hulls` is what of a thing cannot be flown through, `seated` stands it in the middle of the crater, spring or shaft the land has there, `Plant.faces` and `downhill` turn it.
 - All that is chosen for a planet is chosen in Blood and told to the shaders in `signals`.
 - `7_marks.blood` has what is laid over any sort: a landmark on one planet in three (`MARKS_OF` says which a sort may have, `marked` is its shape, `landmark` in `7_strange.js` its colors), and one of two skies (`WEATHER_OF`; the clouds are `cover`, by their kind). A landmark lies near the pole that is in the light. The shader knows where one is from `signals`, and what part of it from how high the ground stands: it never adds up the shape again.
-- Only planets with a landmark pay for its colors: they have a ground program of their own (`fuller`).
+- `7_meets.blood` lays two sorts on one planet, one in eight: `PAIRS` says which, the lower first. Such a pair is a form of its own (`Ground.form`, `lands_of`) with a kit of its own, the crops of both. Its border has the place of a landmark, and `border` is written twice, there and in `7_strange.js`: change both. A crop stands only where `Land.side` is its own land's. The ground is drawn once for each land (`drawLands` in `web/gl.js`), and each leaves out the other's pixels: a shader that chose the sort from pixel to pixel took ten times as long, on planets with a landmark too. The second land comes in `params`, for `signals` is full; what stands on that land gets `signals` of its own (`second_signals`).
+- Only planets with a landmark or a border pay for its colors: they have a ground program of their own (`fuller`).
 - `signals` is full. A color takes one number of it, all 24 bits; do not add half to one before you take it apart.
 - In a shader the eye is at `anchor + eyeAt` in the planet's frame, not at `eyeAt`, and only on the world at hand; from space take it from `model`.
 - `node tools/strange.mjs OUT --marks --views mark20,marked,marklow` shows landmarks that lie by day: from space, on the edge, and from low down.
