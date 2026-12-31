@@ -10,6 +10,8 @@
 //
 // Two worlds are not asked by themselves: on the ice of 3 one sees much that is mirrored in it,
 // which moves by right, and on 2 this finds no face it can compare.
+// (The second spot of 6 is under water, by night, for the light that runs through what grows there. The
+// ship's own lamp is left out: that goes along with it by right.)
 // --all tells of every spot, --root checks another copy of the game.
 import { launch, openGame, serve } from '../tools/browser.mjs';
 import { args, finish, flag, option, say } from '../tools/common.mjs';
@@ -20,15 +22,17 @@ import { ripe, stand } from '../tools/views.mjs';
 const all = flag('--all'), root = option('--root'), DAY = '20261127';
 /** Fainter than this it is not seen; and how alike two pictures of a spot have to be. */
 const FAINT = 0.008, ALIKE = 0.9;
-/** Low over each home world, beside what stands there: latitude, longitude, height, heading, pitch. */
-const HOME = [[[0, 8, 18, 3, -80, -5]], [[1, 21.8, -26.9, 2, 90, 0]], [[2, 21.8, -26.9, 2, 90, 0]], [[3, 21.8, -26.9, 2, 90, 0]], [[4, -10.4, -28.6, 2, 90, 0]], [[5, 14.864, -58.792, 2, 44, 0], [5, 19.5, -48, 2, 44, 0], [5, 29.638, -36.096, 2, 69, 0]], [[6, 8.26, -5.65, 1, 60, -6]]];
+/** Low over each home world, beside what stands there: latitude, longitude, height, heading, pitch; and for a light
+ *  that comes and goes, how many seconds into the flight it is there. */
+const HOME = [[[0, 8, 18, 3, -80, -5]], [[1, 21.8, -26.9, 2, 90, 0]], [[2, 21.8, -26.9, 2, 90, 0]], [[3, 21.8, -26.9, 2, 90, 0]], [[4, -10.4, -28.6, 2, 90, 0]], [[5, 14.864, -58.792, 2, 44, 0], [5, 19.5, -48, 2, 44, 0], [5, 29.638, -36.096, 2, 69, 0]], [[6, 8.26, -5.65, 1, 60, -6], [6, 4.04, 152.1, -12, 80, 6, 16]]];
 const STEPS = [0.02, 0.1, 0.5, 2, 10, 50]; // m, one after another from the first place
+/** Such a light is in broad waves: the ship goes so far, m, and it may differ by no more than this share. */
+const AFAR = 500, OTHER = 0.02;
 const strangers = near(DAY, 5), asked = args.length ? args : ['5', '1', '0', '6', 'sort03', 'sort10'];
 
 /** In the page: the things near the ship, and how what is painted on them moves as the eye does. */
 async function measure([STEPS, FAINT]) {
   const b = window.__EPHEMERIS_BLOOD, { exports: e, game } = b, gl = b.renderer.gl, SIZE = 96, CLOSE = 0.12, MOST = 4;
-  const { PROGRAM, HEAD, STRIDE, PLANET } = await import('/arcade/ephemeris/layout.js');
   gl.getExtension('EXT_color_buffer_float');
   // ---- the game's own shaders, with a corner put where its spot is in the picture ----
   const made = (b.held ??= new Map());
@@ -39,7 +43,7 @@ async function measure([STEPS, FAINT]) {
       const type = gl.getShaderParameter(s, gl.SHADER_TYPE);
       let text = gl.getShaderSource(s);
       if (type === gl.VERTEX_SHADER) text = text.replace(/}\s*$/, '  if (gl_VertexID % 3 == 0) gl_Position = vec4(corner_[0], 0., 1.); else if (gl_VertexID % 3 == 1) gl_Position = vec4(corner_[1], 0., 1.); else gl_Position = vec4(corner_[2], 0., 1.);\n}').replace('void main()', 'uniform vec2 corner_[3];\nvoid main()');
-      else text = text.replace('cover_ = shareOut(there)', 'cover_ = 1.').replace('float sunny = shadow(from, n);', 'pixel = vec4(c, g); return; float sunny = shadow(from, n);').replace(/\bwriteDepth\(\);/g, '');
+      else text = text.replace('cover_ = shareOut(there)', 'cover_ = 1.').replace('float sunny = shadow(from, n);', `pixel = vec4(c${/vec3 through\(/.test(text) ? ' + through(c, n, from, 1.)' : ''}, g); return; float sunny = shadow(from, n);`).replace('color * beamed(from, n)', 'vec3(0.)').replace(/\bwriteDepth\(\);/g, '');
       const n = gl.createShader(type);
       gl.shaderSource(n, text);
       gl.compileShader(n);
@@ -135,8 +139,7 @@ async function measure([STEPS, FAINT]) {
     }
   };
   /** The spots to look at: of each thing at hand the largest face of each of its materials. */
-  const spots = new Map(), seenDraws = new Set();
-  const key = (d) => `${d.list} ${d.points} ${d.root}`;
+  const spots = new Map();
   const survey = (within) => (program, points, many) => aside(() => {
     const listed = many > 0, unit = uniform(program, 'unit'), M = uniform(program, 'model');
     let one = 0, root = null;
@@ -289,23 +292,23 @@ async function look(page, what) {
   let found = 0, bad = 0;
   for (const park of spots) {
     if (park) {
-      await page.evaluate((park) => { const b = window.__EPHEMERIS_BLOOD; b.exports.eph_start(b.game, park[0]); b.fly(20, [], { each: 5 }); b.exports.eph_park(b.game, ...park); b.fly(3, [], { each: 1, dt: 0 }); }, park);
+      await page.evaluate((park) => { const b = window.__EPHEMERIS_BLOOD; b.exports.eph_start(b.game, park[0]); b.fly((park[6] ?? 1 / 3) * 60, [], { each: 5 }); b.exports.eph_park(b.game, ...park.slice(0, 6)); b.fly(3, [], { each: 1, dt: 0 }); }, park);
     } else {
       const p = strangers.find((q) => q.sort === what && !q.star) ?? strangers.find((q) => q.sort === what);
       if (!p || !(await stand(page, p, 'near'))) { say(false, `${what}: not there`); continue; }
     }
     await ripe(page);
-    const { scale, error, altitude, results, seen } = await page.evaluate(measure, [STEPS, FAINT]);
+    const steps = park?.[6] ? [...STEPS, AFAR] : STEPS, { scale, error, altitude, results, seen } = await page.evaluate(measure, [steps, FAINT]);
     // (one that is too faint, or was not there every time, says nothing)
-    const sure = results.filter((r) => r.contrast > FAINT && r.steps.length === STEPS.length);
+    const sure = results.filter((r) => r.contrast > FAINT && r.steps.length === steps.length);
     found += sure.length;
     if (!sure.length) say(false, `${what}: nothing to compare${park ? ` at ${park.slice(1, 3)}` : ''}`);
     if (all) console.log(`-- ${what}: ${altitude.toFixed(2)} km up, a world of ${scale.toFixed(3)} its size (${seen.join('; ')})`);
     if (error) say(false, `${what}: GL error ${error}`);
     for (const r of all ? results.filter((r) => r.steps.length) : sure) {
-      const slid = sure.includes(r) && r.steps.some((s) => s.same < ALIKE);
+      const slid = sure.includes(r) && (r.steps.some((s) => s.same < ALIKE) || (park?.[6] && r.steps.at(-1).changed > OTHER));
       if (slid) bad++;
-      if (all || slid) console.log(`   ${r.what}, ${r.away.toFixed(0)} m off, a pixel ${r.pixel.toFixed(0)} mm, contrast ${r.contrast.toFixed(3)}\n      ${r.steps.map((s) => `${s.moved < 1 ? s.moved.toFixed(2) : s.moved.toFixed(0)} m: ${s.px.toFixed(1)} px (${s.same.toFixed(2)} alike, ${s.alike.toFixed(2)} if moved back)`).join('  ')}`);
+      if (all || slid) console.log(`   ${r.what}, ${r.away.toFixed(0)} m off, a pixel ${r.pixel.toFixed(0)} mm, contrast ${r.contrast.toFixed(3)}\n      ${r.steps.map((s) => `${s.moved < 1 ? s.moved.toFixed(2) : s.moved.toFixed(0)} m: ${s.px.toFixed(1)} px (${s.same.toFixed(2)} alike, ${s.alike.toFixed(2)} if moved back, ${(s.changed * 100).toFixed(1)}% other)`).join('  ')}`);
     }
   }
   if (found) say(!bad, `${what}: what is painted on ${found} things near the ship ${bad ? `goes along with the ship on ${bad} of them` : 'stays where it is'}`);
