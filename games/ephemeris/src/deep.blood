@@ -1118,7 +1118,8 @@ priv fn carry_round(c: Content, ship: math.DVec3) -> math.DVec3 {
     let flat = madd(to, up, -high)
     let r = flat.length_sq().sqrt()
     if r < 1.0 || r > c.reach { return math.DVec3.ZERO }
-    let run = (1.0 - smoothstep(high.abs(), 120.0, 420.0)) * (1.0 - smoothstep(r, c.reach * 0.7, c.reach))
+    // (within the way of the two it slackens, to nothing in the middle)
+    let run = (1.0 - smoothstep(high.abs(), 120.0, 420.0)) * (1.0 - smoothstep(r, c.reach * 0.7, c.reach)) * smoothstep(r, 0.0, c.reach / WHIRL_REACH)
     // an orbit's angle grows from X toward Z
     flat.scale(1.0 / r).cross(up).scale(900.0 * run)
 }
@@ -1146,8 +1147,8 @@ pub const STAR_DWARF: u64 = 2
 pub const STAR_EATEN: u64 = 3
 pub const STAR_COMPANION: u64 = 4
 
-/// How large a star is drawn, in its own radii. A ship is thrown off at 1.3 of them
-/// (`step_heat`), and no star may stand out that far, with what its shader adds.
+/// How large a star is drawn, in its own radii. There a ship ends (`Star.edge`, stars.blood), and what its
+/// shader adds may stand out no farther than the point of no return.
 pub fn Body.drawn(b: Body) -> f64 { match b.sort { STAR_GIANT => 1.18, STAR_DWARF => 0.44, STAR_EATEN => 0.94, _ => 1.0 } }
 
 /// What a star's shader is told: 0 its sort, 1 a number of its own, 2 its radius, 3 how far

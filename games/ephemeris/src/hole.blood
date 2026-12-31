@@ -187,13 +187,8 @@ pub fn Mouth.fall(m: Mouth, to: math.DVec3, vel: math.DVec3, normal: math.DVec3,
     let along = to.scale(1.0 / d)
     let v = madd(vel, along, m.pull(r) * dt)
     if caught {
-        // it takes away all that is not straight in
-        let in_ = v.dot(along)
-        // (the drift to the side bit by bit, or the picture would lurch where it is caught)
         let deep = 1.0 - smoothstep(r, THROAT, NO_RETURN)
-        let aside = std.f64.min(1.0, dt * (1.0 + 14.0 * deep))
-        let back = std.f64.min(1.0, dt * (4.0 + 10.0 * deep))
-        return v.sub(madd(v, along, -in_).scale(aside)).sub(along.scale(std.f64.min(0.0, in_) * back))
+        return fall_in(v, along, 1.0 + 14.0 * deep, 4.0 + 10.0 * deep, dt)
     }
     if burn.length_sq() > 0.0 {
         // the engines have a top speed: what counts is the speed once far away
@@ -205,6 +200,14 @@ pub fn Mouth.fall(m: Mouth, to: math.DVec3, vel: math.DVec3, normal: math.DVec3,
     v.add(m.spin(to, normal).scale(dt))
 }
 
+/// What has a ship for good takes away all of its speed that is not straight in, `along`: so much a
+/// second of what goes to the side, and of what goes back out. (Bit by bit, or the picture would lurch
+/// where it is caught.)
+pub fn fall_in(v: math.DVec3, along: math.DVec3, aside: f64, back: f64, dt: f64) -> math.DVec3 {
+    let in_ = v.dot(along)
+    v.sub(madd(v, along, -in_).scale(std.f64.min(1.0, dt * aside))).sub(along.scale(std.f64.min(0.0, in_) * std.f64.min(1.0, dt * back)))
+}
+
 /// How hard its spin takes along what is near, km/s².
 pub fn Mouth.spin(m: Mouth, to: math.DVec3, normal: math.DVec3) -> math.DVec3 {
     let near = 1.0 - smoothstep(to.length() / m.radius, NO_RETURN, SPIN_REACH)
@@ -214,13 +217,19 @@ pub fn Mouth.spin(m: Mouth, to: math.DVec3, normal: math.DVec3) -> math.DVec3 {
 /// The engines bring the ship into the circle `at` radii out, and keep it there.
 /// They push no harder than a burn does: whom that cannot save, this cannot.
 pub fn Mouth.hold(m: Mouth, to: math.DVec3, vel: math.DVec3, normal: math.DVec3, at: f64, dt: f64) -> math.DVec3 {
-    let along = unit(to)
-    let side = madd(vel, along, -vel.dot(along))
-    let way = if side.length() > 60.0 { unit(side) } else { spin_way(to, normal) }
     let r = to.length() / m.radius
     let drift = std.f64.clamp((r - at) * m.radius * 0.9, -1500.0, 1500.0)
-    let change = way.scale(m.circle(r)).add(along.scale(drift)).sub(vel).scale(std.f64.min(1.0, dt * 6.0))
-    let most = THRUST * dt
+    to_circle(to, vel, spin_way(to, normal), 60.0, m.circle(r), drift, THRUST * dt, dt)
+}
+
+/// What the engines make of the ship's speed to bring it to a circle, of the speed `circle`, and by `drift` a
+/// second nearer to its middle: the way round it already goes, or `round` if that is slower than
+/// `slow`. They change it by no more than `most`.
+pub fn to_circle(to: math.DVec3, vel: math.DVec3, round: math.DVec3, slow: f64, circle: f64, drift: f64, most: f64, dt: f64) -> math.DVec3 {
+    let along = unit(to)
+    let side = madd(vel, along, -vel.dot(along))
+    let way = if side.length() > slow { unit(side) } else { round }
+    let change = way.scale(circle).add(along.scale(drift)).sub(vel).scale(std.f64.min(1.0, dt * 6.0))
     if change.length() > most { vel.add(change.scale(most / change.length())) } else { vel.add(change) }
 }
 

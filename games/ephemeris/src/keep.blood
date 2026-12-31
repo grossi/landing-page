@@ -425,8 +425,11 @@ priv fn Game.pages(mut g: Game, mut b: Pages) {
     b.both(mut g.mercy)
     b.both(mut g.stun)
     b.both(mut g.heat)
-    b.both(mut g.aside)
-    b.both(mut g.aside_left)
+    // (two that were for the sun, when it threw a ship off: without their place here every flight that
+    // was left would be refused)
+    let (aside, aside_left) = (math.DVec3.ZERO, 0.0f64)
+    b.both(mut aside)
+    b.both(mut aside_left)
     b.both(mut g.hud)
     b.both(mut g.hud_left)
     if !b.reading || b.bad { return }
@@ -460,9 +463,9 @@ priv fn sum_of(bytes: [u8]) -> u64 {
 /// Bytes before the first page: version, shape, seed, and the sum of the rest.
 const KEPT_HEAD: u64 = 32
 
-/// This flight, written down; nothing if there is none.
+/// This flight, written down; nothing if there is none, or if it cannot get away from a star any more.
 pub fn Game.put_down(mut g: Game) -> Vec<u8> {
-    if !g.flies() { return [] }
+    if !g.flies() || !g.star_spares() { return [] }
     let b = Pages.new()
     g.pages(mut b)
     let head = Pages.new()

@@ -100,10 +100,10 @@ function wander() {
     let was = null, v = 0, target = 1;
     for (let i = 0; i < 120 * 60; i++) {
       const d = g.debug(), all = g.solids(), size = all.map(([x, y, z, r]) => Math.asin(Math.min(1, r / len(sub(d.p, [x, y, z])))) * DEG);
-      // (low over a world it is the ground that goes by, and not the world that grows; and what the sun throws off is thrown)
-      if (was && was.length === size.length && !d.mercy) fastest.push(Math.max(...size.map((s, k) => (s < 65 ? Math.abs(s - was[k]) / DT : 0))));
+      // (low over a world it is the ground that goes by, and not the world that grows; and behind the black at the end of a flight nothing is seen)
+      if (was && was.length === size.length && !d.dark) fastest.push(Math.max(...size.map((s, k) => (s < 65 ? Math.abs(s - was[k]) / DT : 0))));
       was = size;
-      if (i > 60 && d.altitude > 1e8 && !d.mercy) pushes.push(Math.abs(d.speed - v) / DT);
+      if (i > 60 && d.altitude > 1e8 && !d.dark) pushes.push(Math.abs(d.speed - v) / DT);
       v = d.speed;
       // at one world after another, and past it when it is near
       const aim = all[target % 9], near = len(sub(d.p, aim.slice(0, 3))) - aim[3];

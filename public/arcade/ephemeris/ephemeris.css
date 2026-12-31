@@ -167,6 +167,8 @@ button { font: inherit; color: inherit; padding: 0; border: 0; background: none;
 .eph-slow { width: 64px; height: 64px; right: calc(var(--inset) + 92px + 22px); margin-bottom: 14px; outline: 0; }
 .eph-slow[data-on=true] { background: #ffb25566; }
 .eph-heat { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center,transparent 38%,#ff7a2a55 78%,#ff5a14aa 100%); }
+/* over the picture and the speed: a flight has ended, and the next one comes up out of it */
+.eph-dark { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: #000; }
 @media (max-width: 900px) {
   .eph-launch { max-width: 60vw; }
   .eph-page .eph-primary, .eph-page .eph-free { min-width: 132px; min-height: 46px; font-size: 11px; padding-inline: 16px; }
