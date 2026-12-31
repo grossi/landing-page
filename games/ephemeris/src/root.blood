@@ -405,7 +405,7 @@ pub fn eph_planets(h: u64, mut out: [f64]) -> u32 {
                 let at = c.nodes[b.node].world
                 let from = turn(spin_of(at).conjugate(), a.game.cam.sub(at.t))
                 let way = unit(from)
-                let v = [Spot { uid: c.uid, body: i }.tag().to_f64(), b.seed.to_f64(), gr.kind.to_f64(), flag(gr.home), b.radius, b.pixels, way.x, way.y, way.z, (from.length() - b.radius) / gr.scale, gr.make().to_f64(), kit_of(gr.make()).to_f64()]
+                let v = [Spot { uid: c.uid, body: i }.tag().to_f64(), b.seed.to_f64(), gr.kind.to_f64(), flag(gr.home), b.radius, b.pixels, way.x, way.y, way.z, (from.length() - b.radius) / gr.scale, gr.dealt().to_f64(), kit_of(gr.make()).to_f64()]
                 for k in 0..12u64 { out[n * 12 + k] = v[k] }
                 n += 1
             }

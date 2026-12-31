@@ -29,7 +29,8 @@ export const stand = (page, p, view) => page.evaluate(([p, view]) => {
   let q = find();
   if (!q) return null;
   let sun = [-0.790231, 0.597492, 0.134917];
-  if (p.star) { const s = list().find((x) => x.name === p.star); if (s) { const v = [s.x - q.x, s.y - q.y, s.z - q.z], n = Math.hypot(...v); sun = v.map((x) => x / n); } }
+  // (several stars may have its name: the one it goes round is the nearest)
+  if (p.star) { const s = list().filter((x) => x.name === p.star).sort((v, w) => Math.hypot(v.x - q.x, v.y - q.y, v.z - q.z) - Math.hypot(w.x - q.x, w.y - q.y, w.z - q.z))[0]; if (s) { const v = [s.x - q.x, s.y - q.y, s.z - q.z], n = Math.hypot(...v); sun = v.map((x) => x / n); } }
   const t = Math.abs(sun[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], cross = (a, c) => [a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]];
   let side = cross(sun, t);
   const m = Math.hypot(...side);
