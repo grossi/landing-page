@@ -40,6 +40,7 @@ jobs:
           persist-credentials: false
 
       - name: Run Claude Code Review
+        id: claude
         uses: anthropics/claude-code-action@d75b94d5ad426cb8546e6628b6f5f19b84e5cce1 # v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -61,11 +62,21 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
         run: |
           said="$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
             --jq '.[] | select(.user.login == "claude[bot]" and (.body | contains(env.HEAD_SHA))) | .html_url')"
           if [ -z "$said" ]; then
             echo "::error::Claude left no comment on pull request $PR that names the reviewed commit $HEAD_SHA. This commit was not reviewed."
+            # its last words and why it stopped, and nothing else: anyone can read this log
+            if [ -f "$EXECUTION_FILE" ]; then
+              mark="$(openssl rand -hex 16)"
+              echo "::stop-commands::$mark"
+              jq -r '(if type == "array" then map(select(.type == "result")) | last else . end)
+                | "turns \(.num_turns), stopped by \(.stop_reason // "?") / \(.terminal_reason // "?"), calls refused \(.permission_denials | length)",
+                  "Its last words:", ((.result // "none") | .[0:3000])' "$EXECUTION_FILE" || true
+              echo "::$mark::"
+            fi
             exit 1
           fi
           echo "Reviewed: $said"
