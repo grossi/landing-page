@@ -267,9 +267,17 @@ if (!numbersOnly) {
   // ---- 5: how far down a large thing is seen ----
   const legs = await page.evaluate(async (kinds) => {
     const { programsOf } = await import('/arcade/ephemeris/shaders/world.js'), { worlds } = await import('/arcade/ephemeris/worlds/index.js');
-    const H = 500, R = 600, FAR = 900, canvas = Object.assign(document.createElement('canvas'), { width: 8, height: H }), gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true }), results = [];
-    // where they are founded, the flood's highest and lowest (`like_floor`, `dial_flood`, `sea_flood`), and how far its waves go up and down
-    const FOUNDED = { 1: [3, 3, -3, 4, 0], 6: [0, 1, -3, 1.5, 1.5] };
+    const H = 500, R = 620, FAR = 900, canvas = Object.assign(document.createElement('canvas'), { width: 8, height: H }), gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true }), results = [];
+    // where they are founded, the flood's highest and lowest (`like_floor`, `dial_flood`, `sea_flood`), and how far its waves go up and
+    // down. On the Dial that is on a dune: 2.558 km by `dial_wave_of` there, and hardly any of it is left as it is drawn from so far off
+    const FOUNDED = { 1: [5.558, 3, -3, 1, 0], 6: [0, 1, -3, 1.5, 1.5] };
+    // The post stands here on its planet, which is turned so that this is up, and is turned itself, and larger than it was made; and a km is not 1.
+    // (a slip in any of these would not be seen with all of them 1 and straight)
+    const D = [0.4912951, -0.67725, 0.5476875], UNIT = 0.3, SIZE = 1.2, YAW = 0.5, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = (v) => { const n = Math.hypot(...v); return v.map((c) => c / n); };
+    const A = unit(cross(D, [0, 0, 1])), C = cross(A, D), planet = [0, 1, 2].map((i) => [A[i], D[i], C[i]]);
+    // its own axes on the planet, and then in space
+    const own = [A.map((v, i) => v * Math.cos(YAW) + C[i] * Math.sin(YAW)), D, C.map((v, i) => v * Math.cos(YAW) - A[i] * Math.sin(YAW))], inSpace = (v) => [0, 1, 2].map((i) => planet[0][i] * v[0] + planet[1][i] * v[1] + planet[2][i] * v[2]);
+    const matrix = (axes, k, t) => new Float32Array([...axes.flatMap((v) => [...v.map((c) => c * k), 0]), ...t, 1]), turned = unit([D[2], 0, -D[0], 1 + D[1]]);
     for (const kind of kinds.filter((k) => FOUNDED[k])) {
       const p = gl.createProgram(), texts = programsOf(worlds[kind]).scenery;
       for (const [i, type] of [gl.VERTEX_SHADER, gl.FRAGMENT_SHADER].entries()) { const s = gl.createShader(type); gl.shaderSource(s, texts[i]); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(`${kind}: ${gl.getShaderInfoLog(s)}`); gl.attachShader(p, s); }
@@ -287,9 +295,9 @@ if (!numbersOnly) {
       set('view', 'uniformMatrix3fv', false, new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]));
       // the picture is 100 km high where the post stands, half of that under its world's level
       set('lens', 'uniform4f', FAR / 5, FAR / 50, 0, 0);
-      for (const [name, v] of Object.entries({ seed: 5, unit: 1, radius: R, stretch: R, alpha: 1, samples: 4, thins: 0, stuff: 2 })) set(name, 'uniform1f', v);
-      set('span', 'uniform2f', 0, 1e9); set('shipAt', 'uniform3f', 0, 3000, 0); set('shipDir', 'uniform3f', 0, 1, 0); set('skyUp', 'uniform3f', 0, 1, 0); set('stands', 'uniform3f', 0, 1, 0); set('sun', 'uniform3f', 0, 0.8, 0.6);
-      for (const [i, v] of [[1, [1, 1, 1, 1]], [2, [0, 0]], [5, [1, 1]], [6, [1e6]], [7, [0, 0, 0, 1]], [8, [0.5, 0.5, 0.5, 0]]]) gl[`vertexAttrib${v.length}f`](i, ...v);
+      for (const [name, v] of Object.entries({ seed: 5, unit: UNIT, radius: R * UNIT, stretch: R, alpha: 1, samples: 4, thins: 0, stuff: 2 })) set(name, 'uniform1f', v);
+      set('span', 'uniform2f', 0, 1e9); set('shipAt', 'uniform3f', 0, 3000 * UNIT, 0); set('shipDir', 'uniform3f', 0, 1, 0); set('skyUp', 'uniform3f', 0, 1, 0); set('stands', 'uniform3f', 0, 1, 0); set('sun', 'uniform3f', 0, 0.8, 0.6);
+      for (const [i, v] of [[1, [1, 1, 1, 1]], [2, [0, 0]], [5, [SIZE * UNIT, SIZE * UNIT]], [6, [1e6]], [7, turned], [8, [0.5, 0.5, 0.5, 0]]]) gl[`vertexAttrib${v.length}f`](i, ...v);
       gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-9, -45, 0, 9, -45, 0, -9, 45, 0, 9, 45, 0]), gl.STATIC_DRAW);
       gl.enableVertexAttribArray(0);
@@ -301,9 +309,9 @@ if (!numbersOnly) {
         set('level', 'uniform1f', level);
         set('listed', 'uniform1f', listed ? 1 : 0);
         set('foots', 'uniform1f', listed ? 1 : R + base);
-        set('params', 'uniform1fv', new Float32Array(listed ? [0, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] : [0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, R + base, 0]));
-        gl.vertexAttrib3f(4, 0, R + base, 0);
-        set('model', 'uniformMatrix4fv', false, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, listed ? -R : base, -FAR, 1]));
+        set('params', 'uniform1fv', new Float32Array(listed ? [0, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] : [0, 0, 1, 0, ...own.flat(), ...D.map((v) => v * (R + base))]));
+        gl.vertexAttrib3f(4, ...D.map((v) => v * (R + base) * UNIT));
+        set('model', 'uniformMatrix4fv', false, listed ? matrix(planet, 1, [0, -R * UNIT, -FAR * UNIT]) : matrix(own.map(inSpace), SIZE * UNIT, [0, base * UNIT, -FAR * UNIT]));
         gl.clear(gl.COLOR_BUFFER_BIT);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         const px = new Uint8Array(4 * H);
@@ -319,7 +327,7 @@ if (!numbersOnly) {
     return results;
   }, kinds);
   for (const r of legs) {
-    if (r.home) { say(!r.error && r.home.every((v, i) => Math.abs(v - [2.7, 8.7][i]) < 0.3), `world ${r.kind} at home, at the ebb: what stands at 3 and 9 km is seen down to ${r.home.map((v) => v?.toFixed(1)).join(' and ')}`); continue; }
+    if (r.home) { say(!r.error && r.home.every((v, i) => Math.abs(v - [5.3, 8.7][i]) < 0.3), `world ${r.kind} at home, at the ebb: what stands at 5.6 and 9 km is seen down to ${r.home.map((v) => v?.toFixed(1)).join(' and ')}`); continue; }
     const at = (v, level) => v !== null && v > level - r.down && v < level + r.up + 0.4, well = !r.error && at(r.flood, r.high) && at(r.ebb, r.low) && Math.abs(r.flood - r.ebb - (r.high - r.low)) < 0.5;
     say(well && (!r.rock || r.rock.every((v) => Math.abs(v - 8.7) < 0.3)), `world ${r.kind}, a large thing ${r.listed ? 'on the list' : 'by itself'}, from high up: seen down to ${r.flood?.toFixed(1)} km at the flood (${r.high}) and ${r.ebb?.toFixed(1)} at the ebb (${r.low})${r.rock ? `, and on a rock at 9 down to ${r.rock.map((v) => v?.toFixed(1)).join(' and ')}` : ''}${r.error ? `, error ${r.error}` : ''}`);
   }
