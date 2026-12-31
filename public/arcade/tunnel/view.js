@@ -21,8 +21,8 @@ const ARC_STEP = TAU / 48;
 const FOLLOW = 6;
 
 /**
- * @param {{ THREE: typeof import('three'),
- *   createShipBody: (three: typeof import('three')) => import('three').Group,
+ * @param {{ THREE: typeof import('../vendor/three.module.min.js'),
+ *   createShipBody: (three: typeof import('../vendor/three.module.min.js')) => import('../vendor/three.module.min.js').Group,
  *   game: ReturnType<typeof import('./game.js').createGame>, aspect: number }} options
  */
 export function createView({ THREE, createShipBody, game, aspect }) {

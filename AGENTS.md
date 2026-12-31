@@ -2,7 +2,7 @@
 
 This is Gabriel Rossi's personal portfolio/blog website, deployed at
 `grossi.tech` on Vercel. It also includes EPHEMERIS, a space flight game written in
-Blood, and a collection of standalone Three.js arcade games.
+Blood, and two standalone Three.js arcade games, HYPERTUNNEL and MURMUR.
 
 Vercel's GitHub integration deploys pushes to `main` to production and creates
 preview deployments for pull requests.
@@ -11,7 +11,7 @@ preview deployments for pull requests.
 
 The site uses React + TypeScript + Vite.
 The standalone arcade games live in `public/arcade/` and use their vendored
-Three.js version; the React app uses the version in `package-lock.json`.
+Three.js version; the React app does not use Three.js.
 
 EPHEMERIS has its rules in `games/ephemeris/` (Blood, compiled to WebAssembly)
 and its page and renderer in `public/arcade/ephemeris/` (plain WebGL2, no
@@ -20,7 +20,8 @@ the module is committed: after a change to a `.blood` file run `./build.sh`
 there, and commit what it writes; `npm test` fails if you forget. CI runs only
 that and a few short tests, on purpose: the game's own checks (`./check.sh`, and
 `checks/same.mjs` for a change that must not change the game) are run by hand.
-The TypeScript version it replaced is under the git tag `ephemeris-typescript`.
+The TypeScript version it replaced is under the git tag `ephemeris-typescript`,
+and six older arcade games are under `unlinked-arcade-games`.
 
 Imports are rooted at `src/` (for example, `components/post/Post`). Keep the
 alias regex in `vite.config.ts` aligned with any new source-root imports.
@@ -53,10 +54,7 @@ The owner wants little text on this site. Say less than feels complete.
 ## Code Review Rules
 
 - Verify compatibility claims against the locked dependency versions and actual
-  import paths. The shared ship factory in `public/arcade/shared/ship.js` is used
-  by both the app and standalone games. Its relative source import currently
-  works in Vite dev and production builds; flag a regression with evidence,
-  rather than assuming all imports from `public/` fail.
+  import paths.
 - Check GPU resource ownership and game lifecycle changes: owned resources must
   be disposed, shared assets must survive other consumers' teardown, and input
   or animation loops must not remain active after disposal or while paused.

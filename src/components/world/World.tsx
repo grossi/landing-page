@@ -189,7 +189,8 @@ export default function World({
     [flat]
   );
 
-  useLayoutEffect(() => setAlive(!still && !!renderer.current), [still]);
+  // Stop the frames; the next renderer decides whether they go on.
+  useLayoutEffect(() => setAlive(false), [still]);
 
   const veil = useRef<HTMLDivElement>(null);
   const opening = useOpening();

@@ -5,7 +5,7 @@ description: Build, run, and drive the landing-page site to verify changes work 
 
 # Verifying landing-page changes
 
-Vite + React SPA (personal CV site for grossi.tech). No test suite — verification is running the built site in a browser.
+Vite + React SPA (personal CV site for grossi.tech). `npm test` and `npm run test:browser` are its tests; this is how to look at the built site yourself.
 
 ## Build and serve
 
@@ -18,7 +18,8 @@ Dev server alternative: `npm run dev` (default port 5173).
 
 ## Flows worth driving
 
-- `/` — Experience timeline page (default route).
+- `/` — the pond with the name; scrolling down leads to `/projects`, the reel.
+- `/experience` — the jobs; a click on one opens it.
 - `/blog` — fetches a markdown asset at runtime and renders it with
   syntax highlighting. This exercises the `.md`-as-asset-URL pipeline
   (`assetsInclude` in vite.config.ts), the most fragile part of the setup.
@@ -28,9 +29,8 @@ Dev server alternative: `npm run dev` (default port 5173).
 
 ## Gotchas
 
-- Imports are rooted at `src/` (e.g. `import Main from 'pages/Main'`),
+- Imports are rooted at `src/` (e.g. `import Blog from 'pages/Blog'`),
   resolved by a regex alias in vite.config.ts. New top-level dirs under
   `src/` must be added to that regex.
-- Unknown routes render an empty page — there is no catch-all route in
-  App.tsx. Pre-existing behavior, not a regression.
+- Unknown routes show "Page not found" (the catch-all route in App.tsx).
 - `.md` files import as asset URLs and are `fetch()`ed at runtime.

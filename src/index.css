@@ -64,7 +64,6 @@ button svg, a svg { flex: none; }
 @media (prefers-reduced-motion: reduce) {
   .site-header *, .journey *, .journal *, .lost *, .world *, .place, dialog::backdrop {
     transition: none !important;
-    scroll-behavior: auto !important;
     animation: none !important;
   }
 }

@@ -7,7 +7,7 @@ import type { Water } from './water';
 const tau = 2 * Math.PI;
 const { sin, cos } = Math;
 
-export function paintKoi(
+function paintKoi(
   ctx: CanvasRenderingContext2D,
   skin: HTMLImageElement,
   koi: Koi,

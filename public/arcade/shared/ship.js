@@ -4,10 +4,10 @@
 
 /**
  * Shared terminal interceptor. Local forward is -Z, up is +Y.
- * Inject THREE so the app and standalone games use their own renderer version.
+ * The page passes in its THREE.
  * All surfaces / outlines / panel seams / engine apertures are batched: four
  * draw calls, no textures, lighting, loaders, or per-frame allocations.
- * @param {typeof import('three')} THREE
+ * @param {typeof import('../vendor/three.module.min.js')} THREE
  */
 export function createShipBody(THREE) {
   const body = new THREE.Group();

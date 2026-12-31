@@ -38,8 +38,8 @@ describe('browser caching', () => {
   });
 
   it.each([
-    '/', '/blog', '/experience', '/arcade/drift/index.html', '/arcade/shared/runtime.js',
-    '/arcade/assets/runtime.js', '/arcade/vendor/three.module.min.js', '/manifest.json', '/robots.txt', '/logo98.png',
+    '/', '/blog', '/experience', '/arcade/murmur/index.html', '/arcade/shared/runtime.js',
+    '/arcade/assets/runtime.js', '/arcade/vendor/three.module.min.js', '/manifest.json', '/robots.txt', '/favicon.svg',
   ])('leaves %s as it was', (path) => {
     expect(routes.slice(hit + 1).some(matches(path))).toBe(false);
   });

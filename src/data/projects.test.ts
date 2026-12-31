@@ -40,9 +40,7 @@ const lock = JSON.parse(
 ).files;
 
 function asset(url: string, limit: number) {
-  const path = url.startsWith('/src/')
-    ? url.slice(1).split('?')[0]
-    : 'public' + url;
+  const path = url.slice(1).split('?')[0];
   const bytes = readFileSync(repoRoot + path);
   expect(bytes.length, path).toBeGreaterThan(0);
   expect(bytes.length, path).toBeLessThanOrEqual(limit);
@@ -162,7 +160,6 @@ describe('the published reel', () => {
             height: other.height,
           });
         }
-        if (layer.src.endsWith('.svg')) continue;
         expect(webpSize(bytes), layer.src).toEqual({
           width: layer.width,
           height: layer.height,

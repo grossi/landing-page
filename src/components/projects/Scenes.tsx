@@ -23,7 +23,7 @@ import { currentSlot, expectMore, useSlots } from './reel';
 import './scenes.css';
 
 /** The soft edge between two neighbouring scenes, as a share of the screen. */
-export const FEATHER = 0.34;
+const FEATHER = 0.34;
 const NEAR = 0.52;
 const FAR = 0.1;
 

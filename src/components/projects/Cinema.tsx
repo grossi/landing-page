@@ -61,7 +61,7 @@ function enter(event: MouseEvent<HTMLAnchorElement>, project: Project) {
   )
     return;
   open(project.slug);
-  if (!href.startsWith('/arcade/') || reducedMotion.matches) return;
+  if (reducedMotion.matches) return;
   event.preventDefault();
   aim('push', 1);
   window.clearTimeout(departure);
@@ -75,7 +75,7 @@ function ProjectLink({ project }: { project: Project }) {
     <Link
       className="play-project"
       to={href}
-      reloadDocument={href.startsWith('/arcade/')}
+      reloadDocument={!external}
       onClick={external ? undefined : (event) => enter(event, project)}
       target={external ? '_blank' : undefined}
       rel={external ? 'noopener noreferrer' : undefined}
@@ -128,10 +128,7 @@ export default function Cinema({ active }: { active: boolean }) {
     if (next === index && hash) return;
     way.current = direction;
     wanted.current = next;
-    navigate(
-      { pathname, hash: '#' + projects[next].slug },
-      { replace: true, preventScrollReset: true }
-    );
+    navigate({ pathname, hash: '#' + projects[next].slug }, { replace: true });
   }
   const choose = useRef(select);
   choose.current = select;
