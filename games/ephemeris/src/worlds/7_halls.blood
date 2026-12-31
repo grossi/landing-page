@@ -18,7 +18,7 @@ pub fn hall_there(g: Ground, id: f64) -> bool {
     match g.sort {
         12 => lot < 0.45
         // (many of these find no ground that is level enough: `hall_stands`)
-        13 => lot < 0.85
+        13 => lot < 0.70
         14 => ball_wide(g, id) > 4.6 && lot < 0.80
         15 => true
         _ => false
@@ -372,35 +372,36 @@ priv fn vault(i: u32) -> Thing {
 /// One unit is some thirteen km: it is 2 long, along Z, 0.8 wide and 0.5 high within.
 priv fn columned(i: u32) -> Thing {
     let t = Thing.new(9230 + i)
-    let r = 0.105
+    // (thick ones: hundreds of halls are in sight on a small planet, and columns cannot be made much coarser)
+    let r = 0.135
     let step = r * 1.5
     let half = r * 1.732
     // its roof: columns that hang to all lengths
-    for a in 0..14u64 { for b in 0..6u64 {
-        let z = (a.to_f64() - 6.5) * step
-        let x = (b.to_f64() - 2.5 + 0.5 * (a % 2).to_f64() - 0.25) * half
+    for a in 0..11u64 { for b in 0..5u64 {
+        let z = (a.to_f64() - 5.0) * step
+        let x = (b.to_f64() - 2.0 + 0.5 * (a % 2).to_f64() - 0.25) * half
         let low = 0.47 + 0.10 * t.m.rand() - 0.10 * (x / 0.5) * (x / 0.5)
         let top = 0.71 + 0.10 * t.m.rand() - 0.04 * (x / 0.5) * (x / 0.5)
         // (more of them have a light by the doors, that one sees from outside)
-        hung_column(mut t, v3(x, low, z), r, top - low, t.m.rand() < (if a < 2 || a > 11 { 0.5 } else { 0.16 }))
+        hung_column(mut t, v3(x, low, z), r, top - low, t.m.rand() < (if a < 2 || a > 8 { 0.5 } else { 0.16 }), true)
     } }
     // (At the seam of two columns each would push a ship into the other, and it would sink through between them: so
     // there is one block through them all)
-    t.hull.push(Block.Slab { at: v3(0.0, 0.62, 0.0), half: v3(2.7 * half, 0.045, 6.0 * step), turn: 0.0 })
+    t.hull.push(Block.Slab { at: v3(0.0, 0.62, 0.0), half: v3(2.2 * half, 0.045, 4.6 * step), turn: 0.0 })
     // and what holds it up, in two rows on each side, with gaps to look out by
     for side in [-1.0f64, 1.0] { for b in 0..2u64 {
         let x = side * (0.50 + b.to_f64() * half * 0.9)
         let low = if b == 0 { 0.62 } else { 0.22 }
         // (the first of those that stand together, if any do)
         let from: i64 = -1
-        for a in 0..15u64 {
-            let stands = a < 14 && a % 5 != 2 && (b == 0 || (a > 2 && a < 11 && t.m.rand() > 0.12))
+        for a in 0..12u64 {
+            let stands = a < 11 && a % 3 != 2 && (b == 0 || (a > 1 && a < 9 && t.m.rand() > 0.12))
             if stands {
                 if from < 0 { from = a.to_i64() }
                 let tall = if b == 0 { low } else { low + 0.38 * t.m.rand() }
-                hung_column(mut t, v3(x + 0.012 * t.m.rand(), -0.16, (a.to_f64() - 6.5) * step), r, tall + 0.16, false)
+                hung_column(mut t, v3(x + 0.012 * t.m.rand(), -0.16, (a.to_f64() - 5.0) * step), r, tall + 0.16, false, false)
             } else if from >= 0 {
-                let (first, last) = (from.to_f64() - 6.5, a.to_f64() - 7.5)
+                let (first, last) = (from.to_f64() - 5.0, a.to_f64() - 6.0)
                 t.hull.push(Block.Slab { at: v3(x + 0.006, 0.5 * low - 0.08, 0.5 * (first + last) * step), half: v3(0.8 * r, 0.5 * low + 0.08 - 0.01, (0.5 * (last - first) + 0.4) * step), turn: 0.0 })
                 from = -1
             }
@@ -412,8 +413,9 @@ priv fn columned(i: u32) -> Thing {
 /// of two columns that would be the side, into the other one, and it would sink in between them. So the way out
 /// by a side is longer than the way that it makes in a frame.
 const SEAM: f64 = 0.018
-/// A column of six sides on `foot`; one that is `lit` has a light in its lower end.
-priv fn hung_column(mut t: Thing, foot: math.DVec3, r: f64, tall: f64, lit: bool) {
+/// A column of six sides on `foot`; one that is `lit` has a light in its lower end,
+/// which only of one that `hangs` can be seen.
+priv fn hung_column(mut t: Thing, foot: math.DVec3, r: f64, tall: f64, lit: bool, hangs: bool) {
     let stone = if t.m.rand() < 0.2 { DIM } else { STONE }
     let low: [math.DVec3; 6] = [math.DVec3.ZERO; 6]
     for k in 0..6u64 { low[k] = foot.add(polar(ring_at(k, 6), r * 0.985, 0.0)) }
@@ -425,6 +427,7 @@ priv fn hung_column(mut t: Thing, foot: math.DVec3, r: f64, tall: f64, lit: bool
         t.face([low[k], low[e], low[e].add(up), low[k].add(up)], low[k].add(low[e]).sub(foot.scale(2.0)))
     }
     for (at, way) in [(up, UP), (math.DVec3.ZERO, UP.neg())] {
+        if way.y < 0.0 && !hangs { continue }
         if lit && way.y < 0.0 { t.m.light(OTHER, 1.3) } else { t.m.paint(if way.y > 0.0 { stone } else { DIM }) }
         t.face([low[0].add(at), low[1].add(at), low[2].add(at), low[3].add(at)], way)
         t.face([low[3].add(at), low[4].add(at), low[5].add(at), low[0].add(at)], way)

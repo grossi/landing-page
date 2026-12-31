@@ -27,7 +27,7 @@ for (const form of forms) {
       const [layer, model, x, y, z, qx, qy, qz, qw, wide, tall] = rows.slice(i * 12, i * 12 + 12), q = [qx, qy, qz, qw];
       if ((only && layer !== Number(only)) || Math.max(wide, tall) < 2.5 || Math.hypot(x - at[0], y - at[1], z - at[2]) > 130) continue;
       things++;
-      const key = `${layer} ${model}`; if (!hulls.has(key)) { let c = 0; const v = numbers([], 7 * 600, (a, l, o, m) => { c = e.eph_hull(p.make, layer, model, o, m); }); hulls.set(key, Array.from({ length: c }, (_, j) => v.slice(j * 7, j * 7 + 7))); }
+      const key = `${layer} ${model}`; if (!hulls.has(key)) { let c = 0; const v = numbers([], 7 * 800, (a, l, o, m) => { c = e.eph_hull(p.make, layer, model, o, m); }); hulls.set(key, Array.from({ length: c }, (_, j) => v.slice(j * 7, j * 7 + 7))); }
       const rods = hulls.get(key).map((r) => [r[0] * wide, r[1] * tall, r[2] * wide, r[3] * wide, r[4] * tall, r[5] * wide, r[6] < 0 ? r[6] : r[6] * wide]); if (!rods.length) continue;
       const reach = Math.max(...rods.map((r) => Math.max(Math.hypot(r[0], r[2]), Math.hypot(r[3], r[5])) + r[6])), top = Math.max(...rods.map((r) => Math.max(r[1], r[4]) + r[6])), low = Math.min(...rods.map((r) => Math.min(r[1], r[4]) - r[6]));
       // how high the ground is, from its foot, on a grid
