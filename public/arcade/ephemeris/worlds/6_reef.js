@@ -203,7 +203,7 @@ vec3 through(vec3 color, vec3 n, vec3 from, float sunny) {
   if (params[5] > .5) { float face = abs(dot(n, ray)); return more + vec3(.012, .055, .065) * (1. - face) * (1. - face); }
   if (${is(SILVER)}) more += vec3(.7, .85, .9) * reaching(from) * day * pow(max(0., dot(reflect(ray, n), skyUp)), 5.) * .8;
   if (day < .9 && !(${is(PEBBLE)})) {
-    float run = grain(mine.xyz * .35 + from * .16 / unit - vec3(0., time * .16, time * .1));
+    float run = grain(mine.xyz * .35 + spot * .16 - vec3(0., time * .16, time * .1));
     float edge = dot(own_, own_) < .1 ? .1 : ${is(LEAF)} ? 1. : .45; // (what swims has none)
     more += mix(vec3(.03, .42, .52), vec3(.2, .7, .42), clamp(own_.x * 2.6 - 2.1, 0., 1.)) * (.07 + 1.7 * smoothstep(.55, .8, run)) * edge * (1. - day) * smoothstep(55., 30., under);
   }
