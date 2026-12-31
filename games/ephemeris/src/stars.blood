@@ -1,0 +1,397 @@
+/// The stars and the ship. Each of them pulls, in the manner of the Eyelet (hole.blood), and
+/// there is nothing behind it: who falls in dies there, and a new flight begins.
+///
+/// Lengths near a star are in its own radii, and so are speeds and pushes: near a small one all
+/// goes as it does near a large one. Going in, one thing passes over into the next:
+///
+/// - beyond `STAR_REACH` a star is only to look at, and the speed law has the ship;
+/// - from there to `STAR_HOLDS` the law lets go and the pull takes over. A burn gets away, a pass
+///   is bent, and who slows right down is on a circle;
+/// - within `STAR_KEEPS` the pull is stronger than the burn. No hand does anything any more.
+///
+/// The heat on the picture begins just inside the reach, and is all there at the last of these.
+namespace eph
+
+/// Home's first world comes as near its sun as 1.39 radii, and is let be (`star_open`). The ground
+/// of the second begins at 2.49, and beyond home no planet's is nearer than 3.5.
+pub const STAR_REACH: f64 = 2.45
+const STAR_HOLDS: f64 = 1.75
+/// The point of no return.
+pub const STAR_KEEPS: f64 = 1.25
+/// The nearest circle for a ship that is slowed, and the farthest.
+const STAR_ROUND: f64 = 1.5
+const STAR_WIDE: f64 = 2.0
+/// The burn, km/s² for each km of the radius. Straight up it holds a ship still at the point of no
+/// return. From there it is about two seconds to the fire.
+const STAR_BURN: f64 = 0.15
+
+/// Seconds from the fire: until all is black, until the new flight begins behind that, until
+/// it begins to be seen, and until all of it is.
+const GONE_DARK: f64 = 1.0
+const BEGINS_ANEW: f64 = 1.3
+const COMES_UP: f64 = 1.7
+const ALL_UP: f64 = 2.9
+
+/// A star as a ship meets it, from the render origin.
+@derive(Copy)
+pub struct Star {
+    pub at: math.DVec3
+    /// What its reach goes by, km: its own radius, or that of its picture if that is larger.
+    pub radius: f64
+    /// Where its fire is, km, and how much farther out it is drawn along `axis`, a share of that.
+    pub fire: f64
+    pub long: f64
+    pub axis: math.DVec3
+    uid: u32
+    node: u64
+}
+
+/// How far out its fire stands on the side `way`: as its shader has it (`star`, web/shaders/space.js).
+pub fn Star.edge(s: Star, way: math.DVec3) -> f64 {
+    let to = smoothstep(way.dot(s.axis), 0.45, 1.0)
+    s.fire * (1.0 + s.long * to * to)
+}
+/// How much of the ship is the star's, this far out.
+pub fn star_has(r: f64) -> f64 { 1.0 - smoothstep(r, STAR_HOLDS, STAR_REACH) }
+/// How much of a star's own way the ship goes with it: all of it out to the farthest circle. What else would
+/// carry it there, the gas between two of them, has the rest.
+pub fn star_takes(r: f64) -> f64 { 1.0 - smoothstep(r, STAR_WIDE, STAR_REACH) }
+/// How hard it pulls, km/s²: as hard as the burn pushes at the point of no return.
+pub fn Star.pull(s: Star, r: f64) -> f64 {
+    let near = STAR_KEEPS / std.f64.max(r, 0.4)
+    STAR_BURN * s.radius * near * near * star_has(r)
+}
+/// The speed of a circle so far out, km/s.
+pub fn Star.circle(s: Star, r: f64) -> f64 { s.radius * STAR_KEEPS * (STAR_BURN / r).sqrt() }
+
+/// The stars of a sector. The core of a pulsar is one; the two of a pair go round each other.
+priv fn stars_of(c: Content, mut out: Vec<Star>) {
+    for b in c.bodies {
+        if b.ground.is_some() { continue }
+        let drawn = if c.uid == 0 { 1.0 } else { b.drawn() }
+        let m = c.nodes[b.node].world
+        out.push(Star { at: m.t, radius: b.radius * std.f64.max(1.0, drawn), fire: b.radius * drawn, long: if c.uid != 0 && b.sort == STAR_EATEN { 0.30 } else { 0.0 }, axis: unit(m.x), uid: c.uid, node: b.node })
+    }
+    if c.kind == PULSAR_KIND { for p in c.pois {
+        let m = c.nodes[p.node].world
+        out.push(Star { at: m.t, radius: p.radius, fire: m.x.length(), long: 0.0, axis: math.DVec3.X, uid: c.uid, node: p.node })
+    } }
+}
+
+/// Every star there is round the ship.
+fn all_stars(g: Game) -> Vec<Star> {
+    let all: Vec<Star> = []
+    for c in g.places { stars_of(c, mut all) }
+    all
+}
+
+/// The stars that reach the ship, the nearest first by their own radii, each with how far it is.
+priv fn stars_near(g: Game) -> Vec<(f64, Star)> {
+    let near: Vec<(f64, Star)> = []
+    for s in all_stars(g) {
+        let r = dist(s.at, g.rig.pos) / s.radius
+        if r < STAR_REACH { near.push((r, s)) }
+    }
+    near.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } }
+    near
+}
+fn star_near(g: Game) -> Option<(f64, Star)> {
+    let near = stars_near(g)
+    if near.len() > 0 { .Some(near[0]) } else { .None }
+}
+
+/// 1 where a star has the ship to itself, 0 near the ground of a planet: nobody is drawn off one. Right
+/// at the point of no return there is no such shelter, and home's first world does not reach that far.
+priv fn star_open(g: Game, r: f64, s: Star) -> f64 {
+    let low = std.f64.INFINITY
+    for c in g.places {
+        if c.uid != s.uid { continue }
+        for b in c.bodies { if b.ground.is_some() { low = std.f64.min(low, dist(c.at(b.node), g.rig.pos) / b.radius - 1.0) } }
+    }
+    std.f64.max(if low == std.f64.INFINITY { 1.0 } else { smoothstep(low, 0.3, 1.0) }, 1.0 - smoothstep(r, STAR_KEEPS, 1.3))
+}
+
+/// Whether the ship's flight is over: from the fire until the next one begins.
+pub fn Game.dying(g: Game) -> bool { g.ended >= 0.0 && g.ended < BEGINS_ANEW }
+
+/// How black the picture is, 0 to 1, and how much there is not to hear.
+pub fn Game.dark(g: Game) -> f64 {
+    if g.ended < 0.0 { return 0.0 }
+    if g.ended < COMES_UP { smooth(clamp01(g.ended / GONE_DARK)) } else { 1.0 - smooth(clamp01((g.ended - COMES_UP) / (ALL_UP - COMES_UP))) }
+}
+
+/// Whether a star has the ship for good.
+pub fn Game.star_keeps(g: Game) -> bool {
+    if g.dying() { return true }
+    if !g.flies() || g.hole.transit >= 0.0 { return false }
+    match star_near(g) { .Some(n) => n.0 < STAR_KEEPS, .None => false }
+}
+
+/// Whether whoever takes the flight up here could still get away: one that cannot is not kept, and
+/// the last before it stays. By the speed it comes in with, after a second and a half to turn round in, and by
+/// what the burn has over the pull on the way there.
+pub fn Game.star_spares(g: Game) -> bool {
+    if g.star_keeps() { return false }
+    if g.hole.transit >= 0.0 { return true }
+    for s in all_stars(g) {
+        let r = dist(s.at, g.rig.pos) / s.radius
+        // (from farther out the law has it in hand)
+        if r > 3.0 { continue }
+        let in_ = std.f64.max(0.0, g.vel.dot(unit(s.at.sub(g.rig.pos))) / s.radius)
+        let pull = s.pull(r) / s.radius
+        let left = r - 1.5 * in_ - 1.2 * pull - STAR_KEEPS
+        let then = in_ + 1.5 * pull
+        if left <= 0.0 || 0.5 * then * then >= STAR_BURN * left * left / (left + STAR_KEEPS) { return false }
+    }
+    true
+}
+
+/// How much of the speed law is left to it near a star, 0 to 1.
+priv fn star_grip(g: Game) -> f64 {
+    if !g.flies() || g.hole.transit >= 0.0 { return 1.0 }
+    let .Some(n) = star_near(g) else { return 1.0 }
+    if n.0 < STAR_KEEPS { return 0.0 }
+    let open = star_open(g, n.0, n.1)
+    if g.stands() { return if g.hole.held_at <= 0.0 { 1.0 } else { 1.0 - open } }
+    1.0 - open * star_has(n.0)
+}
+
+/// How much of what else would move a ship is left near a star, 0 to 1: the gas between the two of a pair, and
+/// the Eyelet from afar.
+fn star_leaves(g: Game) -> f64 { match star_near(g) { .Some(n) => 1.0 - star_takes(n.0), .None => 1.0 } }
+
+/// How much say the hands have in where the nose is: less and less on the last of the way.
+priv fn star_say(g: Game) -> f64 {
+    if !g.flies() { return 1.0 }
+    match star_near(g) { .Some(n) => smoothstep(n.0, 1.0, STAR_KEEPS), .None => 1.0 }
+}
+
+/// Where a ship that is slowed right down comes to circle a star, radii. Nothing where there is none, 0 where
+/// a stop is a stop all the same: beside a planet.
+priv fn star_circle(g: Game) -> Option<f64> {
+    if !g.flies() || g.hole.transit >= 0.0 { return .None }
+    let .Some(n) = star_near(g) else { return .None }
+    let (r, s) = n
+    if star_open(g, r, s) < 1.0 { return .Some(0.0) }
+    let in_ = g.vel.dot(unit(s.at.sub(g.rig.pos)))
+    .Some(std.f64.clamp(r - in_ * in_.abs() / (1.7 * STAR_BURN * s.radius * s.radius), STAR_ROUND, STAR_WIDE))
+}
+
+/// A star's say in things: its pull, the burn against it, the circle, the fall.
+priv fn step_stars(mut g: Game, dt: f64) {
+    if g.hole.transit >= 0.0 { return }
+    let near = stars_near(g)
+    if near.len() == 0 { return }
+    let (r, s) = near[0]
+    let to = s.at.sub(g.rig.pos)
+    let along = unit(to)
+    let kept = r < STAR_KEEPS
+    let open = star_open(g, r, s)
+    let much = star_has(r) * open
+    // (a pace is nothing to it: a ship here is on a circle, or it falls)
+    if kept || (!g.stands() && much > 0.5) { g.pace = std.f64.INFINITY }
+    if g.stands() && g.hole.held_at <= 0.0 { return }
+    // it takes the eye along with the ship; only a burn leaves that behind
+    let nose = g.rig.forward()
+    g.rig.cam = madd(g.rig.cam, madd(g.vel, nose, -std.f64.max(0.0, g.vel.dot(nose))), dt * much)
+    for (far, one) in near { g.vel = madd(g.vel, unit(one.at.sub(g.rig.pos)), one.pull(far) * open * dt) }
+    let busy = g.boost || steers(g)
+    let deep = 1.0 - smoothstep(r, 1.0, STAR_KEEPS)
+    if kept {
+        g.vel = fall_in(g.vel, along, 2.0 + 13.0 * deep, 4.0 + 10.0 * deep, dt)
+        // and never a step farther out, however fast it came by
+        let in_ = g.vel.dot(along)
+        let aside = madd(g.vel, along, -in_)
+        g.vel = madd(aside, along, std.f64.max(in_, 0.02 * s.radius + aside.length_sq() * dt / std.f64.max(1.0, to.length())))
+        nose_over(mut g, along, mix(if busy { 0.8 } else { 1.7 }, 4.5, deep), dt)
+    } else if g.stands() {
+        let at = std.f64.clamp(g.hole.held_at, STAR_ROUND, STAR_WIDE)
+        let drift = std.f64.clamp((r - at) * s.radius * 0.9, -0.15 * s.radius, 0.15 * s.radius)
+        let round = unit(to.cross(if along.y.abs() < 0.9 { UP } else { math.DVec3.X }))
+        g.vel = g.vel.lerp(to_circle(to, g.vel, round, 0.02 * s.radius, s.circle(r), drift, STAR_BURN * s.radius * dt, dt), open)
+        go_round(mut g, to, open, dt)
+    } else {
+        if g.boost { g.vel = madd(g.vel, nose, STAR_BURN * s.radius * much * dt) }
+        // the nose follows the way as it bends
+        let speed = g.vel.length()
+        if !busy && speed > 1.0 { nose_over(mut g, g.vel.scale(1.0 / speed), 2.2 * much * smoothstep(speed / s.radius, 0.02, 0.12), dt) }
+    }
+    // sight goes wide with the fall, and the hull shivers in it
+    g.rig.wide = 14.0 * open * (1.0 - smoothstep(r, 1.0, STAR_HOLDS))
+    let shiver = 0.42 * open * (1.0 - smoothstep(r, 1.0, 1.6))
+    g.rig.bank += (g.title_time * 41.0).sin() * 14.0 * shiver * shiver * dt
+}
+
+/// Turns the nose to where the way goes, `rate` a second of what is left, and never so fast that the
+/// picture whips round.
+priv fn nose_over(mut g: Game, way: math.DVec3, rate: f64, dt: f64) {
+    let off = std.f64.clamp(g.rig.forward().dot(way), -1.0, 1.0).acos()
+    g.turn_nose(way, std.f64.min(rate, 1.2 / std.f64.max(off, 1.0e-3)) * dt)
+}
+
+/// Where the star that has the ship is now, before the sectors move on; and takes the ship along with it
+/// once they have: the two of a pair go round each other, and what falls there falls with them.
+priv fn star_was(g: Game) -> Option<(f64, Star)> {
+    if !g.flies() || g.hole.transit >= 0.0 { .None } else { star_near(g) }
+}
+priv fn ride_star(mut g: Game, was: (f64, Star)) {
+    let (r, s) = was
+    let .Some(p) = g.index_of(s.uid) else { return }
+    let moved = g.places[p].at(s.node).sub(s.at)
+    if moved.length_sq() == 0.0 { return }
+    let much = star_takes(r) * star_open(g, r, s)
+    g.rig.pos = madd(g.rig.pos, moved, much)
+    g.rig.cam = madd(g.rig.cam, moved, much)
+}
+
+/// How hot it is, and whether the ship has come to the fire: that is the end of it. By the whole step
+/// it has just made, for a fast one could go right through a small star.
+priv fn step_heat(mut g: Game, dt: f64) {
+    g.heat = std.f64.max(0.0, g.heat - dt * 1.5)
+    if g.ended >= 0.0 || g.hole.transit >= 0.0 { return }
+    if star_near(g) is .Some(n) { g.heat = std.f64.max(g.heat, (1.0 - smoothstep(n.0 - 1.0, 0.25, 1.3)) * star_open(g, n.0, n.1)) }
+    let step = g.vel.scale(dt)
+    for s in all_stars(g) {
+        let from = g.rig.pos.sub(s.at).sub(step)
+        let nearest = madd(from, step, clamp01(-from.dot(step) / std.f64.max(step.length_sq(), 1.0e-9)))
+        let d = nearest.length()
+        if d < s.radius * 2.0 && d <= s.edge(nearest.scale(1.0 / std.f64.max(d, 1.0e-9))) {
+            g.ended = 0.0
+            return
+        }
+    }
+}
+
+/// The eye stays before the fire, though the ship goes in.
+priv fn hold_eye(mut g: Game) {
+    for s in all_stars(g) {
+        let out = g.rig.cam.sub(s.at)
+        let d = out.length()
+        if d > s.radius * 1.5 || d < 1.0e-6 { continue }
+        let least = s.edge(out.scale(1.0 / d)) + 5.0
+        if d < least { g.rig.cam = madd(s.at, out, least / d) }
+    }
+}
+
+/// The ship goes on in, with no engines and no hands, and burns up.
+priv fn step_end(mut g: Game, dt: f64) {
+    g.thrust = 0.0
+    g.effort *= 1.0 - std.f64.min(1.0, dt * 6.0)
+    g.vel = g.vel.scale(1.0 - std.f64.min(1.0, dt * 2.5))
+    g.rig.pos = madd(g.rig.pos, g.vel, dt)
+}
+
+/// The end of one flight and the beginning of the next, behind the black. As `Play` begins it.
+priv fn step_over(mut g: Game, dt: f64) {
+    if g.ended < 0.0 { return }
+    let was = g.ended
+    let now = was + dt
+    if was < BEGINS_ANEW && now >= BEGINS_ANEW {
+        g.start(.None)
+        g.begun_anew = true
+    }
+    g.ended = if now >= ALL_UP { -1.0 } else { now }
+}
+
+/// 0..1: how near a star is, for what is heard of it.
+pub fn Game.star_heard(g: Game) -> f64 {
+    if !g.flies() || g.hole.transit >= 0.0 { return 0.0 }
+    match star_near(g) { .Some(n) => (1.0 - smoothstep(n.0, 1.0, STAR_REACH)) * star_open(g, n.0, n.1), .None => 0.0 }
+}
+
+// ---- tests ----
+
+/// A ship `r` radii over home's sun, its nose straight up from it (1), at it (-1) or past it (0).
+priv fn test_over_sun(r: f64, up: f64) -> Game {
+    let g = test_flight()
+    let at = v3(0.0, r * 800.0, 0.0)
+    g.warp(at, .Some(at.add(if up == 0.0 { v3(1000.0, 0.0, 0.0) } else { v3(0.0, up * 1000.0, 0.0) })))
+    g
+}
+/// The same hands until the ship has come to the fire. Seconds, or none if it has not in so many.
+priv fn test_burns(mut g: Game, most: u64, h: Hands) -> Option<f64> {
+    for i in 0..most {
+        g.frame(1.0 / 60.0, h, 1280.0, 720.0)
+        if g.dying() { return .Some(i.to_f64() / 60.0) }
+    }
+    .None
+}
+
+test "who comes to the sun dies in its fire, and a new flight begins where every flight does" {
+    let g = test_over_sun(5.0, -1.0)
+    g.surface.life = Life.new()
+    let burn = Hands { burn: true }
+    assert test_burns(mut g, 1800, burn).is_some()
+    // where it is seen to touch, and not before; and nothing throws it off
+    let r = g.absolute().length() / 800.0
+    assert r > 0.98 && r <= 1.0 && g.vel.dot(g.absolute()) < 0.0 && g.dark() < 0.05
+    let (frames, was) = (0u64, 0.0f64)
+    while !g.begun_anew {
+        g.frame(1.0 / 60.0, burn, 1280.0, 720.0)
+        assert g.dark() >= was && !g.boost && g.dying() == !g.begun_anew
+        was = g.dark()
+        frames += 1
+        assert frames < 90
+        if frames == 62 { assert g.dark() == 1.0 }
+    }
+    assert g.flies() && g.dark() == 1.0 && g.heat == 0.0 && g.age() < 0.1
+    assert dist(g.absolute(), SPAWN) < 10.0 && (g.vel.length() - CRUISE).abs() < 1.0
+    for _ in 0..120 { g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0) }
+    assert g.dark() == 0.0 && g.flies() && !g.begun_anew
+}
+
+test "from the point of no return no hand gets away from the sun, and from a little outside a burn does" {
+    for h in [Hands { burn: true }, Hands { slow: true }, Hands {}, Hands { px: 1.0, burn: true }] {
+        let g = test_over_sun(STAR_KEEPS - 0.01, 1.0)
+        let t = test_burns(mut g, 600, h) ?? 99.0
+        assert t < 5.0
+    }
+    let g = test_over_sun(STAR_KEEPS + 0.07, 1.0)
+    assert test_burns(mut g, 900, Hands { burn: true }).is_none() && g.absolute().length() > STAR_REACH * 800.0
+}
+
+test "whoever passes the sun by flies on, and who slows down there is on a circle" {
+    let g = test_over_sun(2.8, 0.0)
+    assert test_burns(mut g, 1200, Hands {}).is_none() && g.absolute().length() > 2.8 * 800.0
+    let h = test_over_sun(1.8, 0.0)
+    test_hands(mut h, 240, Hands { slow: true })
+    assert h.stands()
+    for _ in 0..1800 {
+        h.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0)
+        let r = h.absolute().length() / 800.0
+        assert r > 1.6 && r < 2.1
+    }
+    assert h.vel.length() > 100.0
+}
+
+test "far from every star the speed law has the ship, and nothing pulls at it" {
+    let g = test_flight()
+    test_hands(mut g, 60, Hands {})
+    assert star_near(g).is_none() && star_grip(g) == 1.0 && star_say(g) == 1.0 && star_leaves(g) == 1.0 && g.star_heard() == 0.0 && g.star_spares()
+}
+
+test "a flight that a star has is not kept, and the one after it is" {
+    let g = test_over_sun(5.0, -1.0)
+    test_hands(mut g, 10, Hands {})
+    assert g.put_down().len() > 0
+    while !g.star_keeps() { g.frame(1.0 / 60.0, Hands { burn: true }, 1280.0, 720.0) }
+    while !g.begun_anew {
+        assert g.put_down().len() == 0
+        g.frame(1.0 / 60.0, Hands { burn: true }, 1280.0, 720.0)
+    }
+    let kept = g.put_down()
+    let h = test_flight()
+    assert h.take_up(kept) && h.dark() == 0.0 && dist(h.absolute(), SPAWN) < 10.0
+}
+
+test "who leaves in the middle of the black finds the title, and nothing of it after" {
+    let g = test_over_sun(1.1, -1.0)
+    assert test_burns(mut g, 600, Hands {}).is_some()
+    test_hands(mut g, 30, Hands {})
+    assert g.dark() > 0.2
+    g.menu()
+    assert g.dark() == 0.0 && !g.dying()
+    g.start(.None)
+    test_hands(mut g, 200, Hands {})
+    assert g.dark() == 0.0 && g.age() > 3.0
+}

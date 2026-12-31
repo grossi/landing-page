@@ -42,6 +42,12 @@ export class Game {
     const v = numbers([], 1600, (a, k, o, m) => { n = e.eph_solids(this.h, o, m); });
     return Array.from({ length: n }, (_, i) => v.slice(i * 4, i * 4 + 4));
   }
+  /** The stars in range: where each is, the radius its reach goes by, and how far out its fire is. */
+  stars() {
+    let n = 0;
+    const v = numbers([], 1600, (a, k, o, m) => { n = e.eph_stars(this.h, o, m); });
+    return Array.from({ length: n }, (_, i) => ({ at: v.slice(i * 5, i * 5 + 3), radius: v[i * 5 + 3], fire: v[i * 5 + 4] }));
+  }
   park(...at) { e.eph_park(this.h, ...at); }
   /** A place of a home world as it is now, absolute, and the way into its frame, local km. */
   place(kind, i) {
