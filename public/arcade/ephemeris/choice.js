@@ -19,7 +19,7 @@ const USUAL = 0, NEAR = 1, DEEP = 2, LAID = 3, FULLER = 4, MEETS = 6, ENDS = [''
 
 /** The programs whose first draw is short, some 10 to 30 ms on an M4 with cold shaders: `node tools/first.mjs`
  *  measures it, and says if one is not so any more. All others are heavy, up to a third of a second. */
-const LIGHT = /^(air:[024578]|beamLaid|bloom(Bright|Smaller|Larger)|cloudsLaid:.|dots|effect1:[0-3]|effect2:[0-2]|effect3:[1-3]|effect4:[1256]|effect5:[12356]|effect[67]:[34]|hush|motes:.|plume|points|puffs|shadow|shadowGround:.|shadowScenery:.|ship|slab|softly|stars|stream|tailLaid|weather:[458]|weatherDeep:.|weatherLaid:.|whirl)$/;
+const LIGHT = /^(air:[024578]|beamLaid|bloom(Bright|Smaller|Larger)|cloudsLaid:.|dots|effect1:[023]|effect2:[0-2]|effect3:[1-3]|effect4:[1256]|effect5:[12356]|effect[67]:[34]|hush|motes:.|plume|points|puffs|shadow|shadowGround:.|shadowScenery:.|ship|slab|softly|stars|stream|tailLaid|weather:[458]|weatherDeep:.|weatherLaid:.|whirl)$/;
 const isLight = (key) => LIGHT.test(key);
 /** What the first picture of a flight from home is drawn with, but for the worlds. */
 const OPENING = ['sky', 'stars', 'star', 'glow', 'dots', 'points', 'ship', 'plume', 'moon', 'rock', 'piece', 'rings', 'haze', 'hole', 'flare', 'gasNoise', 'nebula', 'nebulaLaid', 'tail', 'tailLaid', 'beam', 'beamLaid', 'whirl', 'craft', 'corona', 'stream', 'bloomBright', 'bloomSmaller', 'bloomLarger', 'bloomShown', 'softly'];
