@@ -402,8 +402,12 @@ export const SOURCES = {
     float near_ = .25 / max(r, .16), a = atan(spot.y, spot.x);
     // streamers, for what is large enough to have them
     float rays = size > 60. ? .62 + .9 * grain(vec3(cos(a) * 3.1, sin(a) * 3.1, time * .05)) * grain(vec3(cos(a) * 8., sin(a) * 8., time * .08 + r * 2.)) * 1.6 : 1.;
-    float b = near_ * near_ * (.72 * rays) * pow(1. - r, 1.4);
-    pixel = vec4(mix(color.rgb, vec3(1., .96, .88), clamp(b * .5 - .12, 0., .7)), color.a * (1. - exp(-b * 1.5)));`, `in vec2 spot; in float away; uniform float size, time; ${NOISE}`)],
+    // where its disc will be, a star that has only its light yet has a heart: brightest in the
+    // middle, and even all round. (The streamers met there in dark spokes, on gray.)
+    float ball = size > 60. ? 1. - smoothstep(.1, .235, r) : 0., heart = ball * exp(-90. * r * r);
+    float b = near_ * near_ * (.72 * mix(rays, 1., ball)) * pow(1. - r, 1.4);
+    float white = mix(clamp(b * .5 - .12, 0., .7), .24 + .3 * heart, ball);
+    pixel = vec4(mix(color.rgb, vec3(1., .96, .88), white), color.a * (1. - exp(-b * 1.5)) * (1. + .4 * heart));`, `in vec2 spot; in float away; uniform float size, time; ${NOISE}`)],
   // a mote right before the eye is not a disc: it is gone
   points: [vertex('gl_PointSize = size * screen / gl_Position.w; small_ = 1. - smoothstep(5., 13., gl_PointSize * 360. / screen);', 'uniform float size, screen; out float small_;'),
     plain('pixel = vec4(color.rgb * clearAir(), color.a * small_ * soft(gl_PointCoord - .5));', `in float small_; ${SOFT}`)],
