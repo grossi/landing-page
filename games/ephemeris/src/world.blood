@@ -100,6 +100,11 @@ pub enum Motion {
     /// A small moon that keeps the lane of a ring: it stands in it, wherever the planet goes, and
     /// `stone` is what a ship touches of it.
     Lane { node: u64, of: u64, far: f64, stone: u64 }
+    /// Goes round where another node is, in the frame that both are in. `stone` is what a ship touches of it, or one
+    /// past any: a moon that is on the list of places has a floor of its own.
+    Round { node: u64, of: u64, r: f64, speed: f64, phase: f64, tilt: f64, stone: u64 }
+    /// What a ship touches of something that goes round stays with it.
+    Touch { node: u64, stone: u64 }
     /// A piece that a comet lets go, over and over: see `shed_at`.
     Shed { node: u64, of: u64, size: f64, phase: f64, tail: u64 }
     /// Flung out from a place and back, over and over, and there each time at the same moment: see
@@ -253,6 +258,12 @@ pub fn Content.step(mut c: Content, dt: f64, t: f64, epoch: f64) {
                 c.nodes[node].pos = p.pos.add(ring_lies(p.rot.x, false).mul_vec3(v3(far, 0.0, 0.0)))
                 c.stones[stone].at = c.nodes[node].pos
             }
+            .Round { node, of, r, speed, phase, tilt, stone } => {
+                let a = phase + t * speed
+                c.nodes[node].pos = c.nodes[of].pos.add(v3(a.cos() * r, a.sin() * r * tilt, a.sin() * r))
+                if stone < c.stones.len() { c.stones[stone].at = c.nodes[node].pos }
+            }
+            .Touch { node, stone } => c.stones[stone].at = c.nodes[node].pos
             .Beside { node, of, at } => c.nodes[node].rot = math.DVec3.new(0.0, at - std.f64.atan2(c.nodes[of].pos.z, c.nodes[of].pos.x), 0.0)
         }
     }
@@ -349,6 +360,92 @@ priv fn give_ring(mut c: Content, b: u64, form: u64) {
     c.motions.push(.Lane { node: moon, of: c.bodies[b].node, far: radius * LANE_AT, stone: c.stones.len() - 1 })
 }
 
+/// The forms of what goes round a lone planet: moons that differ in size and way; two that circle each other; a
+/// long one; a broken one with its pieces by it; a swarm of small ones; and a great one.
+pub const MOON_FORMS: u64 = 6
+pub const MOON_USUAL: u64 = 0
+pub const MOON_PAIR: u64 = 1
+pub const MOON_LONG: u64 = 2
+pub const MOON_BROKEN: u64 = 3
+pub const MOON_SWARM: u64 = 4
+pub const MOON_GREAT: u64 = 5
+
+/// Which of them the planet of a cell gets: along each axis the next cell has another, whatever the day. (Not in
+/// step with the forms of the rings, so that the same two do not always go together.)
+pub fn moon_form(cell: (i64, i64, i64), seed: u32) -> u64 {
+    let r = Rng.new(seed ^ 0x3b0)
+    let n = MOON_FORMS.to_i64()
+    let i = cell.0 + 5 * cell.1 + 2 * cell.2 + r.below(MOON_FORMS).to_i64()
+    (((i % n) + n) % n).to_u64()
+}
+
+/// A small one that goes round with `of`, which only a touch tells the ship of.
+priv fn moonlet(mut c: Content, of: u64, size: math.DVec3, paint: Paint, r: f64, speed: f64, phase: f64, tilt: f64) -> u64 {
+    let node = c.add(Node { parent: 0, rot: v3(phase, 2.0 * phase, 0.0), size, paint })
+    if size.x != size.y { c.nodes[node].paint.told[2] = 1.0 }
+    c.stones.push(Stone { at: math.DVec3.ZERO, r: std.f64.max(size.x, std.f64.max(size.y, size.z)) * 1.05 })
+    c.motions.push(.Round { node, of, r, speed, phase, tilt, stone: c.stones.len() - 1 })
+    node
+}
+
+/// Makes of the usual moons of a lone planet what its form asks for. By numbers of its own: neither the
+/// stream of the sector nor the list of its places may notice. All of it stays past the edge of a ring.
+priv fn give_moons(mut c: Content, planet: u64, radius: f64, moons: [u64], day: u32) {
+    let own = Rng.new(c.salt ^ 0x6d00)
+    let form = moon_form(c.cell, day)
+    for k in 0..moons.len() {
+        let first = k == 0
+        let size = match form {
+            MOON_PAIR => if first { 0.15 } else { 0.08 }
+            MOON_LONG => if first { 0.13 } else { 0.10 }
+            MOON_BROKEN => if first { 0.15 } else { 0.07 }
+            MOON_SWARM => if first { 0.09 } else { 0.06 }
+            MOON_GREAT => if first { 0.36 } else { 0.07 }
+            _ => 0.07 + 0.19 * own.next()
+        }
+        let far = match form {
+            MOON_GREAT => if first { 3.3 + 0.3 * own.next() } else { 5.2 }
+            // (the swarm has the room between)
+            MOON_SWARM => if first { 4.4 + 0.3 * own.next() } else { 5.2 + 0.6 * own.next() }
+            _ => if first { 2.75 + 0.5 * own.next() } else { 4.1 + 1.6 * own.next() }
+        }
+        let tilt = 0.5 * own.mid()
+        c.nodes[moons[k]].size = math.DVec3.splat(radius * size)
+        for m in 0..c.motions.len() { if c.motions[m] is .Orbit { node, r: _, speed, phase, tilt: _ } { if node == moons[k] {
+            c.motions[m] = .Orbit { node, r: radius * far, speed, phase, tilt }
+        } } }
+    }
+    if form == MOON_SWARM {
+        // a dozen, each on its own way: also round a planet that has no other moon
+        for k in 0..12u64 {
+            let size = radius * (0.012 + 0.03 * own.next() * own.next())
+            let long = v3(size * (1.0 + 0.5 * own.next()), size, size * (0.8 + 0.2 * own.next()))
+            let _ = moonlet(mut c, planet, long, moon_paint(c.salt ^ 0x77, k), radius * (2.45 + 0.14 * k.to_f64()), 0.012 + 0.02 * own.next(), own.next() * std.f64.TAU, 0.9 * own.mid())
+        }
+        return
+    }
+    if moons.len() == 0 { return }
+    let moon = moons[0]
+    if form == MOON_LONG {
+        // it lies as it likes, and does not turn: its two ends are touched as well as its middle
+        let lies = v3(0.0, own.next() * std.f64.TAU, 0.9 * own.mid())
+        c.nodes[moon].size = v3(radius * 0.25, radius * 0.13, radius * 0.115)
+        c.nodes[moon].rot = lies
+        c.nodes[moon].paint.told[2] = 1.0
+        c.stones.push(Stone { at: math.DVec3.ZERO, r: radius * 0.115, long: euler(lies).mul_vec3(v3(radius * 0.14, 0.0, 0.0)) })
+        c.motions.push(.Touch { node: moon, stone: c.stones.len() - 1 })
+    }
+    if form == MOON_PAIR {
+        let _ = moonlet(mut c, moon, math.DVec3.splat(radius * 0.11), moon_paint(c.salt ^ 0x31, 3), radius * 0.33, 0.11, own.next() * std.f64.TAU, 0.3)
+    }
+    if form == MOON_BROKEN {
+        for k in 0..9u64 {
+            let size = radius * (0.012 + 0.035 * own.next() * own.next())
+            let _ = moonlet(mut c, moon, v3(size, size * 0.7, size * 0.85), moon_paint(c.salt, 0), radius * (0.21 + 0.16 * own.next()), 0.03 + 0.03 * own.next(), own.next() * std.f64.TAU, 0.8 * own.mid())
+        }
+    }
+}
+
 priv fn rogue_planet(mut r: Rng, mut c: Content, day: u32) {
     let radius = (60.0 + r.next() * 100.0) * 12.0
     let seed = r.seed()
@@ -374,8 +471,9 @@ priv fn rogue_planet(mut r: Rng, mut c: Content, day: u32) {
     let name = "$proper-${1 + (r.next() * 8.0).to_u64()}"
     let b = body(mut c, planet, seed, radius, .Some(Ground.new(seed, radius, make, false)), ring)
     if ring.is_some() { give_ring(mut c, b, c.form) }
+    give_moons(mut c, planet, radius, moons, day)
     place(mut c, name.clone(), planet, radius, true, true, .Some(b))
-    for moon in moons { place(mut c, "$name · ${c.pois.len()}", moon, radius * 0.2, true, false, .None) }
+    for moon in moons { place(mut c, "$name · ${c.pois.len()}", moon, c.nodes[moon].size.y, true, false, .None) }
 }
 
 /// The planets of a cell, if it is no farther from home than `far`, without building any: how many, the

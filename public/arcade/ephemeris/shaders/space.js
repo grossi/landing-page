@@ -620,8 +620,10 @@ vec4 bowls(vec3 p, int own_) {
 void main() {
   writeDepth();
   // told: 0 which: dust, ice, two faces, sulphur, iron, grooves or a dark one; and a number of its own
+  //       2 whether it is drawn out: then it does not face where a ball would
   int look = int(told[0].x + .5);
   vec3 n = normalize(radial), l = normalize(local);
+  if (told[0].z > .5) n = normalize(mat3(model) * (local / vec3(dot(model[0].xyz, model[0].xyz), dot(model[1].xyz, model[1].xyz), dot(model[2].xyz, model[2].xyz))));
   float px = length(fwidth(l)) + 1e-6;
   float a = mist(l * 6.), b = mist(l * 32. + a);
   // finer and finer as it comes nearer, each before it would be missed
