@@ -54,9 +54,11 @@ pub fn giant_low(g: Ground, q: math.DVec3) -> f64 { if g.kind != 8 { 0.0 } else 
 /// How the deck of a giant's clouds is shaped, local km over or under its level, by its form: what tells two of
 /// them apart for whoever comes close. The same sums as `relief` in web/worlds/8_giant.js. None goes so
 /// deep that the ground that glows under it (`giant_deep`) could stand out, swell and all.
-pub fn giant_relief(g: Ground, q: math.DVec3, age: f64) -> f64 {
+pub fn giant_relief(g: Ground, at: math.DVec3, age: f64) -> f64 {
     if g.kind != 8 { return 0.0 }
-    let d = q.scale(1.0 / g.stretch)
+    let d = at.scale(1.0 / g.stretch)
+    // (from space the mesh has a corner every 30 km: what is sharper than that would be sawn)
+    let q = at.scale(match g.sort % 8 { 0 | 7 => 0.75, 4 | 5 => 0.7, _ => 1.0 })
     let s = giant_signals(g)
     let own = s[2].to_f64()
     match g.sort % 8 {
@@ -106,11 +108,11 @@ pub fn giant_relief(g: Ground, q: math.DVec3, age: f64) -> f64 {
         4 => {
             // (rounded on top: the mesh has no corners for an edge)
             let a = giant_bent(q)
-            let b = 1.0 - (a * a + 0.05).sqrt()
-            24.0 * b * b - 5.0
+            let b = 1.0 - (a * a + 0.15).sqrt()
+            30.0 * b * b - 4.0
         }
         // dark: canyons, with the light at the bottom of them
-        5 => -34.0 * (1.0 - smoothstep(giant_bent(q.scale(0.7)).abs(), 0.0, 0.75))
+        5 => -34.0 * (1.0 - smoothstep(giant_bent(q).abs(), 0.0, 0.75))
         // smooth: here and there a round hole
         6 => {
             let m = (0.0131 * q.x + 0.0052 * q.y + own).sin() * (0.0127 * q.y - 0.0061 * q.z + 2.0 * own).sin() * (0.0139 * q.z - 0.0047 * q.x + 3.0 * own).sin()

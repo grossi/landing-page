@@ -32,6 +32,7 @@ float relief(vec3 q) {
   vec3 d = q / stretch;
   int form = int(signals[29] + .5);
   float own = signals[2];
+  q *= form == 0 || form == 7 ? .75 : form == 4 || form == 5 ? .7 : 1.;
   if (form == 0) {
     float b = sin(dot(q, vec3(.0123, 0., .0088)) + own), c = sin(dot(q, vec3(-.0083, .0094, 0.)) + .8 * b), w = .5 + .5 * sin(dot(q, vec3(.041, .017, -.027)) + 1.5 * c) * sin(dot(q, vec3(0., .049, .021)) + 1.2 * b + own);
     return 24. * w * w * smoothstep(-.7, .5, b + .7 * c) - 6.;
@@ -53,8 +54,8 @@ float relief(vec3 q) {
     float in_ = north * (1. - smoothstep(.955, 1., side)), s = fract(8.5 * side + .16 * sin(dot(q.xz, vec2(.021, .017))));
     return north * 7. * exp(-w * w) - 36. * in_ + (1. - in_) * (27. * (s - smoothstep(.68, 1., s)) - 9.);
   }
-  if (form == 4) { float a = bent_(q), b = 1. - sqrt(a * a + .05); return 24. * b * b - 5.; }
-  if (form == 5) return -34. * (1. - smoothstep(0., .75, abs(bent_(q * .7))));
+  if (form == 4) { float a = bent_(q), b = 1. - sqrt(a * a + .15); return 30. * b * b - 4.; }
+  if (form == 5) return -34. * (1. - smoothstep(0., .75, abs(bent_(q))));
   if (form == 6) return -39. * smoothstep(.30, .80, sin(dot(q, vec3(.0131, .0052, 0.)) + own) * sin(dot(q, vec3(0., .0127, -.0061)) + 2. * own) * sin(dot(q, vec3(-.0047, 0., .0139)) + 3. * own));
   float t = smoothstep(.7, 2.5, sin(dot(q, vec3(.041, .023, 0.)) + own) + sin(dot(q, vec3(0., .047, -.019)) + 2. * own) + sin(dot(q, vec3(-.021, 0., .044)) + 3. * own));
   return 32. * t * (.82 + .18 * sin(.09 * q.x + .06 * q.z + 1.3 * sin(.043 * q.y + own)) * sin(.08 * q.y - .07 * q.x + 1.1 * sin(.039 * q.z - own))) - 2.;
@@ -187,9 +188,16 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
     seam = (pow(1. - abs(2. * drift_(at * vec3(.6, 1.7, .6) + 90., .006) - 1.), 6.) + .16) * thin;
     c = mix(c, c * .13 + .010, dark);
   }
-  // the slope of what its deck is shaped like, and how far down this is
+  // how far down this is, and the slope of what its deck is shaped like. (From space each pixel looks a step
+  // aside for that. The pixels beside it know it for less, but by twos: there a wall had a comb for an edge)
   float rel = shaped_(q);
   vec3 lean = bumped(normalize(mat3(model) * s.up), -eye / unit, rel);
+  if (tiled < .5) {
+    mat2x3 aside; aside[0] = normalize(abs(s.up.y) < .9 ? vec3(s.up.z, 0., -s.up.x) : vec3(0., -s.up.z, s.up.y)); aside[1] = cross(s.up, aside[0]);
+    vec3 slope = s.up;
+    for (int i = 0; i < 2; i++) slope -= aside[i] * (relief(q + aside[i] * s.grainy) - rel) / s.grainy;
+    lean = normalize(mat3(model) * slope);
+  }
   float low_ = smoothstep(-6., -40., rel), dent = smoothstep(4., -16., rel);
   // (from space what is a few pixels wide is only hinted at; and where it is rows upon rows, left to the bands)
   float rows = signals[29] < .5 || abs(signals[29] - 2.) < .5 ? smoothstep(1.2, 4.5, s.grainy) * smoothstep(-30., -22., rel) : .55 * smoothstep(3., 11., s.grainy);

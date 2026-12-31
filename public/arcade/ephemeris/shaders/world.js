@@ -304,7 +304,12 @@ vec3 settled() {
     // from afar the flood is part of the shape
     vec3 d = normalize(position);
     vec3 at = MESHED(position);
-    return stuff > .5 ? d * max(length(at), (stretch + level + wave(d * stretch)) * unit) : at;
+    float high = wave(d * stretch);${w.eases ? `
+    // (the corners lie a sixtieth of the radius apart: each has the mean of what is round it, or a crest would be sawn)
+    vec3 a = normalize(abs(d.y) < .9 ? vec3(d.z, 0., -d.x) : vec3(0., -d.z, d.y)), b = cross(d, a);
+    for (int i = 0; i < 6; i++) { float t = float(i) * 1.0471976; high += wave(normalize(d + (a * cos(t) + b * sin(t)) * .013) * stretch); }
+    high /= 7.;` : ''}
+    return stuff > .5 ? d * max(length(at), (stretch + level + high) * unit) : at;
   }
   vec3 d = normalize(position), at = position;
   if (width > 0.) {
