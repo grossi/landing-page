@@ -90,7 +90,8 @@ pub struct Surface {
     apart: f64
     /// How much of its arm a deck of cloud leaves it.
     span: f64
-    /// How far a flood holds it from where it would be, km up; and what is left of that from before it went through.
+    /// How far water holds it from where it would be, km up, or how far it has swung round the ship under a deck of cloud,
+    /// radians up; and what is left of that from before it went through the water.
     held: f64
     tug: f64
     tick: f64
@@ -542,28 +543,36 @@ pub fn Surface.chase(mut s: Surface, g: Ground, lat: [f32], anchor: Xf, rig: Rig
         if drawn > 0.0 || s.lens_in == (s.deep > 0.0) {
             let (own, r) = (s.q.length(), p.length())
             let edge = if s.deep > 0.0 { top - 0.15 } else { top + 0.15 }
-            // (nearer than a third there is nothing to see but the ship: for one right beside the deck the lens stays where it is)
+            // (nearer than a third there is nothing to see but the ship)
             if (if s.deep > 0.0 { r > edge } else { r < edge }) && (r - own).abs() > 1.0e-6 { reach = std.f64.max(0.34, clamp01((edge - own) / (r - own))) }
         }
         let quick = 1.0 - (-8.0 * s.tick).exp()
         s.span = if reach < s.span { mix(s.span, reach, quick) } else { std.f64.min(reach, s.span + 1.5 * s.tick) }
         if s.span < 1.0 { p = s.q.lerp(p, s.span) }
-        // and where that is not enough, for a ship that stays just inside, the lens comes round to its side, and turns
-        // so far that the ship is where it was in the picture
-        // (the top of it is not as high there as at the end of the whole arm)
-        let r = p.length()
-        top = g.stretch + surface_at(g, s.flood, p, t, age)
-        let wants = if s.deep > 0.0 { std.f64.min(0.0, top - 0.15 - r) } else { std.f64.max(0.0, top + 0.15 - r) }
-        if drawn == 0.0 && s.lens_in != (s.deep > 0.0) { wants = 0.0 }
-        // (no faster than the eye can follow the turn of it: two radians a second)
-        let most = 2.0 * s.tick * dist(s.q, p)
-        s.held += std.f64.max(-most, std.f64.min(most, (wants - s.held) * quick))
-        if s.held.abs() > 1.0e-4 {
-            let to = p.scale((r + s.held) / r)
-            let (a, b) = (s.q.sub(p), s.q.sub(to))
-            if a.length_sq() > 1.0e-6 && b.length_sq() > 1.0e-6 { q = arc(turn(spin, unit(a)), turn(spin, unit(b))).mul(q) }
-            p = to
+        // and where that is not enough, for a ship that stays just inside, the lens swings round the ship to its side, as
+        // far from it as it was, and the view with it: the ship stays where it is in the picture. (No farther than 50
+        // degrees: who looks straight down from there has the deck between. And no faster than the eye can follow)
+        let (up, arm) = (unit(s.q), p.sub(s.q))
+        let far = arm.length()
+        if far > 1.0e-3 {
+            // (about what lies level across the picture: that does not turn round where the lens passes over the ship)
+            let across = turn(spin.conjugate().mul(q), math.DVec3.X).scale(-1.0)
+            let axis = unit(madd(across, up, -across.dot(up)))
+            let there = s.q.add(turn(math.DQuat.from_axis_angle(axis, s.held), arm))
+            top = g.stretch + surface_at(g, s.flood, there, t, age)
+            let is = std.f64.atan2(arm.dot(up), arm.dot(up.cross(axis)))
+            let to = std.num.clamp(((if s.deep > 0.0 { top - 0.3 } else { top + 0.3 }) - s.q.length()) / far, -1.0, 1.0).asin()
+            let wants = if drawn == 0.0 && s.lens_in != (s.deep > 0.0) { 0.0 } else if s.deep > 0.0 { std.f64.min(0.0, to - is) } else { std.f64.max(0.0, to - is) }
+            let most = 2.5 * s.tick
+            s.held += std.f64.max(-most, std.f64.min(most, (std.f64.max(-0.9, std.f64.min(0.9, wants)) - s.held) * quick))
+            if s.held.abs() > 1.0e-4 {
+                let swing = math.DQuat.from_axis_angle(axis, s.held)
+                p = s.q.add(turn(swing, arm))
+                q = spin.mul(swing).mul(spin.conjugate()).mul(q)
+                let _ = clear_blocks(mut s, g, mut p, LENS_ROOM)
+            }
         }
+        top = g.stretch + surface_at(g, s.flood, p, t, age)
         s.cam_deep = std.f64.max(0.0, top - p.length())
     }
     if s.flood.stuff == .Solid || s.flood.stuff == .Fire {
