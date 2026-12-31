@@ -4,7 +4,7 @@
 namespace eph
 
 /// Where they come among the movers of their kind of world, and how many there are to a kind.
-pub const LIKE_FROM: u64 = 28
+pub const LIKE_FROM: u64 = 124
 pub const LIKE_MODELS: u64 = 4
 /// Km from one to the next, about, and the most of them on a planet.
 const LIKE_APART: f64 = 250.0
@@ -14,12 +14,13 @@ const LIKE_MOST: u64 = 220
 const LIKE_SIZE: f64 = 66.0
 
 /// The kinds that have any.
-pub fn like_has(kind: u32) -> bool { kind == 1 || kind == 2 || kind == 6 }
+pub fn like_has(kind: u32) -> bool { kind == 1 || kind == 2 || kind == 3 || kind == 6 }
 
 pub fn like_models(kind: u32) -> Vec<Model> {
     match kind {
         1 => [works_wheel(), works_hand(), works_gate(), works_spring()]
         2 => [wood_trunk(), wood_stump(), wood_arbor(), wood_bells()]
+        3 => ices_models()
         6 => [tall_ribs(), tall_arches(), tall_masts(), tall_ring()]
         _ => []
     }
@@ -32,6 +33,9 @@ pub fn like_hull(kind: u32, i: u64) -> Vec<Block> {
     if !like_has(kind) { return [] }
     let out: Vec<Block> = []
     if kind == 2 && i == 0 { return wood_hollow() }
+    if kind == 3 { return ices_hull(i) }
+    // the hem of a bell stands out, and is as good as flat below
+    if kind == 2 && i == 3 { for (at, size, _) in wood_hangs() { for turn in [0.0f64, 0.25 * std.f64.PI] { out.push(Block.Slab { at: madd(at, UP, -1.36 * size), half: v3(0.98 * size, 0.24 * size, 0.98 * size), turn }) } } }
     for (path, r) in (match kind { 1 => works_solid(i), 2 => wood_solid(i), _ => like_limbs(kind, i) }) { for k in 1..path.len() {
         // (a rod is as thick all along: one that grows thinner is of several)
         let n = 1 + ((r[k] - r[k - 1]).abs() * 5.0).to_u64()
@@ -79,6 +83,7 @@ pub fn like_stands(g: Ground, lat: [f32]) -> Vec<Stand> {
 
 /// Where the limbs of model `i` go into the ground.
 priv fn like_feet(kind: u32, i: u64) -> Vec<math.DVec3> {
+    if kind == 3 { return ices_feet(i) }
     let out: Vec<math.DVec3> = []
     for (path, _) in like_limbs(kind, i) { for p in [path[0], path[path.len() - 1]] { if p.y < 0.0 { out.push(p) } } }
     out
@@ -87,20 +92,33 @@ priv fn like_feet(kind: u32, i: u64) -> Vec<math.DVec3> {
 /// How high the ground is that they stand on there: on a Sea the water, on a Dial the sand, or the rock where that is higher;
 /// in a Library the water too, for its land is low and flat, and nothing there moves.
 priv fn like_floor(g: Ground, lat: [f32], d: math.DVec3) -> f64 {
-    if g.kind != 1 { return 0.0 }
-    std.f64.max(g.probe(lat, d).land.height, dial_flood(0.0).level + dial_wave_of(d.scale(g.stretch), g.form))
+    if g.kind != 1 && g.kind != 3 { return 0.0 }
+    let (land, flood) = (g.probe(lat, d).land.height, like_flood(g, d, 0.0))
+    // (the plates of a Choir may stand high: what is there came up through them)
+    std.f64.max(if g.kind == 3 { std.f64.min(land, flood + 3.0) } else { land }, flood)
 }
 
-/// How far a point on a Dial is over the ground when the sand stands the lowest.
+/// How high the sand of a Dial or the sheet of a Choir is there, with its waves, `t` s after the flood.
+priv fn like_flood(g: Ground, d: math.DVec3, t: f64) -> f64 {
+    if g.kind == 3 { choir_flood(t).level + choir_wave(d.scale(g.stretch), 0.0, 0.0) } else { dial_flood(t).level + dial_wave_of(d.scale(g.stretch), g.form) }
+}
+
+/// How far a point on one of those is over the ground when the flood stands the lowest.
 priv fn works_over(g: Ground, lat: [f32], q: math.DVec3) -> f64 {
     let d = unit(q)
-    q.length() - g.stretch - std.f64.max(g.probe(lat, d).land.height, dial_flood(TIDE_SECONDS).level + dial_wave_of(d.scale(g.stretch), g.form))
+    q.length() - g.stretch - std.f64.max(g.probe(lat, d).land.height, like_flood(g, d, TIDE_SECONDS))
 }
 
 /// Whether one may stand at `at`, on `feet`: on a Sea all of them in open water, clear of reefs and land at low tide; on a
 /// Dial where the ground under it is nearly level, and each foot under the sand at the ebb as well.
 priv fn like_holds(g: Ground, lat: [f32], at: Xf, feet: [math.DVec3], model: u64) -> bool {
-    if g.kind == 1 {
+    // (clear of the fans of a Choir and of its pit, that are there on all of them)
+    if g.kind == 3 {
+        for t in choir_stands(g) { if dist(t.at.t, at.t) < 150.0 { return false } }
+        // (nor buried)
+        if g.probe(lat, unit(at.t)).land.height - like_flood(g, unit(at.t), 0.0) > 8.0 { return false }
+    }
+    if g.kind == 1 || g.kind == 3 {
         let here = at.t.length() - g.stretch
         for (x, z) in [(26.0f64, 0.0f64), (-26.0, 0.0), (0.0, 14.0), (0.0, -14.0)] { if (like_floor(g, lat, unit(at.at(v3(x, 0.0, z)))) - here).abs() > 6.0 { return false } }
         // (the middle of an end, and all round it: it may be in a rock, and that have an edge)
@@ -114,7 +132,10 @@ priv fn like_holds(g: Ground, lat: [f32], at: Xf, feet: [math.DVec3], model: u64
         // (not where a great tree is)
         for t in library_stands(g) { if dist(t.at.t, at.t) < 95.0 { return false } }
         // the trunk lies in open water: or a wood would stand in the way through it
-        if model == 0 { for k in 0..13u64 { for z in [-6.0f64, 6.0] { if g.probe(lat, unit(at.at(madd(wood_along(k.to_f64() / 12.0), math.DVec3.Z, z)))).land.height > -0.6 { return false } } } }
+        if model == 0 { for k in 0..28u64 { for z in [-9.0f64, 0.0, 9.0] { if g.probe(lat, unit(at.at(madd(wood_along(k.to_f64() / 27.0), math.DVec3.Z, z)))).land.height > -0.6 { return false } } } }
+        // and so does the stump: one would grow up through its pool
+        if model == 1 { for k in 0..17u64 { let far = if k == 0 { 0.0 } else if k < 9 { 8.0 } else { 15.0 }
+            if g.probe(lat, unit(at.at(v3(far * ring_at(k, 8).cos(), 0.0, far * ring_at(k, 8).sin())))).land.height > -0.6 { return false } } }
         return true
     }
     if g.probe(lat, unit(at.t)).land.height > -7.0 { return false }
@@ -399,7 +420,11 @@ priv fn wood_hollow() -> Vec<Block> {
         let n = path.len() - 1
         out.push(Block.Rod { a: path[n], b: madd(path[n], unit(path[n].sub(path[n - 1])), 1.8 * r[n]), r: 0.5 * r[n] })
     }
-    for (path, r) in wood_limbs(0) { for k in 1..path.len() { out.push(Block.Rod { a: path[k - 1], b: path[k], r: 0.92 * std.f64.max(r[k - 1], r[k]) }) } }
+    // (what comes out of its wall begins there with a round end, that must not reach into the way through)
+    for (path, r) in wood_limbs(0) { for k in 1..path.len() {
+        let from = if k == 1 { madd(path[0], unit(path[1].sub(path[0])), 0.92 * r[0]) } else { path[k - 1] }
+        out.push(Block.Rod { a: from, b: path[k], r: 0.92 * std.f64.max(r[k - 1], r[k]) })
+    } }
     out
 }
 
@@ -407,16 +432,18 @@ priv fn wood_hollow() -> Vec<Block> {
 priv fn wood_solid(i: u64) -> Vec<(Vec<math.DVec3>, Vec<f64>)> {
     if i == 1 {
         let out = wood_limbs(1)
-        for k in 0..9u64 {
-            let z = -10.8 + 2.7 * k.to_f64()
-            let x = (184.0 - z * z).sqrt() - 1.5
-            out.push(([v3(-x, 4.0, z), v3(x, 4.0, z)], [2.6, 2.6]))
+        // (the pool: the backs of broad rods, that push up and out whoever is put down among them by a flight
+        // that was kept before it stood. A thinner floor would push down one who is under it, and shut them in; and there is a way up all round them)
+        for k in 0..7u64 {
+            let z = -7.8 + 2.6 * k.to_f64()
+            let x = (68.0 - z * z).sqrt()
+            out.push(([v3(-x, -0.6, z), v3(x, -0.6, z)], [7.6, 7.6]))
         }
         return out
     }
     let out: Vec<(Vec<math.DVec3>, Vec<f64>)> = []
     for (p, r) in wood_limbs(i) { out.push(tall_finer(p, r, if i == 2 { 4 } else { 5 })) }
-    if i == 3 { for (at, size, _) in wood_hangs() { out.push(([madd(at, UP, -0.5 * size), madd(at, UP, -1.0 * size), madd(at, UP, -1.2 * size)], [0.68 * size, 0.86 * size, 1.05 * size])) } }
+    if i == 3 { for (at, size, _) in wood_hangs() { out.push(([madd(at, UP, -0.5 * size), madd(at, UP, -0.9 * size)], [0.68 * size, 0.78 * size])) } }
     out
 }
 
@@ -458,12 +485,12 @@ priv fn wood_limbs(i: u64) -> Vec<(Vec<math.DVec3>, Vec<f64>)> {
             for k in 0..20u64 {
                 let a = ring_at(k, 20)
                 let top = wood_rim(a)
-                out.push(([v3(a.cos() * 21.5, WOOD_DEEP, a.sin() * 21.5), v3(a.cos() * 20.3, -1.0, a.sin() * 20.3), v3(a.cos() * 18.3, 4.0, a.sin() * 18.3), v3(a.cos() * 17.5, top - 1.2, a.sin() * 17.5)], [3.7, 3.6, 3.3, 3.0]))
+                out.push(([v3(a.cos() * 21.5, WOOD_DEEP, a.sin() * 21.5), v3(a.cos() * 20.3, -1.0, a.sin() * 20.3), v3(a.cos() * 18.3, 4.0, a.sin() * 18.3), v3(a.cos() * 17.3, top - 1.2, a.sin() * 17.3)], [3.8, 3.8, 3.6, 3.6]))
             }
             for k in 0..7u64 {
                 let a = ring_at(k, 7) + 0.3
                 let long = 36.0 + 7.0 * (k.to_f64() * 3.7).sin()
-                out.push(([v3(a.cos() * 17.0, 7.5, a.sin() * 17.0), v3(a.cos() * 25.0, 3.6, a.sin() * 25.0), v3((a + 0.12).cos() * 31.0, 1.0, (a + 0.12).sin() * 31.0), v3((a + 0.25).cos() * long, -9.0, (a + 0.25).sin() * long)], [4.0, 3.0, 2.2, 1.0]))
+                out.push(([v3(a.cos() * 17.0, 7.5, a.sin() * 17.0), v3(a.cos() * 25.0, 3.6, a.sin() * 25.0), v3((a + 0.12).cos() * 31.0, 1.0, (a + 0.12).sin() * 31.0), v3((a + 0.25).cos() * long, -13.0, (a + 0.25).sin() * long)], [4.0, 3.0, 2.2, 1.0]))
             }
             // and one young tree on its edge
             out.push(([v3(14.5, 10.0, 6.0), v3(14.0, 18.0, 5.6), v3(12.5, 26.0, 6.4), v3(13.0, 32.0, 6.0)], [1.7, 1.2, 0.9, 0.5]))
@@ -938,8 +965,13 @@ test "a like of the Sea has two sorts of large things, dealt by its number, and 
 }
 
 test "there is room among the movers for what the likes have" {
-    for kind in 0..7u32 { if like_has(kind) { assert movers_of(kind).len() <= LIKE_FROM } }
-    assert LIKE_FROM + LIKE_MODELS <= 32
+    for kind in 0..7u32 {
+        if !like_has(kind) { continue }
+        assert movers_of(kind).len() <= LIKE_FROM
+        // (and their specks among those of what stands about at home)
+        for t in stands_of(Ground.of_home(kind)) { assert t.model < 28 }
+    }
+    assert LIKE_FROM + LIKE_MODELS <= MOVERS
 }
 
 test "nothing of a large thing is farther from its foot than is looked for" {
@@ -1049,4 +1081,24 @@ test "what one sees of the Library's wood, pool and bells is solid" {
         }
         assert seen > 1000 && open_ == 0
     }
+}
+
+test "nobody is shut in under the stump's pool, and nothing unseen stands in the way through the trunk" {
+    let walls = like_hull(2, 1)
+    for k in 0..240u64 {
+        let far = 18.0 * ((k.to_f64() + 0.5) / 240.0).sqrt()
+        let p = v3(far * (k.to_f64() * 2.4).cos(), 0.2 + (k % 6).to_f64(), far * (k.to_f64() * 2.4).sin())
+        // (it burns, up)
+        for _ in 0..90u64 {
+            p.y += 0.2
+            for b in walls { b.clear(mut p, 0.25) }
+        }
+        assert p.y > 10.0
+    }
+    // all round the way, as far out as half a km from the wood
+    let trunk = like_hull(2, 0)
+    for k in 3..70u64 { for q in wood_ring(k.to_f64() / 72.0, 2.9, 24) {
+        let p = q
+        for b in trunk { assert !b.clear(mut p, 0.25) }
+    } }
 }

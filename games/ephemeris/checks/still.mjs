@@ -269,8 +269,9 @@ if (!numbersOnly) {
     const { programsOf } = await import('/arcade/ephemeris/shaders/world.js'), { worlds } = await import('/arcade/ephemeris/worlds/index.js');
     const H = 500, R = 620, FAR = 900, canvas = Object.assign(document.createElement('canvas'), { width: 8, height: H }), gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true }), results = [];
     // where they are founded, the flood's highest and lowest (`like_floor`, `dial_flood`, `sea_flood`), and how far its waves go up and
-    // down. On the Dial that is on a dune: 2.558 km by `dial_wave_of` there, and hardly any of it is left as it is drawn from so far off
-    const FOUNDED = { 1: [5.558, 3, -3, 1, 0], 6: [0, 1, -3, 1.5, 1.5] };
+    // down. On the Dial that is on a dune: 2.558 km by `dial_wave_of` there, and hardly any of it is left as it is drawn from so far off.
+    // The Library's water stands still, and the Choir's sheet lies lower there, by `choir_wave`: the last number; and it slopes
+    const FOUNDED = { 1: [5.558, 3, -3, 1, 0], 2: [0, 0, 0, 0.1, 0.1], 3: [-6.934, 0, -2, 0.9, 0.9, -6.934], 6: [0, 1, -3, 1.5, 1.5] };
     // The post stands here on its planet, which is turned so that this is up, and is turned itself, and larger than it was made; and a km is not 1.
     // (a slip in any of these would not be seen with all of them 1 and straight)
     const D = [0.4912951, -0.67725, 0.5476875], UNIT = 0.3, SIZE = 1.2, YAW = 0.5, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = (v) => { const n = Math.hypot(...v); return v.map((c) => c / n); };
@@ -319,8 +320,8 @@ if (!numbersOnly) {
         for (let i = 0; i < H; i++) if (px[4 * i + 3]) return ((i + 0.5) / H - 0.5) * 100;
         return null;
       };
-      const [base, high, low, up, down] = FOUNDED[kind];
-      for (const listed of [true, false]) results.push({ kind, listed, high, low, up, down, flood: lowest(base, high, listed), ebb: lowest(base, low, listed), rock: kind === 1 ? [lowest(9, high, listed), lowest(9, low, listed)] : null, error: gl.getError() });
+      const [base, high, low, up, down, lies = 0] = FOUNDED[kind];
+      for (const listed of [true, false]) results.push({ kind, listed, high: high + lies, low: low + lies, up, down, flood: lowest(base, high, listed), ebb: lowest(base, low, listed), rock: kind === 1 ? [lowest(9, high, listed), lowest(9, low, listed)] : null, error: gl.getError() });
       // (at home there are none, and what is cut there keeps the cut it had)
       if (kind === 1) { set('seed', 'uniform1f', 0); results.push({ kind, home: [lowest(base, low, true), lowest(9, low, true)], error: gl.getError() }); }
     }
@@ -329,7 +330,7 @@ if (!numbersOnly) {
   for (const r of legs) {
     if (r.home) { say(!r.error && r.home.every((v, i) => Math.abs(v - [5.3, 8.7][i]) < 0.3), `world ${r.kind} at home, at the ebb: what stands at 5.6 and 9 km is seen down to ${r.home.map((v) => v?.toFixed(1)).join(' and ')}`); continue; }
     const at = (v, level) => v !== null && v > level - r.down && v < level + r.up + 0.4, well = !r.error && at(r.flood, r.high) && at(r.ebb, r.low) && Math.abs(r.flood - r.ebb - (r.high - r.low)) < 0.5;
-    say(well && (!r.rock || r.rock.every((v) => Math.abs(v - 8.7) < 0.3)), `world ${r.kind}, a large thing ${r.listed ? 'on the list' : 'by itself'}, from high up: seen down to ${r.flood?.toFixed(1)} km at the flood (${r.high}) and ${r.ebb?.toFixed(1)} at the ebb (${r.low})${r.rock ? `, and on a rock at 9 down to ${r.rock.map((v) => v?.toFixed(1)).join(' and ')}` : ''}${r.error ? `, error ${r.error}` : ''}`);
+    say(well && (!r.rock || r.rock.every((v) => Math.abs(v - 8.7) < 0.3)), `world ${r.kind}, a large thing ${r.listed ? 'on the list' : 'by itself'}, from high up: seen down to ${r.flood?.toFixed(1)} km at the flood (${r.high.toFixed(1)}) and ${r.ebb?.toFixed(1)} at the ebb (${r.low.toFixed(1)})${r.rock ? `, and on a rock at 9 down to ${r.rock.map((v) => v?.toFixed(1)).join(' and ')}` : ''}${r.error ? `, error ${r.error}` : ''}`);
   }
   await browser.close();
 }

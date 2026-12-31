@@ -223,7 +223,7 @@ struct Hull { at: math.DVec3, q: math.DQuat, wide: f64, tall: f64, model: u64, f
 
 /// All of one model that a world has standing about, seen from afar (`Stand`): what of it is
 /// over the horizon, in a list for each of three likenesses, by how far off it is.
-pub struct Stood { rows: Vec<f32>, pub meshes: [u32; 3], pub lists: [u32; 3], pub counts: [u64; 3], size: f64, at: math.DVec3 }
+pub struct Stood { rows: Vec<f32>, pub meshes: [u32; 3], pub lists: [u32; 3], pub counts: [u64; 3], size: f64, at: math.DVec3, pub founded: bool }
 
 /// How far off a thing of some height shows over the horizon from `q`, local km.
 priv fn past_edge(g: Ground, q: math.DVec3, high: f64) -> f64 {
@@ -326,7 +326,7 @@ pub fn Scatter.stand(mut s: Scatter, g: Ground, lat: [f32], mut depot: Depot) {
         let count = rows.len() / INSTANCE
         if count == 0 { continue }
         let lists = [depot.add(PLANTED, Vec.filled<f32>(INSTANCE, 0.0), 0), depot.add(PLANTED, Vec.filled<f32>(INSTANCE, 0.0), 0), depot.add(PLANTED, Vec.filled<f32>(INSTANCE, 0.0), 0)]
-        s.stands.push(Stood { rows: move rows, meshes: [mover_mesh(g.kind, m) + 2, mover_mesh(g.kind, m) + 3, speck_mesh(g.kind, m)], lists, counts: [0, 0, 0], size: size / count.to_f64(), at: v3(1.0e9, 0.0, 0.0) })
+        s.stands.push(Stood { rows: move rows, meshes: [mover_mesh(g.kind, m) + 2, mover_mesh(g.kind, m) + 3, speck_mesh(g.kind, m)], lists, counts: [0, 0, 0], size: size / count.to_f64(), at: v3(1.0e9, 0.0, 0.0), founded: m >= LIKE_FROM })
     }
 }
 

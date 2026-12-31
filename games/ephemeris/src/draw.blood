@@ -135,7 +135,7 @@ priv fn draw_places(gr: Ground, m: Xf, extra: [f32; 52], signals: [f32; 32], nea
 /// While the ball gives way to the tiles, all that stands on them is drawn nearer than it is, or
 /// the ball would cover it. On the Dial most of it goes far down into the sand, and that came out
 /// of the ground there: of what is drawn with this, only what is over the sand is to be seen. So it
-/// is with the legs of what stands in the Seas beyond home (`deep`), and the water.
+/// is with the legs of the large things that likes of the home worlds have (`deep`), and what they stand in.
 /// `high` is how far from the middle of the world it has its foot, local km; a list knows that.
 /// It is less than nothing for the clock: the vault of its hall is higher than the sand far round,
 /// but lies under the slopes of its pit, and is cut off as well.
@@ -183,7 +183,7 @@ priv fn draw_growth(s: Scatter, gr: Ground, m: Xf, extra: [f32; 52], signals: [f
         e[37] = 100.0
         // (less than nothing: it goes by the edge, and not by how far off it is)
         if !t.landmark() { e[39] = -e[14] }
-        out.push(Draw { program: P_SCENERY, mesh: t.meshes[l], model: m, list: t.lists[l], count: t.counts[l], size: nearer, extra: over_sand(e, nearer, 1.0, gr.kind == 6), signals })
+        out.push(Draw { program: P_SCENERY, mesh: t.meshes[l], model: m, list: t.lists[l], count: t.counts[l], size: nearer, extra: over_sand(e, nearer, 1.0, t.founded), signals })
     } }
 }
 

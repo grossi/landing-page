@@ -6,14 +6,14 @@ import { args, finish, say } from '../tools/common.mjs';
 import { near } from '../tools/planets.mjs';
 import { turn } from '../tools/turn.mjs';
 
-const DAY = '20261231', FROM = 28; // LIKE_FROM
+const DAY = '20261231', FROM = 124; // LIKE_FROM
 const FAR = 420, NEAR = 130; // km
 /** What it takes of the picture, each time reckoned to one distance: never less than so much of the most (from afar thin parts
  *  count for more than they are, since each pixel that one touches counts), and over four looks, a tenth of the way, it gains no more than so much. */
 const LEAST = 0.4, GAIN = 1.5;
 /** How one comes in, up and along: steeply, and so low that one is some 50 km up at 200: what goes by the angle it is seen at is gone there. */
 const WAYS = { steeply: [0.6, 0.8], low: [0.1, 0.995] };
-const wanted = args.length ? args : ['KHERHO-4:0', 'KHERHO-4:1', 'RHORHO-2:2', 'CALZEPH-1:3', 'ORADUV-3:0', 'ORADUV-3:1', 'MIRVEL-6:2', 'MIRVEL-6:3', 'ALKSEN-2:0', 'VELIMB-4:1', 'RHOSEN-8:2', 'RHOSEN-8:3'];
+const wanted = args.length ? args : ['KHERHO-4:0', 'KHERHO-4:1', 'RHORHO-2:2', 'CALZEPH-1:3', 'ORADUV-3:0', 'ORADUV-3:1', 'MIRVEL-6:2', 'MIRVEL-6:3', 'ALKSEN-2:0', 'VELIMB-4:1', 'RHOSEN-8:2', 'RHOSEN-8:3', 'KHEDUV-4:0', 'KHEDUV-4:1', 'KHEMIR-3:2', 'KHEMIR-3:3'];
 
 await turn(1);
 const all = near(DAY, 4), browser = await launch(), page = await openGame(browser, await serve(), { size: [1120, 630], seed: DAY });
@@ -24,7 +24,7 @@ for (const name of wanted) {
     const b = window.__EPHEMERIS_BLOOD, e = b.exports, g = b.game, gl = b.renderer.gl, STRIDE = 112, SCENERY = 16, HULL = [30, 31, 32];
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), unit = (v) => { const n = Math.hypot(...v); return v.map((c) => c / n); };
     const find = () => JSON.parse(b.text(2)).find((q) => q.name === p.name) ?? p, k = Math.min(1, p.radius / 620);
-    const mine = (d, at) => d[at] === SCENERY && ((d[at + 1] >= first && d[at + 1] < first + 4) || (d[at + 6] > 0 && d[at + 1] === first - 512 + 384));
+    const mine = (d, at) => d[at] === SCENERY && ((d[at + 1] >= first && d[at + 1] < first + 4) || (d[at + 6] > 0 && d[at + 1] === first - 512 + 384 - 96 * 4));
     b.stop();
     b.pin(1);
     e.eph_start(g, -1);

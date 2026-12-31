@@ -18,7 +18,8 @@ pub fn mover_mesh(kind: u32, i: u64) -> u32 { M_KIT + kind * KIT_ROOM + 512 + i.
 pub fn place_mesh(kind: u32, i: u64) -> u32 { M_KIT + kind * KIT_ROOM + 1024 + i.to_u32() * 4 }
 /// What a world has standing about (`Stand`) as it is from very far off, among what grows: the
 /// last two beds are never a crop's.
-pub fn speck_mesh(kind: u32, mover: u64) -> u32 { crop_mesh(kind, 6, mover) }
+/// (of the movers only the first few stand about, and the last: what the likes have, that is among the first here)
+pub fn speck_mesh(kind: u32, mover: u64) -> u32 { crop_mesh(kind, 6, if mover >= LIKE_FROM { mover - 96 } else { mover }) }
 /// Room for as many movers as a world may have.
 pub const MOVERS: u64 = 128
 

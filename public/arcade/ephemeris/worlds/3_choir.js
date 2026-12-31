@@ -259,12 +259,7 @@ vec3 ${name}(vec3 d) {
   return mix(vec3(.1, 1., .5), vec3(1., .2, .55), smoothstep(.0, .13, off)) * curtain * (1. - .92 * dayAt(mat3(model) * d)) * (1. - pressure()) * .8;
 }`;
 
-export default {
-  air: [0.13, 0.31, 0.6], night: [0.065, 0.13, 0.24], thick: 0.26,
-  murk: [0.02, 0.2, 0.36], murky: 0.024, roofed: true,
-
-  // the same sum as choir_wave, and from space the fans too
-  wave: /* glsl */ `
+const wave = /* glsl */ `
 ${gem}
 bool calm = false; // nothing but the flat of one facet round the last point asked for
 bool calmHere() { return calm; }
@@ -285,7 +280,17 @@ float wave(vec3 q) {
   if (tiled < .5) return high + bladeAt(d).w;
   calm = f.y > 8. && gone <= 0. && min(distance(d, PIT), distance(d, STAR)) * 660. > 60.;
   return high;
-}`,
+}`;
+
+export default {
+  air: [0.13, 0.31, 0.6], night: [0.065, 0.13, 0.24], thick: 0.26,
+  murk: [0.02, 0.2, 0.36], murky: 0.024, roofed: true,
+
+  // the same sum as choir_wave, and from space the fans too
+  wave,
+  // (what stands there beyond home is on the sheet, or came up through what lies on it)
+  legs: { where: 'seed != 0.', lies: `${wave}
+float lies(vec3 q, float range) { return wave(q); }` },
 
   // A crack is a few km wide, and far off the mesh has a point every few km: it would
   // be a row of teeth. There the ground goes level across it, and \`sunk\` draws it.
@@ -639,7 +644,6 @@ vec3 heaven(vec3 ray, vec3 up, float day) {
 
   scenery: /* glsl */ `
 ${ice}
-uniform float params[16];
 // The pipes of the Night Organ, lit as they sound: \`p\` in the place's frame.
 vec3 sounding(vec3 p) {
   // the one that is the ship's speed, and its neighbours less

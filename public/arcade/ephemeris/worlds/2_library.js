@@ -136,6 +136,7 @@ export default {
 
   // (beyond home; the great trees have open sky about them anywhere)
   pierces: 'seed != 0.',
+  legs: { where: 'seed != 0.', lies: 'float lies(vec3 q, float range) { return 0.; }' },
 
   // the same sums as library_wave in src/worlds/2_library.blood
   // From space it also lifts the great trees' columns; see `trees`.
@@ -396,7 +397,6 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   scenery: /* glsl */ `
 ${year}
 ${rosy}
-uniform float params[16];
 const vec3 TONES[10] = vec3[10](${TONES.map((t) => `vec3(${t.map((x) => x.toFixed(2)).join(', ')})`).join(', ')});
 // Fronds have a glow under -7: 8 + a tone, 16 times how much of the season is in
 // them (0..15) and 256 times their grove (0..63), and for a color where on the
