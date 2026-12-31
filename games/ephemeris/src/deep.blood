@@ -336,10 +336,13 @@ priv fn grown(m: Xf, k: f64, t: math.DVec3) -> Xf { Xf { x: m.x.scale(k), y: m.y
 
 /// The field that only this chapter of space has. Gives how much gravel goes with each rock.
 priv fn own_field(mut c: Content, mut out: Vec<Xf>, drawn: Vec<Xf>, reach: f64, lean: math.DQuat, mut r: Rng, mut look: u64) -> u64 {
-    // twice as many as elsewhere and nearer together, or nobody would see what they make
+    // half as many again as elsewhere and nearer together, or nobody would see what they make. (With little gravel:
+    // that is most of what a field costs)
     let rocks: Vec<Xf> = []
-    for m in drawn { rocks.push(grown(m, 1.35, m.t)) }
-    for m in drawn { rocks.push(grown(m, 0.8, m.t)) }
+    for k in 0..drawn.len() {
+        rocks.push(grown(drawn[k], 1.4, drawn[k].t))
+        if k % 2 == 0 { rocks.push(grown(drawn[k], 0.95, drawn[k].t)) }
+    }
     let spread = reach * 0.72
     let n = rocks.len().to_f64()
     let own = chapter_colors(c)
@@ -356,7 +359,7 @@ priv fn own_field(mut c: Content, mut out: Vec<Xf>, drawn: Vec<Xf>, reach: f64, 
                 out.push(grown(m, 1.5 - 0.9 * u, turn(lean, polar(a, far, spread * 0.05 * r.gaussish()).add(v3(r.mid(), 0.0, r.mid()).scale(spread * 0.16 * u)))))
             }
             let _ = c.add(Node { parent: 0, paint: flare(spread * 1.1, 0xff7a34, 0.03, 0.3) })
-            8
+            3
         }
         1 => {
             // moss: three wreaths, each through the other two, of what stands off from that sky
@@ -368,7 +371,7 @@ priv fn own_field(mut c: Content, mut out: Vec<Xf>, drawn: Vec<Xf>, reach: f64, 
                 let (s, t) = (a.sin() * spread * 0.62, a.cos() * spread * 1.02)
                 out.push(grown(m, 0.75, turn(lean, [v3(s, t, 0.0), v3(0.0, s, t), v3(t, 0.0, s)][which].add(v3(r.mid(), r.mid(), r.mid()).scale(spread * 0.10)))))
             }
-            6
+            2
         }
         2 => {
             // violets: two strands wound about each other
@@ -378,7 +381,7 @@ priv fn own_field(mut c: Content, mut out: Vec<Xf>, drawn: Vec<Xf>, reach: f64, 
                 i += 1.0
                 out.push(grown(m, 0.8, turn(lean, v3(a.cos() * spread * 0.34, (u - 0.5) * 3.2 * spread, a.sin() * spread * 0.34))))
             }
-            5
+            2
         }
         3 => {
             // ash: a wall of them with a round gate in it
@@ -388,7 +391,7 @@ priv fn own_field(mut c: Content, mut out: Vec<Xf>, drawn: Vec<Xf>, reach: f64, 
                 i += 1.0
                 out.push(grown(m, 0.95, turn(lean, v3(a.cos() * far, a.sin() * far, spread * 0.05 * r.mid()))))
             }
-            4
+            1
         }
         4 => {
             // ice: an urchin, all spines
@@ -417,7 +420,7 @@ priv fn own_field(mut c: Content, mut out: Vec<Xf>, drawn: Vec<Xf>, reach: f64, 
                 let foot = a.cos().abs()
                 out.push(grown(m, 0.7 + 1.1 * foot * foot, turn(lean, v3(a.cos() * spread * 0.95, a.sin() * spread * 1.15 - spread * 0.45, side * spread * 0.34).add(v3(r.mid(), r.mid(), r.mid()).scale(spread * 0.07)))))
             }
-            6
+            2
         }
         6 => {
             // rose: five petals, open like a bowl
@@ -428,7 +431,7 @@ priv fn own_field(mut c: Content, mut out: Vec<Xf>, drawn: Vec<Xf>, reach: f64, 
                 let far = spread * (0.18 + 1.05 * open)
                 out.push(grown(m, 0.55 + 0.5 * open, turn(lean, polar(a, far, 0.38 * spread * open * open).add(v3(r.mid(), r.mid(), r.mid()).scale(spread * 0.05)))))
             }
-            7
+            3
         }
         _ => {
             // the dark: an empty shell, a way into it, and a light inside
@@ -442,7 +445,7 @@ priv fn own_field(mut c: Content, mut out: Vec<Xf>, drawn: Vec<Xf>, reach: f64, 
                 out.push(grown(m, 1.0, turn(lean, v3(a.cos() * flat, y, a.sin() * flat).scale(spread * 0.82))))
             }
             let _ = c.add(Node { parent: 0, paint: flare(spread * 0.9, 0x8ab8ff, 0.03, 0.35) })
-            4
+            2
         }
     }
 }
