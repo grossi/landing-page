@@ -115,6 +115,8 @@ pub struct Ground {
     /// The second land of a planet that has two, or `ALONE`; and what its number is made of, for one land or two: `lands_of`.
     pub other: u32
     pub form: u32
+    /// What a bare planet looks like: its colors, and eight times its sky (`strange_look`).
+    pub look: u32
     /// Numbers of its own, 0..1: how high, how wide and how thick what is on it is.
     pub own: [f64; 6]
     /// What scatters its cells (`cell_of`) otherwise than any other planet's.
@@ -140,7 +142,7 @@ pub struct Ground {
 /// for a bare planet its sort as well: `make_of`.
 pub fn Ground.new(seed: u32, radius: f64, make: u32, home: bool) -> Ground {
     let kind = make % 16
-    let form = make / 16
+    let form = make / 16 % 64
     let (sort, other) = if kind == STRANGE_BARE { lands_of(form) } else { (form, ALONE) }
     let o = Rng.new(seed ^ 0x51f7)
     let numbers: [f64; 6] = [o.next(), o.next(), o.next(), o.next(), o.next(), o.next()]
@@ -153,11 +155,15 @@ pub fn Ground.new(seed: u32, radius: f64, make: u32, home: bool) -> Ground {
     if home {
         for p in places_of(kind.to_u64()) { sites.push(Site.at(p.lat, p.lon, p.turn, stretch + p.level)) }
     }
-    Ground { kind, sort, other, form, own: numbers, salt: (seed % 65521).to_i64(), mark: if kind == STRANGE_BARE && !home { if other == ALONE { mark_of(seed, sort, stretch) } else { meet_of(seed, form) } } else { Mark {} }, home, number: if home { 0 } else { strange_number(seed) }, radius, scale, stretch, offset: mid_point(mut r, far, far, far), sites: move sites }
+    Ground { kind, sort, other, form, look: make / LOOK_FROM, own: numbers, salt: (seed % 65521).to_i64(), mark: if kind == STRANGE_BARE && !home { if other == ALONE { mark_of(seed, sort, stretch) } else { meet_of(seed, form) } } else { Mark {} }, home, number: if home { 0 } else { strange_number(seed) }, radius, scale, stretch, offset: mid_point(mut r, far, far, far), sites: move sites }
 }
 
-/// Its kind and its sort in one number, as `Ground.new` takes them.
+/// Its kind and its sort in one number, which says what stands on it.
 pub fn Ground.make(g: Ground) -> u32 { g.kind + 16 * g.form }
+/// And with its look, as `Ground.new` takes it.
+pub fn Ground.dealt(g: Ground) -> u32 { g.make() + LOOK_FROM * g.look }
+/// Where the look begins in that number.
+pub const LOOK_FROM: u32 = 1024
 
 /// Home world `kind`, as it is every day.
 pub fn Ground.of_home(kind: u32) -> Ground { Ground.new(0, HOME_RADII[kind.to_u64() + 1], kind, true) }

@@ -377,7 +377,8 @@ float above(float h) {
   float x = h - signals[27], deep = lid ? .5 : 2.2, off = lid ? .3 : 1.1, low = min(0., x + deep);
   return x > 0. ? signals[28] * exp(-x / signals[28]) : signals[28] - max(x, -deep) + off * (1. - exp(low / off));
 }
-float misty(vec3 q) { return (sort_() == SINKS ? .15 : .42) * smoothstep(.36, .62, grain(q * .011 + vec3(0., time * .002, 0.))); }
+// (And in the dust between the beds, and between the columns, one must still see what stands there.)
+float misty(vec3 q) { int sort = sort_(); return (sort == SINKS ? .15 : sort == LAYERED ? .07 : sort == COLUMNS ? .12 : .42) * smoothstep(.36, .62, grain(q * .011 + vec3(0., time * .002, 0.))); }
 vec3 mistColor(vec3 up) { float day = dayAt(up); return mix(NIGHT * 1.15 + AIR * .05, (AIR * .30 + vec3(.52)) * sunColor(day), day); }
 vec3 misted(vec3 color, vec3 from) {
   if (signals[28] <= 0.) return color;

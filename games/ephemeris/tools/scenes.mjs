@@ -14,10 +14,12 @@ export async function goThere(page, p, { sort, night = false, far = 34, high = 7
     b.stop(); b.pin(1); e.eph_start(g, -1);
     const unit = (v) => { const n = Math.hypot(...v); return v.map((c) => c / n); }, cross = (a, c) => [a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]];
     const find = () => JSON.parse(b.text(2)).filter((q) => q.name === p.name).sort((s, t) => Math.hypot(s.x - p.x, s.y - p.y, s.z - p.z) - Math.hypot(t.x - p.x, t.y - p.y, t.z - p.z))[0];
+    // (several stars may have its name: the one it goes round is the nearest)
+    const starOf = (q) => { const off = (s) => Math.hypot(s.x - q.x, s.y - q.y, s.z - q.z); return JSON.parse(b.text(2)).filter((s) => s.name === p.star).sort((s, t) => off(s) - off(t))[0]; };
     e.eph_warp(g, p.x + p.radius * 4, p.y, p.z, p.x, p.y, p.z); b.fly(4, [], { each: 2 });
     let q = find(), sun = [-0.790231, 0.597492, 0.134917];
     const scale = Math.min(1, p.radius / 620), stretch = p.radius / scale;
-    if (p.star) { const s = JSON.parse(b.text(2)).find((x) => x.name === p.star); if (s) sun = unit([s.x - q.x, s.y - q.y, s.z - q.z]); }
+    if (p.star) { const s = starOf(q); if (s) sun = unit([s.x - q.x, s.y - q.y, s.z - q.z]); }
     const at = (w, r) => [q.x, q.y, q.z].map((c, i) => c + w[i] * r);
     // its axes, from where the eye is in its own frame
     let own = []; const axes = () => { q = find(); own = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((w) => { e.eph_warp(g, ...at(w, 4 * q.radius), q.x, q.y, q.z); b.fly(1, [], { each: 1, dt: 0 }); return m.planets(g).find((r) => r.seed === p.seed).way; }); }; axes();
@@ -43,7 +45,7 @@ export async function goThere(page, p, { sort, night = false, far = 34, high = 7
       // from one place to another, both in the thing's own measure
       window.within = (eye, to) => { axes(); e.eph_warp(g, ...place(eye), ...place(to)); };
       // a point toward the sun from another, in the same measure
-      window.sunward = (eye) => { axes(); const s_ = p.star && JSON.parse(b.text(2)).find((w) => w.name === p.star), [a, b_, c] = in_(s_ ? unit([s_.x - q.x, s_.y - q.y, s_.z - q.z]) : sun), u = 2 * (-qy * c + qz * b_), v = 2 * (-qz * a + qx * c), w = 2 * (-qx * b_ + qy * a); return [a + qw * u - qy * w + qz * v, b_ + qw * v - qz * u + qx * w, c + qw * w - qx * v + qy * u].map((m_, i) => eye[i] + m_); };
+      window.sunward = (eye) => { axes(); const s_ = p.star && starOf(q), [a, b_, c] = in_(s_ ? unit([s_.x - q.x, s_.y - q.y, s_.z - q.z]) : sun), u = 2 * (-qy * c + qz * b_), v = 2 * (-qz * a + qx * c), w = 2 * (-qx * b_ + qy * a); return [a + qw * u - qy * w + qz * v, b_ + qw * v - qz * u + qx * w, c + qw * w - qx * v + qy * u].map((m_, i) => eye[i] + m_); };
       return { n: all.length, name: p.name, radius: p.radius, wide, tall, model: it[1], off: off(it) };
     }
     const n = e.eph_scenes(k, from, 3, to, 1000), v = Array.from(m.f64(to, n * 5)); e.eph_baker_free(k);

@@ -17,10 +17,19 @@ pub fn ices_models() -> Vec<Model> { [ices_geode(), ices_pipes(), ices_arch(), i
 pub fn ices_feet(i: u64) -> Vec<math.DVec3> {
     match i {
         0 => [v3(17.0 * ring_at(k, 8).cos(), -9.0, 17.0 * ring_at(k, 8).sin()) for k in 0..8u64]
-        1 => [v3(p.at.x, ICES_DEEP, p.at.z) for p in ices_rank()]
-        2 => [b.path[0] for b in ices_blades()]
+        1 | 2 => {
+            let out = if i == 1 { [v3(p.at.x, ICES_DEEP, p.at.z) for p in ices_rank()] } else { [b.path[0] for b in ices_blades()] }
+            for p in ices_heaps(i) { out.push(p) }
+            out
+        }
         _ => [v3(0.0, ICES_DEEP, 0.0), v3(9.0, -9.0, 0.0), v3(-9.0, -9.0, 0.0), v3(0.0, -9.0, 9.0), v3(0.0, -9.0, -9.0)]
     }
+}
+
+/// Where the sheet broke round the pipes and the blades small crystals stand, from far down: it slopes.
+priv fn ices_heaps(i: u64) -> Vec<math.DVec3> {
+    if i == 1 { return [ices_bow(k.to_f64() / 7.0 - 1.0).add(v3(0.0, -11.0, if k % 2 == 0 { 4.6 } else { -9.6 })) for k in 0..15u64] }
+    [v3((if k % 2 == 0 { 1.0 } else { -1.0 }) * 27.0, -11.0, 36.0 * ((k / 2).to_f64() / 3.0 - 1.0) + 6.0) for k in 0..14u64]
 }
 
 /// What of them the ship cannot fly through.
@@ -39,10 +48,11 @@ pub fn ices_hull(i: u64) -> Vec<Block> {
             for c in geode_crystals() { out.push(Block.Rod { a: c.foot, b: madd(c.foot, c.way, c.long * 0.86), r: 0.82 * c.wide }) }
         }
         1 => for p in ices_rank() { out.push(Block.Rod { a: v3(p.at.x, ICES_DEEP, p.at.z), b: v3(p.at.x, p.at.y + p.tall - 0.5 * p.r, p.at.z), r: 0.97 * p.r }) }
-        2 => for b in ices_blades() { for k in 1..b.path.len() { for e in 0..3u64 {
+        2 => { out.push(Block.Rod { a: v3(33.0, -11.0, 34.0), b: madd(v3(33.0, -11.0, 34.0), unit(v3(0.30, 0.46, -0.84)), 32.0), r: 1.6 })
+          for b in ices_blades() { for k in 1..b.path.len() { for e in 0..3u64 {
             let off = (e.to_f64() - 1.0) * 0.62
             out.push(Block.Rod { a: madd(b.path[k - 1], math.DVec3.Z, off * b.wide[k - 1]), b: madd(b.path[k], math.DVec3.Z, off * b.wide[k]), r: 0.5 * (b.thin[k - 1] + b.thin[k]) })
-        } } }
+        } } } }
         _ => {
             let (path, r) = ices_lean()
             for k in 1..path.len() { for j in 0..3u64 {
@@ -203,10 +213,7 @@ priv fn ices_pipes() -> Model {
     }
     // the sheet is broken where they came up
     m.rng = Rng.new(99201)
-    for k in 0..15u64 {
-        let u = k.to_f64() / 7.0 - 1.0
-        cluster(mut m, v3(u * 41.0, 0.0, 11.0 * u * u - 5.0 + (if k % 2 == 0 { 4.6 } else { -9.6 })), 4.2, 5.4, 4, 0.14)
-    }
+    for p in ices_heaps(1) { cluster(mut m, p, 4.6, 17.0, 5, 0.14) }
     m.whole()
     m
 }
@@ -266,10 +273,10 @@ priv fn ices_arch() -> Model {
             last = move ring
         }
     }
-    // the piece that is missing lies beside it
+    // the piece that is missing stuck in the ice beside it
     m.rng = Rng.new(99301)
-    ices_crystal(mut m, IceShard { foot: v3(34.0, -0.6, 32.0), way: unit(v3(0.35, 0.10, -0.93)), long: 24.0, wide: 2.0 }, 0.18)
-    for k in 0..14u64 { cluster(mut m, v3((if k % 2 == 0 { 1.0 } else { -1.0 }) * 27.0, 0.0, 36.0 * ((k / 2).to_f64() / 3.0 - 1.0) + 6.0), 4.0, 5.0, 4, 0.14) }
+    ices_crystal(mut m, IceShard { foot: v3(33.0, -11.0, 34.0), way: unit(v3(0.30, 0.46, -0.84)), long: 36.0, wide: 2.0 }, 0.18)
+    for p in ices_heaps(2) { cluster(mut m, p, 4.4, 16.6, 5, 0.14) }
     m.whole()
     m
 }
@@ -339,4 +346,18 @@ test "what one sees of the Choir's large things is solid, and one can fly into t
         for b in ices_hull(0) { let p = v3(0.0, 9.0, mix(40.0, -2.0, u)); assert !b.clear(mut p, 0.5) }
         for b in ices_hull(2) { let p = v3(0.0, 14.0, mix(60.0, -60.0, u)); assert !b.clear(mut p, 0.5) }
     }
+}
+
+test "every foot of the Choir's large things is in the ground, at the ebb too, and there are some of each" {
+    let lat = make_lattice()
+    let stood: [u64; 4] = [0; 4]
+    for seed in 0..24u32 {
+        let g = Ground.new(seed * 131 + 7, [250.0f64, 620.0, 1100.0][(seed % 3).to_u64()], 3 + 16 * (seed / 3 % 4), false)
+        for t in like_stands(g, lat) {
+            let model = t.model - LIKE_FROM
+            stood[model] += 1
+            for f in ices_feet(model) { assert works_over(g, lat, t.at.at(f)) < -2.9 }
+        }
+    }
+    for n in stood { assert n > 60 }
 }
