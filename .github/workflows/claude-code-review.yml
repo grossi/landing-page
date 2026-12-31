@@ -51,5 +51,21 @@ jobs:
           claude_args: |
             --model opus
             --effort medium
-            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr checks:*),Bash(gh pr comment:*)"
-            --append-system-prompt "Read AGENTS.md for repository review rules. Review the current PR head even if Claude reviewed an earlier commit; an older review must not trigger the code-review plugin's already-reviewed skip. Avoid repeating unresolved findings already posted by either reviewer. Include the reviewed head SHA in the review summary. Review only; do not edit files or push commits."
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr checks:*),Bash(gh pr comment:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git blame:*),Bash(git ls-files:*)"
+            --append-system-prompt "Read AGENTS.md for repository review rules. Review the current PR head even if Claude reviewed an earlier commit; an older review must not trigger the code-review plugin's already-reviewed skip. Avoid repeating unresolved findings already posted by either reviewer. Include the reviewed head SHA in the review summary. Review only; do not edit files or push commits. Read files with the Read, Grep and Glob tools, not with the shell. In the shell use only gh pr view, gh pr diff, gh pr checks and git diff, git log, git show, git blame, git ls-files, one plain command at a time from the repository root: no cd, no -C, no pipes, no redirections. Do not run the project's code, tests or hashes: CI does. Do not use gh api. Tell every subagent all of this. The last thing you do is always to post the summary with gh pr comment and a plain --body text, also when there is nothing to report or when something kept you from a full review: then say what."
+
+      # A run can end well and have said nothing. Green is to mean that a review was written.
+      - name: Check that a review was written
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          said="$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
+            --jq '.[] | select(.user.login == "claude[bot]" and (.body | contains(env.HEAD_SHA))) | .html_url')"
+          if [ -z "$said" ]; then
+            echo "::error::Claude left no comment on pull request $PR that names the reviewed commit $HEAD_SHA. This commit was not reviewed."
+            exit 1
+          fi
+          echo "Reviewed: $said"
