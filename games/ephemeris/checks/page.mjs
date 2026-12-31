@@ -425,12 +425,15 @@ async function loadingScreen() {
   check('the loading screen fills and never goes back', first.length > 5 && first.every((v, i) => !i || v >= first[i - 1]) && first.at(-1) > 60, `${first.length} looks, last ${first.at(-1)}%`);
   // (all of it is noted in the page: on a machine that is busy the answer to a question comes late)
   await page.evaluate(() => {
-    const began = performance.now(), screen = document.getElementById('loading'), look = () => {
+    let began = 0, first = null;
+    const screen = document.getElementById('loading'), look = () => {
       const b = window.__EPHEMERIS_BLOOD, open = screen.dataset.open === 'true', now = { waited: (performance.now() - began) / 1000, made: b.renderer.fitness, age: b.module.debug(b.game).age };
       if (open && !window.__waits) window.__waits = now;
-      if (!open && b.stats().phase === 'flight' && (window.__waits || now.waited > 1)) window.__begins = now; else setTimeout(look, 10);
+      first ??= now.age;
+      // (off is when its time runs, not when the screen is gone)
+      if (!open && now.age > first) window.__begins = { ...now, age: now.age - first }; else setTimeout(look, 10);
     };
-    document.getElementById('play').addEventListener('click', () => look());
+    document.getElementById('play').addEventListener('click', () => { began = performance.now(); look(); });
   });
   await page.click('#play');
   await page.waitForTimeout(600);

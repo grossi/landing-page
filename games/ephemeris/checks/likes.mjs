@@ -6,14 +6,14 @@ import { args, finish, say } from '../tools/common.mjs';
 import { near } from '../tools/planets.mjs';
 import { turn } from '../tools/turn.mjs';
 
-const DAY = '20261231', FROM = 28; // LIKE_FROM
-const FAR = 420, NEAR = 130; // km
+const DAY = '20261231', FROM = 124; // LIKE_FROM
+const FAR = 420, NEAR = 150; // km
 /** What it takes of the picture, each time reckoned to one distance: never less than so much of the most (from afar thin parts
  *  count for more than they are, since each pixel that one touches counts), and over four looks, a tenth of the way, it gains no more than so much. */
 const LEAST = 0.4, GAIN = 1.5;
 /** How one comes in, up and along: steeply, and so low that one is some 50 km up at 200: what goes by the angle it is seen at is gone there. */
 const WAYS = { steeply: [0.6, 0.8], low: [0.1, 0.995] };
-const wanted = args.length ? args : ['KHERHO-4:0', 'KHERHO-4:1', 'RHORHO-2:2', 'CALZEPH-1:3', 'ORADUV-3:0', 'ORADUV-3:1', 'MIRVEL-6:2', 'MIRVEL-6:3'];
+const wanted = args.length ? args : ['KHERHO-4:0', 'KHERHO-4:1', 'RHORHO-2:2', 'CALZEPH-1:3', 'ORADUV-3:0', 'ORADUV-3:1', 'MIRVEL-6:2', 'MIRVEL-6:3', 'ALKSEN-2:0', 'VELIMB-4:1', 'RHOSEN-8:2', 'RHOSEN-8:3', 'KHEDUV-4:0', 'KHEDUV-4:1', 'KHEMIR-3:2', 'KHEMIR-3:3'];
 
 await turn(1);
 const all = near(DAY, 4), browser = await launch(), page = await openGame(browser, await serve(), { size: [1120, 630], seed: DAY });
@@ -24,7 +24,7 @@ for (const name of wanted) {
     const b = window.__EPHEMERIS_BLOOD, e = b.exports, g = b.game, gl = b.renderer.gl, STRIDE = 112, SCENERY = 16, HULL = [30, 31, 32];
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), unit = (v) => { const n = Math.hypot(...v); return v.map((c) => c / n); };
     const find = () => JSON.parse(b.text(2)).find((q) => q.name === p.name) ?? p, k = Math.min(1, p.radius / 620);
-    const mine = (d, at) => d[at] === SCENERY && ((d[at + 1] >= first && d[at + 1] < first + 4) || (d[at + 6] > 0 && d[at + 1] === first - 512 + 384));
+    const mine = (d, at) => d[at] === SCENERY && ((d[at + 1] >= first && d[at + 1] < first + 4) || (d[at + 6] > 0 && d[at + 1] === first - 512 + 384 - 96 * 4));
     b.stop();
     b.pin(1);
     e.eph_start(g, -1);
@@ -43,22 +43,42 @@ for (const name of wanted) {
       for (let at = 0; at < d.length && !it; at += STRIDE) if (mine(d, at) && !(d[at + 6] > 0)) it = { foot: eye.map((v, j) => v + d[at + 20 + j] - [c.x, c.y, c.z][j]), up: unit(Array.from(d.subarray(at + 12, at + 15))), aft: unit(Array.from(d.subarray(at + 16, at + 19))) };
     }
     if (!it) return null;
+    // (nor is anything drawn that stands about otherwise: a crowd of crystals before it is no fault of its own)
     const draw = b.renderer.render;
     let kept = null;
-    const paint = ([d, n, s], without) => { const out = d.slice(); let m = 0; for (let at = 0; at < n * STRIDE; at += STRIDE) if (!HULL.includes(d[at]) && !(without && mine(d, at))) out.set(d.subarray(at, at + STRIDE), m++ * STRIDE); draw(out, m, s); };
+    const paint = ([d, n, s], without) => { const out = d.slice(); let m = 0; for (let at = 0; at < n * STRIDE; at += STRIDE) if (!HULL.includes(d[at]) && (d[at] !== SCENERY || (mine(d, at) && !without))) out.set(d.subarray(at, at + STRIDE), m++ * STRIDE); draw(out, m, s); };
     b.renderer.render = (d, n, s) => { kept = [d.slice(0, n * STRIDE), n, s]; paint(kept, false); };
-    let way = WAYS.steeply;
-    const put = (far) => { const c = find(), on = (y, z) => [c.x, c.y, c.z].map((v, j) => v + it.foot[j] + k * (it.up[j] * y + it.aft[j] * z)); e.eph_warp(g, ...on(far * way[0], far * way[1]), ...on(10, 0)); b.fly(2, [], { dt: 0, each: 1 }); b.step(0); };
+    // (from whichever of six sides no other one is in the picture: that would be counted with it)
+    let way = WAYS.steeply, from = it.aft;
+    const aside = [it.up[1] * it.aft[2] - it.up[2] * it.aft[1], it.up[2] * it.aft[0] - it.up[0] * it.aft[2], it.up[0] * it.aft[1] - it.up[1] * it.aft[0]], sides = [0, 1, 2, 3, 4, 5].map((i) => it.aft.map((c, j) => c * Math.cos((i * Math.PI) / 3) + aside[j] * Math.sin((i * Math.PI) / 3)));
+    const put = (far) => { const c = find(), on = (y, z) => [c.x, c.y, c.z].map((v, j) => v + it.foot[j] + k * (it.up[j] * y + from[j] * z)); e.eph_warp(g, ...on(far * way[0], far * way[1]), ...on(10, 0)); b.fly(2, [], { dt: 0, each: 1 }); b.step(0); };
     const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, box = [Math.floor(W * 0.38), Math.floor(H * 0.3), Math.floor(W * 0.24), Math.floor(H * 0.4)], size = box[2] * box[3] * 4;
     const look = () => { const px = new Uint8Array(size); gl.readPixels(...box, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };
     put(FAR);
     await wait(600);
     for (let i = 0; i < 100; i++) { b.step(0); await wait(20); }
-    // how many pixels change without it, at one distance after another, as fast as one burns
+    // how many pixels change without it
+    const count = () => {
+      const a = look();
+      paint(kept, true);
+      const c = look();
+      let n = 0;
+      for (let i = 0; i < size; i += 4) if (Math.abs(a[i] - c[i]) + Math.abs(a[i + 1] - c[i + 1]) + Math.abs(a[i + 2] - c[i + 2]) > 24) n++;
+      return n;
+    };
+    // at one distance after another, as fast as one burns
     const all = {};
     for (const name in WAYS) {
       way = WAYS[name];
-      const steps = (all[name] = []);
+      const steps = (all[name] = []), others = [];
+      for (const side of sides) {
+        from = side;
+        let n = 0;
+        for (const far of [FAR, 330, 260]) { put(far); await wait(60); b.step(0); n += count() * far * far; }
+        others.push(n);
+      }
+      // (the middle one of the fewer half: where hardly any of it is seen something else is before it)
+      from = sides[others.indexOf([...others].sort((a, b) => a - b)[1])];
       put(FAR);
       await wait(700);
       b.step(0);
@@ -66,12 +86,7 @@ for (const name of wanted) {
         put(far);
         await wait(40);
         b.step(0);
-        const a = look();
-        paint(kept, true);
-        const c = look();
-        let n = 0;
-        for (let i = 0; i < size; i += 4) if (Math.abs(a[i] - c[i]) + Math.abs(a[i + 1] - c[i + 1]) + Math.abs(a[i + 2] - c[i + 2]) > 24) n++;
-        steps.push([far, n]);
+        steps.push([far, count()]);
       }
     }
     b.renderer.render = draw;

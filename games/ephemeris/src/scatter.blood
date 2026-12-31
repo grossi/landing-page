@@ -223,7 +223,7 @@ struct Hull { at: math.DVec3, q: math.DQuat, wide: f64, tall: f64, model: u64, f
 
 /// All of one model that a world has standing about, seen from afar (`Stand`): what of it is
 /// over the horizon, in a list for each of three likenesses, by how far off it is.
-pub struct Stood { rows: Vec<f32>, pub meshes: [u32; 3], pub lists: [u32; 3], pub counts: [u64; 3], size: f64, at: math.DVec3 }
+pub struct Stood { rows: Vec<f32>, pub meshes: [u32; 3], pub lists: [u32; 3], pub counts: [u64; 3], size: f64, at: math.DVec3, pub founded: bool }
 
 /// How far off a thing of some height shows over the horizon from `q`, local km.
 priv fn past_edge(g: Ground, q: math.DVec3, high: f64) -> f64 {
@@ -326,7 +326,7 @@ pub fn Scatter.stand(mut s: Scatter, g: Ground, lat: [f32], mut depot: Depot) {
         let count = rows.len() / INSTANCE
         if count == 0 { continue }
         let lists = [depot.add(PLANTED, Vec.filled<f32>(INSTANCE, 0.0), 0), depot.add(PLANTED, Vec.filled<f32>(INSTANCE, 0.0), 0), depot.add(PLANTED, Vec.filled<f32>(INSTANCE, 0.0), 0)]
-        s.stands.push(Stood { rows: move rows, meshes: [mover_mesh(g.kind, m) + 2, mover_mesh(g.kind, m) + 3, speck_mesh(g.kind, m)], lists, counts: [0, 0, 0], size: size / count.to_f64(), at: v3(1.0e9, 0.0, 0.0) })
+        s.stands.push(Stood { rows: move rows, meshes: [mover_mesh(g.kind, m) + 2, mover_mesh(g.kind, m) + 3, speck_mesh(g.kind, m)], lists, counts: [0, 0, 0], size: size / count.to_f64(), at: v3(1.0e9, 0.0, 0.0), founded: m >= LIKE_FROM })
     }
 }
 
@@ -799,15 +799,20 @@ pub fn Scatter.clear(s: Scatter, mut q: math.DVec3, r: f64) -> bool {
     hit
 }
 
+/// What the draw of a large thing says of itself, and then where on the planet it stands, for the shader (`pierces` in web/shaders/world.js).
+pub fn stands_where(at: Xf, glow: f64, own: f64) -> [f32; 16] {
+    let (x, y, z) = (unit(at.x), unit(at.y), unit(at.z))
+    params([glow, own, 1.0, 0.0, x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z, at.t.x, at.t.y, at.t.z])
+}
+
 /// Draws what a like of a home world has of its own, nearer than the rest of its list is drawn: see `Stand`.
 pub fn Scatter.show_likes(s: Scatter, g: Ground, q: math.DVec3, mut show: Show) {
     for t in s.likes {
         let far = dist(t.at.t, q)
         let there = stands_near(far)
         if there <= 0.0 || far > past_edge(g, q, OVER_EDGE + LIKE_REACH) { continue }
-        // where on the planet it stands, for the shader (`pierces` in web/shaders/world.js)
-        let (x, y, z, o) = (unit(t.at.x), unit(t.at.y), unit(t.at.z), t.at.t)
-        show.mover(t.model, t.at, params([0.0, 0.0, 1.0, 0.0, x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z, o.x, o.y, o.z]))
+        // (the second number is its world's affair: in a Library the season, on a Sea it would have it swim)
+        show.mover(t.model, t.at, stands_where(t.at, 0.0, if g.kind == 2 { 1.0 + t.own } else { 0.0 }))
         show.let_in(there)
     }
 }

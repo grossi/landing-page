@@ -18,6 +18,13 @@ const out = option('--out'), root = option('--root'), DAY = '20261127', W = 960,
 const MOST = 0.35;
 /** Where to look: latitude, longitude, local km over the ground, heading, pitch. Over land, and under water, sand and ice. */
 const SPOTS = [[21.8, -26.9, 3, 90, -14], [-12, 40, 3, 20, -20], [35, 120, 2, 200, -14], [6.5, -4.4, 1.5, 60, -8], [-40, -100, 6, 300, -30]];
+/** And on some worlds: over and in the halls under the ice, under the sand, under water by day and by night. */
+const MORE = {
+  1: [[21.8, -26.9, -3, 90, 20], [-12, 40, -2, 20, 40]],
+  2: [[21.8, -26.9, -3, 90, -10], [-12, 40, -2, 20, -10]],
+  3: [[45.568, 6.454, 3, 90, -50], [45.568, 6.454, -8, 90, -20], [50.003, 6.255, -7, 90, -20]],
+  6: [[6.54, -4.35, -4.2, 60, -20], [8.26, -5.65, -4.2, 60, -6], [4.04, 152.1, -12, 80, 6]],
+};
 const sorts = Array.from({ length: 16 }, (_, i) => `sort${String(i).padStart(2, '0')}`), asked = args.length ? args : ['0', '1', '2', '3', '4', '5', '6', ...sorts];
 if (out) mkdirSync(out, { recursive: true });
 
@@ -47,7 +54,7 @@ await page.waitForFunction(() => window.__EPHEMERIS_BLOOD?.renderer, null, { tim
 await page.evaluate(() => { const b = window.__EPHEMERIS_BLOOD; b.stop(); b.pin(1); b.exports.eph_start(b.game, -1); });
 for (const what of asked) {
   const seen = [];
-  for (const [i, spot] of (/^\d$/.test(what) ? SPOTS : [null]).entries()) {
+  for (const [i, spot] of (/^\d$/.test(what) ? SPOTS.concat(MORE[what] ?? []) : [null]).entries()) {
     if (spot) await page.evaluate(([k, spot]) => { const b = window.__EPHEMERIS_BLOOD; b.exports.eph_start(b.game, k); b.exports.eph_park(b.game, k, ...spot); b.fly(20, [], { each: 10 }); }, [Number(what), spot]);
     else { const p = strangers.find((q) => q.sort === what && !q.star) ?? strangers.find((q) => q.sort === what); if (!p || !(await stand(page, p, 'near'))) continue; }
     await ripe(page);

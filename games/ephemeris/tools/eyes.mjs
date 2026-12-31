@@ -56,7 +56,9 @@ const watch = async ({ legs, each, most, film = [] }) => {
   // ---- pictures ----
   const W = canvas.width, H = canvas.height, CW = Math.floor(W / 16), CH = Math.floor(H / 16);
   gl.getExtension('EXT_color_buffer_float');
-  const texture = (inner, mips = 1) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, mips, inner, W, H); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips > 1 ? gl.NEAREST_MIPMAP_NEAREST : gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); return t; };
+  // (units of the tool's own: what the game has bound stays bound, or its next picture would lack it)
+  const FREE = 16;
+  const texture = (inner, mips = 1) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + FREE + 4); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, mips, inner, W, H); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips > 1 ? gl.NEAREST_MIPMAP_NEAREST : gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); return t; };
   const target = (inner, at, mips, level = 0, t = texture(inner, mips)) => { const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, at, gl.TEXTURE_2D, t, level); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return { t, f }; };
   const shot = () => ({ c: target(gl.RGBA8, gl.COLOR_ATTACHMENT0), z: target(gl.DEPTH_COMPONENT32F, gl.DEPTH_ATTACHMENT) });
   const ring = Array.from({ length: 8 }, shot), old = shot(), diff = target(gl.RGBA16F, gl.COLOR_ATTACHMENT0, 5), cells = target(gl.RGBA16F, gl.COLOR_ATTACHMENT0, 5, 4, diff.t), [kept, keptWent] = [0, 1].map(() => Array.from({ length: 8 }, () => target(gl.RGBA16F, gl.COLOR_ATTACHMENT0)));
@@ -113,7 +115,7 @@ const watch = async ({ legs, each, most, film = [] }) => {
   const compare = (now, then, late, keep) => {
     const u = program.at;
     gl.useProgram(program.p);
-    [[now.c.t, 'c1'], [then.c.t, 'c0'], [now.z.t, 'z1'], [then.z.t, 'z0']].forEach(([t, name], i) => { gl.activeTexture(gl.TEXTURE12 + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.bindSampler?.(12 + i, null); gl.uniform1i(u[name], 12 + i); });
+    [[now.c.t, 'c1'], [then.c.t, 'c0'], [now.z.t, 'z1'], [then.z.t, 'z0']].forEach(([t, name], i) => { gl.activeTexture(gl.TEXTURE0 + FREE + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(u[name], FREE + i); });
     gl.uniform4fv(u.L1, now.s.lens); gl.uniform4fv(u.L0, then.s.lens); gl.uniformMatrix3fv(u.V1, false, now.s.view); gl.uniformMatrix3fv(u.V0, false, then.s.view);
     gl.uniform3fv(u.gone, sub(now.eye, then.eye));
     const same = now.world && then.world && now.tag === then.tag;
@@ -123,9 +125,9 @@ const watch = async ({ legs, each, most, film = [] }) => {
     for (const what of [gl.DEPTH_TEST, gl.BLEND, gl.CULL_FACE, gl.SAMPLE_ALPHA_TO_COVERAGE]) gl.disable(what);
     gl.bindVertexArray(null); gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (keep) { gl.bindFramebuffer(gl.READ_FRAMEBUFFER, diff.f); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, keep.f); gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST); }
-    gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, diff.t); gl.generateMipmap(gl.TEXTURE_2D);
+    gl.activeTexture(gl.TEXTURE0 + FREE + 4); gl.bindTexture(gl.TEXTURE_2D, diff.t); gl.generateMipmap(gl.TEXTURE_2D);
     gl.bindFramebuffer(gl.FRAMEBUFFER, cells.f); gl.readPixels(0, 0, CW, CH, gl.RGBA, gl.FLOAT, sums);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null); for (let i = 12; i < 16; i++) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, null); }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); for (let i = 0; i < 4; i++) { gl.activeTexture(gl.TEXTURE0 + FREE + i); gl.bindTexture(gl.TEXTURE_2D, null); }
     gl.enable(gl.DEPTH_TEST);
     const out = new Float32Array(CW * CH);
     for (let i = 0; i < out.length; i++) out[i] = sums[i * 4] * 255;

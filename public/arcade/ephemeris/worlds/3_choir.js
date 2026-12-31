@@ -262,12 +262,7 @@ vec3 ${name}(vec3 d) {
  *  is put back, and for whole numbers of these streaks as well. (checks/hops.mjs) */
 const STREAKS = 'streak(s.p) + mod(streak(anchor), 256.)';
 
-export default {
-  air: [0.13, 0.31, 0.6], night: [0.065, 0.13, 0.24], thick: 0.26,
-  murk: [0.02, 0.2, 0.36], murky: 0.024, roofed: true,
-
-  // the same sum as choir_wave, and from space the fans too
-  wave: /* glsl */ `
+const wave = /* glsl */ `
 ${gem}
 bool calm = false; // nothing but the flat of one facet round the last point asked for
 bool calmHere() { return calm; }
@@ -288,7 +283,17 @@ float wave(vec3 q) {
   if (tiled < .5) return high + bladeAt(d).w;
   calm = f.y > 8. && gone <= 0. && min(distance(d, PIT), distance(d, STAR)) * 660. > 60.;
   return high;
-}`,
+}`;
+
+export default {
+  air: [0.13, 0.31, 0.6], night: [0.065, 0.13, 0.24], thick: 0.26,
+  murk: [0.02, 0.2, 0.36], murky: 0.024, roofed: true,
+
+  // the same sum as choir_wave, and from space the fans too
+  wave,
+  // (what stands there beyond home is on the sheet, or came up through what lies on it)
+  legs: { where: 'seed != 0.', lies: `${wave}
+float lies(vec3 q, float range) { return wave(q); }` },
 
   // A crack is a few km wide, and far off the mesh has a point every few km: it would
   // be a row of teeth. There the ground goes level across it, and \`sunk\` draws it.
@@ -461,11 +466,13 @@ void surface_(in Site s, inout Skin k) {
     if (dot(s.up, up) > .99) {
       vec3 in_ = vec3(dot(s.q, vec3(signals[19], signals[20], signals[21])), dot(s.q, up) - signals[25], dot(s.q, vec3(signals[22], signals[23], signals[24])));
       vec3 w = s.p * .5 + vec3(time * .05, 0., time * .03);
-      float net = abs(grain(w * 1.3) - .5) + abs(grain(w * 2.9 - vec3(time * .07)) - .5);
+      // (what 512 km lack to whole rounds of noise, put back for each)
+      vec3 far = anchor * .5;
+      float net = abs(grain(w * 1.3 + mod(far * 1.3, 256.)) - .5) + abs(grain(w * 2.9 + mod(far * 2.9, 256.) - vec3(time * .07)) - .5);
       bool hall = in_.y < -4. && abs(in_.x) < 9. && in_.z > -5. && in_.z < 40.;
       float pane_ = hall ? smoothstep(.0, .06, abs(fract(in_.z / 3.7) - .5) - .012) : 1.;
-      lit_ = .3 + .8 * pow(1. - clamp(net * 1.5, 0., 1.), 3.) + .35 * smoothstep(.4, .7, grain(w * .6));
-      tone = mix(vec3(.03, .42, .6), vec3(.45, 1., .78), smoothstep(.35, .7, grain(w * .8 + 5.))) * pane_;
+      lit_ = .3 + .8 * pow(1. - clamp(net * 1.5, 0., 1.), 3.) + .35 * smoothstep(.4, .7, grain(w * .6 + mod(far * .6, 256.)));
+      tone = mix(vec3(.03, .42, .6), vec3(.45, 1., .78), smoothstep(.35, .7, grain(w * .8 + mod(far * .8, 256.) + 5.))) * pane_;
       if (hall) {
         // the lamps of the choir warm the ice beside them
         k.glow += vec3(1., .5, .14) * (.75 * exp(-abs(abs(in_.x) - 4.) * 2.2) + .12 * smoothstep(4., 8., abs(in_.x)));
@@ -611,7 +618,7 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
     if (dot(s.up, up_) > .99 && s.range < 130.) {
       vec3 low_ = refract(r, m, .763);
       vec3 q = s.q + low_ * 14. / max(.35, -dot(low_, s.up));
-      q += (vec3(fine(s, 1.), fine(s, 2.), grain(s.p * 1.6 + 9.)) - .5) * 2.2;
+      q += (vec3(fine(s, 1.), fine(s, 2.), grain(s.p * 1.6 + mod(anchor * 1.6, 256.) + 9.)) - .5) * 2.2;
       float x = abs(dot(q, vec3(signals[19], signals[20], signals[21]))), z = dot(q, vec3(signals[22], signals[23], signals[24]));
       float rib = .55 + .45 * smoothstep(.2, 1.2, abs(fract((z + 5.6) / 7.4 + .5) - .5) * 7.4);
       float beads = mix(.6, smoothstep(.36, .0, abs(fract((z + 1.4) / .79) - .5)), seen(.8, s.grainy * 1.5));
@@ -642,7 +649,6 @@ vec3 heaven(vec3 ray, vec3 up, float day) {
 
   scenery: /* glsl */ `
 ${ice}
-uniform float params[16];
 // The pipes of the Night Organ, lit as they sound: \`p\` in the place's frame.
 vec3 sounding(vec3 p) {
   // the one that is the ship's speed, and its neighbours less

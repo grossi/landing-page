@@ -194,7 +194,7 @@ void surface(in Site s, inout Skin k) {
   // sand, in ripples the swell has drawn, broken where they meet; and dark with what has
   // fallen, where kelp and weed take hold
   float ripple = seen(.38, s.grainy) * smoothstep(-19., -14., s.height) * s.flat_;
-  if (ripple > 0.) ripple *= .5 + .5 * sin(2.6 * (s.p.x * 5. + s.p.z * 3.3 + s.p.y * 2.4 + 9. * wide.r));
+  if (ripple > 0.) ripple *= .5 + .5 * sin(2.6 * dot(s.p, vec3(5., 2.4, 3.3)) + mod(2.6 * dot(anchor, vec3(5., 2.4, 3.3)), 6.2831853) + 23.4 * wide.r);
   if (bare < 1.) {
     vec3 loose = mix(vec3(.27, .3, .31), vec3(.54, .5, .42), wide.r * .5 + rough * .5);
     if (s.height > -34.) {
