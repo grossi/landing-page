@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { SOURCES as SPACE } from '../../public/arcade/ephemeris/shaders/space.js';
 import { SOURCES as HOLE } from '../../public/arcade/ephemeris/shaders/hole.js';
@@ -28,4 +29,12 @@ it('reads textures with high precision in every shader of EPHEMERIS', () => {
   expect(programs.length).toBeGreaterThan(150);
   const low = programs.filter(([, texts]) => texts.some((text) => /uniform sampler2D\b/.test(text) && !/precision highp sampler2D;/.test(text)));
   expect(low.map(([name]) => name)).toEqual([]);
+});
+
+// The lane between the slabs is open by the sum in src/deep.blood; where they are drawn is by the shader's.
+it('sets a slab as far aside as the rules do', () => {
+  const rule = /fn slab_half\(.*max\(0\.5 \* wide, 0(\.\d+) \* wide \+ 0(\.\d+) \* deep\)/.exec(readFileSync('games/ephemeris/src/deep.blood', 'utf8'));
+  const drawn = /max\(size\.x \* \.5, (\.\d+) \* size\.x \+ (\.\d+) \* size\.z\)/.exec(SPACE.slab[0]);
+  expect(rule?.slice(1)).toHaveLength(2);
+  expect(drawn?.slice(1)).toEqual(rule?.slice(1));
 });

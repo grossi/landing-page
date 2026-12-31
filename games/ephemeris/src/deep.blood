@@ -765,8 +765,9 @@ priv fn slab_set(form: u64, m: Xf, i: f64, n: f64, spread: f64) -> Xf {
         }
         // ash: low stones in rows
         10 => Xf.of(v3(((i % 4.0) - 1.5) * 280.0, -0.02 * h, ((i / 4.0).floor() - 1.0) * 330.0), math.DQuat.from_rotation_y(0.12 * (i * 2.3).sin()), v3(150.0, 220.0 + 0.2 * h, 40.0))
-        // ice: a star, all points outward
-        11 => Xf.of(polar(a, 210.0 + 0.75 * h, 0.0), math.DQuat.from_rotation_y(a).mul(math.DQuat.from_rotation_x(0.5 * std.f64.PI)), v3(w * 1.3, h * 1.5, deep * 1.5))
+        // ice: a star, all points outward. (Its slabs lie on their edge: one whose Z stood upright would whip
+        // round on its way into the lane)
+        11 => Xf.of(polar(a, 210.0 + 0.75 * h, 0.0), math.DQuat.from_rotation_y(a).mul(math.DQuat.from_rotation_x(0.5 * std.f64.PI)).mul(math.DQuat.from_rotation_y(0.5 * std.f64.PI)), v3(w * 1.3, h * 1.5, deep * 1.5))
         // amber: a tower of plates, each smaller than the one under it
         12 => Xf.of(v3(0.0, (i - n * 0.5) * 62.0, 0.0), math.DQuat.from_rotation_y(0.16 * i), v3(193.0 * (1.0 - 0.6 * i / n), 34.0, 193.0 * (1.0 - 0.6 * i / n)))
         // rose: petals, that lean out
@@ -927,7 +928,7 @@ pub fn gas(mut c: Content, lumps: Vec<Lump>, stars: Vec<Lump>, thick: f64, form:
     }
     let _ = c.add(Node {
         parent: 0, pos: mid, size: hi.sub(lo)
-        paint: Paint { program: P_NEBULA, mesh: M_BOX, size: (chapter_colors(c).gases[c.salt.to_u64() % 4] + 8 * form).to_f64(), alpha: thick, told }
+        paint: Paint { program: P_NEBULA, mesh: M_BOX, size: (chapter_colors(c).gases[c.salt.to_u64() % 5] + 8 * form).to_f64(), alpha: thick, told }
     })
 }
 
@@ -1611,7 +1612,19 @@ test "what only a chapter has lies as it is meant to, and turns with its sector 
         let spins: u64 = 0
         for m in c.motions { if m is .Spin { node, rate: _ } { spins += 1; assert node == 0 } }
         assert spins == 1
+        // the star's slabs point outward and the petals lean that way, all round
+        if kind == 5 && (form == COMMON + 4 || form == COMMON + 6) { for i in 0..9u64 {
+            let m = slab_set(form, Xf.of(math.DVec3.ZERO, math.DQuat.IDENTITY, v3(60.0, 500.0, 35.0)), i.to_f64(), 9.0, 1300.0)
+            let out = unit(v3(m.t.x, 0.0, m.t.z))
+            if form == COMMON + 4 { assert unit(m.y).dot(out) > 0.999 && unit(m.z).y.abs() < 0.001 } else { assert unit(m.y).dot(out) > 0.4 && unit(m.y).y > 0.8 }
+        } }
         if kind != 1 { continue }
+        // the flock in a cloud is of the chapter's rock
+        for n in c.nodes { if n.paint.program == P_ROCK && n.parent > 0 {
+            let own = false
+            for k in chapter_colors(c).rocks { if rock_paint(k).told[0] == n.paint.told[0] && rock_paint(k).told[5] == n.paint.told[5] { own = true } }
+            assert own
+        } }
         let gas: Vec<Node> = [n for n in c.nodes if n.paint.program == P_NEBULA]
         // (the first is the cloud itself. What gas it is and what form are told as one number)
         let told = gas[0].paint.size.to_u64()
