@@ -45,7 +45,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
   const mips = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
 
   const noise = createNoise(gl);
-  const { rehearse, drawnAs, strangers } = createRehearsal(gl, { depth, samples: SAMPLES, light: mips ? gl.RGBA16F : gl.RGBA8 });
+  const { rehearse, wayOf, drawnAs, strangers } = createRehearsal(gl, { depth, samples: SAMPLES, light: mips ? gl.RGBA16F : gl.RGBA8 });
   const programs = createPrograms(gl, { prologue, units: UNITS, rehearse: (p) => (p.key === 'gasNoise' ? noise.paintBlock(p) : rehearse(p)) });
   const choice = createChoice(programs), meshes = createMeshes(gl, kept), skins = createSkinMaps(gl, { mips, across: phone ? 8 : 14 }), clock = createClock(gl, programs);
 
@@ -187,7 +187,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
 
   // ---- a frame ----
   // what those draw with that have a file of their own
-  const pen = { canvas, picture, depth, samples: SAMPLES, programs, choice, meshes, drawnAs, depthOf, depths, frame: frameUniforms, begin, tell: drawUniforms, draw };
+  const pen = { canvas, picture, depth, samples: SAMPLES, programs, choice, meshes, wayOf, drawnAs, depthOf, depths, frame: frameUniforms, begin, tell: drawUniforms, draw };
   const sun = createShadows(gl, pen), heavens = createHeavens(gl, pen), small = createSmall(gl, pen);
   const bend = createBend(gl), bloom = createBloom(gl, programs, drawnAs), looks = createLooks(meshes.all);
   gl.enable(gl.DEPTH_TEST);
@@ -267,8 +267,9 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
         }
       }
       const mix = mixOf(effectOf(d, at), d[at + HEAD.blend]);
-      drawnAs(p, 'picture', id === SCENERY || id === PIECE ? MIX.COVER : mix);
-      if (mix !== mixed) blend(gl, mixed = mix);
+      const way = wayOf(p, mix);
+      drawnAs(p, 'picture', id === SCENERY || id === PIECE ? MIX.COVER : way);
+      if (way !== mixed) blend(gl, mixed = way);
       if (d[at + HEAD.cull] !== culled) cull(gl, culled = d[at + HEAD.cull]);
       // the sea is seen through but still stands in front of what is behind it
       gl.depthMask((mix === MIX.NONE && id !== SKY) || id === FLOOD || id === HOLE || id === GROUND);
