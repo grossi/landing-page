@@ -596,10 +596,18 @@ test "planets beyond home are of every sort, and those next to each other differ
     } } }
     assert seen[0] == 0 && seen[4] == 0 && seen[5] == 0
     for k in [1u64, 2, 3, 6, 8] { assert seen[k] > 100 }
-    for s in 0..STRANGE_SORTS.to_u64() { assert seen[7 + 16 * s] > 100 }
+    // (with one family of things or the other, and some of each)
+    for s in 0..STRANGE_SORTS {
+        let all: u64 = 0
+        for f in strange_forms() { if lands_of(f).0 == s && lands_of(f).1 == ALONE {
+            assert seen[(7 + 16 * f).to_u64()] > 40
+            all += seen[(7 + 16 * f).to_u64()]
+        } }
+        assert all > 100
+    }
     // one in eight or so has two lands, and there are some of each pair
     let two: u64 = 0
-    for f in strange_forms() { if f >= STRANGE_SORTS {
+    for f in strange_forms() { if f >= STRANGE_SORTS && f < SECOND_FROM {
         assert seen[(7 + 16 * f).to_u64()] > 10
         two += seen[(7 + 16 * f).to_u64()]
     } }

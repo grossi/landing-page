@@ -10,8 +10,8 @@
 import { HEAD, KIT, PLANET, PROGRAM, STRIDE } from './layout.js';
 import { apart, largest } from './vectors.js';
 
-// (from FIRST_SORT on a kit is that of one sort of bare planet, or of two that meet: `kit_of` in src/kit.blood)
-export const KINDS = 37;
+// (from FIRST_SORT on a kit is that of one sort of bare planet, of two that meet, or of one with its second family of things: `kit_of` in src/kit.blood)
+export const KINDS = 48;
 const PLACES = 7, FIRST_SORT = 9;
 const NEAR = 55, FAR = 28; // pixels of a world's radius from which its models are had, and let go
 const EASE = 0.45; // seconds for what came late, or stands there all at once, to come in

@@ -2,7 +2,13 @@
 import { e, numbers, seedOf, string } from '../checks/core.mjs';
 
 /** The name of what `eph_make` gives. */
-export const madeAs = (make) => (make % 16 === 7 ? make >> 4 >= 16 ? `pair${String((make >> 4) - 16).padStart(2, '0')}` : `sort${String(make >> 4).padStart(2, '0')}` : make % 16 === 8 ? 'giant' : `like${make}`);
+const two = (n) => String(n).padStart(2, '0');
+export const madeAs = (make) => {
+  const kind = make % 16, form = make >> 4;
+  if (kind !== 7) return kind === 8 ? 'giant' : `like${make}`;
+  // (one sort, two that meet, or one with its second family of things: `lands_of` in src/worlds/7_meets.blood)
+  return form < 16 ? `sort${two(form)}` : form < 28 ? `pair${two(form - 16)}` : `more${two(form - 28)}`;
+};
 /** The landmarks and the clouds of the bare planets, as src/worlds/7_marks.blood numbers them. */
 export const MARKS = ['none', 'basin', 'rift', 'peak', 'half', 'crown', 'tower', 'meet'], SKIES = ['clear', 'streaks', 'streets', 'puffs', 'swirls', 'storm', 'plumes', 'lace'];
 /** Those of one: `mark`, the way to its middle in the planet's frame, `wide` (a share of the radius), `tall` (local km), `sky`. */
