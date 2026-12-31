@@ -528,7 +528,7 @@ priv fn belt_push(c: Content, ship: math.DVec3, dt: f64, calm: f64) -> math.DVec
     if far < BELT_IN - 1500.0 || far > BELT_OUT + 1500.0 { return math.DVec3.ZERO }
     let within = (1.0 - smoothstep(high.abs(), 400.0, 1100.0)) * smoothstep(far, BELT_IN - 900.0, BELT_IN - 250.0) * (1.0 - smoothstep(far, BELT_OUT + 250.0, BELT_OUT + 900.0))
     // (in the ring of a world one goes with that already)
-    for i in 0..c.bodies.len() { if ring_of(c, true, i) is .Some(ring) { within *= 1.0 - ring_hold(ring, ship) } }
+    for i in 0..c.bodies.len() { if ring_of(c, true, i, false) is .Some(ring) { within *= 1.0 - ring_hold(ring, ship) } }
     turn_aside(c, ship, dt).add(flat.cross(up).scale(home_speed(3) * within * calm))
 }
 
@@ -974,7 +974,12 @@ pub fn sector_push(c: Content, ship: math.DVec3, t: f64, dt: f64, calm: f64) -> 
     match c.kind {
         0 => sum = turn_aside(c, ship, dt)
         1 => sum = star_wind(c, ship)
-        3 => sum = companion_push(c, ship, dt)
+        // (what keeps the lane of a ring)
+        2 => { if c.stones.len() > 0 { sum = turn_aside(c, ship, dt) } }
+        3 => {
+            sum = companion_push(c, ship, dt)
+            if c.stones.len() > 0 { sum = sum.add(turn_aside(c, ship, dt)) }
+        }
         4 => sum = carry_round(c, ship)
         5 => sum = lane_draw(c, ship)
         7 => return swarm_push(c, ship, t, calm)
@@ -1191,6 +1196,7 @@ pub fn star_company(mut c: Content, mut d: Depot, b: u64, radius: f64) {
 priv fn companion_push(c: Content, ship: math.DVec3, dt: f64) -> math.DVec3 {
     let sum = math.DVec3.ZERO
     for n in c.nodes {
+        if !n.by_star { continue }
         let r = if n.paint.program == P_MOON { n.world.x.length() } else if n.paint.program == P_FLARE { 45.0 } else { 0.0 }
         if r <= 0.0 { continue }
         let off = ship.sub(n.world.t)
@@ -1396,7 +1402,9 @@ test "five sorts of sun, and a dark companion lets nothing stay inside it" {
         for m in c.motions { if m is .Spin { node, rate: _ } { spins += 1; assert node == c.bodies[0].node } }
         assert spins == 1
         let program = if form == STAR_EATEN { P_FLARE } else { P_MOON }
-        let i = node_with(c, program)
+        // (a planet's ring may have a small moon too: that is not the star's)
+        let i = c.nodes.len()
+        for k in 0..c.nodes.len() { if c.nodes[k].by_star && c.nodes[k].paint.program == program { i = k } }
         assert (i < c.nodes.len()) == (form == STAR_EATEN || form == STAR_COMPANION)
         if i == c.nodes.len() { continue }
         let n = c.nodes[i].world
@@ -1482,7 +1490,7 @@ test "whoever stops in the belt goes along with it, but in a ring only with the 
     assert dist(ship, by) > 10.0
     let tried: u64 = 0
     for i in 0..home.bodies.len() {
-        let .Some(ring) = ring_of(home, true, i) else { continue }
+        let .Some(ring) = ring_of(home, true, i, false) else { continue }
         for k in 0..60 {
             let a = k.to_f64() / 60.0 * std.f64.TAU
             let at = ring.frame.at(v3(a.cos(), a.sin(), 0.0).scale(ring.radius * 1.6))
@@ -1529,4 +1537,52 @@ test "no ship comes into a mountain of the belt, over a world or at ten times it
         }
     }
     assert over >= 2 && tried > 10
+}
+
+test "planets round a sun have rings that differ and keep clear of the others, and nothing stays inside what keeps a lane" {
+    let ringed: u64 = 0
+    let lanes: u64 = 0
+    for x in -4i64..5 { for y in -3i64..4 { for z in -4i64..5 {
+        if std.num.max(x.abs(), std.num.max(y.abs(), z.abs())) < 2 { continue }
+        let head = cell_stream((x, y, z), seed_of("20261127"))
+        let kind = draw_header(mut head, (x, y, z)).kind
+        if kind != 2 && kind != SUN_KIND { continue }
+        let c = on_the_day((x, y, z))
+        let known = 0u64
+        let far: Vec<(f64, f64, bool)> = []
+        for b in c.bodies {
+            let away = dist(c.at(b.node), c.at(c.bodies[0].node))
+            let reach = b.radius * (if b.ring.is_some() { RING_OUT } else { 1.0 })
+            // whatever the time: by how far out they go, not by where they are. (Two without may brush)
+            for (at, wide, has) in far { assert away - reach > at + wide || !(has || b.ring.is_some()) }
+            far.push((away, reach, b.ring.is_some()))
+            if b.ring.is_none() { continue }
+            assert b.ring_form < RING_FORMS && (known >> b.ring_form) % 2 == 0
+            known += 1 << b.ring_form
+            if kind == SUN_KIND { ringed += 1 }
+        }
+        // each lane has its moon, there and nowhere else, and that is hard
+        assert c.stones.len() == (known >> RING_LANE) % 2
+        if c.stones.len() == 0 { continue }
+        lanes += 1
+        let t: f64 = 30.0
+        for m in c.motions { if m is .Lane { node, of, far: out, stone } {
+            let radius = c.nodes[node].world.x.length()
+            let ship = c.at(node).add(v3(radius * 0.3, radius * 0.2, 0.0))
+            for _ in 0..240 {
+                t += 1.0 / 60.0
+                c.step(1.0 / 60.0, t, 0.0)
+                ship = madd(ship, sector_push(c, ship, t, 1.0 / 60.0, 1.0), 1.0 / 60.0)
+            }
+            assert dist(ship, c.at(node)) > radius
+            assert (dist(c.at(node), c.at(of)) - out).abs() < 1.0e-6 && dist(c.nodes[c.frame].world.at(c.stones[stone].at), c.at(node)) < 1.0e-6
+            // in the plane of its ring, and in the lane of that
+            for i in 0..c.bodies.len() { if c.bodies[i].node == of { if ring_of(c, false, i, false) is .Some(ring) {
+                let to = c.at(node).sub(ring.frame.t)
+                assert to.dot(unit(ring.frame.z)).abs() < 1.0e-6
+                assert ring_cover(ring.look, make_lattice(), to.length() / ring.radius, 0.0) == 0.0
+            } } }
+        } }
+    } } }
+    assert ringed > 20 && lanes > 5
 }

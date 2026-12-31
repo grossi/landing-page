@@ -97,6 +97,9 @@ pub enum Motion {
     Watch { node: u64, around: u64, radius: f64, rate: f64 }
     /// Goes round with something else: its own angle `at` always lies toward that.
     Beside { node: u64, of: u64, at: f64 }
+    /// A small moon that keeps the lane of a ring: it stands in it, wherever the planet goes, and
+    /// `stone` is what a ship touches of it.
+    Lane { node: u64, of: u64, far: f64, stone: u64 }
     /// A piece that a comet lets go, over and over: see `shed_at`.
     Shed { node: u64, of: u64, size: f64, phase: f64, tail: u64 }
     /// Flung out from a place and back, over and over, and there each time at the same moment: see
@@ -117,6 +120,8 @@ pub struct Body {
     /// None for a star.
     pub ground: Option<Ground>
     pub ring: Option<f64>
+    /// Which of its forms that has, beyond home: see `RING_FORMS`.
+    pub ring_form: u64 = 0
     /// Of a star, what sort it is: see `star_told` in deep.blood.
     pub sort: u64 = 0
     pub level: u64 = 0
@@ -243,6 +248,11 @@ pub fn Content.step(mut c: Content, dt: f64, t: f64, epoch: f64) {
             }
             .Knock { node, from, way, high, phase } => c.nodes[node].pos = madd(from, way, high * knock_at(t + phase))
             .Flash { node, phase } => c.nodes[node].paint.alpha = flash_at(t + phase)
+            .Lane { node, of, far, stone } => {
+                let p = c.nodes[of]
+                c.nodes[node].pos = p.pos.add(ring_lies(p.rot.x, false).mul_vec3(v3(far, 0.0, 0.0)))
+                c.stones[stone].at = c.nodes[node].pos
+            }
             .Beside { node, of, at } => c.nodes[node].rot = math.DVec3.new(0.0, at - std.f64.atan2(c.nodes[of].pos.z, c.nodes[of].pos.x), 0.0)
         }
     }
@@ -328,6 +338,17 @@ priv fn moon_paint(salt: u32, k: u64) -> Paint {
     Paint { program: P_MOON, mesh: M_ROCK, told }
 }
 
+/// Gives the ring of body `b` its form, and the one with a lane the moon that clears it.
+priv fn give_ring(mut c: Content, b: u64, form: u64) {
+    c.bodies[b].ring_form = form
+    if form != RING_LANE { return }
+    let radius = c.bodies[b].radius
+    let size = radius * LANE_MOON
+    let moon = c.add(Node { parent: 0, size: math.DVec3.splat(size), paint: moon_paint(c.salt ^ 0x1a9e, b) })
+    c.stones.push(Stone { at: math.DVec3.ZERO, r: size * 1.05 })
+    c.motions.push(.Lane { node: moon, of: c.bodies[b].node, far: radius * LANE_AT, stone: c.stones.len() - 1 })
+}
+
 priv fn rogue_planet(mut r: Rng, mut c: Content, day: u32) {
     let radius = (60.0 + r.next() * 100.0) * 12.0
     let seed = r.seed()
@@ -352,6 +373,7 @@ priv fn rogue_planet(mut r: Rng, mut c: Content, day: u32) {
     let proper = make_name(mut r)
     let name = "$proper-${1 + (r.next() * 8.0).to_u64()}"
     let b = body(mut c, planet, seed, radius, .Some(Ground.new(seed, radius, make, false)), ring)
+    if ring.is_some() { give_ring(mut c, b, c.form) }
     place(mut c, name.clone(), planet, radius, true, true, .Some(b))
     for moon in moons { place(mut c, "$name · ${c.pois.len()}", moon, radius * 0.2, true, false, .None) }
 }
@@ -380,9 +402,12 @@ priv fn mini_system(mut r: Rng, mut c: Content, mut d: Depot, day: u32) {
     place(mut c, name.clone(), star, star_radius, true, true, .Some(b))
     c.motions.push(.Spin { node: star, rate: math.DVec3.new(0.0, 0.06, 0.0) })
     let count = 2 + (r.next() * 3.0).to_u64()
+    // how far out each goes round, and its radius
+    let ways: Vec<(f64, f64)> = []
     for i in 1..count + 1 {
         let orbit = star_radius * 3.0 + 900.0 * i.to_f64() + r.next() * 600.0
         let radius = (25.0 + r.next() * 65.0) * 3.0
+        ways.push((orbit, radius))
         let seed = r.seed()
         let make = strange_make(day, c.cell, i, radius)
         let planet = c.add(Node { parent: 0, rot: strange_lean(seed, make) })
@@ -390,6 +415,23 @@ priv fn mini_system(mut r: Rng, mut c: Content, mut d: Depot, day: u32) {
         c.motions.push(.Orbit { node: planet, r: orbit, speed, phase: r.next() * std.f64.TAU, tilt: 0.0 })
         let p = body(mut c, planet, seed, radius, .Some(Ground.new(seed, radius, make, false)), .None)
         place(mut c, "$name-$i", planet, radius, true, true, .Some(p))
+    }
+    // some of them have a ring, where it keeps clear of the next one's way. (By numbers of their own:
+    // what the sector draws stays as it was)
+    let own = Rng.new(c.salt ^ 0x2148)
+    let form = form_of(c.cell, 2, day)
+    for i in 0..ways.len() {
+        let (at, radius) = ways[i]
+        let wants = own.next() < 0.36
+        let reach = radius * RING_OUT + 60.0
+        let inner = if i == 0 { star_radius * 2.0 } else { ways[i - 1].0 + ways[i - 1].1 * 1.2 }
+        let outer = if i + 1 < ways.len() { ways[i + 1].0 - ways[i + 1].1 * 1.2 } else { std.f64.INFINITY }
+        // (nor do two rings meet)
+        let kept = if i > 0 && c.bodies[i].ring.is_some() { ways[i - 1].0 + ways[i - 1].1 * RING_OUT } else { inner }
+        if wants && at - reach > std.f64.max(inner, kept) && at + reach < outer {
+            c.bodies[i + 1].ring = .Some(0.0)
+            give_ring(mut c, i + 1, (form + 3 * i) % RING_FORMS)
+        }
     }
     let x = r.mid() * 0.5
     let y = r.next() * std.f64.PI
@@ -551,7 +593,7 @@ pub fn draw_header(mut r: Rng, cell: (i64, i64, i64)) -> Header {
 pub fn cell_stream(cell: (i64, i64, i64), seed: u32) -> Rng { Rng.new(hash_coords(cell.0, cell.1, cell.2, seed)) }
 
 /// How many forms each kind of place has, in the order of KINDS: no two of them alike.
-const FORMS: [u64; 9] = [7, 7, 1, 5, 3, 7, 5, 3, 6]
+const FORMS: [u64; 9] = [7, 7, RING_FORMS, 5, 3, 7, 5, 3, 6]
 pub fn forms(kind: u64) -> u64 { FORMS[kind] }
 /// Which of them a cell gets. Along each axis the next cell of the kind has another,
 /// whatever the day.

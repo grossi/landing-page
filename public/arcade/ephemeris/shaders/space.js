@@ -10,7 +10,14 @@ import { DEEP, FINISH, HASH, LISTED, TOLD, WATER } from './deep.js';
 const RING = `
 float number(int k) { return told[(k - 1) >> 2][(k - 1) & 3]; }
 float ringLit(float r, float across) { return smoothstep(.86, 1.08, r * sqrt(max(0., 1. - min(0., across) * min(0., across)))); }
-vec4 ringAt(float r, float px) {
+// its form, as in src/rings.blood, which has the same sums; \`a\` is the angle in its plane
+const float THREADS = 1., ARCS = 2., DARK = 4., LANE = 5., ICE = 6., ROCK = 7.;
+bool isOf(float form) { return abs(told[3].z - form) < .5; }
+float ringArcs(float a) {
+  float many = 3. + floor(number(3) * 2.999), u = fract(a / 6.2831853 + number(4)) * many, i = min(many - 1., floor(u)), x = u - i, long_ = .30 + .45 * number(5 + int(i));
+  return smoothstep(0., .05, x) * (1. - smoothstep(long_, long_ + .05, x));
+}
+vec4 ringAt(float r, float px, float a) {
   // ringlets a few km wide, for near by
   float km = r * told[3].x, thread = .5 * (grain(vec3(km / 14., 3.5, 1.5)) - .5) * (1. - smoothstep(4., 9., px * told[3].x)) + .5 * (grain(vec3(km / 4., 9.5, 4.5)) - .5) * (1. - smoothstep(1.2, 2.8, px * told[3].x));
   if (told[3].y > .5) {
@@ -23,15 +30,30 @@ vec4 ringAt(float r, float px) {
     color += vec3(.29, .26, .19) * (wave * .55 + strands * .5);
     return vec4(color * (1. + thread * .5), gap * edge * (.42 + .18 * wave + .21 * strands + .16 * sin(32. * r)) * (1. + thread));
   }
+  float hue = number(10);
+  vec3 one = .62 + .38 * cos(6.2832 * (hue + vec3(0., .12, .24))), two = .50 + .40 * cos(6.2832 * (hue + .18 + .3 * number(11) + vec3(0., .16, .32)));
+  if (isOf(THREADS)) {
+    float sum = 0., many = 2. + floor(number(6) * 2.999), share = .92 / many;
+    for (int i = 0; i < int(many); i++) { float at = 1.30 + share * (float(i) + .2 + .6 * number(7 + i)), wide = .007 + .011 * number(1 + (3 + i) % 5); sum = max(sum, 1. - smoothstep(wide * .6, wide + px, abs(r - at))); }
+    return vec4(mix(one, vec3(1.), .35), .9 * sum * (1. + thread));
+  }
+  if (isOf(ARCS)) {
+    float mid = 1.45 + .6 * number(1), wide = .03 + .05 * number(2);
+    return vec4(mix(one, two, smoothstep(-wide, wide, r - mid)) * (1. + thread * .5), (1. - smoothstep(wide * .7, wide + px, abs(r - mid))) * (.05 + .85 * ringArcs(a)) * (1. + thread));
+  }
   float in_ = 1.26 + .5 * number(1), out_ = min(2.27, in_ + .10 + .95 * number(2) * number(2)), x = (r - in_) / (out_ - in_);
   // broad belts, ringlets in them, and one or two gaps
   float belts = grain(vec3(r * mix(5., 22., number(3)), number(4) * 90., 1.5)), fine_ = mix(.5, grain(vec3(r * 140., number(5) * 90., 2.5)), 1. - smoothstep(.002, .006, px));
-  float a = smoothstep(0., .05, x) * smoothstep(1., .93, x) * (.10 + .75 * smoothstep(.25, .7, belts + .4 * (fine_ - .5)));
-  for (int i = 0; i < 2; i++) { float at = mix(.2, .85, number(6 + i)), wide = .010 + .05 * number(8 + i); a *= .06 + .94 * smoothstep(wide * .8, wide * 1.2 + px * 3., abs(x - at)); }
-  float hue = number(10);
-  vec3 one = .62 + .38 * cos(6.2832 * (hue + vec3(0., .12, .24))), two = .50 + .40 * cos(6.2832 * (hue + .18 + .3 * number(11) + vec3(0., .16, .32)));
+  float least = isOf(ICE) ? .72 : isOf(DARK) ? .62 : isOf(LANE) ? .45 : isOf(ROCK) ? .22 : .10, most = isOf(ICE) ? .24 : isOf(DARK) ? .30 : isOf(LANE) ? .42 : isOf(ROCK) ? .24 : .75;
+  float thick = smoothstep(0., .05, x) * smoothstep(1., .93, x) * (least + most * smoothstep(.25, .7, belts + .4 * (fine_ - .5)));
+  if (isOf(LANE)) thick *= smoothstep(.09, .102 + px, abs(r - 1.82));
+  else for (int i = 0; i < 2; i++) { float at = mix(.2, .85, number(6 + i)), wide = .010 + .05 * number(8 + i); thick *= .06 + .94 * smoothstep(wide * .8, wide * 1.2 + px * 3., abs(x - at)); }
+  if (isOf(ICE)) { one = mix(one, vec3(.84, .90, 1.), .86); two = mix(two, vec3(.70, .82, .96), .8); }
+  if (isOf(ROCK)) { one = mix(one, vec3(.56, .42, .31), .75); two = mix(two, vec3(.38, .32, .29), .8); }
+  // (as soot, but for a thin pale rim: without that nobody would see it before the sky)
+  if (isOf(DARK)) { float rim = smoothstep(.915, .93, x); one = mix(mix(one, vec3(.4), .6) * .30, vec3(.80, .74, .66), rim); two = mix(mix(two, vec3(.3), .6) * .20, vec3(.80, .74, .66), rim); }
   vec3 color = mix(two, one, smoothstep(.3, .7, grain(vec3(r * 9., 5.5, number(12) * 90.)))) * (.75 + .5 * fine_);
-  return vec4(color * (1. + thread * .5), a * (1. + thread));
+  return vec4(color * (1. + thread * .5), thick * (1. + thread));
 }`;
 
 const plain = (body, decl = '') => fragment(`${DEPTH} uniform vec4 color; ${decl}
@@ -448,7 +470,7 @@ float grains(vec2 p, float cell, mat2 px, float dot_) {
 void main() {
   writeDepth();
   float r = length(local.xy), away = length(eye);
-  vec4 ring = ringAt(r, fwidth(r));
+  vec4 ring = ringAt(r, fwidth(r), atan(local.y, local.x));
   vec2 p = local.xy * told[3].x, dx = dFdx(p), dy = dFdy(p);
   // a pixel far off is long, and across it all there is only the mean
   float wide = max(length(dx), length(dy)), slim = abs(dx.x * dy.y - dx.y * dy.x) / max(wide, 1e-6);
@@ -458,12 +480,14 @@ void main() {
     mat2 px = inverse(mat2(dx, dy) + mat2(1e-6, 0., 0., 1e-6));
     grain_ = .72 + 1.5 * mix(grains(p, exp2(low), px, exp2(low) / wide * .25), grains(p, exp2(low + 1.), px, exp2(low) / wide * .5), k);
   }
-  float a = ring.a * mix(1., grain_, much) * smoothstep(90., 1300., away);
+  // near by it makes way for its pieces: round a small planet nearer, and what is narrow stays longest, for it hides nothing
+  float close_ = told[3].y > .5 ? 1. : clamp(told[3].x / 1000., .12, 1.) * (isOf(THREADS) || isOf(ARCS) ? .25 : 1.);
+  float a = ring.a * mix(1., grain_, much) * smoothstep(90., 1300., away / close_);
   pixel = vec4(ring.rgb * (.2 + .8 * ringLit(r, dot(normalize(radial), told[7].xyz))), min(a, 1.) * alpha);
 }`)],
   // One of the pieces a ring is made of (src/rings.blood). They come relative to the camera.
   // own: 0 a number of its own, 1 how fast it turns, 2 how far out it is, in radii, 3 how much of it is seen
-  piece: [vertex('place = world; vec3 out_ = world - told[4].xyz; tint = ringAt(own.z, 0.).rgb; lit_ = ringLit(length(out_) / told[3].x, dot(normalize(out_), told[7].xyz));', `${LISTED} ${NOISE} ${RING}
+  piece: [vertex('place = world; vec3 out_ = world - told[4].xyz; tint = ringAt(own.z, 0., 0.).rgb; lit_ = ringLit(length(out_) / told[3].x, dot(normalize(out_), told[7].xyz));', `${LISTED} ${NOISE} ${RING}
 out vec3 local, slope, place, tint; out float pit, lit_; flat out vec2 kind;
 vec3 placed() {
   mat3 m = mat3(ix, iy, iz), r = roll(normalize(fract(own.x * vec3(7.3, 61.7, 311.)) - vec3(.5, .31, .47)), own.x * 6.3 + time * own.y);
