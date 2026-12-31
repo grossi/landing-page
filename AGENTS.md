@@ -5,7 +5,9 @@ This is Gabriel Rossi's personal portfolio/blog website, deployed at
 Blood, and two standalone Three.js arcade games, HYPERTUNNEL and MURMUR.
 
 Vercel's GitHub integration deploys pushes to `main` to production and creates
-preview deployments for pull requests.
+preview deployments for pull requests, but not for branches named `ephemeris/*`
+or `ci/*` (`vercel.json`): the plan allows 100 deployments a day, previews
+included, and past that `main` is not deployed either.
 
 ## Architecture and validation
 

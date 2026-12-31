@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": { "deploymentEnabled": { "ephemeris/*": false, "ci/*": false } },
   "routes": [
     { "handle": "filesystem" },
     { "src": "^/assets/(.*)$", "status": 404, "headers": { "Cache-Control": "no-store" } },
