@@ -79,6 +79,8 @@ let lost = false, again = false;
  *  begin and some are still to come that would hold a picture up if they were made in
  *  flight. Time stands still meanwhile, and the page itself never waits. */
 let held = false, heldAt = 0, needed = 0, ready = false;
+/** How black it is at the end of a flight and the beginning of the next, 0 to 1. */
+let dark = 0;
 /** The world a flight that was left goes on at, or -1: that one is to be there whole. */
 let from = -1;
 /** The longest a flight waits for what it does not need yet, ms. */
@@ -92,6 +94,8 @@ function look(missing) {
   if (!held) { needed = 0; again = false; return loading.hide(); }
   // a moment of it is over before it is seen; a flight that has to wait is not shown first
   if (!loading.open && now - heldAt < 250 && !(rest && renderer.fitness < 0.95)) return;
+  // (behind the black nobody sees it wait, and it comes up when the picture is there)
+  if (dark === 1 && now - heldAt < 4000) return;
   loading.show();
   needed = Math.max(needed, missing);
   const parts = [0, 1, 2, 3, 4, 5, 6].map((world) => renderer.madeOf(world, rest)), share = rest ? renderer.fitness : 1 - missing / needed;
@@ -115,7 +119,7 @@ const skins = createSkins({ module: fetched.module, failed: () => tellTrouble('S
 const kits = createKits({ ask: skins.kit, renderer: () => renderer });
 const sound = createSound();
 // what the ear needs of a frame; made once, refilled
-const air = { dt: 0, speed: 0, low: Infinity, deep: 0, burn: 0, throttle: 0, kind: -1, shake: 0, tide: 0, age: 0, hole: 0, transit: 0, night: 0, song: 0, wrong: 0 };
+const air = { dt: 0, speed: 0, low: Infinity, deep: 0, burn: 0, throttle: 0, kind: -1, shake: 0, tide: 0, age: 0, hole: 0, transit: 0, night: 0, song: 0, wrong: 0, dark: 0 };
 const input = createInput(world, {
   burnZone: $('burn'), slowZone: $('slow'), indicator: $('stick'),
   enabled: () => !menu.open,
@@ -153,6 +157,13 @@ function start() {
   hurry(-1);
   e.eph_start(game, -1);
   play(0);
+}
+/** The game has begun a new flight by itself, behind the black. What is held was for the last one, and counts
+ *  again once it is pressed afresh. */
+function anew() {
+  input.release();
+  hurry(-1);
+  sound.flight(true);
 }
 /** Off on a new flight, in today's system for whoever only came to this one for a flight that was left here. */
 function afresh() {
@@ -272,6 +283,9 @@ function step(dt, live = false) {
   collect();
   makeReady();
   if (s.phase !== phase) showPhase(s.phase);
+  if (s.anew) anew();
+  dark = s.dark;
+  hud.cover(s);
   draw(s, module.list(game, count), count, w, h, live);
   if (s.hudChanged) hud.tell(JSON.parse(module.text(game, 0)));
   if (s.placesChanged) keepPlaces();
@@ -304,7 +318,7 @@ function draw(s, list, count, w, h, live) {
 function hear(s, dt) {
   const down = s.scale > 0, deep = down ? s.deep : 0;
   if (dt > 0 && deep > 0 !== air.deep > 0 && s.kind === air.kind) sound.splash((deep - air.deep) / dt / 8);
-  Object.assign(air, { dt, speed: s.speed, low: down ? s.low : Infinity, deep, burn: s.effort, throttle: s.throttle, kind: down ? s.kind : -1, shake: s.shake, tide: s.tide, age: s.age, hole: s.hole, transit: s.transit, night: s.night, song: s.song, wrong: s.wrong });
+  Object.assign(air, { dt, speed: s.speed, low: down ? s.low : Infinity, deep, burn: s.effort, throttle: s.throttle, kind: down ? s.kind : -1, shake: s.shake, tide: s.tide, age: s.age, hole: s.hole, transit: s.transit, night: s.night, song: s.song, wrong: s.wrong, dark: s.dark });
   sound.air(air);
   if (s.hit > 0.15) sound.thud(s.hit);
   if (s.thrown > 0) sound.whoosh(s.thrown);

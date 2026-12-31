@@ -1,6 +1,6 @@
 // The numbers that come with every frame, by name: the one place that knows their
 // order, which is that of `view_state` in src/root.blood.
-export const NUMBERS = 51;
+export const NUMBERS = 53;
 export const PHASES = ['title', 'flight'];
 
 /** `v` are the numbers as the module wrote them. (17, 21, 28 and 41 are for the checks.) */
@@ -14,6 +14,8 @@ export const read = (v) => ({
   tide: v[36], hole: v[37], transit: v[38], speed: v[40], hit: v[42], thrown: v[43], place: v[44], night: v[45], song: v[46], wrong: v[47],
   // hurt just now, the heat, how hard the engines work
   hurt: !!v[48], heat: v[49], effort: v[50],
+  // how black the picture is, 0 to 1, and whether a new flight has begun by itself
+  dark: v[51], anew: !!v[52],
 });
 
 /** What the renderer wants to know of a frame that is `w` by `h`; `at` has the pixels to a point, the time and the number of the picture. */
