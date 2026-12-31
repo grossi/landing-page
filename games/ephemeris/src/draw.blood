@@ -314,6 +314,11 @@ priv fn draw_pieces(mut g: Game, ring: Ring, told: [f32; 52], aspect: f64, mut r
 /// sectors stream in past 24,000 km.
 priv fn let_in(away: f64) -> f64 { 1.0 - smoothstep(away, 20000.0, 26500.0) }
 
+/// A star's light comes before the star. Half of a disc is a ghost, with the sky seen through
+/// it: so it forms in a light that is as bright, and nearly all there when it begins.
+priv fn light_in(away: f64) -> f64 { 1.0 - smoothstep(away, 22500.0, 26500.0) }
+priv fn star_in(away: f64) -> f64 { 1.0 - smoothstep(away, 20000.0, 23500.0) }
+
 priv fn draw_bodies(mut g: Game, p: u64, aspect: f64, mut rings: u32, mut out: Vec<Draw>, mut dots: Vec<f32>) {
     let c = g.places[p]
     let turned = sun_turn(g, p)
@@ -323,8 +328,10 @@ priv fn draw_bodies(mut g: Game, p: u64, aspect: f64, mut rings: u32, mut out: V
         if n.hidden { continue }
         let m = from_camera(g, n.world)
         if b.ground.is_none() { m.t = turn(turned, m.t) }
-        let seen = if p == 0 { 1.0 } else { let_in(m.t.length()) }
-        if seen <= 0.0 { continue }
+        let away = m.t.length()
+        let seen = if p == 0 { 1.0 } else if b.ground.is_none() { star_in(away) } else { let_in(away) }
+        let light = if p == 0 { 1.0 } else { light_in(away) }
+        if seen <= 0.0 && (b.ground.is_some() || light <= 0.0) { continue }
         let solid = if seen < 1.0 { ALPHA } else { OPAQUE }
         if b.level == 0 {
             push3(mut dots, m.t)
@@ -365,9 +372,9 @@ priv fn draw_bodies(mut g: Game, p: u64, aspect: f64, mut rings: u32, mut out: V
             // standing in it
             let near = 1.0 - smoothstep(m.t.length() / b.radius, 9.0, 16.0)
             // (first: a star that has only come in half covers half of it, and one that has all of it)
-            out.push(Draw { program: P_GLOW, mesh: M_QUAD, blend: ADD, model: m, color: star_color(b, p == 0), alpha: (if b.sort == STAR_GIANT && p != 0 { 0.6 } else { 0.82 }) * seen * (1.0 - 0.75 * near), size: b.radius * (if b.sort == STAR_DWARF && p != 0 { 6.5 } else { 8.0 }) })
+            out.push(Draw { program: P_GLOW, mesh: M_QUAD, blend: ADD, model: m, color: star_color(b, p == 0), alpha: (if b.sort == STAR_GIANT && p != 0 { 0.6 } else { 0.82 }) * light * (1.0 - 0.75 * near), size: b.radius * (if b.sort == STAR_DWARF && p != 0 { 6.5 } else { 8.0 }) })
             // it is let in as large as it is: what grows as one comes near is seen to grow
-            if b.mesh != 0 { out.push(Draw { program: P_STAR, mesh: b.mesh, blend: solid, cull: CULL_BACK, model: m.mul(around(size)), color: star_color(b, p == 0), alpha: seen, extra: star_told(b, p == 0, near) }) }
+            if b.mesh != 0 && seen > 0.0 { out.push(Draw { program: P_STAR, mesh: b.mesh, blend: solid, cull: CULL_BACK, model: m.mul(around(size)), color: star_color(b, p == 0), alpha: seen, extra: star_told(b, p == 0, near) }) }
             if near > 0.0 {
                 let e: [f32; 52] = [0.0; 52]
                 e[0] = (b.radius * size).to_f32()
@@ -398,7 +405,7 @@ priv fn draw_nodes(g: Game, c: Content, mood: Mood, mut out: Vec<Draw>) {
     if c.kind == SUN_KIND && c.uid != 0 {
         let to = c.at(c.bodies[0].node).sub(g.cam)
         aside = turn(sun_turn(g, near), to).sub(to)
-        whole = let_in(to.length())
+        whole = star_in(to.length())
     }
     for n in c.nodes {
         let p = n.paint
