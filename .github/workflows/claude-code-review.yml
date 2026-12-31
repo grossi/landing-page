@@ -14,7 +14,8 @@ jobs:
       !github.event.pull_request.draft &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # (it waits for its helpers: a large change took 17 minutes, and one was cut off at 20 with nothing written)
+    timeout-minutes: 40
     permissions:
       contents: read
       pull-requests: write
