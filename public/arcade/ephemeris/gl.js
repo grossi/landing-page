@@ -102,6 +102,20 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     if (u.before) gl.uniform4fv(u.before, s.cover.before);
     if (u.hides) gl.uniform1f(u.hides, s.cover.hides);
   }
+  // where a module is many worlds, what its motes are like hangs on which it is
+  const forSort = (what, d, at) => (typeof what === 'function' ? what(d[at + SIGNALS]) : what);
+  // Straight up is another way wherever one goes, so how far they have blown is added up from
+  // frame to frame: reckoned from the time alone, all of them would jump with every turn of it
+  const gone = { at: 0, by: [0, 0, 0] };
+  function blown(d, at, m, s) {
+    const step = Math.min(0.1, Math.max(0, s.time - gone.at)), [along, rise] = m.drift(d[at + SIGNALS]), M = at + HEAD.model, up = at + PLANET.skyUp, size = Math.hypot(d[M], d[M + 1], d[M + 2]) || 1;
+    gone.at = s.time;
+    // (level where the ship is: it blows one way over the whole planet, and would go into the ground)
+    const above = [0, 1, 2].map((k) => (d[M + k * 4] * d[up] + d[M + k * 4 + 1] * d[up + 1] + d[M + k * 4 + 2] * d[up + 2]) / size), wind = [0, 1, 2].map((k) => d[at + SIGNALS + 29 + k]);
+    const into = wind[0] * above[0] + wind[1] * above[1] + wind[2] * above[2], level = wind.map((v, k) => v - into * above[k]), long_ = Math.max(0.2, Math.hypot(...level));
+    for (let k = 0; k < 3; k++) gone.by[k] += step * ((along * level[k]) / long_ + rise * above[k]);
+    return gone.by.map((v) => v / Math.max(s.time, 1e-3));
+  }
   /** How far off a program takes its things to be. What is out in space, seen from
    *  under a world's sky, is behind all of that world, however near the next one is;
    *  and `nearer` is a share of its way that a thing is brought closer. */
@@ -145,8 +159,8 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     if (u.skinA) skins.tell(u, d, at, s);
     if (u.drift) {
       const m = worlds[d[at + PLANET.kind]].motes ?? {};
-      gl.uniform3fv(u.drift, m.drift ?? [0, 0, 0]);
-      gl.uniform1f(u.moteSize, m.size ?? 0.004);
+      gl.uniform3fv(u.drift, typeof m.drift === 'function' ? blown(d, at, m, s) : m.drift ?? [0, 0, 0]);
+      gl.uniform1f(u.moteSize, forSort(m.size, d, at) ?? 0.004);
     }
   }
   /** Goes on with a program, for the draws of this frame. */
@@ -244,7 +258,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       cover(id === SCENERY || id === PIECE);
       if (id === HOLE) bend.tell(p.at, d, at);
       if (tile !== undefined) small.tellTile(p.at, tile, d, at);
-      meshes.draw(d, at, id === MOTES ? worlds[d[at + PLANET.kind]].motes?.count ?? 0 : undefined);
+      meshes.draw(d, at, id === MOTES ? forSort(worlds[d[at + PLANET.kind]].motes?.count, d, at) ?? 0 : undefined);
     }
     gl.bindVertexArray(null);
     gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);

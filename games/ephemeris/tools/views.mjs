@@ -40,6 +40,55 @@ export const stand = (page, p, view) => page.evaluate(([p, view]) => {
     b.fly(20, [], { each: 10 });
     return { scale };
   }
+  // its landmark, from so many tenths of a radius (`mark20`), from the side with the sky behind it
+  // (`marked`), from low down some way before it (`marklow`), and from over its lowest ground (`markin`)
+  if (view.startsWith('mark')) {
+    // which way it is turned: where the eye is in its own frame, from three sides
+    const own = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((w) => {
+      e.eph_warp(g, ...at(w, 4 * q.radius), q.x, q.y, q.z);
+      b.fly(1, [], { each: 1, dt: 0 });
+      const list = b.module.planets(g).find((r) => r.seed === p.seed);
+      return list.way;
+    });
+    const turned = (d) => own.map((w) => w[0] * d[0] + w[1] * d[1] + w[2] * d[2]);
+    const m = turned(p.way), day = m[0] * sun[0] + m[1] * sun[1] + m[2] * sun[2];
+    // (nobody sees one by night)
+    if (day < 0.25) return null;
+    let aside = cross(m, sun);
+    const k = Math.hypot(...aside);
+    aside = aside.map((v) => v / k);
+    if (view === 'markin') {
+      // the lowest of the ground about its middle, and the lowest some forty km on from there
+      const k = e.eph_baker(p.seed, p.make, 0, p.radius), from = b.module.take(30000), to = b.module.take(30000), stretch = p.radius / scale;
+      const lowest = (mid, near, far) => {
+        const u = Math.abs(mid[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], a = cross(mid, u), n = Math.hypot(...a), c = cross(mid, a.map((v) => v / n)), dirs = [];
+        for (let i = 0; i < 1000; i++) { const r = near + ((far - near) * i) / 1000, t = i * 2.39996, d = mid.map((v, j) => v + r * ((a[j] / n) * Math.cos(t) + c[j] * Math.sin(t))), l = Math.hypot(...d); dirs.push(d.map((v) => v / l)); }
+        b.module.f64(from, 3000).set(dirs.flat());
+        e.eph_land(k, from, 3000, to, 3000);
+        const high = b.module.f64(to, 3000);
+        let best = 0;
+        for (let i = 1; i < 1000; i++) if (high[i * 3] < high[best * 3]) best = i;
+        return [dirs[best], high[best * 3]];
+      };
+      const [here, low] = lowest(p.way, 0, 0.2), [on, next] = lowest(here, 36 / stretch, 44 / stretch);
+      e.eph_baker_free(k);
+      const there = () => e.eph_warp(g, ...at(turned(here), q.radius + (low + 2.5) * scale), ...at(turned(on), q.radius + (next + 5) * scale));
+      there();
+      b.fly(110, [0, 0], { each: 10 });
+      q = find();
+      there();
+    } else if (view === 'marked') { const from = aside.map((v, i) => v * 0.82 + m[i] * 0.57); e.eph_warp(g, ...at(from, 1.7 * q.radius), ...at(m, q.radius)); } else if (view === 'marklow') {
+      const wide = Math.max(p.wide, 0.05), a = Math.min(0.5, wide * 1.6 + 0.05), way = m.map((v, i) => v * Math.cos(a) + aside[i] * Math.sin(a)), h = 1 + (8 * scale) / q.radius;
+      const there = () => e.eph_warp(g, ...at(way, q.radius * h), ...at(m, q.radius * (1 + (p.tall * 0.3 * scale) / q.radius)));
+      // (once to be level, and once more to look)
+      there();
+      b.fly(110, [0, 0], { each: 10 });
+      q = find();
+      there();
+    } else { const from = m.map((v, i) => v * 0.94 + sun[i] * 0.33), n = Math.hypot(...from); e.eph_warp(g, ...at(from.map((v) => v / n), (Number(view.slice(4)) / 10) * q.radius), q.x, q.y, q.z); }
+    b.fly(150, [], { each: 50, dt: 0 });
+    return { scale };
+  }
   // its edge against the sky, from so many tenths of a radius from its middle
   if (view.startsWith('edge')) {
     const far = Number(view.slice(4)) / 10, way = sun.map((v, i) => v * 0.8 + side[i] * 0.6), along = sun.map((v, i) => v * 0.6 - side[i] * 0.8), low = 1 / far, out = Math.sqrt(1 - low * low);
@@ -49,9 +98,15 @@ export const stand = (page, p, view) => page.evaluate(([p, view]) => {
     b.fly(150, [], { each: 50, dt: 0 });
     return { scale };
   }
-  // the sun some forty degrees up, ahead and to one side
-  const up = sun.map((v, i) => v * 0.68 + side[i] * 0.733), north = cross(up, side), n = Math.hypot(...north), flat = side.map((v, i) => v - up[i] * 0.733), f = Math.hypot(...flat);
-  const ahead = flat.map((v, i) => (v / f) * 0.8 + (north[i] / n) * 0.6), high = { down: 60, low: 9, near: 2.2 }[view] * scale, tip = { down: 0.42, low: 0.16, near: 0.06 }[view];
+  // its night side, from space, over the pole of its aurora (which is as far from its axis as may be: any will do)
+  if (view === 'night') {
+    e.eph_warp(g, ...at(sun.map((v, i) => -v * 0.94 + side[i] * 0.34), 2.2 * q.radius), q.x, q.y, q.z);
+    b.fly(60, [], { each: 20, dt: 0 });
+    return { scale };
+  }
+  // the sun some forty degrees up, ahead and to one side; or well under the horizon (`dark`)
+  const up = view === 'dark' ? sun.map((v, i) => -v * 0.5 + side[i] * 0.866) : sun.map((v, i) => v * 0.68 + side[i] * 0.733), north = cross(up, side), n = Math.hypot(...north), flat = side.map((v, i) => v - up[i] * 0.733), f = Math.hypot(...flat);
+  const ahead = flat.map((v, i) => (v / f) * 0.8 + (north[i] / n) * 0.6), high = { down: 60, low: 9, dark: 5, near: 2.2 }[view] * scale, tip = { down: 0.42, low: 0.16, dark: -0.1, near: 0.06 }[view];
   const put = (h) => { q = find(); const from = at(up, h); e.eph_warp(g, ...from, ...from.map((v, i) => v + ahead[i] - up[i] * tip)); return b.fly(3, [], { each: 3, dt: 0 }).altitude; };
   // (once low down, so that the ship is level before it is put where it is to be)
   let h = q.radius + 60 * scale;

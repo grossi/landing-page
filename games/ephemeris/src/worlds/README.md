@@ -35,6 +35,11 @@ A sort is a row in five places of `7_strange.blood` (its name, air, colors, `STR
 - The ground's mesh has a corner every seventeenth of the distance. Broad land reads at any distance; a sharp outline has to be a thing. A hill that carries one wants a flat top as wide as its foot, or it floats from afar.
 - `Crop.hulls` is what of a thing cannot be flown through, `seated` stands it in the middle of the crater, spring or shaft the land has there, `Plant.faces` and `downhill` turn it.
 - All that is chosen for a planet is chosen in Blood and told to the shaders in `signals`.
+- `7_marks.blood` has what is laid over any sort: a landmark on one planet in three (`MARKS_OF` says which a sort may have, `marked` is its shape, `landmark` in `7_strange.js` its colors), and one of two skies (`WEATHER_OF`; the clouds are `cover`, by their kind). A landmark lies near the pole that is in the light. The shader knows where one is from `signals`, and what part of it from how high the ground stands: it never adds up the shape again.
+- Only planets with a landmark pay for its colors: they have a ground program of their own (`fuller`).
+- `signals` is full. A color takes one number of it, all 24 bits; do not add half to one before you take it apart.
+- In a shader the eye is at `anchor + eyeAt` in the planet's frame, not at `eyeAt`, and only on the world at hand; from space take it from `model`.
+- `node tools/strange.mjs OUT --marks --views mark20,marked,marklow` shows landmarks that lie by day: from space, on the edge, and from low down.
 - `node tools/strange.mjs OUT 5` shows it, `node tools/relief.mjs 5` has its skyline and its cost.
 
 ## The shader side

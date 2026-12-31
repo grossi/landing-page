@@ -912,7 +912,7 @@ pub fn strange_plant(g: Ground, c: u64, id: f64, land: Land, mut r: Rng) -> Opti
         }
         13 => {
             if c == 1 { return l.bits(2, 0.3, 1.5, 0.22) }
-            if luck > 0.16 + 0.4 * thick { return .None }
+            if luck > 0.13 + 0.32 * thick { return .None }
             l.one(4, sized(size, 4.0, 14.0) * tall, 0.05, 0.05)
         }
         14 => {

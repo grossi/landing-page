@@ -8,23 +8,37 @@ const rgb = (hex) => `vec3(${[16, 8, 0].map((k) => (((parseInt(hex, 16) >> k) & 
 export const palettes = (name, sets) => `const vec3 ${name}[${sets.flat().length}] = vec3[](${sets.flat().map(rgb).join(', ')});`;
 
 // the sorts that have something of their own here, as src/worlds/7_strange.blood numbers them
-const SORTS = { STRUCK: 0, FROZEN: 1, BURNING: 2, LAYERED: 3, SALT: 4, SPRINGS: 9, SPLASHED: 10, SINKS: 12, BALLS: 14, GLACIERS: 15 };
+const SORTS = { STRUCK: 0, FROZEN: 1, BURNING: 2, LAYERED: 3, SALT: 4, SPRINGS: 9, SPLASHED: 10, SINKS: 12, COLUMNS: 13, BALLS: 14, GLACIERS: 15 };
 
 export default {
-  air: [0.6, 0.6, 0.6], night: [0.17, 0.18, 0.23], thick: 0.8, steep: true,
+  air: [0.6, 0.6, 0.6], night: [0.17, 0.18, 0.23], thick: 0.8, steep: true, tinted: true, thins: 'thinned()', fuller: 18,
 
   begins: /* glsl */ `
 ${Object.entries(SORTS).map(([name, n]) => `const int ${name} = ${n};`).join(' ')}
+const int BASIN = 1, RIFT = 2, PEAK = 3, HALF = 4;
 int sort_() { return int(signals[0] + .5); }
-vec3 tone(int i) { return vec3(signals[2 + i * 3], signals[3 + i * 3], signals[4 + i * 3]); }
+// (whole as it is: half of one more is more than such a number holds, and white would be black)
+vec3 unpacked(float c) { int v = int(c); return vec3(ivec3(v >> 16, v >> 8, v) & 255) / 255.; }
+vec3 tone(int i) { return unpacked(signals[2 + i]); }
 // most of the ground, what else there is of it, its marks, its stone, and what glows
-#define MOST tone(0)
-#define ELSE_ tone(1)
-#define MARKS tone(2)
-#define STONE tone(3)
-#define FIRE tone(4)
+vec3 MOST, ELSE_, MARKS, STONE, FIRE;
 uniform vec3 eyeAt;
-void begins() { AIR = tone(5); AIRS = signals[1]; }
+// its landmark, and its weather: src/worlds/7_marks.blood
+int mark_() { return int(signals[18] + .5); }
+vec3 markAt() { return vec3(signals[19], signals[20], signals[21]); }
+// where the eye is in the planet's frame, for whoever is at it (\`eyeAt\` counts from \`anchor\`)
+vec3 eyeHere() { return anchor + eyeAt; }
+float eyeHigh() { return length(eyeHere()) - stretch; }
+void begins() {
+  // (not in an array: a chip keeps one in memory, and writes it for every pixel)
+  MOST = tone(0); ELSE_ = tone(1); MARKS = tone(2); STONE = tone(3); FIRE = tone(4); AIR = tone(5);
+  // (dust that hangs in the air is paler than what it was blown from)
+  CLOUD = unpacked(signals[26]);
+  CLOUD = mix(CLOUD, vec3(dot(CLOUD, vec3(.36))), .28) * vec3(.86, .84, .82);
+  AIRS = signals[1];
+}
+// on a mountain that stands out of the air there is less of it
+float thinned() { return 1. - .8 * smoothstep(14., 40., eyeHigh() - altitude / unit) * (1. - smoothstep(30., 90., altitude / unit)); }
 // three numbers for a whole place, the same on every chip
 vec3 three(vec3 g) {
   uvec3 v = uvec3(ivec3(g) & 255) * 1664525u + 1013904223u;
@@ -32,6 +46,17 @@ vec3 three(vec3 g) {
   v ^= v >> 16u;
   v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
   return vec3(v >> 8u) / 16777216.;
+}
+// how far a point is from the edge of the plate it is on, in plates
+float brink(vec3 p) {
+  vec3 c = floor(p - .5);
+  float one = 9., two = 9.;
+  for (int i = 0; i < 8; i++) {
+    vec3 g = c + vec3(i & 1, (i >> 1) & 1, i >> 2), o = g + .5 + .62 * (three(g) - .5) - p;
+    float d = dot(o, o);
+    if (d < one) { two = one; one = d; } else two = min(two, d);
+  }
+  return sqrt(two) - sqrt(one);
 }
 // thin beds in thick ones, none like the next: \`h\` is the height, in thick ones
 float thin(float h, vec3 q) { float w = fwidth(h); return mix(.5, .6 * grain(vec3(h * 3.1, q.xz * .06)) + .4 * grain(vec3(h * 7.7, q.zy * .09 + 40.)), 1. - smoothstep(.08, .3, w)); }`,
@@ -47,17 +72,6 @@ float pits(vec3 p) {
     if (x < 1.7) h += r * ((x < 1. ? max(x * x - 1., -.7) * .30 : 0.) + .12 * exp(-rim * rim));
   }
   return h;
-}
-// how far a point is from the edge of the plate it is on, in plates
-float brink(vec3 p) {
-  vec3 c = floor(p - .5);
-  float one = 9., two = 9.;
-  for (int i = 0; i < 8; i++) {
-    vec3 g = c + vec3(i & 1, (i >> 1) & 1, i >> 2), o = g + .5 + .62 * (three(g) - .5) - p;
-    float d = dot(o, o);
-    if (d < one) { two = one; one = d; } else two = min(two, d);
-  }
-  return sqrt(two) - sqrt(one);
 }
 // cracks between plates, \`f\` of them to a km: how dark, and how deep, one is here
 vec2 cracks(vec3 q, float f, float grainy) {
@@ -141,18 +155,20 @@ void layered(in Site s, inout Skin k) {
 }
 // noise of two octaves, where five are too dear
 float lumps(vec3 q, float f) { return .64 * mix(.5, grain(q * f), seen(1. / f, pixel_)) + .36 * mix(.5, grain(TURN * q * f * 2.3 + 13.), seen(.43 / f, pixel_)); }
+// and of three, for grit
+float gritty(vec3 q) { vec3 p = q * .3, p2 = TURN * p * 2.07 + 13.; return .045 + .51 * mix(.5, grain(p), seen(3.3, pixel_)) + .26 * mix(.5, grain(p2), seen(1.6, pixel_)) + .14 * mix(.5, grain(TURN * p2 * 2.03), seen(.8, pixel_)); }
 // the others are made of the same few things, each in its own measure: STRANGE_SKIN
 void common_(in Site s, int sort, inout Skin k) {
-  float broad = lumps(s.q, .012), patch_ = lumps(s.q + 210., .06), grit = drift_(s.q + 30., .3), wall = 1. - smoothstep(.70, .94, s.flat_);
+  float broad = lumps(s.q, .012), patch_ = lumps(s.q + 210., .06), grit = gritty(s.q + 30.), wall = 1. - smoothstep(.70, .94, s.flat_);
   bool wet = sort == SPRINGS || sort == SINKS;
   float much = wet ? .1 : .5, other = smoothstep(.2, .8, s.wear + (patch_ - .5) * much), marked = smoothstep(.2, .8, s.matter + (grit - .5) * much);
   vec3 dry = mix(MOST * (.78 + .44 * broad), STONE, wall * .85);
-  float bed = signals[20];
+  float bed = signals[8];
   if (bed > 0.) {
     // beds, where they are cut: some paler, some darker, and thin ones in them
     float x = s.height / bed + .35 * (patch_ - .5), w = clamp(fwidth(x), 1e-3, 4.), i = floor(x), a = three(vec3(i + 128., 7., 5.)).x, b = three(vec3(i + 129., 7., 5.)).x;
     float tone_ = mix(mix(a, b, smoothstep(1. - min(.9, .15 + w), 1., fract(x))), .5, smoothstep(.7, 2.5, w));
-    float cut = signals[21] * (1. - smoothstep(.86, .985, s.flat_));
+    float cut = signals[9] * (1. - smoothstep(.86, .985, s.flat_));
     dry *= 1. + cut * ((tone_ - .5) * 1.1 + .9 * (thin(s.height / bed, s.q) - .5));
     dry = mix(dry, MARKS, cut * smoothstep(.66, .8, tone_) * .5);
     k.bump += .10 * cut * thin(s.height / bed, s.q);
@@ -160,7 +176,7 @@ void common_(in Site s, int sort, inout Skin k) {
   vec3 color = mix(dry, ELSE_, other);
   color = mix(color, MARKS, marked * (sort == SINKS ? 0. : 1.) * (1. - wall * .6));
   color *= .58 + .52 * grit + .30 * (patch_ - .5);
-  float shine = signals[26], rough = signals[27];
+  float shine = signals[14], rough = signals[15];
   if (sort == SPRINGS || sort == SINKS || sort == SALT) {
     // water: clear where it is shallow, and as smooth as can be
     float pool = sort == SALT ? marked : smoothstep(.25, .6, s.wear);
@@ -171,17 +187,17 @@ void common_(in Site s, int sort, inout Skin k) {
     rough *= 1. - pool;
     k.glow += FIRE * pool * (sort == SINKS ? .10 + .20 * smoothstep(.5, 1., s.wear) : .05) * (1. - .55 * dayAt(normalize(mat3(model) * s.up)));
   }
-  if (signals[23] > 0.) {
-    vec2 one = cracks(s.q, signals[22], s.grainy);
+  if (signals[11] > 0.) {
+    vec2 one = cracks(s.q, signals[10], s.grainy);
     float where_ = sort == GLACIERS ? other : 1.;
-    color *= 1. - signals[23] * where_ * one.x * .45;
-    k.bump -= .10 * signals[23] * where_ * one.y / (1. + signals[22] * 4.);
+    color *= 1. - signals[11] * where_ * one.x * .45;
+    k.bump -= .10 * signals[11] * where_ * one.y / (1. + signals[10] * 4.);
     if (sort == GLACIERS) { shine *= other; color = mix(color, FIRE * .8, one.x * other * .35); }
   }
   if (sort == GLACIERS) { float snow = smoothstep(2.5, 6., s.height + 3. * (patch_ - .5)) * smoothstep(.62, .84, s.flat_); color = mix(color, ELSE_ * (.8 + .25 * grit), snow); }
-  if (signals[24] > 0. && s.grainy < .2) {
+  if (signals[12] > 0. && s.grainy < .2) {
     // ripples in what is loose
-    float x = dot(s.q, vec3(1.9, 1.1, -1.5)) + 1.5 * grain(s.q * .8), wave_ = abs(2. * fract(x) - 1.), there = seen(.17, s.grainy) * signals[24] * (sort == 6 ? s.matter : 1. - .5 * s.wear) * (1. - wall);
+    float x = dot(s.q, vec3(1.9, 1.1, -1.5)) + 1.5 * grain(s.q * .8), wave_ = abs(2. * fract(x) - 1.), there = seen(.17, s.grainy) * signals[12] * (sort == 6 ? s.matter : 1. - .5 * s.wear) * (1. - wall);
     k.bump += .035 * there * wave_ * wave_;
     color *= 1. + .13 * there * (wave_ - .5);
   }
@@ -191,14 +207,232 @@ void common_(in Site s, int sort, inout Skin k) {
     color = mix(color, MARKS, s.matter * s.matter * .55);
     k.glow += FIRE * (.10 * s.matter * s.matter + .05 * s.wear) * (.35 + .65 * (1. - dayAt(normalize(mat3(model) * s.up))));
   }
-  k.color = color * (1. + rough * (.18 * (fine(s, 4.) - .5) + .22 * (fine(s, 24.) - .5)));
+  // (each read once, for what it colors and for how high it stands)
+  float mid_ = fine(s, 6.), small_ = fine(s, 28.);
+  // (the joints between columns are in the land itself)
+  if (sort == COLUMNS) color *= 1. - .55 * s.wear;
+  k.color = color * (1. + rough * (.18 * (mid_ - .5) + .22 * (small_ - .5)));
   k.shine = shine;
-  k.bump += rough * (.03 * fine(s, 2.) + .010 * fine(s, 8.) + .003 * fine(s, 32.));
+  k.bump += rough * (.03 * fine(s, 2.) + .012 * mid_ + .0035 * small_);
 }
+void sorted(in Site s, int sort, inout Skin k) {
+  if (sort == STRUCK) struck(s, k); else if (sort == FROZEN) frozen(s, k); else if (sort == BURNING) burning(s, k); else if (sort == LAYERED) layered(s, k); else common_(s, sort, k);
+}
+#ifdef FULLER
+// the colors of its landmark. Where it is comes with the planet, and what part of it this is
+// from how high the ground stands, so that the two cannot come apart
+void landmark(in Site s, int sort, inout Skin k) {
+  int mark = mark_();
+  vec3 at = markAt();
+  float tall = signals[23], x = mark == RIFT ? 1. : distance(s.up, at) / signals[22];
+  // (most of the planet is not it)
+  // Its colors go by how high the ground is, and other ground is as high: they end before it does
+  float there = 1.;
+  if (mark == RIFT) {
+    vec3 a = normalize(cross(at, abs(at.y) < .8 ? vec3(0., 1., 0.) : vec3(1., 0., 0.))), b = cross(at, a);
+    there = smoothstep(.0, .14, dot(s.up, a * cos(signals[22]) + b * sin(signals[22]))) * (1. - smoothstep(.17, .29, abs(dot(s.up, at))));
+  } else if (mark == PEAK) there = 1. - smoothstep(.72, .98, x);
+  else if (mark > HALF) there = 1. - smoothstep(1.15, 1.48, x);
+  if (there <= 0. || (mark == HALF && s.height > -tall + 1.6) || (mark == BASIN && x > 3.2)) return;
+  Skin was = k;
+  float wall = 1. - smoothstep(.70, .94, s.flat_), grit = gritty(s.q + 30.);
+  float dark_ = 1. - dayAt(normalize(mat3(model) * s.up));
+  bool hot = FIRE.r + FIRE.g + FIRE.b < 2.9;
+  if (mark == BASIN) {
+    // rays of what was thrown out, and a floor that filled up again
+    vec3 way = normalize(s.up - at * dot(s.up, at));
+    float ray = smoothstep(.46, .74, grain(way * 9.) * .6 + .4 * grain(way * 31.)) * smoothstep(.95, 1.1, x) * (1. - smoothstep(1.3, 3.2, x));
+    k.color = mix(k.color, MARKS * (.62 + .5 * grit), ray * .75);
+    float bed = (1. - smoothstep(.66, .80, x)) * (1. - smoothstep(-.96 * tall + 1., -.96 * tall + 5., s.height)) * smoothstep(.55, .9, s.flat_);
+    k.color = mix(k.color, ELSE_ * (.55 + .5 * grit), bed * .8);
+    k.color = mix(k.color, STONE * (.6 + .5 * grit), wall * (1. - smoothstep(1., 1.2, x)) * .6);
+  } else if (mark == RIFT) {
+    float down = smoothstep(-.12 * tall, -.55 * tall, s.height), bed = smoothstep(-.80 * tall, -.97 * tall, s.height);
+    k.color = mix(k.color, STONE * (.45 + .6 * grit), down * .7);
+    // (beds in its walls)
+    float layer = s.height / 1.9, w = s.grainy / 1.9;
+    k.color *= 1. + down * wall * .5 * (mix(.5, three(vec3(floor(layer) + 128., 9., 5.)).x, 1. - smoothstep(.4, 1.2, w)) - .5);
+    if (hot) {
+      vec3 p = s.q + vec3(time * .05, 0., time * .03);
+      float part = pow(1. - abs(2. * grain(p * .35 + 2. * grain(p * .16)) - 1.), 5.) * .8 + .5 * pow(1. - abs(2. * grain(p * 1.3 + 7.) - 1.), 7.) * seen(.7, s.grainy);
+      float river = smoothstep(-.985 * tall - .2, -tall - .75, s.height);
+      k.color = mix(k.color, vec3(.03, .026, .03), bed * .85);
+      k.glow += FIRE * river * (.45 + 1.5 * mix(.34, part, seen(2., s.grainy))) + FIRE * down * (1. - river) * (.10 + .26 * bed) * (.45 + .55 * dark_);
+    } else k.color = mix(k.color, ELSE_ * (.5 + .5 * grit), bed * .8);
+  } else if (mark == PEAK) {
+    float high = s.height + 5. * (grit - .5);
+    k.color = mix(k.color, STONE * (.55 + .6 * grit), smoothstep(4., 14., high) * .8);
+    // snow, or ash, or the bare rock of a world with no air
+    float cap = smoothstep(.40 * tall, .55 * tall, high) * smoothstep(.45, .75, s.flat_) * step(.2, signals[1]);
+    if (sort != BURNING && sort != LAYERED) k.color = mix(k.color, vec3(.86, .90, .95) * (.75 + .3 * grit), cap * .92);
+    if (sort != BURNING && sort != LAYERED) k.shine *= 1. - cap;
+  } else if (mark == HALF) {
+    // a sea that set
+    float sea = smoothstep(-tall + 1.6, -tall + .7, s.height);
+    float vein = pow(1. - abs(2. * lumps(s.q, .022) - 1.), 9.), slow = lumps(s.q + 90., .008);
+    vec3 glass = mix(ELSE_ * .30, MARKS * .42, smoothstep(.35, .7, slow));
+    k.color = mix(k.color, mix(glass, MARKS, .35 * vein), sea);
+    k.shine = mix(k.shine, 1., sea);
+    k.bump *= 1. - .9 * sea;
+    if (hot) k.glow += FIRE * sea * (.05 + .16 * vein) * (.25 + .75 * dark_);
+  } else {
+    float high = smoothstep(.15 * tall, .5 * tall, s.height + 3. * (grit - .5));
+    k.color = mix(k.color, STONE * (.5 + .65 * grit), max(high, wall * step(x, 1.2)) * .75);
+    // the flat top is of what the plain was made of, and its walls show their beds
+    float layer = s.height / 2.3, w = s.grainy / 2.3;
+    k.color *= 1. + wall * step(x, 1.3) * .5 * (mix(.5, three(vec3(floor(layer) + 128., 9., 5.)).x, 1. - smoothstep(.4, 1.2, w)) - .5);
+  }
+  k.color = mix(was.color, k.color, there); k.glow = mix(was.glow, k.glow, there); k.shine = mix(was.shine, k.shine, there);
+}
+#endif
 void surface(in Site s, inout Skin k) {
   int sort = sort_();
-  if (sort == STRUCK) struck(s, k); else if (sort == FROZEN) frozen(s, k); else if (sort == BURNING) burning(s, k); else if (sort == LAYERED) layered(s, k); else common_(s, sort, k);
+  sorted(s, sort, k);
+#ifdef FULLER
+  landmark(s, sort, k);
+#endif
 }`,
+
+  // Mist that lies in what is low, and that all else stands out of. The sum of it along a
+  // straight line to a point \`from\` the eye; it is the same from orbit and from within.
+  mist: /* glsl */ `
+// It is a layer: some way under its top the air is clear again, or one would see nothing of a
+// rift from over it, and nothing at all from within.
+float above(float h) {
+  float x = h - signals[27], low = min(0., x + 2.2);
+  return x > 0. ? signals[28] * exp(-x / signals[28]) : signals[28] - max(x, -2.2) + 1.1 * (1. - exp(low / 1.1));
+}
+float misty(vec3 q) { return .42 * smoothstep(.36, .62, grain(q * .011 + vec3(0., time * .002, 0.))); }
+vec3 mistColor(vec3 up) { float day = dayAt(up); return mix(NIGHT * 1.15 + AIR * .05, (AIR * .30 + vec3(.52)) * sunColor(day), day); }
+vec3 misted(vec3 color, vec3 from) {
+  if (signals[28] <= 0.) return color;
+  mat3 back = transpose(mat3(model));
+  vec3 eye_ = -(back * model[3].xyz) / unit, q = eye_ + back * from / unit;
+  float r = length(q), h0 = length(eye_) - stretch, h1 = r - stretch;
+  if (min(h0, h1) > signals[27] + 5. * signals[28]) return color;
+  float d = length(from) / unit, rise = h0 - h1, all_ = abs(rise) < .02 ? d * clamp(10. * (above(h1 - .05) - above(h1 + .05)), 0., 1.) : d * (above(h1) - above(h0)) / rise;
+  return mix(color, mistColor(mat3(model) * (q / r)), .96 * (1. - exp(-all_ * misty(q))));
+}
+// and how much of the sky it hides
+float mistOver(vec3 ray) { return signals[28] <= 0. ? 0. : .96 * (1. - exp(-above(eyeHigh()) * misty(eyeHere()) / max(.04, dot(ray, skyUp)))); }
+
+// Light in the air round its magnetic poles, where the ice and the glass are. \`d\` is a way
+// up on the planet: the same from under it and from space.
+bool lit_() { int s = sort_(); return s == FROZEN || s == SPLASHED || s == GLACIERS; }
+vec3 aurora(vec3 d) {
+  d = normalize(d);
+  float off = acos(clamp(abs(dot(d, vec3(signals[29], signals[30], signals[31]))), 0., 1.));
+  if (off > .85) return vec3(0.);
+  off += .16 * (grain(d * 7. + vec3(0., time * .012, 0.)) - .5) + .05 * (grain(d * 24. - vec3(time * .02, 0., 0.)) - .5);
+  float a = (off - .42) / .035, b = (off - .55) / .018;
+  float fold = .35 + .9 * grain(d * 60. + vec3(time * .06, 0., time * .04)) * grain(d * 11. + 5.);
+  return fold * (exp(-a * a) * mix(FIRE, vec3(.25, 1., .6), .45) + .7 * exp(-b * b) * mix(FIRE, vec3(.7, .35, 1.), .5));
+}
+vec3 lights(vec3 d, vec3 up) { return lit_() ? aurora(d) * (1. - dayAt(up)) * .55 : vec3(0.); }`,
+
+  // Its clouds are of one of seven kinds. All of them drift as slowly as they are large.
+  clouds: /* glsl */ `
+float cover(vec3 q) {
+  int kind = int(signals[24] + .5);
+  if (kind == 0) return 0.;
+  float much = signals[25], thin_ = (much - .5) * .5;
+  vec3 wind = vec3(signals[29], signals[30], signals[31]), p = q - wind * time * .10;
+  if (kind == 1 || kind == 6) {
+    // combed out along the wind; or smoke, in fewer and broader trails
+    vec3 w = p + 34. * (vec3(grain(p * .007), grain(p * .007 + 9.), grain(p * .007 + 23.)) - .5);
+    w -= wind * dot(w, wind) * .90;
+    float n = kind == 1 ? drift_(w, .034) : drift_(w, .019), where_ = grain(p * .0052 + 40.);
+    return smoothstep(.50, .78, n + thin_ + .5 * (where_ - .5)) * (kind == 1 ? .72 : .82) * (.6 + .4 * drift_(p, .06));
+  }
+  if (kind == 2) {
+    // in streets, across the wind
+    vec3 side = normalize(vec3(wind.z, wind.x, -wind.y) - wind * dot(vec3(wind.z, wind.x, -wind.y), wind));
+    float x = dot(p, side) * .0105 + 1.7 * grain(p * .0042) + .5 * grain(p * .013), row = mix(.5 + .5 * cos(6.2832 * x), .5, smoothstep(.2, .55, pixel_ * .02)), n = drift_(p, .030), where_ = grain(p * .0036 + 7.);
+    return smoothstep(.42, .64, where_ + thin_) * smoothstep(.40, .82, .34 * row + .70 * n) * (.6 + .4 * smoothstep(.35, .65, mix(.5, grain(p * .09), seen(11., pixel_))));
+  }
+  if (kind == 3) {
+    // heaped up in fields hundreds of km across, with clear air between them
+    float where_ = smoothstep(.40 - thin_, .66 - thin_, grain(p * .0044) * .62 + .38 * grain(p * .0125 + 3.));
+    if (where_ <= 0.) return 0.;
+    vec3 w = p + 16. * (vec3(grain(p * .021), grain(p * .021 + 9.), grain(p * .021 + 23.)) - .5);
+    return where_ * smoothstep(.40, .74, drift_(w, .030)) * (.55 + .45 * smoothstep(.35, .65, mix(.5, grain(w * .085), seen(11., pixel_))));
+  }
+  if (kind == 4) {
+    // great wheels, each with an eye, and the rest is drawn into them
+    vec3 d = normalize(q);
+    float arms = 0., eye = 0.;
+    for (int i = 0; i < 4; i++) {
+      vec3 c = normalize(three(vec3(float(i) * 7. + 31. * fract(signals[29] * 9.), 11., 60.)) - .5);
+      float r = distance(d, c) / (.30 + .10 * float(i & 1));
+      if (r > 2.) continue;
+      float in_ = exp(-r * r * 1.6), a = 5.2 * in_, s = sin(a), o = cos(a);
+      d = d * o + cross(c, d) * s + c * dot(c, d) * (1. - o);
+      arms += in_ * smoothstep(.0, .12, r);
+      eye = max(eye, 1. - smoothstep(.05, .11, r));
+    }
+    // (the wheels stand, and the clouds go through them: what is wound up more and more ends as rings)
+    d = d * length(q) - wind * time * .10;
+    float n = drift_(d * vec3(.8, 1.5, .8), .0085) * .75 + .25 * drift_(d, .045);
+    return smoothstep(.45, .74, n + thin_ + .15 * arms) * (1. - eye) * .95;
+  }
+  if (kind == 5) {
+    // a wall of dust that comes over the world: steep in front, and a long way back
+    float x = dot(q, wind) / stretch * 1.15 - time * .0004 + .26 * (grain(q * .0065) - .5) + .10 * (drift_(q, .022) - .5) + fract(signals[31] * 7.), f = fract(x);
+    float front = smoothstep(.0, .07, f + .05 * (drift_(p, .05) - .5)) * (1. - smoothstep(.10 + .5 * much, .30 + .6 * much, f));
+    return front * smoothstep(.22, .60, drift_(p, .017) + .25 * front * (1. - f)) * .93;
+  }
+  // like lace: open cells, each with a thin edge
+  float where_ = grain(p * .0055 + 11.), edge_ = brink(p * .021 + .8 * grain(p * .02));
+  return (1. - smoothstep(.03, .20 + .3 * much, edge_ + .20 * (drift_(p, .09) - .5))) * smoothstep(.34, .60, where_ + thin_) * .86;
+}`,
+
+  heaven: /* glsl */ `
+vec3 heaven(vec3 ray, vec3 up, float day) {
+  float h = max(0., dot(up, ray));
+  vec3 noon = AIR * vec3(.32, .52, .7) + vec3(.016, .036, .089);
+  vec3 c = mix(horizon(ray), mix(NIGHT * .5 + vec3(.004, .008, .03), noon, day), pow(h, .58));
+  int sort = sort_();
+  float low = dot(sun, up), off = acos(clamp(dot(ray, sun), -1., 1.));
+  if (sort == SALT || sort == FROZEN || sort == GLACIERS) {
+    // salt, or ice, in the air: a ring round the sun, and a false one on either side
+    float ring = off - .384, level_ = dot(ray, up) - low;
+    vec3 tint = mix(vec3(1., .6, .4), vec3(.7, .9, 1.), smoothstep(-.012, .02, ring));
+    c += tint * exp(-ring * ring * (ring < 0. ? 6000. : 500.)) * (.10 + .6 * exp(-level_ * level_ * 700.)) * smoothstep(-.05, .1, low) * day;
+  } else if (sort == SPRINGS || sort == SINKS) {
+    // and a bow where there is steam, across from a sun that is not high
+    float bow = (3.1416 - off - .733) / .022;
+    vec3 tint = exp(-vec3((bow - 1.) * (bow - 1.), bow * bow, (bow + 1.) * (bow + 1.)) * 1.3);
+    c += tint * .20 * smoothstep(.02, .12, low) * (1. - smoothstep(.55, .75, low)) * smoothstep(.0, .08, h) * day * smoothstep(.35, .6, grain(ray * 2.3 + 4.));
+  }
+  if (lit_() && day < 1.) {
+    // what hangs over the poles, at three heights
+    mat3 back = transpose(mat3(model));
+    vec3 q = eyeHere(), way = normalize(back * ray);
+    float b = dot(q, way), r2 = dot(q, q);
+    vec3 sum = vec3(0.);
+    for (int i = 0; i < 3; i++) { float r = stretch + 62. + 15. * float(i), t = -b + sqrt(max(0., b * b + r * r - r2)); sum += aurora(normalize(q + way * t)) * (i == 0 ? .45 : i == 1 ? .30 : .18); }
+    c += sum * (1. - day) * smoothstep(.0, .06, h);
+  }
+  return mix(c, mistColor(up), mistOver(ray));
+}`,
+
+  // What the wind carries near the ground: sand along it, snow, and ash with sparks in it
+  motes: {
+    count: (sort) => ({ 2: 700, 6: 500, 8: 1300, 15: 1500, 1: 500, 9: 300 })[sort] ?? 0,
+    size: (sort) => ({ 2: 0.0042, 6: 0.0030, 8: 0.0030, 15: 0.0062, 1: 0.0040, 9: 0.0060 })[sort] ?? 0.004,
+    // [along the wind, up], km a second
+    drift: (sort) => ({ 2: [0.16, 0.10], 6: [0.9, 0.02], 8: [1.5, 0.03], 15: [0.22, -0.16], 1: [0.12, -0.05], 9: [0.05, 0.14] })[sort] ?? [0, 0],
+    glsl: /* glsl */ `
+vec4 mote(float id, float day) {
+  int sort = sort_();
+  float light = .22 + .78 * day, low = 1. - smoothstep(4., 14., altitude / unit);
+  if (sort == BURNING) { float hot = step(.72, id); return vec4(mix(vec3(.20, .17, .17) * (.4 + .6 * day), FIRE, hot), low * mix(.42, .9 * (.5 + .5 * sin(time * 5. + id * 90.)), hot)); }
+  if (sort == GLACIERS) return vec4(vec3(.92, .95, 1.) * light, .62 * low);
+  if (sort == FROZEN) return vec4(vec3(.85, .95, 1.) * light, low * .55 * pow(.5 + .5 * sin(time * 2.2 + id * 70.), 6.));
+  if (sort == SPRINGS) return vec4(vec3(.95) * light, .10 * low);
+  return vec4(mix(MOST, AIR, .5) * (light + .1), .34 * low);
+}`,
+  },
 
   // What stands there is of the stone it stands on. White in a model is that, and blue what
   // else it is made of: src/worlds/7_things.blood
@@ -217,7 +451,7 @@ void scenery(vec3 from_, inout vec3 color, inout float glow) {
     n += close * (.42 * (mix(.5, grain(q * 57.), seen(.018, px)) - .5) + .34 * (mix(.5, grain(q * 171.), seen(.006, px)) - .5) - .16 * smoothstep(.955 - 2. * px, .995, vein));
   }
   vec3 stone = STONE;
-  float bed = signals[28];
+  float bed = signals[16];
   if (bed > 0.) {
     float x = (length(q) - stretch) / bed + .5 * grain(q * .4), w = clamp(fwidth(x), 1e-3, 4.), i = floor(x), a = three(vec3(i + 128., 7., 5.)).x, b = three(vec3(i + 129., 7., 5.)).x;
     float t = mix(mix(a, b, smoothstep(1. - min(.9, .15 + w), 1., fract(x))), .5, smoothstep(.7, 2.5, w));
@@ -225,7 +459,7 @@ void scenery(vec3 from_, inout vec3 color, inout float glow) {
   }
   vec3 second = sort == GLACIERS ? ELSE_ : sort == SPRINGS ? ELSE_ : sort == SPLASHED ? MARKS : sort == FROZEN || sort == SALT ? mix(STONE, FIRE, .45) : sort == BURNING || sort == BALLS ? FIRE : MARKS;
   color = mix(stone, second, other) * pale * max(.12, .55 + .9 * n);
-  float shine = signals[29];
+  float shine = signals[17];
   if (shine > 0. && glow < .5) {
     vec3 m = normalize(cross(dFdx(from_), dFdy(from_))), eye = -normalize(from_);
     if (dot(m, eye) < 0.) m = -m;
