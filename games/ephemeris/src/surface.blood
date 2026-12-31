@@ -225,6 +225,13 @@ priv fn face_of(g: Ground, lat: [f32], d: math.DVec3, level: bool) -> math.DVec3
     if n.dot(d) < 0.0 { n.neg() } else { n }
 }
 
+/// `q`, or the place so far over the ground there if it is lower.
+priv fn over_ground(g: Ground, lat: [f32], q: math.DVec3, room: f64) -> math.DVec3 {
+    let least = g.probe(lat, unit(q)).height * (1.0 / g.scale) + room
+    let n = q.length()
+    if n < least { q.scale(least / n) } else { q }
+}
+
 /// Keeps `q` out of the blocks of the place it is nearest to.
 priv fn clear_blocks(mut s: Surface, g: Ground, mut q: math.DVec3, margin: f64) -> bool {
     let near: u64 = 99
@@ -372,6 +379,20 @@ pub fn Surface.step(
                 q = turn(s.inverse, rig.pos.sub(s.center)).scale(k)
             }
         }
+        // Between a beam that leans and a bank that rises, either push puts it into the other: both by turns lead out to
+        // the open side, and the ground has the last word
+        if g.long.kind != 0 {
+            for _ in 0..6 {
+                let d = unit(q)
+                let short = g.probe(lat, d).height * k + CLEARANCE - q.length()
+                if short <= 0.0 { break }
+                let slope = face_of(g, lat, d, false)
+                q = madd(q, slope, short * slope.dot(d))
+                if !clear_blocks(mut s, g, mut q, HULL_ROOM) { break }
+            }
+            q = over_ground(g, lat, q, CLEARANCE)
+            rig.pos = s.center.add(turn(spin, q.scale(g.scale)))
+        }
     }
     s.q = q
 
@@ -444,10 +465,8 @@ pub fn Surface.chase(mut s: Surface, g: Ground, lat: [f32], anchor: Xf, rig: Rig
     let free = std.f64.max(0.34, if s.altitude * k < 40.0 { open_way(s, g, lat, p) } else { 1.0 })
     s.arm = if free < s.arm { mix(s.arm, free, 0.35) } else { std.f64.min(free, s.arm + 0.015) }
     if s.arm < 1.0 { p = s.q.lerp(p, s.arm) }
-    let least = g.probe(lat, unit(p)).height * k + 0.16
-    let n = p.length()
-    if n < least { p = p.scale(least / n) }
-    let _ = clear_blocks(mut s, g, mut p, LENS_ROOM)
+    p = over_ground(g, lat, p, 0.16)
+    if clear_blocks(mut s, g, mut p, LENS_ROOM) && g.long.kind != 0 { p = over_ground(g, lat, p, 0.16) }
     if s.flood.stuff == .Liquid {
         // never half in: the lens keeps to the side of the surface the ship is on
         let top = g.stretch + surface_at(g, s.flood, p, t, age)
