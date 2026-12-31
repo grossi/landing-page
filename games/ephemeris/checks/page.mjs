@@ -351,10 +351,11 @@ async function loadingScreen() {
   await page.click('#play');
   await page.waitForTimeout(600);
   await page.screenshot({ path: `${out}/page-loading-flight.png` });
-  const waits = await page.evaluate(() => ({ open: document.getElementById('loading').dataset.open === 'true', made: window.__EPHEMERIS_BLOOD.renderer.made }));
+  const waits = await page.evaluate(() => ({ open: document.getElementById('loading').dataset.open === 'true', made: window.__EPHEMERIS_BLOOD.renderer.fitness }));
   await page.waitForFunction(() => document.getElementById('loading').dataset.open === 'false', null, { timeout: 60000, polling: 20 });
-  const [{ age }, made] = [await at(page), await page.evaluate(() => window.__EPHEMERIS_BLOOD.renderer.made)];
-  check('and a flight begun early waits for the rest, and loses no time', waits.open && waits.made < 1 && made === 1 && age < 1, `begun at ${(waits.made * 100).toFixed(0)}%, ${age.toFixed(2)} s in`);
+  const [{ age }, made] = [await at(page), await page.evaluate(() => window.__EPHEMERIS_BLOOD.renderer.fitness)];
+  // (the light shaders are made behind the flight)
+  check('and a flight begun early waits for all that would hold it up, and loses no time', waits.open && waits.made < 1 && made === 1 && age < 1, `begun at ${(waits.made * 100).toFixed(0)}%, ${age.toFixed(2)} s in`);
   await page.close();
 }
 /** The picture is taken away while the shaders are still being made: a lost context

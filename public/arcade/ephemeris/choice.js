@@ -6,7 +6,7 @@ import { GAS } from './shaders/deep.js';
 import * as eyelet from './shaders/hole.js';
 import * as space from './shaders/space.js';
 import { programsOf } from './shaders/world.js';
-import { ROWS } from './table.js';
+import { ROWS, looksOf } from './table.js';
 import { long } from './vectors.js';
 import { worlds } from './worlds/index.js';
 
@@ -17,14 +17,25 @@ const HUSH = [`${HEAD}layout(location = 0) in vec3 position; void main() { gl_Po
  *  and the first two again for a planet that has more to it than others of its kind (`fuller`), or two lands (`meets`). */
 const USUAL = 0, NEAR = 1, DEEP = 2, LAID = 3, FULLER = 4, MEETS = 6, ENDS = ['', 'Near', 'Deep', 'Laid', 'Fuller', 'NearFuller', 'Meets', 'NearMeets'];
 
+/** The programs whose first draw is short, some 10 to 30 ms on an M4 with cold shaders: `node tools/first.mjs`
+ *  measures it, and says if one is not so any more. All others are heavy, up to a third of a second. */
+const LIGHT = /^(air:[024578]|beamLaid|bloom(Bright|Smaller|Larger)|cloudsLaid:.|dots|effect1:[023]|effect2:[0-2]|effect3:[1-3]|effect4:[1256]|effect5:[12356]|effect[67]:[34]|hush|motes:.|plume|points|puffs|shadow|shadowGround:.|shadowScenery:.|ship|slab|softly|stars|stream|tailLaid|weather:[458]|weatherDeep:.|weatherLaid:.|whirl)$/;
+const isLight = (key) => LIGHT.test(key);
+/** What the first picture of a flight from home is drawn with, but for the worlds. */
+const OPENING = ['sky', 'stars', 'star', 'glow', 'dots', 'points', 'ship', 'plume', 'moon', 'rock', 'piece', 'rings', 'haze', 'hole', 'flare', 'gasNoise', 'nebula', 'nebulaLaid', 'tail', 'tailLaid', 'beam', 'beamLaid', 'whirl', 'craft', 'corona', 'stream', 'bloomBright', 'bloomSmaller', 'bloomLarger', 'bloomShown', 'softly'];
+/** The worlds by how soon a ship can be there from where a flight begins, home before what lies beyond. */
+const NEAREST = [6, 5, 4, 3, 2, 1, 0, 7, 8];
+
 export function createChoice(programs) {
-  programs.declare({ gasNoise: GAS, ...space.SOURCES, ...eyelet.SOURCES, hush: HUSH, ...BLOOM });
+  programs.declare({ gasNoise: GAS, ...space.SOURCES, ...eyelet.SOURCES, hush: HUSH, ...BLOOM }, isLight);
   const ofWorld = (kind) => [...programs.keys()].filter((key) => key.endsWith(`:${kind}`));
-  // a world whole is seen from afar long before what is on it
-  const whole = (kind) => ['ground', 'air', 'flood', 'clouds', 'cloudsLaid'].map((name) => `${name}:${kind}`);
-  const kinds = [6, 0, 1, 2, 3, 4, 5, 7, 8];
-  for (const kind of kinds) programs.declare(Object.fromEntries(Object.entries(programsOf(worlds[kind])).map(([name, source]) => [`${name}:${kind}`, source])));
-  programs.want(kinds.flatMap(whole));
+  // a world is seen from afar, all of it, long before what is on it
+  const whole = (kind) => ['ground', 'air', ...(kind === 7 ? ['groundMeets', 'groundFuller'] : [])].map((name) => `${name}:${kind}`);
+  // (what is never drawn is not made)
+  for (const kind of NEAREST) programs.declare(Object.fromEntries(Object.entries(programsOf(worlds[kind])).map(([name, source]) => [`${name}:${kind}`, source]).filter(([key]) => looksOf(key).length)), isLight);
+  // first what the first picture needs; then what would hold one up, the nearest world's before the
+  // others'; and last what can be made in the middle of a flight
+  programs.want([...OPENING, ...NEAREST.flatMap(whole), ...[...programs.keys()].filter((key) => !isLight(key))].filter((key, i, all) => programs.has(key) && all.indexOf(key) === i));
 
   // (each is put together once: this is asked for every draw)
   const names = new Map();
@@ -84,6 +95,8 @@ export function createChoice(programs) {
     },
     /** The shaders of these worlds first. */
     hurry: (kinds) => programs.want(kinds.flatMap((kind) => [...whole(kind), ...ofWorld(kind)])),
+    /** True once a flight can begin: every heavy shader is ready, and all of the world it begins at, if it is at one. */
+    fit: (kind = -1) => programs.fit(kind < 0 ? [] : ofWorld(kind)),
     /** True once every shader of these worlds, or of all, is ready. */
     has: (kinds) => [...programs.keys()].every((key) => programs.get(key) || (kinds && key.includes(':') && !kinds.includes(Number(key.split(':')[1])))),
     /** How far along they are for one world, 0 to 1: all of it, or what is seen of it from afar. */

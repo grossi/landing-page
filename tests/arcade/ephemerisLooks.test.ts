@@ -11,6 +11,7 @@ describe('the ways EPHEMERIS draws with a program', () => {
     const own = [0, 1, 2, 3, 4, 5, 6, 7, 8].flatMap((kind) => ['ground', 'groundNear', 'groundDeep', 'groundFuller', 'groundMeets', 'flood', 'floodDeep'].map((name) => `${name}:${kind}`));
     for (const key of [...shared, ...own]) expect(mixes(key).includes(MIX.NONE) && mixes(key).includes(MIX.OVER), key).toBe(false);
   });
+  it('makes no flood where the rules have none', () => { expect(looksOf('flood:7')).toEqual([]); });
   it('blends what asks to be solid where it is only made blended, and leaves the rest as asked', () => {
     const { wayOf } = createRehearsal({}, {});
     const tried = (key: string) => ({ key, looks: { picture: mixes(key).reduce((all: number, mix: number) => all | (1 << mix), 0) } });

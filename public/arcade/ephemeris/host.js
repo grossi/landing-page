@@ -76,23 +76,25 @@ resize();
 /** True while the GPU has taken the picture away, and once it had: see the end of this file. */
 let lost = false, again = false;
 /** True while the picture needs shaders that are not ready, or a flight is about to
- *  begin and some are still to come: made in flight, each would hold a picture up.
- *  Time stands still meanwhile, and the page itself never waits. */
+ *  begin and some are still to come that would hold a picture up if they were made in
+ *  flight. Time stands still meanwhile, and the page itself never waits. */
 let held = false, heldAt = 0, needed = 0, ready = false;
+/** The world a flight that was left goes on at, or -1: that one is to be there whole. */
+let from = -1;
 /** The longest a flight waits for what it does not need yet, ms. */
 const PATIENCE = 25000;
 /** Whether the picture can be drawn, `missing` being how many shaders it lacks; and shows what it waits for. */
 function look(missing) {
   const now = performance.now(), rest = flying() && !ready && !warmed && !stopped;
-  if (warmed || (flying() && !missing && held && now - heldAt > PATIENCE)) ready = true;
+  if (!ready) ready = warmed || renderer.fit(from) || (flying() && !missing && held && now - heldAt > PATIENCE);
   // (the title, once it is there, does without what drifts into view before it is made)
   hold((missing > 0 && (flying() || !drawn || again)) || (rest && !ready));
   if (!held) { needed = 0; again = false; return loading.hide(); }
   // a moment of it is over before it is seen; a flight that has to wait is not shown first
-  if (!loading.open && now - heldAt < 250 && !(rest && renderer.made < 0.95)) return;
+  if (!loading.open && now - heldAt < 250 && !(rest && renderer.fitness < 0.95)) return;
   loading.show();
   needed = Math.max(needed, missing);
-  const parts = [0, 1, 2, 3, 4, 5, 6].map((world) => renderer.madeOf(world, rest)), share = rest ? renderer.made : 1 - missing / needed;
+  const parts = [0, 1, 2, 3, 4, 5, 6].map((world) => renderer.madeOf(world, rest)), share = rest ? renderer.fitness : 1 - missing / needed;
   loading.tell(drawn ? share : MODULE + (1 - MODULE) * share, parts);
 }
 function hold(on) {
@@ -142,6 +144,7 @@ function hurry(world) {
   skins.hurry(world < 0 ? null : [world]);
   kits.hurry(world < 0 ? null : world);
   if (world >= 0) renderer.hurry([world]);
+  from = world;
   pace.rest();
 }
 /** Starts, and shows it at once: the next key may already be for the flight. */
@@ -226,6 +229,8 @@ addEventListener('storage', ({ key }) => { if (key === null || /^ephemeris\.(pla
 addEventListener('pageshow', (ev) => { if (ev.persisted) catchUp(); });
 
 // ---- the frame ----
+/** How long the last frame took, how long they do as a rule, ms, and for how many no shader was made since they were late. */
+let beat = 0, usual = 17, passed = 0;
 let last = performance.now(), frames = 0, stopped = false, warmed = false, drawn = false;
 // local km over a world from where what stands on it may still be missing
 const FAR_OFF = 160;
@@ -238,6 +243,8 @@ function frame(at) {
   syncSound();
   const late = at - last, dt = Math.max(0, Math.min(late / 1000, 0.05));
   last = at;
+  beat = late;
+  usual += (Math.min(late, 100) - usual) * 0.05;
   if (lost || document.hidden) return;
   // (a window that goes to another screen has other pixels in the same size)
   if (density !== devicePixelRatio) sized = false;
@@ -280,7 +287,10 @@ function makeReady() {
   if (warmed) return;
   // the world at hand first; and in flight one at a time, for each may hold a picture up
   if (frames % 30 === 1) { const near = planets()[0]; if (near) renderer.hurry([near.kind]); }
-  warmed = renderer.warm(flying() && !held ? 1 : 4);
+  // in flight one, and none in a frame that is late already; but in the end it is its turn
+  const late = beat > usual * 1.4 + 4 && ++passed < 40;
+  if (!late) passed = 0;
+  warmed = renderer.warm(!flying() || held ? 4 : late ? 0 : 1);
 }
 function draw(s, list, count, w, h, live) {
   look(renderer.lacks(list, count, !(s.scale > 0) || s.altitude > FAR_OFF * s.scale).length + (kits.waits ? 1 : 0));
