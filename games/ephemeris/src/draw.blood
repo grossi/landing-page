@@ -422,7 +422,7 @@ priv fn draw_nodes(g: Game, c: Content, mood: Mood, mut out: Vec<Draw>) {
     for n in c.nodes {
         let p = n.paint
         if p.program == P_NONE || n.hidden || (n.parent > 0 && c.nodes[n.parent.to_u64()].hidden) { continue }
-        let alpha = p.alpha * (if n.by_star && p.program != P_ROCK { whole } else { 1.0 }) * (if p.program == P_MOON { 1.0 } else { shown })
+        let alpha = p.alpha * (if p.program == P_FLARE && p.told[6] > 0.0 { lamp_answers(g, n) } else { 1.0 }) * (if n.by_star && p.program != P_ROCK { whole } else { 1.0 }) * (if p.program == P_MOON { 1.0 } else { shown })
         if alpha <= 0.0 || !shows_from(p, dist(g.cam, n.world.t)) || belt_hides(n, g.cam) { continue }
         let blend = if p.additive { ADD } else if is_solid(p.program) { OPAQUE } else if alpha < 1.0 || is_volume(p.program) { ALPHA } else { OPAQUE }
         let cull = if is_volume(p.program) { CULL_FRONT } else if p.program == P_ROCK || p.program == P_MOON { CULL_BACK } else { CULL_NONE }

@@ -24,7 +24,7 @@ struct Quarry {
     neck: f64 = 0.0
 }
 
-const QUARRIES: [Quarry; 6] = [
+pub const QUARRIES: [Quarry; 6] = [
     Quarry { wide: math.DVec3 { x: 1.0, y: 0.86, z: 0.8 }, cuts: 9, pits: 7, rough: 0.16 }
     Quarry { wide: math.DVec3 { x: 1.25, y: 0.6, z: 0.66 }, cuts: 15, pits: 3, rough: 0.12 }
     Quarry { wide: math.DVec3 { x: 0.95, y: 0.9, z: 0.92 }, cuts: 4, pits: 16, rough: 0.12 }
@@ -48,7 +48,7 @@ priv fn ball_edge(d: math.DVec3, c: math.DVec3, r: f64) -> f64 {
 
 /// A rock of radius about 1: position, normal, how deep in a pit, and how
 /// near a broken edge, for each corner of each face.
-priv fn stone(lat: [f32], ico: Ico, q: Quarry, seed: u32) -> Vec<f32> {
+pub fn stone(lat: [f32], ico: Ico, q: Quarry, seed: u32) -> Vec<f32> {
     let r = Rng.new(seed)
     let cuts: Vec<(math.DVec3, f64)> = []
     for _ in 0..q.cuts {
@@ -125,7 +125,7 @@ pub fn stock_deep(mut d: Depot, levels: Vec<Ico>) {
 /// Floats in one of a list: three axes, a place, and four of its own.
 const LIST_STRIDE: u32 = 16
 
-priv fn list(mut out: Vec<f32>, m: Xf, a: f64, b: f64, c: f64, d: f64) {
+pub fn list(mut out: Vec<f32>, m: Xf, a: f64, b: f64, c: f64, d: f64) {
     push3(mut out, m.x)
     push3(mut out, m.y)
     push3(mut out, m.z)
@@ -133,7 +133,7 @@ priv fn list(mut out: Vec<f32>, m: Xf, a: f64, b: f64, c: f64, d: f64) {
     for v in [a, b, c, d] { out.push(v.to_f32()) }
 }
 
-priv fn listed(mut c: Content, mut d: Depot, mesh: u32, move of: Vec<f32>, paint: Paint) {
+pub fn listed(mut c: Content, mut d: Depot, mesh: u32, move of: Vec<f32>, paint: Paint) {
     let count = of.len() / LIST_STRIDE.to_u64()
     if count == 0 { return }
     let id = d.add(LIST_STRIDE, move of, 0)
@@ -141,7 +141,7 @@ priv fn listed(mut c: Content, mut d: Depot, mesh: u32, move of: Vec<f32>, paint
     let _ = c.add(Node { parent: 0, paint: Paint { mesh, list: id, count, ..paint } })
 }
 
-priv fn anywhere(mut r: Rng) -> math.DQuat {
+pub fn anywhere(mut r: Rng) -> math.DQuat {
     let x = r.next() * std.f64.TAU
     let y = r.next() * std.f64.TAU
     euler(v3(x, y, r.next() * std.f64.TAU))
@@ -167,7 +167,7 @@ const CINDERS: u64 = 6
 const ICE: u64 = 7
 const GREENGLASS: u64 = 8
 
-priv fn rock_paint(look: u64) -> Paint {
+pub fn rock_paint(look: u64) -> Paint {
     let told: [f32; 28] = [0.0; 28]
     let (stone, ore, much) = ROCKS[look % ROCKS.len()]
     tell(mut told, 0, stone, much)
@@ -603,7 +603,7 @@ pub fn lined_up(c: Content, ship: math.DVec3) -> f64 {
 }
 
 /// Across the lane: level, unless the way home is straight up or down.
-priv fn across(toward: math.DVec3) -> math.DVec3 {
+pub fn across(toward: math.DVec3) -> math.DVec3 {
     let side = toward.cross(UP)
     if side.length_sq() < 1.0e-6 { math.DVec3.X } else { unit(side) }
 }
@@ -770,8 +770,10 @@ pub fn tails(mut c: Content, node: u64, long: f64, bright: f64) {
 }
 
 /// How fast a node goes in its place's frame, planet km a second.
-priv fn going(c: Content, node: u64, t: f64) -> math.DVec3 {
+pub fn going(c: Content, node: u64, t: f64) -> math.DVec3 {
     for m in c.motions {
+        // (a piece goes nearly as what let it go)
+        if m is .Shed { node: n, of, size: _, phase: _, tail: _ } { if n == node { return going(c, of, t) } }
         if m is .Orbit { node: n, r, speed, phase, tilt } {
             if n != node { continue }
             let a = phase + t * speed
@@ -982,7 +984,7 @@ pub fn sector_push(c: Content, ship: math.DVec3, t: f64, dt: f64, calm: f64) -> 
     for n in c.nodes {
         if n.hidden { continue }
         if n.paint.program == P_BEAM { sum = sum.add(beam_shove(n, ship)) }
-        if n.paint.program == P_TAIL { sum = sum.add(tail_river(tail_of(c, n, t), ship)) }
+        if n.paint.program == P_TAIL && n.paint.told[18] >= HOLDS { sum = sum.add(tail_river(tail_of(c, n, t), ship)) }
     }
     sum
 }
@@ -1034,7 +1036,7 @@ priv fn swarm_push(c: Content, ship: math.DVec3, t: f64, calm: f64) -> math.DVec
     let all = 0.0
     let sum = math.DVec3.ZERO
     for n in c.nodes {
-        if n.paint.program != P_TAIL || n.hidden { continue }
+        if n.paint.program != P_TAIL || n.hidden || n.paint.told[18] < HOLDS { continue }
         let tail = tail_of(c, n, t)
         let river = tail_hold(tail, ship)
         // (not one that flies past, nor a ship that does)
@@ -1304,7 +1306,8 @@ test "whoever stops by a slow comet stays by it, however many there are" {
     for form in 0..forms(7) {
         let of = one_of(7, form)
         for m in 0..of.nodes.len() {
-            if of.nodes[m].paint.program != P_TAIL { continue }
+            // (nobody rides a piece that melts)
+            if of.nodes[m].paint.program != P_TAIL || of.nodes[m].paint.told[18] < HOLDS { continue }
             let c = one_of(7, form)
             let n = c.nodes[m].parent.to_u64()
             if c.nodes[0].world.dir(going(c, n, 30.0)).length() > 85.0 { continue }

@@ -250,7 +250,7 @@ priv fn craft(mesh: u32, lit: f64) -> Paint {
     told[1] = lit.to_f32()
     Paint { program: P_CRAFT, mesh, told }
 }
-priv fn flare(size: f64, color: u32, disc: f64, rays: f64) -> Paint {
+pub fn flare(size: f64, color: u32, disc: f64, rays: f64) -> Paint {
     let told: [f32; 28] = [0.0; 28]
     tell(mut told, 0, color, disc)
     told[4] = rays.to_f32()

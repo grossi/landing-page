@@ -168,6 +168,8 @@ priv fn show_system(mut g: Game, show: bool) {
     }
     let comet = g.places[0].pois[HOME_COMET].node
     g.places[0].nodes[comet].hidden = !show
+    // time only sways there, and half of what flashes would do it backward
+    for m in g.places[0].motions { if m is .Flash { node, phase: _ } { g.places[0].nodes[node].hidden = !show } }
 }
 
 // ---- phases ----

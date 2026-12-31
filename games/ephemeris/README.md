@@ -103,6 +103,12 @@ Across the way of the fourth world lie four clans of rock (`CLANS`, `belt` in `s
 
 The belt goes round with the fourth world, which has swept one of its stretches empty, and it ends short of the fifth. It had a turn of its own once, and small rocks went through the fourth world every few minutes; a mountain, which moves a ship, or a moon must not. The mountains hold over a world too, where nothing else in space moves a ship.
 
+## Things that happen
+
+A few things go on by themselves, whoever looks (`src/events.blood`). The comet at home, and the great comets elsewhere, let go a piece every 50 seconds that falls back down the tail and melts. Six pairs of rocks round the belt fall together, knock, and are thrown apart, each pair in its own time, every 44 seconds: from afar the belt flashes now here, now there. A derelict answers a ship that has stopped near by with three short lights. A flock of small rocks goes round through its cloud, or about it.
+
+All of it is worked out from the game's time alone: nothing of it is kept with a flight, and a flight that is taken up finds it where it was. None of it moves a ship. What comes round again begins and ends where nobody sees it, or never ends.
+
 ## A ring from near by
 
 From far a ring is a sheet, painted by how far out it is. That sheet is flat, so near its plane it would fill half the screen; it thins out within 1,300 km of the eye instead, and what is left are pieces, up to 1,900 in view (`src/rings.blood`). They come in five sizes, each strewn over a square that repeats. A piece has one place and one size, and is let in at a pixel or so. A ring does not turn with its planet, and a ship in it goes along with it, so that one can stop among the pieces. A ring beyond home gets its numbers from Blood, not from a sine in the shader, which can differ between GPUs and even between frames. In the thick of a ring this costs about 1 ms a frame at 1920 x 1080 on an M4.
