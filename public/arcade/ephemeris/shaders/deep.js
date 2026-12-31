@@ -215,11 +215,14 @@ vec3 placed() {
   vec3 home = told[0].xyz, across = cross(home, vec3(0., 1., 0.));
   across = dot(across, across) < 1e-6 ? vec3(1., 0., 0.) : normalize(across);
   // the place turns; the lane does not
-  vec3 at = mix(mat3(model) * ip, home * (row - (told[2].y - 1.) * .5) * told[1].w + across * side * (told[2].x + size.x * .5), k);
+  vec3 at = mix(mat3(model) * ip, home * (row - (told[2].y - 1.) * .5) * told[1].w + across * side * (told[2].x + max(size.x * .5, .328 * size.x + .378 * size.z)), k);
   vec3 z = mat3(model) * iz / size.z, look = -across * side * .75 - home * .65;
   look = normalize(vec3(look.x, 0., look.z) + 1e-4);
   z = normalize(mix(dot(z, look) < 0. ? -z : z, look, k));
-  vec3 y = vec3(0., 1., 0.), x = cross(y, z);
+  // one that leans, or lies, stands up for the lane
+  vec3 y = normalize(mix(mat3(model) * iy / size.y, vec3(0., 1., 0.), k));
+  z = normalize(z - y * dot(y, z));
+  vec3 x = cross(y, z);
   return transpose(mat3(model)) * (at + mat3(x, y, z) * local);
 }`, 'placed()'), fragment(`${DEPTH} ${TOLD} ${NOISE} ${HASH} ${FINISH} ${SCRIPT}
 in vec3 local, place; in vec4 kind; flat in vec3 size;
