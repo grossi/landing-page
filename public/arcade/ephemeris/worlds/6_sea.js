@@ -443,6 +443,15 @@ float cover(vec3 q) {
   float c = drift_(torn, .016), wisps = drift_(torn + 40., .06);
   float body = broad * .62 + c * .3 + wisps * .16;
   float veils = smoothstep(.5, .72, body) * (.35 + .65 * smoothstep(.36, .62, c * .6 + wisps * .4));
+  // beyond home, by its form (signals[31]): a deep one has all its weather in one storm, about its pole;
+  // over a shallow one, and one with land, the sky is clear enough to see it
+  if (signals[31] > 2.5) veils *= .45;
+  else if (signals[31] > 1.5) veils *= .12, storm = 0.;
+  else if (signals[31] > .5) {
+    float far = 1. - smoothstep(.45, .95, r), wound = .5 + .5 * sin(a * 2. - log(r + .02) * 9. - time * .04);
+    storm = south * far * smoothstep(.05, .10, r) * smoothstep(.15, .6, wound * .75 + drift_(q, .02) * .55);
+    veils *= .3;
+  }
   return clamp(max(veils, storm), 0., 1.) * open_;
 }`,
 

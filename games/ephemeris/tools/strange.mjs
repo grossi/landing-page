@@ -5,7 +5,8 @@
 //   ... --views edge14,edge20,edge30             the edge of each against the sky, without the ship
 //   node tools/strange.mjs OUT_DIR --marks --views mark20,marked,marklow,markin,cliff [basin rift peak half crown tower meet, or a pair: pair07]   landmarks
 //   ... --root FOLDER                                 as another copy of the game draws them
-// A sort is a number (src/worlds/7_strange.blood); like1, like2, like3, like6 and giant are the rest. A planet's own name will do too.
+// A sort is a number (src/worlds/7_strange.blood); like1, like2, like3, like6 and giant are the rest. A planet's own name will do too,
+// though more than one may have it, and like1.2 or giant.5 is one of that form.
 // `--each` is how many planets of each. Where a planet is seen from hangs on nothing but its place.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { launch, openGame, serve } from './browser.mjs';
@@ -21,7 +22,7 @@ mkdirSync(out, { recursive: true });
 const all = near(day, only.some((o) => /^[A-Z]/.test(o)) ? 6 : 4), want = [], done = new Set();
 if (marks) for (const mark of only.length ? only : MARKS.slice(1)) want.push(...all.filter((p) => (p.mark === mark || p.sort === mark) && p.mark !== 'none' && !(done.has(p.sort + mark)) && done.add(p.sort + mark)).map((p) => ({ ...p, file: `${mark}-${p.sort}` })));
 else if (nearest) want.push(...all.slice(0, nearest).map((p, i) => ({ ...p, file: `${String(i).padStart(2, '0')}${root ? '' : `-${p.sort}`}` })));
-else for (const sort of only.length ? only.map(sortName) : [...new Set(all.map((p) => p.sort))].sort()) want.push(...all.filter((p) => p.sort === sort || p.name === sort).slice(0, each).map((p, i) => ({ ...p, file: `${sort}-${i}` })));
+else for (const sort of only.length ? only.map(sortName) : [...new Set(all.map((p) => p.sort))].sort()) want.push(...all.filter((p) => p.sort === sort || p.name === sort || (p.make % 16 !== 7 && `${p.sort}.${(p.make >> 4) % 8}` === sort)).slice(0, each).map((p, i) => ({ ...p, file: `${sort}-${i}` })));
 await turn(1);
 const url = await serve(root), browser = await launch();
 const queue = [...want], lit = {};

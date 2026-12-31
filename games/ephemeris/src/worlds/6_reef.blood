@@ -1101,7 +1101,10 @@ priv fn Swimmers.rove(mut s: Swimmers, g: Ground, lat: [f32], e: Env, mut show: 
         p[3] = if r.it == MOVER_SILVER { 1.0f32 } else if r.it == MOVER_GOLD { 0.7 } else if r.it == MOVER_RAYS { -1.0 } else { 9.0 }
         p[4] = (if r.it == MOVER_WHALE { std.f64.clamp(r.bent / std.f64.max(r.fast, 1.0), -0.05, 0.05) } else { std.f64.clamp(r.bent, -1.2, 1.2) }).to_f32()
         show.mover(r.it, heading_frame(r.at, r.way, up), p)
-        show.let_in(1.0 - smoothstep(dist(r.at, e.q), ROVER_COMES * 0.7, ROVER_COMES))
+        let seen = 1.0 - smoothstep(dist(r.at, e.q), ROVER_COMES * 0.7, ROVER_COMES)
+        // (beyond home there are flats that the ebb leaves dry: nothing swims over those)
+        if !g.home { seen *= smoothstep(top - bed, h.room * 1.1, h.room * 2.2) }
+        show.let_in(seen)
     }
 }
 
@@ -1235,4 +1238,33 @@ test "what swims stays in the water, and the great one keeps its distance" {
         }
         assert (seen > 0.9) == (deep > 60.0)
     }
+}
+
+test "beyond home nothing is seen to swim over what the ebb has left dry" {
+    let lat = make_lattice()
+    let level = sea_flood(TIDE_SECONDS).level
+    let swam: u64 = 0
+    for seed in 1u32..4 {
+        let g = Ground.new(seed * 7717, 1645.0, 6 + 32, false)
+        let r = Rng.new(seed)
+        let spots: u64 = 0
+        for _ in 0..4000 {
+            let d = unit(v3(r.mid(), r.mid(), r.mid()))
+            // a hollow with a little water in it still
+            if spots > 5 || g.probe(lat, d).land.height > level - 1.2 { continue }
+            spots += 1
+            let s = Swimmers {}
+            let q = d.scale(g.stretch + level - 0.6)
+            for i in 0..400u64 {
+                let show = Show { parts: [], movers: [n for n in 0..128u32] }
+                s.rove(g, lat, Env { q, up: d, nose: north_of(d), deep: 0.6, t: TIDE_SECONDS, age: 0.1 * i.to_f64(), dt: 0.1 }, mut show)
+                for p in show.parts {
+                    if p.seen < 0.01 { continue }
+                    swam += 1
+                    assert p.at.t.length() < g.stretch + level + 0.05
+                }
+            }
+        }
+    }
+    assert swam > 200
 }

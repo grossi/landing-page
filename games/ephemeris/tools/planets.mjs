@@ -5,7 +5,7 @@ import { e, numbers, seedOf, string } from '../checks/core.mjs';
 const two = (n) => String(n).padStart(2, '0');
 export const madeAs = (make) => {
   const kind = make % 16, form = make >> 4;
-  if (kind !== 7) return kind === 8 ? 'giant' : `like${make}`;
+  if (kind !== 7) return kind === 8 ? 'giant' : `like${kind}`;
   // (one sort, two that meet, or one with its second family of things: `lands_of` in src/worlds/7_meets.blood)
   return form < 16 ? `sort${two(form)}` : form < 28 ? `pair${two(form - 16)}` : `more${two(form - 28)}`;
 };

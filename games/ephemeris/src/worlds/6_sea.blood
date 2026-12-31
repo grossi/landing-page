@@ -105,6 +105,10 @@ pub fn sea_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.DVe
     let deep = fbm(lat, n, 0.0045, 3)
     // buttresses and gullies all along the walls
     let rise = deep - 0.02 + 0.028 * noise(lat, n, 0.037)
+    // (beyond home: 1 is deep almost everywhere, 2 shallow almost everywhere, 3 has land)
+    if g.form == 1 { rise -= 0.11 }
+    if g.form == 2 { rise += 0.13 }
+    if g.form == 3 { rise += 0.05 }
     let home = g.sites.len() == 7
     if home {
         if d.dot(g.sites[4].up) > 0.995 {
@@ -146,7 +150,10 @@ pub fn sea_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.DVe
         // flats of reef and sand in the sun, and between them hollows where the kelp stands
         let flat_ = smoothstep(noise(lat, n, 0.026) + 0.35 * rough, 0.0, 0.3)
         grove = noise(lat, n, 0.075)
-        h = mix(h, mix(-15.2, -5.0, flat_) + (1.7 - 0.9 * flat_) * rough, shelf)
+        // (a shallow one is so shallow that its bed is seen from afar)
+        let low: f64 = if g.form == 2 { -4.2 } else { -15.2 }
+        let top: f64 = if g.form == 2 { -1.1 } else { -5.0 }
+        h = mix(h, mix(low, top, flat_) + (1.7 - 0.9 * flat_) * rough, shelf)
         // `matter` tells sand from where kelp takes hold, up to 0.5, and reef over that
         matter = mix(matter, mix(0.36 + 0.13 * smoothstep(grove, -0.28, 0.16), 0.36 + 0.3 * smoothstep(grove + 0.5 * rough, 0.0, 0.28), flat_), shelf)
     }
@@ -199,6 +206,12 @@ pub fn sea_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.DVe
                 }
             }
         }
+    }
+    if g.form == 3 && rise > 0.12 {
+        let up = smoothstep(rise, 0.12, 0.2)
+        let hill = -2.0 + 7.0 * up + 9.0 * up * ridges(lat, n, 0.02, 3) + 1.2 * rough
+        h = mix(h, std.f64.max(h, hill), smoothstep(rise, 0.12, 0.14))
+        matter = mix(matter, 0.75, up)
     }
     if !home { return Land { height: h, matter: clamp01(matter), wear } }
     // the reef round the Ear

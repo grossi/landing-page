@@ -27,7 +27,8 @@ float dunes(vec3 q, float px, out float erg, out vec3 g) {
   float a = dot(q, K1) + .7, b1 = sin(a); vec3 g1 = K1 * cos(a);
   a = dot(q, K2) + 1.4 * b1; float b2 = sin(a); vec3 g2 = (K2 + 1.4 * g1) * cos(a);
   a = dot(q, K3) + 1.6 * b1 - .9 * b2; float b3 = sin(a); vec3 g3 = (K3 + 1.6 * g1 - .9 * g2) * cos(a);
-  float t = clamp((b2 + .28 * b3 + .7) / 1.1, 0., 1.);
+  // (signals[31]: how much more sand there is than at home, beyond it)
+  float t = clamp((b2 + .28 * b3 + signals[31] + .7) / 1.1, 0., 1.);
   erg = t * t * (3. - 2. * t);
   vec3 ge = (g2 + .28 * g3) * (5.4545 * t * (1. - t));
   a = dot(q, K4) + 1.3 * b2; float c1 = sin(a); vec3 h1 = (K4 + 1.3 * g2) * cos(a);
@@ -438,6 +439,9 @@ vec4 flood(in Site s, vec3 n0, vec3 ray, float deep) {
   n = normalize(n + WIND * cos(wind) * .16 * ripple);
   float broad = drift_(q, .03), grit = fine_(s, 16.) * .5 + fine_(s, 64.) * .5;
   vec3 bone = vec3(.81, .75, .65), gold = vec3(.82, .62, .34);
+  // (a like that is swept bare lies on dark gravel)
+  vec3 worn = vec3(.62, .55, .47), dust = vec3(.93, .89, .8);
+  if (signals[31] < -1.) { bone = mix(vec3(.30, .23, .20), vec3(.46, .36, .29), broad); worn = vec3(.17, .13, .12); dust = vec3(.45, .36, .30); }
   float rich = clamp(erg * .75 + (broad - .5) * 1.1 + smoothstep(.4, 2., h) * .15, 0., 1.);
   vec3 c = mix(bone, gold, rich);
   c = mix(c, vec3(.84, .6, .33), smoothstep(.06, .16, steep) * .6);
@@ -446,7 +450,7 @@ vec4 flood(in Site s, vec3 n0, vec3 ray, float deep) {
     vec3 w = s.q - WIND * dot(s.q, WIND) * .93;
     float bare = (1. - smoothstep(.4, .8, rich)) * (1. - smoothstep(.02, .06, steep));
     float swept = .5 * mix(.5, grain(w * .8), seen(1.2, px)) + .3 * (px < .38 ? mix(.5, grain(w * 2.6 + 5.), seen(.38, px)) : .5) + .2 * (px < .12 ? mix(.5, grain(w * 8. + 11.), seen(.12, px)) : .5);
-    c = mix(c, mix(vec3(.62, .55, .47), vec3(.93, .89, .8), smoothstep(.3, .66, mix(swept, .48, .7 * smoothstep(.03, .25, px)))), bare * .75);
+    c = mix(c, mix(worn, dust, smoothstep(.3, .66, mix(swept, .48, .7 * smoothstep(.03, .25, px)))), bare * .75);
   }
   // what the wind keeps clear of it is the dial's own face
   float bare_ = (1. - smoothstep(.12, .55, erg)) * (1. - smoothstep(.25, .75, h)), inlay = 0., tone;

@@ -240,10 +240,11 @@ pub fn flood_of(kind: u32, t: f64) -> Flood {
 /// How far the flood's surface stands over its level here, local km: swell, a
 /// front coming in, a dry bed (far below zero). The same sum as `wave` in the
 /// world's shader.
-pub fn wave_of(kind: u32, q: math.DVec3, t: f64, age: f64) -> f64 {
+/// `form` is a like's, 0 at home.
+pub fn wave_of(kind: u32, form: u32, q: math.DVec3, t: f64, age: f64) -> f64 {
     match kind {
         0 => cinder_wave(q, t, age)
-        1 => dial_wave(q, t, age)
+        1 => dial_wave_of(q, form)
         2 => library_wave(q, t, age)
         3 => choir_wave(q, t, age)
         4 => storm_wave(q, t, age)
@@ -264,6 +265,12 @@ pub fn open_at(kind: u32, home: bool, q: math.DVec3, t: f64, age: f64) -> bool {
 /// come from the clocks alone, or from what planet it is, so what is seen from orbit is
 /// what is there.
 pub fn signals_of(g: Ground, t: f64, age: f64) -> [f32; 32] {
+    let out = clock_signals(g, t, age)
+    // the last is free on the worlds that have likes, and says of what form one is
+    if !g.home && g.kind < 7 { out[31] = (if g.kind == 1 { dial_more(g.form) } else { g.form.to_f64() }).to_f32() }
+    out
+}
+priv fn clock_signals(g: Ground, t: f64, age: f64) -> [f32; 32] {
     match g.kind {
         0 => cinder_signals(t, age)
         1 => dial_signals(t, age)
