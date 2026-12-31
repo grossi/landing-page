@@ -44,6 +44,7 @@ try 93-edges node checks/edges.mjs
 try 93-held node checks/held.mjs
 try 93-likes node checks/likes.mjs
 try 93-crawl node checks/crawl.mjs
+try 93-hops node checks/hops.mjs
 try 94-tour node tools/tour.mjs
 cat "$logs"/[0-9]*
 [ ! -e "$logs/failed" ] || { echo "FAILED: $(tr '\n' ' ' < "$logs/failed")"; exit 1; }

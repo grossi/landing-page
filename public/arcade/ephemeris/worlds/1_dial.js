@@ -428,7 +428,8 @@ vec4 flood(in Site s, vec3 n0, vec3 ray, float deep) {
   if (px < .16) spark = smoothstep(.8, .95, mix(.5, grain(s.p * 21. + vec3(time * .7, 0., -time * .5)), seen(.05, px))) + smoothstep(.76, .94, mix(.5, grain(s.p * 6. - vec3(0., time * .45, time * .2)), seen(.16, px)));
   if (under > 0.) {
     // from below: sunlit sand is a roof that glows like horn held to a lamp; in the shade it is night, and falling
-    float web = min(1., abs(grain(s.p * .7) - .5) * 5.) * min(1., abs(grain(s.p * 1.9 + 7.) - .5) * 5.);
+    // (Site.p hops by 512 km, which is no whole round of these: what is missing is put back. checks/hops.mjs)
+    float web = min(1., abs(grain(s.p * .7 + mod(anchor * .7, 256.)) - .5) * 5.) * min(1., abs(grain(s.p * 1.9 + mod(anchor * 1.9, 256.) + 7.) - .5) * 5.);
     float thick_ = clamp(h * .35, 0., 1.);
     vec3 roof = mix(AMBER, vec3(1., .82, .56), .35) * day * mix(1.3, .62, thick_) * (.62 + .38 * web) * (.8 + .4 * fine(s, 4.));
     roof += vec3(1., .82, .5) * day * pow(1. - web, 6.) * .35 + vec3(.05, .07, .12);
