@@ -2,32 +2,132 @@
 /// numbers it is made from are drawn here, once.
 namespace eph
 
+/// The forms a giant can have, one row each: what tells them apart from afar.
+/// How far its poles are pressed in, least and most, as a share of its radius;
+/// how many bands, least and most;
+/// how far those are frayed, and how far they curl;
+/// how far all of it is stirred, as a share of the radius;
+/// how large the first of its storms is, least and most, and the other three at most;
+/// how large the figure at its north pole is, 0 for none;
+/// how dark it is, 0..1, with fire in its seams and lightning by day too;
+/// how much of it is cells that well up side by side, 0..1;
+/// how far a smooth haze lies over it all, 0..1, with white streaks on that.
+const GIANT_FORMS: [[f64; 14]; 8] = [
+    // in bands
+    [0.01, 0.03, 3.5, 7.0, 0.34, 0.16, 0.0, 0.08, 0.2, 0.14, 0.0, 0.0, 0.0, 0.0]
+    // spun flat, in many thin bands with clean edges
+    [0.09, 0.12, 22.0, 30.0, 0.2, 0.08, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    // one great storm
+    [0.01, 0.04, 3.0, 5.0, 0.4, 0.22, 0.0, 0.38, 0.46, 0.07, 0.0, 0.0, 0.0, 0.0]
+    // a figure about its pole
+    [0.03, 0.06, 6.0, 9.0, 0.16, 0.08, 0.0, 0.03, 0.07, 0.06, 0.62, 0.0, 0.0, 0.0]
+    // stirred, with no bands left
+    [0.0, 0.02, 1.0, 2.0, 1.5, 0.9, 0.3, 0.1, 0.2, 0.18, 0.0, 0.0, 0.0, 0.0]
+    // dark
+    [0.0, 0.03, 3.0, 5.0, 0.8, 0.5, 0.1, 0.06, 0.12, 0.1, 0.0, 1.0, 0.0, 0.0]
+    // smooth
+    [0.02, 0.05, 2.0, 3.0, 0.2, 0.1, 0.0, 0.1, 0.17, 0.0, 0.0, 0.0, 0.0, 1.0]
+    // in cells
+    [0.0, 0.02, 2.0, 3.5, 0.5, 0.3, 0.06, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+]
+
+/// Which form the giant of a cell has, and which of eight sets of colors after that: both dealt
+/// out by where it is, so that no two next to each other share either. (Giants stand in one
+/// cell of three, those whose three numbers have a sum that leaves the same rest.)
+pub fn giant_form(day: u32, cell: (i64, i64, i64)) -> u32 {
+    let (x, y, z) = cell
+    let d = day.to_i64()
+    of_eight(x + 2 * y + 4 * z + d) + 8 * of_eight(2 * x + y + 4 * z + d / 8)
+}
+priv fn of_eight(n: i64) -> u32 { ((n % 8 + 8) % 8).to_u32() }
+
+/// How far the poles of a giant are pressed in, as a share of its radius; 0 for any other planet.
+pub fn giant_flat(g: Ground) -> f64 {
+    if g.kind != 8 { return 0.0 }
+    let form = GIANT_FORMS[(g.sort % 8).to_u64()]
+    mix(form[0], form[1], g.own[0])
+}
+
+/// How much lower that makes it at `q`, local km. The same as in `wave` in web/worlds/8_giant.js.
+pub fn giant_low(g: Ground, q: math.DVec3) -> f64 { if g.kind != 8 { 0.0 } else { giant_flat(g) * q.y * q.y / g.stretch } }
+
+/// What there is far under its clouds.
+pub fn giant_deep(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land { Land { height: -52.0 + 9.0 * fbm(lat, n, 0.018, 3) - giant_low(g, q), matter: 0.0, wear: 0.0 } }
+/// Its clouds hang where the ground of another world would be.
+pub fn giant_clouds() -> Flood { Flood { stuff: .Vapor, level: 0.0 } }
+/// They heave, slowly. The same sum as in `wave` in web/worlds/8_giant.js.
+pub fn giant_swell(q: math.DVec3, age: f64) -> f64 {
+    1.5 * (q.x * 0.031 + q.y * 0.017 + q.z * 0.024 + 0.06 * age).sin() + 1.1 * (q.y * 0.047 - q.x * 0.019 + q.z * 0.033 - 0.05 * age).sin() + 0.7 * (q.x * 0.071 - q.y * 0.029 + q.z * 0.052 + 0.08 * age).sin()
+}
+
 /// What one giant has of its own, in the order in which web/worlds/8_giant.js
 /// reads it: which of eight sets of colors, how many bands, where in the noise
-/// two kinds of them begin, and for each of four storms its latitude, its
-/// longitude, how fast that drifts, and its size.
+/// two kinds of them begin; for each of four storms its latitude, its
+/// longitude, how fast that drifts, and its size; and then what its form says: how flat it is, how
+/// far its bands are frayed and curl, how far it is stirred, the size of the figure at its pole and how many
+/// sides that has, how dark it is, how much of it is in cells, and how smooth it is.
 /// (The shader used to draw these with a sine. Its last bit made other numbers
 /// of them, and one graphics card has more than one way to take a sine: a
 /// planet changed its face between two frames.)
-pub fn giant_signals(number: u32) -> [f32; 32] {
-    let r = Rng.new(number ^ 0x61a27)
+pub fn giant_signals(g: Ground) -> [f32; 32] {
+    let r = Rng.new(g.number ^ 0x61a27)
+    let form = GIANT_FORMS[(g.sort % 8).to_u64()]
     let out: [f32; 32] = [0.0; 32]
-    out[0] = r.below(8).to_f32()
-    out[1] = (3.5 + 7.0 * r.next()).to_f32()
+    out[0] = (g.sort / 8 % 8).to_f32()
+    out[1] = mix(form[2], form[3], r.next()).to_f32()
     out[2] = (90.0 * r.next()).to_f32()
     out[3] = (90.0 * r.next()).to_f32()
     for i in 0..4u64 {
-        out[4 + i * 4] = (1.3 * r.mid()).to_f32()
+        // (a great storm stands where it is seen from most sides)
+        let up: f64 = if i == 0 && form[7] > 0.3 { 0.7 } else { 1.3 }
+        out[4 + i * 4] = (up * r.mid()).to_f32()
         out[5 + i * 4] = (std.f64.TAU * r.next()).to_f32()
         out[6 + i * 4] = (0.0015 * r.mid()).to_f32()
         let k = r.next()
-        out[7 + i * 4] = (0.05 + 0.16 * k * k).to_f32()
+        // (and has a lesser one over against it, or half of all who come by would see none)
+        if i == 1 && form[7] > 0.3 {
+            out[8] = -out[4]
+            out[9] = out[5] + std.f64.PI.to_f32()
+            out[10] = out[6]
+            out[11] = (form[7] * 0.6).to_f32()
+            continue
+        }
+        out[7 + i * 4] = (if i == 0 { mix(form[7], form[8], k) } else { form[9] * (0.3 + 0.7 * k * k) }).to_f32()
     }
+    out[20] = giant_flat(g).to_f32()
+    out[21] = form[4].to_f32()
+    out[22] = form[5].to_f32()
+    out[23] = form[6].to_f32()
+    out[24] = form[10].to_f32()
+    out[25] = (3 + r.below(5)).to_f32()
+    out[26] = form[11].to_f32()
+    out[27] = form[12].to_f32()
+    out[28] = form[13].to_f32()
     out
 }
 
-test "giants come in all eight sets of colors" {
-    let many: [u64; 8] = [0; 8]
-    for n in 1..998u32 { many[giant_signals(n)[0].to_u64()] += 1 }
-    for m in many { assert m > 80 }
+test "giants next to each other differ in form and in colors, and all of both are met" {
+    let forms: [u64; 8] = [0; 8]
+    let sets: [u64; 8] = [0; 8]
+    for x in -6..7i64 { for y in -6..7i64 { for z in -6..7i64 {
+        if (x + y + z + 300) % 3 != 0 { continue }
+        let one = giant_form(20261231, (x, y, z))
+        forms[(one % 8).to_u64()] += 1
+        sets[(one / 8).to_u64()] += 1
+        for (a, b, c) in [(1i64, -1i64, 0i64), (1, 0, -1), (0, 1, -1), (1, 1, 1), (2, -1, -1), (-1, 2, -1), (-1, -1, 2)] {
+            let other = giant_form(20261231, (x + a, y + b, z + c))
+            assert one % 8 != other % 8 && one / 8 != other / 8
+        }
+    } } }
+    for i in 0..8u64 { assert forms[i] > 50 && sets[i] > 50 }
+}
+
+test "a flattened giant is as wide as ever, and nowhere so low that it no longer hides what is behind it" {
+    let lat = make_lattice()
+    for form in 0..8u32 { for seed in 0u32..12 {
+        let g = Ground.new(seed * 977 + 3, 721.0, 8 + 16 * form, false)
+        assert giant_low(g, math.DVec3.X.scale(g.stretch)) == 0.0
+        assert giant_low(g, UP.scale(g.stretch)) < 0.1201 * g.stretch
+        assert g.probe(lat, UP).height > 0.78 * g.radius
+    } }
 }

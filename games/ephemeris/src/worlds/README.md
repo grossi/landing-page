@@ -42,6 +42,10 @@ A sort is a row in five places of `7_strange.blood` (its name, air, colors, `STR
 - `node tools/strange.mjs OUT --marks --views mark20,marked,marklow` shows landmarks that lie by day: from space, on the edge, and from low down.
 - `node tools/strange.mjs OUT 5` shows it, `node tools/relief.mjs 5` has its skyline and its cost.
 
+## Another form of giant
+
+A form is a row of `GIANT_FORMS` in `8_giant.blood`: how flat, how many bands, how frayed, how stirred, how large its storms, and so on. All forms are painted by the one sum in `8_giant.js`, so a row alone may do. Which form a giant has goes by its cell (`giant_form`), in `make` above its kind. What makes it lower at the poles is in `giant_low`, and again in `wave`: the ship flies by the one and the eye by the other.
+
 ## The shader side
 
 `web/shaders/world.js` says what a module exports and what its GLSL can call. Things that bite:

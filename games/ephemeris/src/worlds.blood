@@ -214,7 +214,7 @@ pub fn land_of(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.DVec
         4 => storm_land(g, lat, q, n, d)
         5 => redwater_land(g, lat, q, n, d)
         7 => strange_land(g, lat, q, n)
-        8 => strange_deep(lat, n)
+        8 => giant_deep(g, lat, q, n)
         _ => sea_land(g, lat, q, n, d)
     }
 }
@@ -228,7 +228,7 @@ pub fn flood_of(kind: u32, t: f64) -> Flood {
         4 => storm_flood(t)
         5 => redwater_flood(t)
         7 => Flood {}
-        8 => strange_clouds()
+        8 => giant_clouds()
         _ => sea_flood(t)
     }
 }
@@ -245,7 +245,7 @@ pub fn wave_of(kind: u32, q: math.DVec3, t: f64, age: f64) -> f64 {
         4 => storm_wave(q, t, age)
         5 => redwater_wave(q, t, age)
         7 => 0.0
-        8 => strange_swell(q, age)
+        8 => giant_swell(q, age)
         _ => sea_wave(q, t, age)
     }
 }
@@ -268,7 +268,7 @@ pub fn signals_of(g: Ground, t: f64, age: f64) -> [f32; 32] {
         4 => storm_signals(t, age)
         5 => redwater_signals(t, age)
         7 => strange_signals(g)
-        8 => giant_signals(g.number)
+        8 => giant_signals(g)
         _ => sea_signals(t, age)
     }
 }

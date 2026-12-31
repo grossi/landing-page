@@ -204,7 +204,10 @@ pub fn Surface.speed(s: Surface, scale: f64, limit: f64, boost: bool, approach: 
 }
 
 /// The flood's surface at a point, local km over the datum.
-priv fn surface_at(g: Ground, f: Flood, q: math.DVec3, t: f64, age: f64) -> f64 { f.level + wave_of(g.kind, unit(q).scale(g.stretch), t, age) }
+priv fn surface_at(g: Ground, f: Flood, q: math.DVec3, t: f64, age: f64) -> f64 {
+    let at = unit(q).scale(g.stretch)
+    f.level + wave_of(g.kind, at, t, age) - giant_low(g, at)
+}
 
 /// Which way the ground faces under `d`, in the planet's frame. Over a flood or
 /// the crown of a tree it is taken as level.

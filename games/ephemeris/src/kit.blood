@@ -10,7 +10,7 @@ pub const M_KIT: u32 = 2000000
 const KIT_ROOM: u32 = 2048
 
 /// Which kit a world has: one for each kind, and one for each sort of bare planet.
-pub fn kit_of(make: u32) -> u32 { if make % 16 == 7 { 9 + make / 16 } else { make } }
+pub fn kit_of(make: u32) -> u32 { if make % 16 == 7 { 9 + make / 16 } else { make % 16 } }
 priv fn made_of(kit: u32) -> u32 { if kit >= 9 { 7 + 16 * (kit - 9) } else { kit } }
 
 pub fn crop_mesh(make: u32, bed: u64, model: u64) -> u32 { M_KIT + kit_of(make) * KIT_ROOM + (bed.to_u32() * 16 + model.to_u32()) * 4 }

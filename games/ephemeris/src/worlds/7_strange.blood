@@ -46,7 +46,7 @@ const DECK: u64 = 20
 pub fn strange_make(day: u32, cell: (i64, i64, i64), i: u64, radius: f64) -> u32 {
     let (x, y, z) = cell
     // the giants are all large, one large planet in three
-    if radius > 600.0 && (x + y + z + (day % 3).to_i64() + 3000).to_u64() % 3 == 0 { return STRANGE_GIANT }
+    if radius > 600.0 && (x + y + z + (day % 3).to_i64() + 3000).to_u64() % 3 == 0 { return STRANGE_GIANT + 16 * giant_form(day, cell) }
     let deck = [k for k in 0..DECK]
     let r = Rng.new(day ^ 0xdea1)
     for k in 1..DECK {
@@ -65,7 +65,7 @@ pub fn strange_lean(seed: u32, make: u32) -> math.DVec3 {
     let r = Rng.new(seed ^ 0x1ea9)
     let over = r.mid() * 1.9
     let round = r.next() * std.f64.TAU
-    v3(over, round, if make == STRANGE_GIANT { 0.0 } else { r.mid() * 2.6 })
+    v3(over, round, if make % 16 == STRANGE_GIANT { 0.0 } else { r.mid() * 2.6 })
 }
 
 /// How much air it has, 1 as much as a home world.
@@ -542,22 +542,14 @@ priv fn strange_glaciers(g: Ground, lat: [f32], n: math.DVec3) -> Land {
     Land { height: h, matter: (-edge * edge).exp(), wear: on }
 }
 
-/// Under the clouds of a giant, far down, is something that glows.
-pub fn strange_deep(lat: [f32], n: math.DVec3) -> Land { Land { height: -52.0 + 9.0 * fbm(lat, n, 0.018, 3), matter: 0.0, wear: 0.0 } }
-/// Its clouds hang where the ground of another world would be.
-pub fn strange_clouds() -> Flood { Flood { stuff: .Vapor, level: 0.0 } }
-/// They heave, slowly. The same sum as `wave` in web/worlds/8_giant.js.
-pub fn strange_swell(q: math.DVec3, age: f64) -> f64 {
-    1.5 * (q.x * 0.031 + q.y * 0.017 + q.z * 0.024 + 0.06 * age).sin() + 1.1 * (q.y * 0.047 - q.x * 0.019 + q.z * 0.033 - 0.05 * age).sin() + 0.7 * (q.x * 0.071 - q.y * 0.029 + q.z * 0.052 + 0.08 * age).sin()
-}
-
 test "planets beyond home are of every sort, and those next to each other differ" {
     let seen = Vec.filled<u64>(400, 0)
     for x in -9..10i64 { for y in -9..10i64 { for z in -9..10i64 {
         let one = strange_make(77, (x, y, z), 0, 900.0)
-        seen[one.to_u64()] += 1
+        // (a giant's form is in there too)
+        seen[(if one % 16 == STRANGE_GIANT { STRANGE_GIANT } else { one }).to_u64()] += 1
         for (a, b, c) in [(1i64, 0i64, 0i64), (0, 1, 0), (0, 0, 1), (1, 0, 1), (0, 1, 1), (1, -1, 0), (1, 0, -1), (0, 1, -1)] {
-            assert one == STRANGE_GIANT || one != strange_make(77, (x + a, y + b, z + c), 0, 900.0)
+            assert one != strange_make(77, (x + a, y + b, z + c), 0, 900.0)
         }
         for i in 1..5u64 { assert strange_make(77, (x, y, z), 0, 200.0) != strange_make(77, (x, y, z), i, 200.0) }
     } } }
