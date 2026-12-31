@@ -55,9 +55,38 @@ pub fn strange_make(day: u32, cell: (i64, i64, i64), i: u64, radius: f64) -> u32
         deck[k] = deck[j]
         deck[j] = card
     }
-    let card = deck[((x * 5 + y * 11 + z * 10 + i.to_i64() * 3) % 20 + 20).to_u64() % DECK].to_u32()
-    if card < STRANGE_SORTS { STRANGE_BARE + 16 * paired(card, day, cell, i) } else { [1u32, 2, 3, 6][(card - STRANGE_SORTS).to_u64()] }
+    let card = deck[strange_seat(cell, i)].to_u32()
+    if card < STRANGE_SORTS { STRANGE_BARE + 16 * paired(card, day, cell, i) } else { [1u32, 2, 3, 6][(card - STRANGE_SORTS).to_u64()] + 16 * like_form(day, cell, i) }
 }
+
+/// Where in the deck a planet draws: two that draw at the same place are of the same sort, whatever the day.
+priv fn strange_seat(cell: (i64, i64, i64), i: u64) -> u64 {
+    let (x, y, z) = cell
+    ((x * 5 + y * 11 + z * 10 + i.to_i64() * 3) % 20 + 20).to_u64() % DECK
+}
+
+/// Which of four forms the like of a home world has: as many as there are likes of the same
+/// world nearer home, so that the first four of it that one can meet are all different. 0 is much
+/// as at home; what the others are is in the land of each: `dial_land`, `library_land`, `choir_land`, `sea_land`.
+priv fn like_form(day: u32, cell: (i64, i64, i64), i: u64) -> u32 {
+    let (x, y, z) = cell
+    // (so far out nobody has seen them all, and place alone may say)
+    if x.abs() > LIKES_KNOWN || y.abs() > LIKES_KNOWN || z.abs() > LIKES_KNOWN { return (((x + 2 * y + 3 * z + i.to_i64()) % 4 + 4) % 4).to_u32() }
+    let mine = cell_stream(cell, day)
+    let far = draw_header(mut mine, cell).at.length()
+    let nearer: u32 = 0
+    let seat = strange_seat(cell, i)
+    for a in -LIKES_KNOWN..LIKES_KNOWN + 1 { for b in -LIKES_KNOWN..LIKES_KNOWN + 1 { for c in -LIKES_KNOWN..LIKES_KNOWN + 1 {
+        let other = (a, b, c)
+        if is_kept(other) { continue }
+        let (many, first, large) = planets_in(day, other, far)
+        // (a large planet that is alone may be a giant)
+        if large && (a + b + c + (day % 3).to_i64() + 3000).to_u64() % 3 == 0 { continue }
+        for n in first..first + many { if strange_seat(other, n) == seat && !(other == cell && n >= i) { nearer += 1 } }
+    } } }
+    nearer % 4
+}
+const LIKES_KNOWN: i64 = 3
 
 /// How a planet's axis leans, how far round it is to begin with, and how far
 /// its face is rolled off that axis: not a giant's, whose bands go round it.
@@ -588,7 +617,8 @@ test "planets beyond home are of every sort, and those next to each other differ
     for x in -9..10i64 { for y in -9..10i64 { for z in -9..10i64 {
         let one = strange_make(77, (x, y, z), 0, 900.0)
         // (a giant's form is in there too)
-        seen[(if one % 16 == STRANGE_GIANT { STRANGE_GIANT } else { one }).to_u64()] += 1
+        // (and a like's)
+        seen[(if one % 16 == STRANGE_BARE { one } else { one % 16 }).to_u64()] += 1
         for (a, b, c) in [(1i64, 0i64, 0i64), (0, 1, 0), (0, 0, 1), (1, 0, 1), (0, 1, 1), (1, -1, 0), (1, 0, -1), (0, 1, -1)] {
             assert one != strange_make(77, (x + a, y + b, z + c), 0, 900.0)
         }
@@ -612,6 +642,24 @@ test "planets beyond home are of every sort, and those next to each other differ
         two += seen[(7 + 16 * f).to_u64()]
     } }
     assert two > 600 && two < 1100
+}
+
+test "the first likes of a world that one meets are all of different forms" {
+    for day in [20261231u32, 20270109, 20270404] {
+        // by the world and by how many of it are nearer home
+        let met: [[u64; 4]; 16] = [[0; 4]; 16]
+        for x in -2..3i64 { for y in -2..3i64 { for z in -2..3i64 {
+            if is_kept((x, y, z)) { continue }
+            let (many, first, _) = planets_in(day, (x, y, z), 1.0e12)
+            for i in first..first + many {
+                let make = strange_make(day, (x, y, z), i, 200.0)
+                if make % 16 != 7 { met[(make % 16).to_u64()][(make / 16).to_u64()] += 1 }
+            }
+        } } }
+        for k in [1u64, 2, 3, 6] { for f in 0..3u64 { assert met[k][f] + 1 >= met[k][f + 1] || met[k][f] > 2 } }
+        // (a second one of a form comes only once each form is there)
+        for k in [1u64, 2, 3, 6] { if met[k][0] > 2 { for f in 1..4u64 { assert met[k][f] > 0 } } }
+    }
 }
 
 test "each sort has ground of its own, and stands clear of the clouds" {

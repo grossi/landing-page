@@ -356,6 +356,20 @@ priv fn rogue_planet(mut r: Rng, mut c: Content, day: u32) {
     for moon in moons { place(mut c, "$name · ${c.pois.len()}", moon, radius * 0.2, true, false, .None) }
 }
 
+/// The planets of a cell, if it is no farther from home than `far`, without building any: how many, the
+/// number of the first, and whether it is one of over 600 km. It draws what `rogue_planet` and `mini_system` draw first.
+pub fn planets_in(day: u32, cell: (i64, i64, i64), far: f64) -> (u64, u64, bool) {
+    let r = cell_stream(cell, day)
+    let head = draw_header(mut r, cell)
+    if (head.kind != 2 && head.kind != 3) || head.at.length() > far { return (0, 0, false) }
+    if head.kind == 2 { return (1, 0, (60.0 + r.next() * 100.0) * 12.0 > 600.0) }
+    let _ = make_name(mut r)
+    let _ = r.next()
+    let _ = r.seed()
+    let _ = r.next()
+    (2 + (r.next() * 3.0).to_u64(), 1, false)
+}
+
 priv fn mini_system(mut r: Rng, mut c: Content, mut d: Depot, day: u32) {
     let name = make_name(mut r)
     let star_radius = (100.0 + r.next() * 80.0) * 3.0

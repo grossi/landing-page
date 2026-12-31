@@ -438,10 +438,27 @@ pub fn choir_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.D
     let along = madd(n, blown, -0.84 * n.dot(blown))
     let kind = std.f64.rem_euclid(f.id * 0.618, 1.0)
     let drift = fbm(lat, along, 0.022, 3) + (if kind < 0.2 { 0.2 } else { -0.2 })
+    // (beyond home: 1 is snowed over, 2 bare and broken, 3 has plates that stand at different heights)
+    if g.form == 1 { drift = drift * 1.6 + 0.62 }
+    if g.form == 2 { drift -= 0.45 }
     let h = if drift > 0.0 { 0.3 + 2.4 * drift } else { 0.3 + 30.0 * std.f64.max(-0.5, drift) }
     let matter = mix(0.02 + 0.2 * plate.id, 0.74 + 0.22 * plate.id, smoothstep(drift, -0.035, 0.005))
     let wear = 0.0
     // where two plates were pushed together a ridge of broken ice stands up between them
+    if g.form == 3 {
+        let up = smoothstep(plate.id, 0.52, 1.0)
+        h = std.f64.max(h, -0.5) + 15.0 * up * smoothstep(plate.edge, 0.3, 1.1)
+        // snow on the high ones (their walls are of a sort that no crystals crowd on)
+        matter = mix(if up > 0.0 { mix(matter, 0.86, smoothstep(up, 0.0, 0.25)) } else { matter }, 0.4, (1.0 - smoothstep(plate.edge, 0.9, 1.6)) * smoothstep(up, 0.0, 0.1))
+    }
+    if g.form == 2 && plate.edge < 5.0 {
+        // ridges as high as hills wherever two plates meet
+        let ridge = (3.0 + 5.0 * plate.seam + 1.6 * noise(lat, n, 0.3)) * (1.0 - plate.edge / 5.0) - 0.6
+        if ridge > h {
+            h = ridge
+            matter = mix(matter, 0.4, smoothstep(ridge, -0.2, 0.3))
+        }
+    }
     if plate.edge < 2.2 && plate.seam > 0.45 && h < 0.3 {
         let press = clamp01(2.0 * (plate.seam - 0.45)) * smoothstep(noise(lat, n, 0.011), 0.02, 0.3)
         let ridge = (1.2 + 1.6 * press + 0.8 * noise(lat, n, 0.3)) * (1.0 - plate.edge / 2.2) * smoothstep(press, 0.02, 0.2) - 0.5

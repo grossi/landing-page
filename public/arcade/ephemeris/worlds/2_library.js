@@ -351,6 +351,8 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   // black, and brown as tea where it is shallow
   float clear_ = exp(-deep * .42);
   vec3 color = mix(vec3(.003, .010, .015), vec3(.105, .058, .022), clear_ * .8) * (.25 + .85 * day);
+  // (beyond home, by its form in signals[31]: where the islands are rings it is milky, over a swarm of small ones clear and green)
+  if (signals[31] > 1.5) color = mix(color, signals[31] > 2.5 ? vec3(.03, .15, .13) : vec3(.20, .30, .30), .8) * (.2 + .8 * day);
   // it mirrors the cool of the sky overhead, and the gold only far out
   float high = max(0., dot(up, skyUp));
   vec3 seen_ = mix(horizon(up) * .78, mix(NIGHT * .8, vec3(.035, .135, .175), day), smoothstep(.06, .62, sqrt(high)));

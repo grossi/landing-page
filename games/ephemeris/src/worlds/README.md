@@ -44,6 +44,10 @@ A sort is a row in five places of `7_strange.blood` (its name, air, colors, `STR
 - `node tools/strange.mjs OUT --marks --views mark20,marked,marklow` shows landmarks that lie by day: from space, on the edge, and from low down.
 - `node tools/strange.mjs OUT 5` shows it, `node tools/relief.mjs 5` has its skyline and its cost.
 
+## Another form of a like of home
+
+Kinds 1, 2, 3 and 6 have likes beyond home in four forms: `g.form`, which is 0 at home. Each `X_land` says what a form does to its land, and the shader has the form in `signals[31]` (on a like of the Dial that is how much more sand there is, for `dial_dunes` and `dunes` add up the same). Whatever is done for a form has to leave 0 as it is, to the pixel. Which form a planet has is how many likes of its world stand nearer home (`like_form`), so the first four that one meets differ. The forms cost most where they give more room to what grows: `X_plant` goes by `matter`.
+
 ## Another form of giant
 
 A form is a row of `GIANT_FORMS` in `8_giant.blood`: how flat, how many bands, how frayed, how stirred, how large its storms, and so on. All forms are painted by the one sum in `8_giant.js`, so a row alone may do. Which form a giant has goes by its cell (`giant_form`), in `make` above its kind. What makes it lower at the poles is in `giant_low`, and again in `wave`: the ship flies by the one and the eye by the other.

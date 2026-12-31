@@ -72,11 +72,12 @@ priv fn dial_dune(u: f64, crest: f64) -> f64 {
 /// country, so no row runs straight for long; and each breaks into barchans at
 /// places of its own, whose low ends run ahead of the crest, as horns. The
 /// waves point every way: where they all stood on end, rows would run straight.
-priv fn dial_dunes(q: math.DVec3) -> f64 {
+/// `more` is how much more sand there is than at home, or less.
+priv fn dial_dunes(q: math.DVec3, more: f64) -> f64 {
     let b1 = (0.0092 * q.x - 0.006 * q.y + 0.0075 * q.z + 0.7).sin()
     let b2 = (0.0205 * q.x + 0.0213 * q.y - 0.0049 * q.z + 1.4 * b1).sin()
     let b3 = (-0.0252 * q.x + 0.0303 * q.y + 0.0606 * q.z + 1.6 * b1 - 0.9 * b2).sin()
-    let erg = smoothstep(b2 + 0.28 * b3, -0.7, 0.4)
+    let erg = smoothstep(b2 + 0.28 * b3 + more, -0.7, 0.4)
     let c1 = (0.0768 * q.x + 0.1387 * q.y - 0.0545 * q.z + 1.3 * b2).sin()
     let c2 = (0.0987 * q.x - 0.1381 * q.y + 0.2819 * q.z + 1.7 * c1).sin()
     let x = (q.dot(DIAL_WIND) + 18.0 * b2 + 9.0 * b3 + 3.6 * c1 + 1.5 * c2) / 13.0
@@ -188,16 +189,20 @@ priv fn dial_mountain(q: math.DVec3) -> f64 {
 }
 
 /// The dunes never move, so the ground can know it too.
-pub fn dial_wave(at: math.DVec3, t: f64, age: f64) -> f64 {
+pub fn dial_wave(at: math.DVec3, t: f64, age: f64) -> f64 { dial_wave_of(at, 0) }
+/// The same on a like of it, by its form: 1 is swept nearly bare, 2 all dunes, and 3 has a little
+/// less than home, between its tables.
+pub fn dial_more(form: u32) -> f64 { [0.0f64, -1.25, 1.3, -0.5][(form % 4).to_u64()] }
+pub fn dial_wave_of(at: math.DVec3, form: u32) -> f64 {
     // the shader reads it on the datum, so a ship over or under it must too
     let far = at.length()
     let q = if (far - DIAL_R).abs() < 60.0 { at.scale(DIAL_R / far) } else { at }
-    dial_sand(q, dial_spot_at(q))
+    dial_sand(q, dial_spot_at(q), dial_more(form))
 }
 
 /// The sand over the level at a point of the datum, given the work of its cell.
-priv fn dial_sand(q: math.DVec3, w: DialWork) -> f64 {
-    let h = dial_dunes(q)
+priv fn dial_sand(q: math.DVec3, w: DialWork, more: f64) -> f64 {
+    let h = dial_dunes(q, more)
     let c = q.dot(DIAL_SPIRE) / DIAL_R
     h += dial_bank(q, w)
     if c < 0.5 && q.dot(DIAL_HAND) > 0.98 * DIAL_R {
@@ -455,6 +460,9 @@ pub fn dial_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.DV
     if !plate {
         // reefs of white rock, cut into fins by the wind
         let reef = noise(lat, n, 0.0062)
+        // (beyond home: 1 is mostly reef, 2 has few, as high as hills)
+        if g.form == 1 { reef += 0.34 }
+        if g.form == 2 { reef -= 0.1 }
         if reef > 0.12 {
             let s = madd(n, DIAL_WIND, -0.9 * n.dot(DIAL_WIND))
             let fin = 1.0 - clamp01(3.0 * noise(lat, s, 0.06).abs())
@@ -462,7 +470,14 @@ pub fn dial_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.DV
             // worn back bed by bed, to ledges
             let bed = (11.0 * fin + 4.0 * cut + 1.2 * noise(lat, n, 0.31) - 6.0) / 1.7
             let ledge = 1.7 * (bed.floor() + smoothstep(bed - bed.floor(), 0.42, 0.9))
+            if g.form == 2 && ledge > 0.0 { ledge *= 3.2 }
             out.height = mix(out.height, ledge, smoothstep(reef, 0.12, 0.3))
+        }
+        // and 3 is a country of tables, flat on top, with walls in steps
+        if g.form == 3 {
+            let table = noise(lat, n, 0.0085) + 0.22 * noise(lat, n, 0.03) + 0.05 * noise(lat, n, 0.13)
+            let up = smoothstep(table, 0.02, 0.10)
+            if up > 0.0 { out.height = mix(out.height, terrace(13.0 * up + 0.5 * noise(lat, n, 0.2), 2.6, 0.35), smoothstep(table, 0.02, 0.035)) }
         }
     }
     // a wild world has only its sand and its reefs
@@ -493,7 +508,7 @@ pub fn dial_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.DV
         if near_.size > 0 && near_.at.sub(q).length_sq() < 42.0 && out.matter < 0.6 && dial_work_at(q).size > 0 { out.matter += 0.05 }
     }
     // what stands on the sand has to know where the sand is
-    out.wear = clamp01(dial_sand(q, near_) / 16.0)
+    out.wear = clamp01(dial_sand(q, near_, dial_more(g.form)) / 16.0)
     out
 }
 

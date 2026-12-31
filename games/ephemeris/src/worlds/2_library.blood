@@ -72,9 +72,11 @@ pub fn library_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math
     let wear = 0.0
     // round islands, one to a patch, with their roots spread in the water
     // round them like the hairs of a seed
-    let isle = cell(lat, n, 1.0 / LIB_PATCH)
-    let size = 14.0 + 13.0 * isle.id
-    let r = isle.near * LIB_PATCH + 1.5 * noise(lat, n, 0.08)
+    // (beyond home: 1 is wide land cut by channels, 2 has islands that are rings, 3 a swarm of small ones)
+    let patch = if g.form == 1 { 88.0 } else if g.form == 3 { 34.0 } else { LIB_PATCH }
+    let isle = cell(lat, n, 1.0 / patch)
+    let size = if g.form == 1 { 46.0 + 14.0 * isle.id } else if g.form == 3 { 6.0 + 8.0 * isle.id } else if g.form == 2 { 24.0 + 9.0 * isle.id } else { 14.0 + 13.0 * isle.id }
+    let r = isle.near * patch + 1.5 * noise(lat, n, 0.08)
     if r < size * 1.95 {
         let to = n.sub(isle.at)
         let east = unit(v3(d.z, 0.0, -d.x))
@@ -89,7 +91,7 @@ pub fn library_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math
         let long = 0.50 + 0.50 * (std.f64.rem_euclid(one, arms) * 7.31 + isle.id * 40.0).sin().abs()
 
         // the next island's hairs stop where these do
-        let edge = smoothstep((isle.next - isle.near) * LIB_PATCH, 0.0, 7.0) * (1.0 - smoothstep(out, 0.86, 1.0))
+        let edge = smoothstep((isle.next - isle.near) * patch, 0.0, 7.0) * (1.0 - smoothstep(out, 0.86, 1.0))
         h = mix(h, -2.8 - 1.2 * out, edge)
         // the mesh is too coarse to draw them on: it carries which way round from
         // the middle of one this is, as a cosine and a sine that shrink where
@@ -99,6 +101,8 @@ pub fn library_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math
         wear = 0.5 + 0.5 * there * phase.cos()
         matter = 0.08 + 0.08 * there * phase.sin()
         let land = 1.0 - smoothstep(r, size - 2.4, size)
+        if g.form == 1 { land *= smoothstep((isle.next - isle.near) * patch + 3.0 * noise(lat, n, 0.05), 3.0, 7.0) }
+        if g.form == 2 { land *= smoothstep(r, size * 0.6, size * 0.6 + 3.0) }
         if land > 0.0 {
             let k = r / size
             let fold = lib_fold(lat, n)
@@ -108,6 +112,8 @@ pub fn library_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math
             if isle.id * 7.0 % 1.0 > 0.5 { hill = mix(hill, -1.6, disc(r, size * 0.16, size * 0.12)) }
             h = mix(h, std.f64.max(hill, 0.5), land)
             matter = mix(0.3, 0.55, smoothstep(land, 0.4, 1.0))
+            // on the wide land the forest stands in groves, with meadows between
+            if g.form == 1 { matter = mix(std.f64.min(matter, 0.41), matter, smoothstep(noise(lat, n, 0.024) + 0.3 * noise(lat, n, 0.09), 0.38, 0.46)) }
             wear = mix(wear, 1.0 - smoothstep(fold, 0.012, 0.06), land)
         }
     }
