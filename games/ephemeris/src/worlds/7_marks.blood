@@ -170,32 +170,44 @@ const IN_SWIRLS: f64 = 4.0
 const IN_STORM: f64 = 5.0
 const IN_PLUMES: f64 = 6.0
 const IN_LACE: f64 = 7.0
-/// Two skies for each sort: the clouds, how much of the sky they hide, their color (0 white, 1
+/// Four skies for each sort: the clouds, how much of the sky they hide, their color (0 white, 1
 /// that of its ground, 2 ash, 3 that of its marks), how high mist stands over the datum and how soon it thins out
 /// above that, local km (0: there is none).
-const WEATHER_OF: [[[f64; 5]; 2]; 16] = [
-    [[0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0]]
-    [[0.0, 0.0, 0.0, 0.0, 0.0], [IN_STREAKS, 0.40, 0.0, 0.0, 0.0]]
-    [[IN_PLUMES, 0.60, 2.0, 0.0, 0.0], [IN_PLUMES, 0.42, 2.0, -0.6, 0.9]]
-    [[IN_STREAKS, 0.50, 1.0, 0.0, 0.0], [IN_STORM, 0.50, 1.0, -7.0, 2.0]]
-    [[IN_LACE, 0.50, 0.0, 0.0, 0.0], [IN_STREAKS, 0.35, 0.0, 0.1, 0.25]]
-    [[IN_STREETS, 0.55, 0.0, 0.6, 1.1], [IN_PUFFS, 0.55, 0.0, 0.9, 0.9]]
-    [[IN_STORM, 0.55, 1.0, 0.0, 0.0], [IN_STREAKS, 0.35, 0.0, 0.0, 0.0]]
-    [[IN_STREAKS, 0.40, 0.0, -4.0, 0.8], [IN_PUFFS, 0.50, 0.0, -3.2, 0.7]]
-    [[IN_STORM, 0.66, 1.0, 0.0, 0.0], [IN_STREAKS, 0.45, 1.0, 0.0, 0.0]]
-    [[IN_PUFFS, 0.62, 0.0, -1.6, 1.0], [IN_SWIRLS, 0.50, 0.0, -1.2, 0.8]]
-    [[0.0, 0.0, 0.0, 0.0, 0.0], [IN_LACE, 0.30, 3.0, 0.0, 0.0]]
-    [[IN_STREETS, 0.60, 0.0, 0.0, 0.0], [IN_SWIRLS, 0.55, 0.0, 0.2, 0.7]]
-    [[IN_PUFFS, 0.68, 0.0, -4.6, 0.9], [IN_SWIRLS, 0.55, 0.0, -5.2, 0.8]]
-    [[IN_SWIRLS, 0.66, 0.0, -2.6, 1.0], [IN_STREETS, 0.60, 0.0, 0.0, 0.0]]
-    [[IN_STREAKS, 0.50, 0.0, 0.0, 0.0], [IN_LACE, 0.45, 0.0, -0.4, 0.6]]
-    [[IN_SWIRLS, 0.72, 0.0, 0.0, 0.0], [IN_STREETS, 0.60, 0.0, 1.6, 0.7]]
+const WEATHER_OF: [[[f64; 5]; 4]; 16] = [
+    [[0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0]]
+    [[0.0, 0.0, 0.0, 0.0, 0.0], [IN_STREAKS, 0.40, 0.0, 0.0, 0.0], [IN_PLUMES, 0.40, 0.0, 0.0, 0.0], [IN_LACE, 0.32, 0.0, 0.0, 0.0]]
+    [[IN_PLUMES, 0.60, 2.0, 0.0, 0.0], [IN_STORM, 0.45, 2.0, 0.0, 0.0], [IN_STREAKS, 0.50, 2.0, -0.6, 0.9], [IN_PUFFS, 0.55, 2.0, 0.0, 0.0]]
+    [[IN_STREAKS, 0.50, 1.0, 0.0, 0.0], [IN_STORM, 0.50, 1.0, -7.0, 2.0], [IN_STREETS, 0.45, 0.0, 0.0, 0.0], [IN_PUFFS, 0.50, 1.0, 0.0, 0.0]]
+    [[IN_LACE, 0.50, 0.0, 0.0, 0.0], [IN_STREAKS, 0.35, 0.0, 0.1, 0.25], [0.0, 0.0, 0.0, 0.0, 0.0], [IN_SWIRLS, 0.45, 0.0, 0.0, 0.0]]
+    [[IN_STREETS, 0.55, 0.0, 0.6, 1.1], [IN_PUFFS, 0.55, 0.0, 0.9, 0.9], [IN_SWIRLS, 0.50, 0.0, 0.6, 1.0], [IN_LACE, 0.45, 0.0, 0.0, 0.0]]
+    [[IN_STORM, 0.55, 1.0, 0.0, 0.0], [IN_STREAKS, 0.35, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0], [IN_STREETS, 0.50, 0.0, 0.0, 0.0]]
+    [[IN_STREAKS, 0.40, 0.0, -4.0, 0.8], [IN_PUFFS, 0.50, 0.0, -3.2, 0.7], [IN_LACE, 0.45, 0.0, 0.0, 0.0], [IN_SWIRLS, 0.50, 1.0, -4.4, 0.7]]
+    [[IN_STORM, 0.66, 1.0, 0.0, 0.0], [IN_STREAKS, 0.45, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0], [IN_SWIRLS, 0.50, 1.0, 0.0, 0.0]]
+    [[IN_PUFFS, 0.62, 0.0, -1.6, 1.0], [IN_SWIRLS, 0.50, 0.0, -1.2, 0.8], [IN_STREETS, 0.50, 0.0, -1.6, 0.9], [IN_PLUMES, 0.50, 0.0, -1.0, 1.0]]
+    [[0.0, 0.0, 0.0, 0.0, 0.0], [IN_LACE, 0.30, 3.0, 0.0, 0.0], [IN_STREAKS, 0.30, 3.0, 0.0, 0.0], [IN_SWIRLS, 0.35, 3.0, 0.0, 0.0]]
+    [[IN_STREETS, 0.60, 0.0, 0.0, 0.0], [IN_SWIRLS, 0.55, 0.0, 0.2, 0.7], [IN_STORM, 0.50, 1.0, 0.0, 0.0], [IN_PUFFS, 0.50, 0.0, 0.0, 0.0]]
+    [[IN_PUFFS, 0.68, 0.0, -4.6, 0.9], [IN_SWIRLS, 0.55, 0.0, -5.2, 0.8], [IN_LACE, 0.45, 0.0, -4.9, 0.8], [IN_STREAKS, 0.45, 0.0, -5.2, 0.8]]
+    [[IN_SWIRLS, 0.66, 0.0, -2.6, 1.0], [IN_STREETS, 0.60, 0.0, 0.0, 0.0], [IN_PLUMES, 0.50, 2.0, 0.0, 0.0], [IN_LACE, 0.45, 0.0, -2.6, 0.8]]
+    [[IN_STREAKS, 0.50, 0.0, 0.0, 0.0], [IN_LACE, 0.45, 0.0, -0.4, 0.6], [0.0, 0.0, 0.0, 0.0, 0.0], [IN_PUFFS, 0.50, 0.0, 0.0, 0.0]]
+    [[IN_SWIRLS, 0.72, 0.0, 0.0, 0.0], [IN_STREETS, 0.60, 0.0, 1.6, 0.7], [IN_PLUMES, 0.50, 0.0, 0.0, 0.0], [IN_STORM, 0.50, 0.0, 0.0, 0.0]]
 ]
+/// The kinds of clouds stand in a ring, this one at that place: so each sort has its four well spread over it.
+const SKY_AT: [i64; 8] = [0, 5, 1, 7, 4, 3, 6, 2]
 
-/// The two of its sort: which one this planet has. A little more or less of it, too.
+/// Of the four of its sort the one next in the ring to what its place asks for: two near each other ask for
+/// different ones, and mostly get them, though they are of different sorts. A little more or less of it, too.
 priv fn weather_of(g: Ground) -> ([f64; 5], f64) {
     let r = Rng.new(g.number ^ 0x736b79)
-    (WEATHER_OF[g.sort.to_u64() % 16][r.below(2)], r.mid() * 0.16)
+    let four = WEATHER_OF[g.sort.to_u64() % 16]
+    let (best, least) = (0u64, 99i64)
+    for k in 0..4u64 {
+        let on = (SKY_AT[four[k][0].to_u64()] - (g.look / 8).to_i64() + 64) % 8
+        if on < least {
+            least = on
+            best = k
+        }
+    }
+    (four[best], r.mid() * 0.16)
 }
 
 /// Whether there is anything in its sky that is seen from over it.
