@@ -24,6 +24,13 @@ it('rests on the title with reduced motion, then starts the flight on request', 
   game.event('pagehide', { persisted: false });
 });
 
+it('keeps its title screen moving', () => {
+  const game = mountGame('murmur');
+  for (let i = 0; i < 300; i++) game.advance(1000 / 60);
+  expect(game.scheduled).toBe(true);
+  game.event('pagehide', { persisted: false });
+});
+
 it.each([20, 60, 120])(
   'gathers the first free bird in flight and pulls back gradually at %i Hz',
   (hz) => {

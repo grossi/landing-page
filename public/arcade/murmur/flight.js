@@ -103,7 +103,6 @@ export function controls(host, view, isPlaying, launch) {
     pointer,
     pointerActive: false,
     pointerDown: false,
-    touchDirection: 0,
     reset,
     dispose,
   };

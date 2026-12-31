@@ -130,7 +130,7 @@
   letter-spacing: -.03em;
   padding-block: .09em;
 }
-.menu-body .profiles { border-top: 1px solid #ffe7ae38; margin-top: 5svh; padding-top: 14px; justify-content: flex-start; gap: 26px; }
+.menu-body .profiles { border-top: 1px solid #ffe7ae38; margin-top: 5svh; padding-top: 14px; gap: 26px; }
 .menu-body > a, .menu-body nav a, .menu-body .profiles {
   transition: opacity .09s, transform .3s, color .2s;
   opacity: 0;

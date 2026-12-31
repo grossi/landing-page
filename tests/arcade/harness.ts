@@ -10,11 +10,9 @@ export function mountGame(name: string, reducedMotion = false) {
   const elements = new Map<string, any>();
   const document = Object.assign(new EventTarget(), {
     hidden: false,
-    body: { appendChild() {} },
+    body: {},
     getElementById(id: string) {
-      if (!elements.has(id)) elements.set(id, Object.assign(new EventTarget(), {
-        style: {}, textContent: '', classList: { add() {}, remove() {} },
-      }));
+      if (!elements.has(id)) elements.set(id, Object.assign(new EventTarget(), { style: {}, textContent: '' }));
       return elements.get(id);
     },
   });
@@ -23,7 +21,6 @@ export function mountGame(name: string, reducedMotion = false) {
   const host: Record<string, any> = {
     matchMedia: () => media,
     THREE: { ...THREE, WebGLRenderer: class {
-      domElement = {};
       dispose() {}
       setPixelRatio() {} setSize() {} render() { host.renders++; }
     } },
@@ -34,7 +31,7 @@ export function mountGame(name: string, reducedMotion = false) {
     removeEventListener: target.removeEventListener.bind(target),
     requestAnimationFrame(callback: (now: number) => void) { frame = callback; return 1; },
     cancelAnimationFrame() { frame = undefined; },
-    setTimeout() {}, renders: 0, localStorage: { getItem() { return null; }, setItem() {} },
+    renders: 0, localStorage: { getItem() { return null; }, setItem() {} },
   };
   host.window = host;
   const context = vm.createContext(host);

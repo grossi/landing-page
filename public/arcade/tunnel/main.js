@@ -14,8 +14,8 @@ function safeStorage() {
 /**
  * Mount HYPERTUNNEL on the page's HUD markup. three.js and the ship are passed
  * in so the page chooses its three.js build.
- * @param {{ THREE: typeof import('three'),
- *   createShipBody: (three: typeof import('three')) => import('three').Group,
+ * @param {{ THREE: typeof import('../vendor/three.module.min.js'),
+ *   createShipBody: (three: typeof import('../vendor/three.module.min.js')) => import('../vendor/three.module.min.js').Group,
  *   storage?: Storage | null, random?: () => number }} options
  */
 export function mount({ THREE, createShipBody, storage = safeStorage(), random = Math.random }) {
