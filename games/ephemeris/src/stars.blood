@@ -298,11 +298,13 @@ priv fn hold_eye(mut g: Game) {
     }
 }
 
-/// The ship goes on in, with no engines and no hands, and burns up.
+/// The ship goes on in, with no engines and no hands, and burns up. It comes to rest well before the middle: a
+/// fast one would be out on the far side of a small star before all is black.
 priv fn step_end(mut g: Game, dt: f64) {
     g.thrust = 0.0
     g.effort *= 1.0 - std.f64.min(1.0, dt * 6.0)
-    g.vel = g.vel.scale(1.0 - std.f64.min(1.0, dt * 2.5))
+    let fire = match star_near(g) { .Some(n) => n.1.fire, .None => 800.0 }
+    g.vel = g.vel.scale(1.0 - std.f64.min(1.0, dt * std.f64.max(2.5, g.vel.length() / (0.25 * fire))))
     g.rig.pos = madd(g.rig.pos, g.vel, dt)
 }
 

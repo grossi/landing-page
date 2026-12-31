@@ -62,7 +62,7 @@ const SIDES = [[0.3, 1, 0.2], [-0.5, -0.8, 0.4]];
 const PARTS = ['falls', 'room', 'pairs', ...Array.from({ length: 8 }, (_, i) => `ways:${i}`)];
 const [part, which] = args[0] === '--part' ? args[1].split(':') : [];
 if (part === 'falls') for (const s of sorts()) {
-  let longest = 0, lived = [], back = 0;
+  let longest = 0, lived = [], back = 0, through = 0, missed = 0;
   for (const out of SIDES) for (const way of ['in', 'round', 'out']) for (const [name, hands] of Object.entries(HANDS)) {
     const u = unit(out), side = unit(cross(u, [0.2, 0.1, 1])), g = put(s, KEEPS - 0.005, out, { in: u.map((v) => -v), round: side, out: u }[way]);
     let t = 0, was = Infinity;
@@ -77,7 +77,17 @@ if (part === 'falls') for (const s of sorts()) {
     if (t >= 12) lived.push(`${way}, ${name}`);
     e.eph_free(g.h);
   }
-  say(!lived.length && longest < 6 && back < 1e-6, `${s.name} (${s.radius.toFixed(0)} km): from ${KEEPS} radii all hands end in it, in ${longest.toFixed(1)} s at most${lived.length ? `; but not ${lived.join('; ')}` : ''}${back > 1e-6 ? `; it went out again by ${back.toFixed(4)}` : ''}`);
+  // (one of a pair goes round so fast that a dive can miss it)
+  // and who dives in on the burn burns up in there, on the side they came to: they do not come out on the other before all is black
+  for (const out of SIDES) for (const from of [3, 2.2]) {
+    const g = put(s, from, out, unit(out).map((v) => -v)), inward = () => sub(now(g, s).at, g.debug().p);
+    for (let i = 0; i < 900 && !g.debug().dark; i++) g.frame(DT, ...at(true)(g, s));
+    if (!g.debug().dark) { missed++; e.eph_free(g.h); continue; }
+    const first = unit(inward());
+    for (let i = 0; i < 90 && g.debug().dark < 1; i++) { g.frame(DT, 0, 0, true); if (dot(unit(inward()), first) < 0.5) { through++; break; } }
+    e.eph_free(g.h);
+  }
+  say(!lived.length && longest < 6 && back < 1e-6 && !through && (!missed || (s.name.startsWith('of a pair') && missed < 4)), `${s.name} (${s.radius.toFixed(0)} km): from ${KEEPS} radii all hands end in it, in ${longest.toFixed(1)} s at most${lived.length ? `; but not ${lived.join('; ')}` : ''}${back > 1e-6 ? `; it went out again by ${back.toFixed(4)}` : ''}${through ? `; ${through} dives came out on the other side` : ''}${missed ? `; ${missed} of 4 dives missed it` : ''}`);
 }
 
 let still_ = 0;
