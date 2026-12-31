@@ -1,0 +1,371 @@
+/// The large things of the Choirs beyond home (9_likes.blood has those of the others, and where they all stand): a geode
+/// that broke open, a rank of pipes, an arch of blades, a needle. They are of the ice of that world, and lit by it.
+namespace eph
+
+/// What of them is under the sheet goes so far down: it lies in flat faces, and slopes under what is wide.
+const ICES_DEEP: f64 = -22.0
+/// So much may lie on the sheet where they stand, km.
+const ICES_PLATE: f64 = 4.0
+/// How high the land there stands over the sheet at its highest.
+pub fn ices_under(g: Ground, lat: [f32], q: math.DVec3) -> f64 { g.probe(lat, unit(q)).land.height - like_flood(g, unit(q), 0.0) }
+
+/// The geode: how high its middle is, and how wide it is outside and in, km.
+const GEODE_HIGH: f64 = 10.0
+const GEODE_WIDE: f64 = 25.5
+const GEODE_WITHIN: f64 = 22.0
+const GEODE_ROWS: u64 = 14
+const GEODE_ROUND: u64 = 30
+
+pub fn ices_models() -> Vec<Model> { [ices_geode(), ices_pipes(), ices_arch(), ices_needle()] }
+
+/// Where each goes into the sheet.
+pub fn ices_feet(i: u64) -> Vec<math.DVec3> {
+    match i {
+        0 => [v3(17.0 * ring_at(k, 8).cos(), -9.0, 17.0 * ring_at(k, 8).sin()) for k in 0..8u64]
+        1 | 2 => {
+            let out = if i == 1 { [v3(p.at.x, ICES_DEEP, p.at.z) for p in ices_rank()] } else { [b.path[0] for b in ices_blades()] }
+            for p in ices_heaps(i) { out.push(p) }
+            out
+        }
+        _ => [v3(0.0, ICES_DEEP, 0.0), v3(9.0, -9.0, 0.0), v3(-9.0, -9.0, 0.0), v3(0.0, -9.0, 9.0), v3(0.0, -9.0, -9.0)]
+    }
+}
+
+/// Where the sheet broke round the pipes and the blades small crystals stand, from far down: it slopes.
+priv fn ices_heaps(i: u64) -> Vec<math.DVec3> {
+    if i == 1 { return [ices_bow(k.to_f64() / 7.0 - 1.0).add(v3(0.0, -11.0, if k % 2 == 0 { 4.6 } else { -9.6 })) for k in 0..15u64] }
+    [v3((if k % 2 == 0 { 1.0 } else { -1.0 }) * 27.0, -11.0, 36.0 * ((k / 2).to_f64() / 3.0 - 1.0) + 6.0) for k in 0..14u64]
+}
+
+/// What of them the ship cannot fly through.
+pub fn ices_hull(i: u64) -> Vec<Block> {
+    let out: Vec<Block> = []
+    match i {
+        0 => {
+            // (two to a row, half over each other: between such as only touch a ship can wedge itself in)
+            for h in 1..2 * GEODE_ROWS { for k in 0..GEODE_ROUND {
+                if geode_open((h - 1) / 2, k) || geode_open(h / 2, k) { continue }
+                let at = 0.5 * h.to_f64()
+                let (a, b) = (geode_at(at, k.to_f64(), 0.5), geode_at(at, k.to_f64() + 1.0, 0.5))
+                if a.y < -12.0 { continue }
+                out.push(Block.Rod { a, b, r: 2.3 })
+            } }
+            for c in geode_crystals() { out.push(Block.Rod { a: c.foot, b: madd(c.foot, c.way, c.long * 0.86), r: 0.82 * c.wide }) }
+        }
+        1 => for p in ices_rank() { out.push(Block.Rod { a: v3(p.at.x, ICES_DEEP, p.at.z), b: v3(p.at.x, p.at.y + p.tall - 0.5 * p.r, p.at.z), r: 0.97 * p.r }) }
+        2 => { out.push(Block.Rod { a: v3(33.0, -11.0, 34.0), b: madd(v3(33.0, -11.0, 34.0), unit(v3(0.30, 0.46, -0.84)), 32.0), r: 1.6 })
+          for b in ices_blades() { for k in 1..b.path.len() { for e in 0..3u64 {
+            let off = (e.to_f64() - 1.0) * 0.62
+            out.push(Block.Rod { a: madd(b.path[k - 1], math.DVec3.Z, off * b.wide[k - 1]), b: madd(b.path[k], math.DVec3.Z, off * b.wide[k]), r: 0.5 * (b.thin[k - 1] + b.thin[k]) })
+        } } } }
+        _ => {
+            let (path, r) = ices_lean()
+            for k in 1..path.len() { for j in 0..3u64 {
+                let (u, v) = (j.to_f64() / 3.0, (j + 1).to_f64() / 3.0)
+                out.push(Block.Rod { a: path[k - 1].lerp(path[k], u), b: path[k - 1].lerp(path[k], v), r: 0.93 * mix(r[k - 1], r[k], (u + v) * 0.5) })
+            } }
+            for c in ices_shards() { for (u, v, r) in [(0.0f64, 0.86f64, 0.82f64), (0.86, 0.95, 0.4)] { out.push(Block.Rod { a: madd(c.foot, c.way, c.long * u), b: madd(c.foot, c.way, c.long * v), r: r * c.wide }) } }
+        }
+    }
+    out
+}
+
+/// A crystal of six sides: where it stands, which way it points, how long and how wide it is.
+@derive(Copy)
+struct IceShard { foot: math.DVec3, way: math.DVec3, long: f64, wide: f64 }
+
+priv fn ices_crystal(mut m: Model, c: IceShard, glow: f64) {
+    m.frame(Xf.of(c.foot, arc(UP, c.way), v3(c.wide, c.long, c.wide)))
+    crystal(mut m, 0.05, DEEP, PALE, glow)
+    m.whole()
+}
+
+/// A quad with its face to `out`.
+priv fn ices_quad(mut m: Model, a: math.DVec3, b: math.DVec3, c: math.DVec3, d: math.DVec3, out: math.DVec3) {
+    if b.sub(a).cross(c.sub(a)).dot(out) > 0.0 { m.quad(a, b, c, d) } else { m.quad(d, c, b, a) }
+}
+
+// ---- the geode ----
+
+/// A point of its wall: `row` down from its top, `round` about it, and `u` from the inside, 0, to the outside, 1.
+priv fn geode_at(row: f64, round: f64, u: f64) -> math.DVec3 {
+    let a = round / GEODE_ROUND.to_f64() * std.f64.TAU
+    let b = row / GEODE_ROWS.to_f64() * std.f64.PI
+    let d = v3(b.sin() * a.sin(), b.cos(), b.sin() * a.cos())
+    // (lumps outside, and hardly any within)
+    let lump = 1.0 + (0.012 + 0.045 * u) * ((5.0 * a + 2.0 * b).sin() * b.sin() + (3.0 * b + 1.0).cos() * (2.0 * a).sin() * b.sin())
+    d.scale(mix(GEODE_WITHIN, GEODE_WIDE, u) * lump).add(v3(0.0, GEODE_HIGH, 0.0))
+}
+
+/// Whether that piece of its wall is gone. It broke open on one side, from the ground to over the middle, along no line.
+priv fn geode_open(row: u64, round: u64) -> bool {
+    let b = (row.to_f64() + 0.5) / GEODE_ROWS.to_f64() * std.f64.PI
+    let k = round % GEODE_ROUND
+    let a = (k.to_f64() + 0.5) / GEODE_ROUND.to_f64() * std.f64.TAU
+    let facing = b.sin() * a.cos() * 0.93 + b.cos() * 0.36
+    facing > 0.60 + 0.10 * (k.to_f64() * 2.7).sin() + 0.06 * (row.to_f64() * 1.9 + k.to_f64()).sin()
+}
+
+/// What grew on the inside of it, toward the middle.
+priv fn geode_crystals() -> Vec<IceShard> {
+    let out: Vec<IceShard> = []
+    let r = Rng.new(99101)
+    for i in 0..110u64 {
+        let y = 1.0 - (2.0 * i.to_f64() + 1.0) / 110.0
+        let a = 2.399963 * i.to_f64()
+        let b = std.f64.acos(y)
+        let (row, round) = (b / std.f64.PI * GEODE_ROWS.to_f64(), std.f64.rem_euclid(a / std.f64.TAU, 1.0) * GEODE_ROUND.to_f64())
+        let (long, wide, slant) = (r.next(), r.next(), v3(r.mid(), r.mid(), r.mid()))
+        let foot = geode_at(row, round, 0.1)
+        if foot.y < -2.0 { continue }
+        // (clear of the hole, or they would stand in the air)
+        let edge = false
+        for (j, k) in [(0.7f64, 0.7f64), (-0.7, 0.7), (0.7, -0.7), (-0.7, -0.7)] {
+            let at = std.f64.clamp(row + j, 0.0, GEODE_ROWS.to_f64() - 0.01)
+            if geode_open(at.to_u64(), (round + k + GEODE_ROUND.to_f64()).to_u64()) { edge = true }
+        }
+        if edge { continue }
+        out.push(IceShard { foot, way: unit(madd(v3(0.0, GEODE_HIGH, 0.0).sub(foot).scale(1.0 / GEODE_WITHIN), slant, 0.55)), long: 3.6 + 6.4 * long * long, wide: 0.75 + 1.0 * wide })
+    }
+    // and the largest on its floor, at the back
+    for k in 0..7u64 {
+        let a = 0.7 * (k.to_f64() - 3.0) + std.f64.PI
+        out.push(IceShard { foot: v3(12.5 * a.sin(), -5.0, 12.5 * a.cos()), way: unit(v3(-0.25 * a.sin(), 1.0, -0.30 * a.cos())), long: 13.0 + 5.0 * (k.to_f64() * 2.1).sin(), wide: 1.7 + 0.5 * (k.to_f64() * 1.3).cos() })
+    }
+    out
+}
+
+priv fn ices_geode() -> Model {
+    let m = Model.new(991)
+    m.whole()
+    let mid = v3(0.0, GEODE_HIGH, 0.0)
+    for j in 0..GEODE_ROWS { for k in 0..GEODE_ROUND {
+        if geode_open(j, k) { continue }
+        let (y, x) = (j.to_f64(), k.to_f64())
+        let (a, b, c, d) = (geode_at(y, x, 1.0), geode_at(y, x + 1.0, 1.0), geode_at(y + 1.0, x + 1.0, 1.0), geode_at(y + 1.0, x, 1.0))
+        let (e, f, g, h) = (geode_at(y, x, 0.0), geode_at(y, x + 1.0, 0.0), geode_at(y + 1.0, x + 1.0, 0.0), geode_at(y + 1.0, x, 0.0))
+        let way = a.add(c).scale(0.5).sub(mid)
+        // a skin of dull stone; within it is all ice, that has light of its own
+        m.paint([0x544c47u32, 0x4a433f, 0x5e5550, 0x4f4640, 0x57504c][(j * 7 + k * 3) % 5])
+        ices_quad(mut m, a, b, c, d, way)
+        // (brightest at the back, where one looks when one comes in)
+        let back = clamp01(0.5 - 0.5 * unit(way).z)
+        m.light(blade_tint(0.30 + 0.34 * back + 0.05 * (((j * 5 + k * 3) % 4).to_f64() / 3.0), 0.5, 0.0).color, 0.36 + 0.18 * back)
+        ices_quad(mut m, e, f, g, h, way.neg())
+        // where it broke one sees how thick it is: stone outside, and paler inward
+        let sides: [(bool, math.DVec3, math.DVec3, math.DVec3, math.DVec3, math.DVec3); 4] = [
+            (j > 0 && geode_open(j - 1, k), a, b, f, e, a.sub(d))
+            (j + 1 < GEODE_ROWS && geode_open(j + 1, k), d, c, g, h, d.sub(a))
+            (geode_open(j, k + GEODE_ROUND - 1), a, d, h, e, a.sub(b))
+            (geode_open(j, k + 1), b, c, g, f, b.sub(a))
+        ]
+        for (gone, p, q, r, s, out) in sides {
+            if !gone { continue }
+            let (t, u) = (p.lerp(s, 0.35), q.lerp(r, 0.35))
+            m.paint(0x6b625c)
+            ices_quad(mut m, p, q, u, t, out)
+            m.light(0x8fd4ee, 0.34)
+            ices_quad(mut m, t, u, r, s, out)
+        }
+    } }
+    let n: u64 = 0
+    for c in geode_crystals() {
+        // (over 0.55 it is no ice for the shader, but a light: one in three has a glow at its heart)
+        ices_crystal(mut m, c, if n % 3 == 0 { 0.95 } else { 0.46 })
+        n += 1
+    }
+    // lights that froze in with them
+    for k in 0..15u64 {
+        let a = 0.33 * (k.to_f64() - 7.0) + std.f64.PI
+        m.light(if k % 3 == 1 { GOLD } else { 0xa8f2ff }, 1.9)
+        m.put(v3(15.0 * a.sin(), 3.0 + 11.0 * (k.to_f64() * 1.7).sin().abs(), 15.0 * a.cos()), math.DVec3.ZERO, math.DVec3.splat(0.8))
+        m.gem()
+    }
+    m.whole()
+    m
+}
+
+// ---- the pipes ----
+
+@derive(Copy)
+struct IcePipe { at: math.DVec3, r: f64, tall: f64, face: f64, pale: f64 }
+
+/// The line they stand on, -1 to 1 from its low end.
+priv fn ices_bow(u: f64) -> math.DVec3 { v3(u * 41.0, 0.0, 11.0 * u * u - 5.0) }
+
+/// A rank of them that rises like stairs along a bow, and a lesser one that stands in its gaps.
+priv fn ices_rank() -> Vec<IcePipe> {
+    let out: Vec<IcePipe> = []
+    for k in 0..13u64 {
+        let u = k.to_f64() / 6.0 - 1.0
+        out.push(IcePipe { at: ices_bow(u), r: 2.0 + 0.11 * k.to_f64(), tall: 15.0 * (0.123 * k.to_f64()).exp(), face: -0.5 * u, pale: (k % 2).to_f64() })
+        if k < 12 { out.push(IcePipe { at: madd(ices_bow(u + 1.0 / 12.0), math.DVec3.Z, -5.6), r: 1.5 + 0.08 * k.to_f64(), tall: 10.0 * (0.123 * k.to_f64()).exp(), face: -0.5 * u, pale: 1.0 }) }
+    }
+    out
+}
+
+priv fn ices_pipes() -> Model {
+    let m = Model.new(992)
+    for p in ices_rank() {
+        pipe(mut m, p.at, p.r, p.tall, p.face, p.pale)
+        // (its foot goes on down, and nobody looks through it from above)
+        m.light(0x123f72, 0.1)
+        m.tube([v3(0.0, ICES_DEEP, 0.0), v3(0.0, -1.2, 0.0)], [0.6 * p.r, 0.5 * p.r], 8)
+        let lid = octagon(p.tall - 0.8 * p.r, 0.72 * p.r, -0.4 * p.r)
+        m.paint(0x04101c)
+        for k in 1..7u64 { ices_tri(mut m, lid[0], lid[k], lid[k + 1], UP) }
+        m.whole()
+    }
+    // the sheet is broken where they came up
+    m.rng = Rng.new(99201)
+    for p in ices_heaps(1) { cluster(mut m, p, 4.6, 17.0, 5, 0.14) }
+    m.whole()
+    m
+}
+priv fn ices_tri(mut m: Model, a: math.DVec3, b: math.DVec3, c: math.DVec3, out: math.DVec3) {
+    if b.sub(a).cross(c.sub(a)).dot(out) > 0.0 { m.tri(a, b, c) } else { m.tri(a, c, b) }
+}
+
+// ---- the arch ----
+
+/// A blade that leans over: its middle line, and half its width along Z and half how thick it is at each point of that.
+struct IceBlade { path: Vec<math.DVec3>, wide: Vec<f64>, thin: Vec<f64>, light: f64 }
+
+/// A point of a blade of the row on one `side`, `ahead` of its foot at `z`.
+priv fn ices_lie(side: f64, tall: f64, z: f64, x: f64, y: f64, ahead: f64) -> math.DVec3 { v3(side * x, if y < 0.0 { y } else { y * tall }, z + ahead) }
+
+/// Two rows of them that lean together over a way through. One broke off.
+priv fn ices_blades() -> Vec<IceBlade> {
+    let out: Vec<IceBlade> = []
+    for k in 0..7u64 { for side in [-1.0f64, 1.0] {
+        let u = k.to_f64() / 3.0 - 1.0
+        let tall = 1.04 - 0.30 * u * u + 0.05 * (k.to_f64() * 2.3 + side).sin()
+        let z = 36.0 * u + (if side > 0.0 { 3.4 } else { -3.4 })
+        if k == 5 && side > 0.0 {
+            out.push(IceBlade { path: [ices_lie(side, tall, z, 28.0, ICES_DEEP, 0.0), ices_lie(side, tall, z, 25.5, 4.0, 0.0), ices_lie(side, tall, z, 22.0, 15.0, 0.0), ices_lie(side, tall, z, 20.0, 19.0, 0.6)], wide: [5.0, 4.7, 4.2, 1.4], thin: [2.2, 1.9, 1.6, 0.4], light: 0.5 })
+            continue
+        }
+        out.push(IceBlade { path: [ices_lie(side, tall, z, 28.0, ICES_DEEP, 0.0), ices_lie(side, tall, z, 25.5, 4.0, 0.0), ices_lie(side, tall, z, 20.5, 20.0, 0.0), ices_lie(side, tall, z, 12.5, 34.0, 0.4), ices_lie(side, tall, z, 3.5, 43.0, 1.2), ices_lie(side, tall, z, -4.0, 47.5, 2.2)], wide: [5.0, 4.7, 4.1, 3.1, 1.8, 0.25], thin: [2.2, 1.9, 1.6, 1.25, 0.8, 0.15], light: 0.45 + 0.1 * (k % 3).to_f64() })
+    } }
+    out
+}
+
+priv fn ices_arch() -> Model {
+    let m = Model.new(993)
+    m.whole()
+    for b in ices_blades() {
+        let last: Vec<math.DVec3> = []
+        let n = b.path.len()
+        for k in 0..n {
+            let on = unit(b.path[if k + 1 < n { k + 1 } else { k }].sub(b.path[if k > 0 { k - 1 } else { 0 }]))
+            let flat = unit(on.cross(math.DVec3.Z))
+            let (w, t) = (b.wide[k], b.thin[k])
+            // six sides, two of them edges
+            let ring = [madd(madd(b.path[k], math.DVec3.Z, w * x), flat, t * y) for (x, y) in [(1.0f64, 0.0f64), (0.42, 1.0), (-0.42, 1.0), (-1.0, 0.0), (-0.42, -1.0), (0.42, -1.0)]]
+            if k > 0 {
+                let (v, w_) = ((k - 1).to_f64() / (n - 1).to_f64(), k.to_f64() / (n - 1).to_f64())
+                for i in 0..6u64 {
+                    let j = (i + 1) % 6
+                    let out = ring[i].add(ring[j]).scale(0.5).sub(b.path[k])
+                    // (what faces the edge is paler: light comes through there)
+                    let more = if i == 1 || i == 4 { 0.0 } else { 0.16 }
+                    let (low, high) = (blade_tint(v * 0.9 + more, b.light, 0.10), blade_tint(w_ * 0.9 + more, b.light, 0.20))
+                    if last[j].sub(last[i]).cross(ring[j].sub(last[i])).dot(out) > 0.0 { shaded(mut m, last[i], last[j], ring[j], ring[i], low, high) } else { shaded(mut m, last[j], last[i], ring[i], ring[j], low, high) }
+                }
+            }
+            if k == n - 1 { m.light(0xc9f0f8, 0.24)
+                for i in 1..5u64 { ices_tri(mut m, ring[0], ring[i], ring[i + 1], on) } }
+            last = move ring
+        }
+    }
+    // the piece that is missing stuck in the ice beside it
+    m.rng = Rng.new(99301)
+    ices_crystal(mut m, IceShard { foot: v3(33.0, -11.0, 34.0), way: unit(v3(0.30, 0.46, -0.84)), long: 36.0, wide: 2.0 }, 0.18)
+    for p in ices_heaps(2) { cluster(mut m, p, 4.4, 16.6, 5, 0.14) }
+    m.whole()
+    m
+}
+
+// ---- the needle ----
+
+/// Its middle line, and how wide it is along it.
+priv fn ices_lean() -> (Vec<math.DVec3>, Vec<f64>) {
+    let way = unit(v3(0.40, 1.0, 0.0))
+    ([madd(math.DVec3.ZERO, way, s) for s in [-24.0f64, 6.0, 34.0, 62.0, 84.0, 96.0]], [8.6, 7.8, 6.9, 5.2, 2.6, 0.2])
+}
+/// What it pushed up round its foot.
+priv fn ices_shards() -> Vec<IceShard> {
+    let out: Vec<IceShard> = []
+    for k in 0..11u64 {
+        let a = ring_at(k, 11)
+        let u = (k.to_f64() * 2.7).sin().abs()
+        out.push(IceShard { foot: v3(9.5 * a.sin(), -9.0, 9.5 * a.cos()), way: unit(v3(0.75 * a.sin() + 0.2, 1.0, 0.75 * a.cos())), long: 18.0 + 17.0 * u, wide: 2.0 + 1.5 * u })
+    }
+    out
+}
+
+priv fn ices_needle() -> Model {
+    let m = Model.new(994)
+    m.whole()
+    let (path, r) = ices_lean()
+    let way = unit(path[1].sub(path[0]))
+    let side = unit(way.cross(math.DVec3.Z))
+    let last: Vec<math.DVec3> = []
+    let n = path.len()
+    for k in 0..n {
+        // (no two of its sides are as wide)
+        let ring = [madd(madd(path[k], side, r[k] * (ring_at(i, 7) + 0.16 * (i.to_f64() * 2.9).sin()).cos()), math.DVec3.Z, r[k] * (ring_at(i, 7) + 0.16 * (i.to_f64() * 2.9).sin()).sin()) for i in 0..7u64]
+        if k > 0 { for i in 0..7u64 {
+            let j = (i + 1) % 7
+            let out = ring[i].add(ring[j]).scale(0.5).sub(path[k])
+            let light = 0.35 + 0.3 * (i.to_f64() * 1.9).sin().abs()
+            let (low, high) = (blade_tint((k - 1).to_f64() / (n - 1).to_f64(), light, 0.12), blade_tint(k.to_f64() / (n - 1).to_f64(), light, 0.22))
+            if last[j].sub(last[i]).cross(ring[j].sub(last[i])).dot(out) > 0.0 { shaded(mut m, last[i], last[j], ring[j], ring[i], low, high) } else { shaded(mut m, last[j], last[i], ring[i], ring[j], low, high) }
+        } }
+        last = move ring
+    }
+    for c in ices_shards() { ices_crystal(mut m, c, 0.18) }
+    m
+}
+
+test "what one sees of the Choir's large things is solid, and one can fly into the geode and under the arch" {
+    let models = ices_models()
+    for i in 0..4u64 {
+        let m = models[i].verts.clone()
+        let walls = ices_hull(i)
+        let (seen, open_) = (0u64, 0u64)
+        for k in 0..m.len() / 8 {
+            let p = v3(m[k * 8].to_f64(), m[k * 8 + 1].to_f64(), m[k * 8 + 2].to_f64())
+            // (lights give way, and so do the small crystals that stand about: those of the world itself do too)
+            if p.y < -3.0 || m[k * 8 + 6] > 1.0 { continue }
+            if (i == 1 || i == 2) && p.y < 9.0 { continue }
+            seen += 1
+            let hit = false
+            for b in walls { if b.clear(mut p, 1.6) { hit = true; break } }
+            if !hit { open_ += 1 }
+        }
+        assert seen > 700 && open_ == 0
+    }
+    for k in 0..60u64 {
+        let u = k.to_f64() / 59.0
+        for b in ices_hull(0) { let p = v3(0.0, 9.0, mix(40.0, -2.0, u)); assert !b.clear(mut p, 0.5) }
+        for b in ices_hull(2) { let p = v3(0.0, 14.0, mix(60.0, -60.0, u)); assert !b.clear(mut p, 0.5) }
+    }
+}
+
+test "every foot of the Choir's large things is in the ground, at the ebb too, and there are some of each" {
+    let lat = make_lattice()
+    let stood: [u64; 4] = [0; 4]
+    for seed in 0..24u32 {
+        let g = Ground.new(seed * 131 + 7, [250.0f64, 620.0, 1100.0][(seed % 3).to_u64()], 3 + 16 * (seed / 3 % 4), false)
+        let all = like_stands(g, lat)
+        for t in all {
+            let model = t.model - LIKE_FROM
+            stood[model] += 1
+            // in the ground, and not under so much of it that one would see it through that from high up
+            for f in ices_feet(model) { assert works_over(g, lat, t.at.at(f)) < -2.9 && ices_under(g, lat, t.at.at(f)) <= ICES_PLATE }
+        }
+        assert all.len() > 3
+    }
+    for n in stood { assert n > 60 }
+}

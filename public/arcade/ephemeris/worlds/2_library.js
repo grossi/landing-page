@@ -6,6 +6,8 @@
 // `season` what color that is now. lib_grove in src/worlds/2_library.blood is
 // the same sum.
 const year = /* glsl */ `
+#ifndef YEAR
+#define YEAR
 float grove(vec3 q) { return clamp((grain(q * .0135 + 131.98) - .5) * 1.9 + .5, 0., 1.); }
 float year(float g) { return signals[0] * .85 + .62 * g - .22; }
 vec3 leafy_(float g) { return mix(vec3(.13, .50, .33), vec3(.46, .66, .15), .5 + .5 * sin(g * 7.)); }
@@ -15,7 +17,8 @@ vec3 season(float g) {
   vec3 c = mix(leafy_(g), blossom, smoothstep(.14, .21, y));
   c = mix(c, vec3(1., .57, .15), smoothstep(.48, .60, y));
   return mix(c, vec3(.96, .89, .72), smoothstep(.82, .98, y));
-}`;
+}
+#endif`;
 // Leaf and blossom that keep a color of their own: LIB_TONES in Blood, but the first.
 const TONES = [[1, 1, 1], [0.42, 0.62, 0.20], [0.30, 0.72, 0.66], [0.88, 0.50, 0.20], [0.96, 0.78, 0.52],
   [0.24, 0.46, 0.34], [0.84, 0.24, 0.26], [0.62, 0.86, 0.36], [0.94, 0.60, 0.74], [0.92, 0.34, 0.42]];
@@ -130,6 +133,10 @@ export default {
   // pale, cool air, so that leaf, bark and water each keep a hue of their own
   air: [0.42, 0.70, 0.78], night: [0.034, 0.086, 0.126], thick: 0.40,
   murk: [0.032, 0.165, 0.170], murky: 0.050, last: true,
+
+  // (beyond home; the great trees have open sky about them anywhere)
+  pierces: 'seed != 0.',
+  legs: { where: 'seed != 0.', lies: 'float lies(vec3 q, float range) { return 0.; }' },
 
   // the same sums as library_wave in src/worlds/2_library.blood
   // From space it also lifts the great trees' columns; see `trees`.
@@ -390,7 +397,6 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   scenery: /* glsl */ `
 ${year}
 ${rosy}
-uniform float params[16];
 const vec3 TONES[10] = vec3[10](${TONES.map((t) => `vec3(${t.map((x) => x.toFixed(2)).join(', ')})`).join(', ')});
 // Fronds have a glow under -7: 8 + a tone, 16 times how much of the season is in
 // them (0..15) and 256 times their grove (0..63), and for a color where on the
