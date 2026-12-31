@@ -2136,7 +2136,8 @@ priv fn lib_foot_of(g: Ground, lat: [f32], q: math.DVec3, side: math.DVec3) -> f
 /// Seed for a pair of trees falls where the ship is.
 priv fn lib_plant_wake(g: Ground, lat: [f32], mut l: LibraryLife, e: Env) {
     let ahead = madd(e.vel, e.up, -e.vel.dot(e.up))
-    if ahead.length() < 0.2 { return }
+    // (room is made only for one that does come: a ship that has stopped sows none)
+    if ahead.length() < 0.2 || !lib_make_room(g, mut l, e) { return }
     ahead = unit(ahead)
     let side = ahead.cross(e.up)
     let foot = lib_foot_of(g, lat, e.q, side)
@@ -2217,9 +2218,7 @@ pub fn library_step(g: Ground, lat: [f32], mut l: LibraryLife, e: Env, mut show:
     if l.seed > 0.0 {
         if l.falling {
             l.seed -= e.dt
-            if dist(l.last, e.q) >= LIB_STRIDE {
-                if lib_make_room(g, mut l, e) { lib_plant_wake(g, lat, mut l, e) }
-            }
+            if dist(l.last, e.q) >= LIB_STRIDE { lib_plant_wake(g, lat, mut l, e) }
         }
         lib_halo(mut show, e.q, v3(1.0, 0.82, 0.42), if l.falling { 3.4 } else { 1.7 }, 0.30 * smoothstep(l.seed, 0.0, 3.0))
     }
@@ -2638,6 +2637,15 @@ test "a pair of trees comes to stand behind the ship, as tall as it is, and the 
     assert tall > 0.0 && l.wake.len() == LIB_MOST
     // and the last few, too near for nobody to see them, are seed yet
     assert l.wake[l.wake.len() - 1].grove < 0.0 && l.wake[0].grove >= 0.0
+    // who has stopped with seed aboard sows none, and so none has to go
+    let q = madd(d.scale(0.5f64.cos()), ahead, 0.5f64.sin()).scale(g.stretch + 3.0)
+    let on = unit(madd(ahead.scale(0.5f64.cos()), d, -0.5f64.sin()))
+    for k in 0..60u64 {
+        l.seed = 5.0
+        show.parts.clear()
+        let _ = library_step(g, lat, mut l, Env { q, up: unit(q), alt: 1.0, dt: 0.02, age: 40.0 + 0.02 * k.to_f64(), eye: madd(q, on, -0.6), look: on, sees: 0.6, sun: unit(q) }, mut show)
+    }
+    assert l.falling && dist(l.last, q) > LIB_STRIDE && l.wake.len() == LIB_MOST
 }
 
 test "where every tree can be seen none goes, and their number still has an end" {
