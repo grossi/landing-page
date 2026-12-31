@@ -319,8 +319,8 @@ pub fn ring_pieces(r: Ring, pieces: [Piece], lat: [f32], cam: math.DVec3, nose: 
     out
 }
 
-/// How much a ship at `ship` goes along with a ring: 1 among its pieces, 0 well away.
-pub fn ring_hold(r: Ring, ship: math.DVec3) -> f64 { 1.0 - smoothstep(ring_gap(r, r.within(ship)), 40.0, 300.0) }
+/// How much a ship at `ship` goes along with a ring: 1 among its pieces, 0 well away, which is nearer round a small planet.
+pub fn ring_hold(r: Ring, ship: math.DVec3) -> f64 { 1.0 - smoothstep(ring_gap(r, r.within(ship)), 40.0, if r.look.home { 300.0 } else { 40.0 + 260.0 * std.f64.clamp(r.radius / 1000.0, 0.2, 1.0) }) }
 
 /// The pieces of a ring part a ship's way, as rocks do: planet km a second.
 pub fn ring_push(r: Ring, pieces: [Piece], lat: [f32], ship: math.DVec3, dt: f64) -> math.DVec3 {

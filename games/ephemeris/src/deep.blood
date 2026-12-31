@@ -1569,6 +1569,8 @@ test "planets round a sun have rings that differ and keep clear of the others, a
         for m in c.motions { if m is .Lane { node, of, far: out, stone } {
             let radius = c.nodes[node].world.x.length()
             let ship = c.at(node).add(v3(radius * 0.3, radius * 0.2, 0.0))
+            // (once, and not as a companion of the star as well)
+            assert dist(sector_push(c, ship, t, 1.0 / 60.0, 1.0), turn_aside(c, ship, 1.0 / 60.0)) < 1.0e-9
             for _ in 0..240 {
                 t += 1.0 / 60.0
                 c.step(1.0 / 60.0, t, 0.0)
