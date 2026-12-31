@@ -72,9 +72,9 @@ pub fn like_stands(g: Ground, lat: [f32]) -> Vec<Stand> {
         let at = upright(d, d.scale(g.stretch + like_floor(g, lat, d))).mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(turned), math.DVec3.splat(size)))
         if r.next() < 0.15 { continue }
         if !like_holds(g, lat, at, feet[model], model) {
-            // (in a Library what cannot stand there gives way to the other)
+            // (in a Library and on a Choir what cannot stand there gives way to the other)
             model = if model == one { two } else { one }
-            if g.kind != 2 || !like_holds(g, lat, at, feet[model], model) { continue }
+            if (g.kind != 2 && g.kind != 3) || !like_holds(g, lat, at, feet[model], model) { continue }
         }
         out.push(Stand { model: LIKE_FROM + model, at, size: LIKE_SIZE * size, own: r.next() })
     }
@@ -115,8 +115,10 @@ priv fn like_holds(g: Ground, lat: [f32], at: Xf, feet: [math.DVec3], model: u64
     // (clear of the fans of a Choir and of its pit, that are there on all of them)
     if g.kind == 3 {
         for t in choir_stands(g) { if dist(t.at.t, at.t) < 150.0 { return false } }
-        // (nor buried)
-        if g.probe(lat, unit(at.t)).land.height - like_flood(g, unit(at.t), 0.0) > 8.0 { return false }
+        // Nor where a plate or a ridge stands high over the sheet, under any foot: from high up the legs are cut at the sheet
+        // (`legs` in web/worlds/3_choir.js), and what is in the plate would be seen through it.
+        if ices_under(g, lat, at.t) > ICES_PLATE { return false }
+        for f in feet { if ices_under(g, lat, at.at(f)) > ICES_PLATE { return false } }
     }
     if g.kind == 1 || g.kind == 3 {
         let here = at.t.length() - g.stretch
@@ -680,9 +682,11 @@ priv fn wood_bells() -> Model {
 priv fn wood_bell(mut m: Model, at: math.DVec3, size: f64, turn_: u64) {
     let rows: [(f64, f64); 6] = [(0.05, 0.0), (0.42, 0.16), (0.60, 0.55), (0.66, 1.0), (0.80, 1.38), (1.10, 1.60)]
     let n = 16u64
+    // (its folds are an eighth of the way round each: no two bells side by side show them at the same bearing)
+    let round = 0.13 * turn_.to_f64()
     let before: Vec<math.DVec3> = []
     for j in 0..6u64 {
-        let now = [madd(madd(madd(at, math.DVec3.X, ring_at(k, n).cos() * size * rows[j].0 * (1.0 + 0.05 * j.to_f64() * (if k % 2 == 0 { 1.0 } else { -1.0 }))), math.DVec3.Z, ring_at(k, n).sin() * size * rows[j].0 * (1.0 + 0.05 * j.to_f64() * (if k % 2 == 0 { 1.0 } else { -1.0 }))), UP, -size * rows[j].1) for k in 0..n]
+        let now = [madd(madd(madd(at, math.DVec3.X, (ring_at(k, n) + round).cos() * size * rows[j].0 * (1.0 + 0.05 * j.to_f64() * (if k % 2 == 0 { 1.0 } else { -1.0 }))), math.DVec3.Z, (ring_at(k, n) + round).sin() * size * rows[j].0 * (1.0 + 0.05 * j.to_f64() * (if k % 2 == 0 { 1.0 } else { -1.0 }))), UP, -size * rows[j].1) for k in 0..n]
         if j > 0 { for k in 0..n {
             m.light(LIB_LIVE, 0.30 + 0.07 * j.to_f64())
             m.quad(before[k], before[(k + 1) % n], now[(k + 1) % n], now[k])

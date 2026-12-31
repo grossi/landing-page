@@ -4,6 +4,11 @@ namespace eph
 
 /// What of them is under the sheet goes so far down: it lies in flat faces, and slopes under what is wide.
 const ICES_DEEP: f64 = -22.0
+/// So much may lie on the sheet where they stand, km.
+const ICES_PLATE: f64 = 4.0
+/// How high the land there stands over the sheet at its highest.
+pub fn ices_under(g: Ground, lat: [f32], q: math.DVec3) -> f64 { g.probe(lat, unit(q)).land.height - like_flood(g, unit(q), 0.0) }
+
 /// The geode: how high its middle is, and how wide it is outside and in, km.
 const GEODE_HIGH: f64 = 10.0
 const GEODE_WIDE: f64 = 25.5
@@ -353,11 +358,14 @@ test "every foot of the Choir's large things is in the ground, at the ebb too, a
     let stood: [u64; 4] = [0; 4]
     for seed in 0..24u32 {
         let g = Ground.new(seed * 131 + 7, [250.0f64, 620.0, 1100.0][(seed % 3).to_u64()], 3 + 16 * (seed / 3 % 4), false)
-        for t in like_stands(g, lat) {
+        let all = like_stands(g, lat)
+        for t in all {
             let model = t.model - LIKE_FROM
             stood[model] += 1
-            for f in ices_feet(model) { assert works_over(g, lat, t.at.at(f)) < -2.9 }
+            // in the ground, and not under so much of it that one would see it through that from high up
+            for f in ices_feet(model) { assert works_over(g, lat, t.at.at(f)) < -2.9 && ices_under(g, lat, t.at.at(f)) <= ICES_PLATE }
         }
+        assert all.len() > 3
     }
     for n in stood { assert n > 60 }
 }

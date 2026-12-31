@@ -17,6 +17,10 @@ const THERE = 30, GONE = 72;
 /** Where one looks to get out, one after the other, in the frame of the thing; and for how long, s. */
 const WAYS = [[0, 15, 60], [0, 200, 20], [0, 15, -80], [90, 10, 0], [-90, 10, 0], [0, 200, -20]], TRY = 7;
 
+/** What one can go into or through, by its kind of world and its model: from where, past which points of its frame, and how near to each. */
+const trunk = (x) => [x, 7.4 - (x * x) / 1240, 4 * Math.sin(4 * (x / 108 + 0.5))];
+const ROOMS = { '3:0': [[0, 14, 75], [0, 11, 20], [0, 10, -4]], '3:2': [[0, 16, 85], [0, 14, 20], [0, 14, -20], [0, 14, -55]], '2:0': [[95, 6, 2], ...[50, 30, 10, -10, -30, -50].map(trunk)] }, PAST = 6;
+
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], clamp = (x) => Math.max(-1, Math.min(1, x));
 const all = near(DAY, 4);
 for (const name of wanted) {
@@ -81,7 +85,28 @@ for (const name of wanted) {
     }
     if (!free) shut.push(t.at.map((v) => v.toFixed(0)).join(' '));
   }
-  say(!shut.length && came > 0.8 * N, `${name}: of ${N} flights ${came} came within ${THERE} km, ${met} met something, ${N - shut.length} came away again${shut.length ? `, and the others are at ${shut.join('; ')}` : ''}`);
+  const room = ROOMS[`${p.make % 16}:${model}`];
+  if (room) {
+    // (where a crowd of crystals stands in the way one goes round it: not every flight has to come through)
+    let through = 0;
+    for (let i = 0; i < 6; i++) {
+      const from = room[0].map((v, j) => v + [(i % 3) - 1, i % 2, 0][j] * 4);
+      for (let n = 0; n < 2; n++) {
+        warp(on(t, from), on(t, room[1]));
+        for (let f = 0; f < 45; f++) fly(0);
+        t = nearest() ?? t;
+      }
+      warp(on(t, from), on(t, room[1]));
+      let next = 1;
+      for (let f = 0; f < 60 * 40 && next < room.length; f++) {
+        if (f % 3 === 0) { t = nearest() ?? t; if (Math.hypot(...t.at.map((v, j) => v - room[next][j])) < PAST) next++; }
+        if (next < room.length) fly(1 / 60, toward(t, room[next]), false);
+      }
+      if (next === room.length) through++;
+    }
+    say(through >= 5, `${name}: ${through} of 6 flights went ${p.make % 16 === 3 && model === '0' ? 'into it' : 'through it'}`);
+  }
+  say(!shut.length && came > 0.8 * N, `${name}: of ${N} flights ${came} came within ${THERE} km, ${met} met it or the ground, ${N - shut.length} came away again${shut.length ? `, and the others are at ${shut.join('; ')}` : ''}`);
   e.eph_free(g.h);
 }
 finish();

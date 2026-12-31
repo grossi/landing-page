@@ -7,7 +7,7 @@ import { near } from '../tools/planets.mjs';
 import { turn } from '../tools/turn.mjs';
 
 const DAY = '20261231', FROM = 124; // LIKE_FROM
-const FAR = 420, NEAR = 130; // km
+const FAR = 420, NEAR = 150; // km
 /** What it takes of the picture, each time reckoned to one distance: never less than so much of the most (from afar thin parts
  *  count for more than they are, since each pixel that one touches counts), and over four looks, a tenth of the way, it gains no more than so much. */
 const LEAST = 0.4, GAIN = 1.5;
@@ -43,9 +43,10 @@ for (const name of wanted) {
       for (let at = 0; at < d.length && !it; at += STRIDE) if (mine(d, at) && !(d[at + 6] > 0)) it = { foot: eye.map((v, j) => v + d[at + 20 + j] - [c.x, c.y, c.z][j]), up: unit(Array.from(d.subarray(at + 12, at + 15))), aft: unit(Array.from(d.subarray(at + 16, at + 19))) };
     }
     if (!it) return null;
+    // (nor is anything drawn that stands about otherwise: a crowd of crystals before it is no fault of its own)
     const draw = b.renderer.render;
     let kept = null;
-    const paint = ([d, n, s], without) => { const out = d.slice(); let m = 0; for (let at = 0; at < n * STRIDE; at += STRIDE) if (!HULL.includes(d[at]) && !(without && mine(d, at))) out.set(d.subarray(at, at + STRIDE), m++ * STRIDE); draw(out, m, s); };
+    const paint = ([d, n, s], without) => { const out = d.slice(); let m = 0; for (let at = 0; at < n * STRIDE; at += STRIDE) if (!HULL.includes(d[at]) && (d[at] !== SCENERY || (mine(d, at) && !without))) out.set(d.subarray(at, at + STRIDE), m++ * STRIDE); draw(out, m, s); };
     b.renderer.render = (d, n, s) => { kept = [d.slice(0, n * STRIDE), n, s]; paint(kept, false); };
     // (from whichever of six sides no other one is in the picture: that would be counted with it)
     let way = WAYS.steeply, from = it.aft;
