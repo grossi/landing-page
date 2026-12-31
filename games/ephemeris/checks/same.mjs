@@ -71,7 +71,7 @@ async function fly(name) {
       for (const what in sums) (marks[what] ??= []).push(sums[what].digest('hex').slice(0, 16));
       fresh();
       mark('text', (sum) => { sum.update(JSON.stringify([g.text(0), g.found(), g.text(2)])); });
-      mark('kept', (sum) => sum.update(g.putDown()));
+      mark('kept', (sum) => sum.update(g.putDown() ?? 'not kept'));
     }
   }
   console.log(JSON.stringify(marks));

@@ -60,7 +60,7 @@ export function createSound() {
       const at = swell(flown);
       near.frequency.value = at.bright;
       level.gain.value = at.level;
-      rise = { near: dial(ctx, near.frequency, 0.5), level: dial(ctx, level.gain, 0.5), lid: dial(ctx, lid.frequency, 0.05), drain: dial(ctx, drain.gain, 0.05) };
+      rise = { near: dial(ctx, near.frequency, 0.5), level: dial(ctx, level.gain, 0.5), lid: dial(ctx, lid.frequency, 0.05), drain: dial(ctx, drain.gain, 0.05), veil: dial(ctx, desk.veil.gain, 0.03) };
       const song = ctx.createGain();
       song.gain.value = 0.62;
       player = new Audio(new URL('./music/hearth.mp3', import.meta.url));
@@ -97,8 +97,9 @@ export function createSound() {
      *   space; deep, local km under a flood; burn, 0 to 1, how hard the engines work; kind, 0 to 6 or -1;
      *   shake, 0 to 1; tide, 0 to 240; age; hole, 0 to 1, how near a
      *   black hole; transit, 0 to 1 while it draws all in, 1 in its dark, and on to
-     *   2 while the other side opens; and night, 0 to 1, if
-     *   the page knows whether the sun is down here.
+     *   2 while the other side opens; night, 0 to 1, if
+     *   the page knows whether the sun is down here; and dark, 0 to 1, as the picture goes black
+     *   and all there is to hear with it.
      */
     air(s) {
       flown += s.dt;
@@ -111,6 +112,7 @@ export function createSound() {
       const left = drained(through);
       rise.lid(left.bright);
       rise.drain(left.level);
+      rise.veil(1 - (s.dark || 0));
       if (ctx.state !== 'running') {
         // blocked, or taken by a phone call: ask again now and then
         retry -= s.dt;
@@ -145,7 +147,7 @@ export function createSound() {
 
 /** Where it all meets, once for the page: the lid, the hall, the volume. */
 function createDesk(ctx) {
-  const master = ctx.createGain(), floor = ctx.createBiquadFilter(), half = ctx.createGain(), soft = ctx.createWaveShaper();
+  const master = ctx.createGain(), floor = ctx.createBiquadFilter(), half = ctx.createGain(), soft = ctx.createWaveShaper(), veil = ctx.createGain();
   const lids = [ctx.createBiquadFilter(), ctx.createBiquadFilter()], music = ctx.createGain(), room = ctx.createGain();
   master.gain.value = 0;
   floor.type = 'highpass';
@@ -154,14 +156,14 @@ function createDesk(ctx) {
   // and does not break
   half.gain.value = 0.5;
   soft.curve = Float32Array.from({ length: 2049 }, (_, i) => { const a = Math.abs(i / 1024 - 1) * 2; return Math.sign(i - 1024) * (a < 0.55 ? a : 0.55 + 0.15 * Math.tanh((a - 0.55) / 0.15)); });
-  master.connect(floor).connect(half).connect(soft).connect(ctx.destination);
+  master.connect(floor).connect(half).connect(soft).connect(veil).connect(ctx.destination);
   for (const lid of [...lids, floor]) calm(lid);
   for (const lid of lids) { lid.type = 'lowpass'; lid.frequency.value = 20000; lid.Q.value = 0.5; }
   lids[0].connect(lids[1]).connect(master);
   music.connect(lids[0]);
   room.connect(lids[0]);
   const stock = createStock(ctx);
-  return { master, lids, music, room, hall: null, stock, making: stock.make(), made: false };
+  return { master, veil, lids, music, room, hall: null, stock, making: stock.make(), made: false };
 }
 
 /** How often the graph is told of a change: often enough to follow a hand. */

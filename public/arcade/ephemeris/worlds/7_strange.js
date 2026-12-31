@@ -80,11 +80,22 @@ float pits(vec3 p) {
   }
   return h;
 }
+// \`grain\` with nothing rounded. The GPU has 256 steps from one lump to the next: over some km each is
+// tens of meters, and relief that is bent by it stands in stairs, seen as rows of dots that crawl
+float smoothly(vec3 p) {
+  p += mod(seed * vec3(37., 61., 89.), 256.);
+  vec3 cell = floor(p), f = fract(p);
+  f *= f * (3. - 2. * f);
+  ivec2 at = ivec2(cell.xy + vec2(37., 17.) * cell.z);
+  vec2 a = texelFetch(atlas, at & 255, 0).rg, b = texelFetch(atlas, (at + ivec2(1, 0)) & 255, 0).rg, c = texelFetch(atlas, (at + ivec2(0, 1)) & 255, 0).rg, d = texelFetch(atlas, (at + 1) & 255, 0).rg;
+  vec2 two = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  return mix(two.x, two.y, f.z);
+}
 // cracks between plates, \`f\` of them to a km: how dark, and how deep, one is here
 vec2 cracks(vec3 q, float f, float grainy) {
   float there = seen(.6 / f, grainy);
   if (there <= 0.) return vec2(0.);
-  float d = brink(q * f + .35 * grain(q * f * 1.5));
+  float d = brink(q * f + .35 * smoothly(q * f * 1.5));
   return vec2((1. - smoothstep(.02, .07 + grainy * f * 1.5, d)) * there, exp(-d * d * 500.) * seen(.08 / f, grainy));
 }
 
