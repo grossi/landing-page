@@ -1,0 +1,442 @@
+/// What a ship can fly into on the bare planets: a room of its own, with a roof. The ground is one height
+/// for each way out from the middle of a planet, so a roof is a thing that stands there (`Crop`), and the
+/// ship meets it by its hull as it is drawn. Four sorts have one: shafts with a broken roof over them, balls
+/// that are hollow, vaults of ice on the glaciers, and halls between columns.
+///
+/// They are the last crop of a planet with one land, `seated` on cells: those of the land where that has
+/// seats, and else `hall_cell` km wide. Which of them hold a hall is told by the number of the seat
+/// (`hall_there`), so that whatever else would stand there knows to keep away.
+namespace eph
+
+/// How far apart the seats are, km; 0 for a sort that has no halls.
+pub fn hall_cell(sort: u32) -> f64 { match sort { 12 => SINK_CELL, 13 => 47.0, 14 => BALL_CELL, 15 => 47.0, _ => 0.0 } }
+
+/// Whether the seat with that number holds one.
+pub fn hall_there(g: Ground, id: f64) -> bool {
+    if g.kind != STRANGE_BARE || g.other != ALONE { return false }
+    let lot = id * 17.3 % 1.0
+    match g.sort {
+        12 => lot < 0.45
+        // (many of these find no ground that is level enough: `hall_stands`)
+        13 => lot < 0.85
+        14 => ball_wide(g, id) > 4.6 && lot < 0.80
+        15 => true
+        _ => false
+    }
+}
+/// How large it is, km: what is one unit in its model.
+priv fn hall_size(g: Ground, id: f64) -> f64 {
+    let lot = id * 29.7 % 1.0
+    match g.sort {
+        // (it lies on the ground round the shaft, and some way into it)
+        12 => sink_wide(g, id) + 4.2
+        13 => mix(11.0, 15.0, lot)
+        14 => ball_wide(g, id)
+        _ => mix(9.5, 13.0, lot)
+    }
+}
+
+/// Which crops of a planet are the halls: the one behind all others.
+pub fn is_hall(g: Ground, c: u64) -> bool { g.kind == STRANGE_BARE && g.other == ALONE && hall_cell(g.sort) > 0.0 && c == CROPS_OF[g.sort.to_u64()] }
+
+/// How much of a roof there is over a ship at `q`, 0..1, for what falls from the sky: only on the glaciers does it snow.
+pub fn roofed_over(g: Ground, q: math.DVec3, hulls: [f64]) -> f64 {
+    if g.kind != STRANGE_BARE || g.sort != GLACIERS || g.other != ALONE { return 0.0 }
+    let most = 0.0
+    for i in 0..hulls.len() / 8 {
+        let k = i * 8
+        let p = turn(math.DQuat { x: hulls[k + 3], y: hulls[k + 4], z: hulls[k + 5], w: hulls[k + 6] }.conjugate(), q.sub(v3(hulls[k], hulls[k + 1], hulls[k + 2]))).scale(1.0 / hulls[k + 7])
+        if p.y > 0.45 { continue }
+        most = std.f64.max(most, (1.0 - smoothstep(p.z.abs(), 1.05, 1.35)) * (1.0 - smoothstep(p.x.abs(), 0.36, 0.50)))
+    }
+    most
+}
+
+/// How far from its middle a hall reaches, in parts of its size.
+priv fn hall_reach(sort: u32) -> f64 { match sort { 12 => 1.0, 13 => 1.16, 14 => 1.0, _ => 1.38 } }
+
+/// Whether a hall does stand on the seat of that cell, and if so how it is turned, radians: the one place where
+/// that is decided, for the hall itself and for all that has to keep away from it. It wants a seat that holds one
+/// (`hall_there`), no other near by that comes first, and ground that carries all of it.
+pub fn hall_stands(g: Ground, lat: [f32], x: i64, y: i64, z: i64) -> Option<f64> {
+    let size = hall_cell(g.sort)
+    let (seat, id) = cell_point(lat, x, y, z, g.salt)
+    if (seat.length() - g.stretch / size).abs() > SEAT_HIGH || !hall_there(g, id) { return .None }
+    let way = unit(seat)
+    let at = way.scale(g.stretch)
+    if !seat_holds(g, lat, at, size, id) { return .None }
+    let s = hall_size(g, id)
+    // (of two that would touch the one with the higher number stands)
+    for a in -1i64..2 { for b in -1i64..2 { for c in -1i64..2 {
+        if a == 0 && b == 0 && c == 0 { continue }
+        let (other, its) = cell_point(lat, x + a, y + b, z + c, g.salt)
+        if (other.length() - g.stretch / size).abs() > SEAT_HIGH || !hall_there(g, its) { continue }
+        if dist(unit(other).scale(g.stretch), at) < hall_reach(g.sort) * (s + hall_size(g, its)) + 1.0 && (its > id || (its == id && a + 2 * b + 4 * c > 0)) { return .None }
+    } } }
+    let probe = g.probe(lat, way)
+    if g.sort == GLACIERS && probe.land.wear < 0.85 { return .None }
+    let foot = probe.height / g.scale
+    let upright_ = arc(UP, way)
+    let first = id * std.f64.TAU
+    if g.sort == SINKS || g.sort == BALLS {
+        // the ground at its rim: neither far under it, over the next shaft or on a slope, nor over it
+        let (ring, plain, low, high): (f64, f64, f64, f64) = if g.sort == SINKS { (0.93, sink_deep(g, id), -0.11, 0.12) } else { (0.5, 0.0, -0.16, 0.34) }
+        // (a shaft has small ones about it, two km wide)
+        for k in 0..32u64 {
+            let p = way.scale(foot + plain).add(turn(upright_, polar(ring_at(k, 32), ring * s, 0.0)))
+            let over = g.probe(lat, unit(p)).height / g.scale - p.length()
+            if over < low * s || over > high * s { return .None }
+        }
+        return .Some(first)
+    }
+    // something long is turned until the ground is level all along it
+    let (aside, along, even): (f64, f64, f64) = if g.sort == COLUMNS { (0.50, 1.0, 0.15) } else { (0.42, 1.25, 0.10) }
+    for n in 0..8u64 {
+        let round = first + n.to_f64() * std.f64.PI / 8.0
+        let q = upright_.mul(math.DQuat.from_rotation_y(round))
+        let level = true
+        for i in 0..5u64 { for j in 0..3u64 {
+            if !level { continue }
+            let p = way.scale(foot).add(turn(q, v3((j.to_f64() - 1.0) * aside * s, 0.0, (i.to_f64() * 0.5 - 1.0) * along * s)))
+            if (p.length() - g.probe(lat, unit(p)).height / g.scale).abs() > even * s { level = false }
+        } }
+        if level { return .Some(round) }
+    }
+    .None
+}
+
+/// What is known of the halls about a ship: by the number of the seat whether one stands there.
+pub struct Halls { known: Map<i64, bool> }
+pub fn Halls.new() -> Halls { Halls { known: [] } }
+
+/// Whether a thing `wide` km across, that is to stand at `way`, would stand in a hall or in its door.
+pub fn in_hall(g: Ground, lat: [f32], mut halls: Halls, way: math.DVec3, wide: f64) -> bool {
+    // (in a shaft or where a ball lies nothing else stands but what has the same seat)
+    if g.kind != STRANGE_BARE || g.other != ALONE || (g.sort != COLUMNS && g.sort != GLACIERS) { return false }
+    let q = way.scale(g.stretch)
+    let size = hall_cell(g.sort)
+    let c = cell_of(lat, q, 1.0 / size, g.salt)
+    let r = c.at.length()
+    if (r - g.stretch).abs() > SEAT_HIGH * size || !hall_there(g, c.id) { return false }
+    if dist(q, c.at.scale(g.stretch / r)) > 1.5 * hall_size(g, c.id) + 0.7 * wide { return false }
+    let (x, y, z) = ((c.at.x / size).floor().to_i64(), (c.at.y / size).floor().to_i64(), (c.at.z / size).floor().to_i64())
+    let key = ((x + 4096) << 28) + ((y + 4096) << 14) + z + 4096
+    if halls.known.contains(key) { return halls.known.get(key) ?? false }
+    let there = hall_stands(g, lat, x, y, z).is_some()
+    let _ = halls.known.insert(key, there)
+    there
+}
+
+/// (that there is one is known by then: `hall_stands`)
+pub fn hall_plant(g: Ground, id: f64) -> Option<Plant> {
+    if !hall_there(g, id) { return .None }
+    let s = hall_size(g, id)
+    let sink = match g.sort {
+        // (its foot is on the plain, the seat at the bottom of the shaft)
+        12 => -sink_deep(g, id)
+        13 => 0.02 * s
+        14 => 0.05 * s
+        _ => 0.03 * s
+    }
+    .Some(Plant { model: ((id * 41.9 % 1.0) * 3.0).to_u64() % 3, wide: s, tall: s, sink })
+}
+
+pub fn hall_crop(sort: u32) -> Crop {
+    let all: Vec<Thing> = []
+    for i in 0..3u32 { all.push(match sort {
+        12 => roofed(i)
+        13 => columned(i)
+        14 => geode(i)
+        _ => vault(i)
+    }) }
+    // (the middle of its room, and how far that goes on along Z)
+    let room: (math.DVec3, f64) = match sort { 12 => (v3(0.1, -0.16, 0.0), 0.0), 13 => (v3(0.0, 0.20, 0.0), 0.75), 14 => (v3(0.0, 0.66, 0.0), 0.0), _ => (v3(0.0, 0.15, 0.0), 0.95) }
+    Crop { room: .Some(room), ..crop(move all, hall_cell(sort), 4, 1, true, false) }
+}
+
+/// A shell of stone: two sheets of `rows + 1` by `cols + 1` points, the outer and the inner, and which of the
+/// fields between them are there. Where one is missing its neighbours have an edge. `outside` and `inside` paint them. Some of
+/// the light in there may lie on the inner sheet, and more of it on the edges (`shines`).
+priv fn Thing.shell(mut t: Thing, outer: [math.DVec3], inner: [math.DVec3], there: [bool], rows: u64, cols: u64, outside: u32, inside: u32, shines: f64) {
+    t.m.whole()
+    let w = cols + 1
+    for j in 0..rows { for k in 0..cols {
+        if !there[j * cols + k] { continue }
+        let c = [j * w + k, j * w + k + 1, (j + 1) * w + k + 1, (j + 1) * w + k]
+        let mid = outer[c[0]].add(outer[c[2]]).scale(0.5)
+        let core = inner[c[0]].add(inner[c[2]]).scale(0.5)
+        t.m.paint(outside)
+        t.face([outer[c[0]], outer[c[1]], outer[c[2]], outer[c[3]]], mid.sub(core))
+        if shines > 0.0 { t.m.light(inside, shines * t.m.span(0.7, 1.2)) } else { t.m.paint(inside) }
+        t.face([inner[c[0]], inner[c[1]], inner[c[2]], inner[c[3]]], core.sub(mid))
+        if shines > 0.0 { t.m.light(OTHER, 1.6 * shines) } else { t.m.paint(DIM) }
+        for side in 0..4u64 {
+            let open = match side {
+                0 => j == 0 || !there[(j - 1) * cols + k]
+                1 => k + 1 == cols || !there[j * cols + k + 1]
+                2 => j + 1 == rows || !there[(j + 1) * cols + k]
+                _ => k == 0 || !there[j * cols + k - 1]
+            }
+            if !open { continue }
+            let (a, b) = (c[side], c[(side + 1) % 4])
+            let edge = outer[a].add(outer[b]).add(inner[a]).add(inner[b]).scale(0.25)
+            t.face([outer[a], outer[b], inner[b], inner[a]], edge.sub(mid.add(core).scale(0.5)))
+            // (its two sharp edges, that the round rods below do not reach)
+            for (p, q) in [(outer[a], outer[b]), (inner[a], inner[b])] {
+                let thin = 0.13 * dist(outer[a], inner[a])
+                let into = unit(mid.add(core).scale(0.5).sub(p.add(q).scale(0.5))).scale(1.3 * thin)
+                t.hull.push(Block.Rod { a: p.add(into), b: q.add(into), r: thin })
+            }
+        }
+        // rods side by side through the middle of it, as thick as it is
+        let m: [math.DVec3; 4] = [math.DVec3.ZERO; 4]
+        for i in 0..4u64 { m[i] = outer[c[i]].add(inner[c[i]]).scale(0.5) }
+        let r = 0.265 * (dist(outer[c[0]], inner[c[0]]) + dist(outer[c[2]], inner[c[2]]))
+        let across_ = std.f64.max(dist(m[0], m[1]), dist(m[3], m[2]))
+        let many = std.f64.max(1.0, (across_ / (1.5 * r)).ceil()).to_u64()
+        for i in 0..many {
+            let u = (i.to_f64() + 0.5) / many.to_f64()
+            let (a, b) = (m[0].lerp(m[1], u), m[3].lerp(m[2], u))
+            // (they have round ends, that would stand out into a hole)
+            let in_ = std.f64.min(0.8 * r, 0.45 * dist(a, b))
+            let along = unit(b.sub(a)).scale(in_)
+            t.hull.push(Block.Rod { a: if j == 0 || !there[(j - 1) * cols + k] { a.add(along) } else { a }, b: if j + 1 == rows || !there[(j + 1) * cols + k] { b.sub(along) } else { b }, r })
+        }
+    } }
+}
+/// Four corners in a round, seen from the side that `toward` points to.
+priv fn Thing.face(mut t: Thing, p: [math.DVec3; 4], toward: math.DVec3) {
+    let n = p[2].sub(p[0]).cross(p[3].sub(p[1]))
+    if n.dot(toward) >= 0.0 { t.m.quad(p[0], p[1], p[2], p[3]) } else { t.m.quad(p[3], p[2], p[1], p[0]) }
+}
+/// A crystal with a light in it, from `foot` as far as `to`.
+priv fn Thing.crystal(mut t: Thing, foot: math.DVec3, to: math.DVec3, w: f64, glow: f64) {
+    let q = arc(UP, unit(to))
+    t.m.light(OTHER, glow)
+    t.m.frame(Xf.of(foot, q, v3(w, to.length() * 0.72, w)))
+    t.m.prism(6, 0.85)
+    t.m.frame(Xf.of(foot.add(to.scale(0.72)), q, v3(w * 0.85, to.length() * 0.28, w * 0.85)))
+    t.m.prism(6, 0.0)
+    t.m.whole()
+    t.hull.push(Block.Rod { a: foot, b: foot.add(to.scale(0.70)), r: w * 0.86 })
+    t.hull.push(Block.Rod { a: foot.add(to.scale(0.70)), b: foot.add(to.scale(0.93)), r: w * 0.45 })
+}
+
+// ---- shafts: the ground over them has not all come down ----
+
+/// How high it is over the plain, `r` from its middle.
+priv fn roof_at(r: f64) -> f64 { 0.33 * (1.0 - r * r) - 0.09 }
+/// One unit is the way from the middle to its foot. The plain is at 0, and the shaft some two thirds as wide.
+/// There is a hole in it, and on one side a slice has come down from there to its foot: that can be seen from low over the plain.
+priv fn roofed(i: u32) -> Thing {
+    let t = Thing.new(9200 + i)
+    let (rows, cols) = (7u64, 26u64)
+    let outer: Vec<math.DVec3> = []
+    let inner: Vec<math.DVec3> = []
+    // (the hole is not in the middle)
+    let off = 0.08 + 0.05 * i.to_f64()
+    let hole = 0.26 + 0.03 * i.to_f64()
+    for j in 0..rows + 1 {
+        let u = j.to_f64() / rows.to_f64()
+        for k in 0..cols + 1 {
+            let a = ring_at(k % cols, cols) + 0.4
+            let r = mix(hole, 1.0, u)
+            // (the same at both ends of a round)
+            let lot = hash_coords((k % cols).to_i64(), j.to_i64(), i.to_i64(), 0x726f).to_f64() / 4294967296.0 - 0.5
+            let ragged = 1.0 + 0.10 * lot * (if j == 0 { 2.0 } else { 0.6 })
+            let at = polar(a, r * ragged, roof_at(r) + 0.022 * lot * (1.0 - u)).add(v3(off * (1.0 - u), 0.0, 0.0))
+            let thick = mix(0.085, 0.16, u)
+            outer.push(at.add(v3(0.0, thick * 0.5, 0.0)))
+            inner.push(at.sub(v3(0.0, thick * 0.5, 0.0)))
+        }
+    }
+    let there: Vec<bool> = []
+    for j in 0..rows { for k in 0..cols {
+        // it has come down in one slice as far as its foot, in two clefts on other sides, and here and there round the
+        // hole: from wherever one comes, some of the light in there shows
+        let slice = k >= 4 && k < 7 + j / 3
+        let cleft = (k >= 13 && k < 15 && j < 5) || (k == 20 && j < 4) || (k == 21 && j < 3)
+        there.push(!slice && !cleft && !(j == 0 && t.m.rand() < 0.35))
+    } }
+    t.shell(outer, inner, there, rows, cols, STONE, OTHER, 0.16)
+    // what has grown down from it, with light in it
+    for n in 0..44u64 {
+        let (j, k) = (1 + n * 5 % 4, n * 11 % cols)
+        if !there[j * cols + k] { continue }
+        let w = cols + 1
+        let mid = inner[j * w + k].add(inner[(j + 1) * w + k + 1]).scale(0.5)
+        t.crystal(mid.add(v3(0.0, 0.03, 0.0)), v3(0.05 * t.m.rand(), -t.m.span(0.10, 0.32), 0.05 * t.m.rand()), t.m.span(0.012, 0.026), t.m.span(1.3, 2.6))
+    }
+    t
+}
+
+// ---- balls: hollow ones ----
+
+/// The door that `d` is nearest to, and how far it is from its rim, radians: less than 0 in it.
+priv fn door_by(doors: [(math.DVec3, f64); 3], d: math.DVec3) -> (u64, f64) {
+    let best: (u64, f64) = (0, 9.0)
+    for n in 0..3u64 {
+        let off = std.f64.acos(std.f64.clamp(d.dot(unit(doors[n].0)), -1.0, 1.0)) - doors[n].1
+        if off < best.1 { best = (n, off) }
+    }
+    best
+}
+priv fn geode(i: u32) -> Thing {
+    let t = Thing.new(9210 + i)
+    let (rows, cols) = (10u64, 20u64)
+    let mid = v3(0.0, 0.62, 0.0)
+    // where one gets in: low on one side, higher on the other, and light from above
+    let doors: [(math.DVec3, f64); 3] = [(polar(0.0, 1.0, 0.12 + 0.05 * i.to_f64()), 0.50), (polar(2.5 + 0.5 * i.to_f64(), 0.9, 0.45), 0.42), (polar(4.4, 0.35, 0.95), 0.30)]
+    let there: Vec<bool> = []
+    for j in 0..rows { for k in 0..cols {
+        let b = std.f64.PI * ((j.to_f64() + 0.5) / rows.to_f64() - 0.5)
+        there.push(door_by(doors, polar((k.to_f64() + 0.5) / cols.to_f64() * std.f64.TAU, b.cos(), b.sin())).1 > 0.0)
+    } }
+    let outer: Vec<math.DVec3> = []
+    let inner: Vec<math.DVec3> = []
+    for j in 0..rows + 1 { for k in 0..cols + 1 {
+        let b = std.f64.PI * (j.to_f64() / rows.to_f64() - 0.5)
+        let d = polar(ring_at(k % cols, cols), b.cos(), b.sin())
+        // (a corner between what is there and what is not is drawn onto the rim of the door)
+        let (have, all): (u64, u64) = (0, 0)
+        for dj in 0..2u64 { for dk in 0..2u64 {
+            if j + dj < 1 || j + dj > rows { continue }
+            all += 1
+            if there[(j + dj - 1) * cols + (k + dk + cols - 1) % cols] { have += 1 }
+        } }
+        if have > 0 && have < all {
+            let (n, off) = door_by(doors, d)
+            let mid_ = unit(doors[n].0)
+            let side = unit(madd(d, mid_, -d.dot(mid_)))
+            let lot = hash_coords((k % cols).to_i64(), j.to_i64(), i.to_i64(), 0x6765).to_f64() / 4294967296.0 - 0.5
+            let w = doors[n].1 * (1.0 + 0.16 * lot)
+            d = mid_.scale(w.cos()).add(side.scale(w.sin()))
+        }
+        outer.push(mid.add(d))
+        inner.push(mid.add(d.scale(0.86)))
+    } }
+    t.shell(outer, inner, there, rows, cols, STONE, OTHER, 0.0)
+    for k in 0..64u64 {
+        let up = 1.0 - 1.62 * (k.to_f64() + 0.5) / 64.0
+        let d = polar(k.to_f64() * 2.399963, (1.0 - up * up).sqrt(), up)
+        if door_by(doors, d).1 < 0.16 { continue }
+        t.crystal(mid.add(d.scale(0.90)), d.scale(-t.m.span(0.16, 0.40)), t.m.span(0.022, 0.055), t.m.span(0.6, 1.8))
+    }
+    t
+}
+
+// ---- glaciers: vaults that water has made under the ice, and that stand yet ----
+
+/// One unit is some eleven km: it is 2.6 long, along Z, and as wide as 0.8.
+priv fn vault(i: u32) -> Thing {
+    let t = Thing.new(9220 + i)
+    let (rows, cols) = (15u64, 9u64)
+    let outer: Vec<math.DVec3> = []
+    let inner: Vec<math.DVec3> = []
+    for j in 0..rows + 1 {
+        let u = j.to_f64() / rows.to_f64()
+        let z = 2.6 * (u - 0.5)
+        // it bends, and is wider at both ends
+        let x = 0.11 * (3.1 * u + i.to_f64()).sin()
+        let flare = 1.0 + 0.22 * (2.0 * u - 1.0) * (2.0 * u - 1.0)
+        let r = 0.36 * flare * t.m.span(0.95, 1.05)
+        for k in 0..cols + 1 {
+            let a = std.f64.PI * (1.16 * k.to_f64() / cols.to_f64() - 0.08)
+            let at = v3(a.cos(), a.sin() * 1.02, 0.0)
+            let thick = 0.075 + 0.05 * (1.0 - a.sin())
+            let out = r + thick * t.m.span(0.75, 1.35)
+            outer.push(at.scale(out).add(v3(x, 0.0, z + 0.05 * t.m.span(-1.0, 1.0))))
+            inner.push(at.scale(r).add(v3(x, 0.0, z)))
+        }
+    }
+    let there: Vec<bool> = []
+    for j in 0..rows { for k in 0..cols {
+        // cracks across it, and pieces that have come down, but not where it stands on the ice
+        let crack = (j == 4 + i.to_u64() || j == 10) && k > 1 && k < 7
+        there.push(!(crack && t.m.rand() < 0.75) && !(k > 2 && k < 6 && t.m.rand() < 0.10))
+    } }
+    t.shell(outer, inner, there, rows, cols, OTHER, OTHER, 0.0)
+    // icicles, with the light of what is over them
+    for k in 0..34u64 {
+        let u = (k.to_f64() + 0.5) / 34.0
+        let a = std.f64.HALF_PI + t.m.span(-0.75, 0.75)
+        let r = 0.36 * (1.0 + 0.22 * (2.0 * u - 1.0) * (2.0 * u - 1.0))
+        let foot = v3(a.cos() * r + 0.11 * (3.1 * u + i.to_f64()).sin(), a.sin() * r * 1.02 + 0.02, 2.6 * (u - 0.5))
+        t.crystal(foot, v3(0.0, -t.m.span(0.05, 0.15), 0.0), t.m.span(0.008, 0.018), t.m.span(0.8, 1.8))
+    }
+    t
+}
+
+// ---- columns: halls between them ----
+
+/// One unit is some thirteen km: it is 2 long, along Z, 0.8 wide and 0.5 high within.
+priv fn columned(i: u32) -> Thing {
+    let t = Thing.new(9230 + i)
+    let r = 0.105
+    let step = r * 1.5
+    let half = r * 1.732
+    // its roof: columns that hang to all lengths
+    for a in 0..14u64 { for b in 0..6u64 {
+        let z = (a.to_f64() - 6.5) * step
+        let x = (b.to_f64() - 2.5 + 0.5 * (a % 2).to_f64() - 0.25) * half
+        let low = 0.47 + 0.10 * t.m.rand() - 0.10 * (x / 0.5) * (x / 0.5)
+        let top = 0.71 + 0.10 * t.m.rand() - 0.04 * (x / 0.5) * (x / 0.5)
+        // (more of them have a light by the doors, that one sees from outside)
+        hung_column(mut t, v3(x, low, z), r, top - low, t.m.rand() < (if a < 2 || a > 11 { 0.5 } else { 0.16 }))
+    } }
+    // (At the seam of two columns each would push a ship into the other, and it would sink through between them: so
+    // there is one block through them all)
+    t.hull.push(Block.Slab { at: v3(0.0, 0.62, 0.0), half: v3(2.7 * half, 0.045, 6.0 * step), turn: 0.0 })
+    // and what holds it up, in two rows on each side, with gaps to look out by
+    for side in [-1.0f64, 1.0] { for b in 0..2u64 {
+        let x = side * (0.50 + b.to_f64() * half * 0.9)
+        let low = if b == 0 { 0.62 } else { 0.22 }
+        // (the first of those that stand together, if any do)
+        let from: i64 = -1
+        for a in 0..15u64 {
+            let stands = a < 14 && a % 5 != 2 && (b == 0 || (a > 2 && a < 11 && t.m.rand() > 0.12))
+            if stands {
+                if from < 0 { from = a.to_i64() }
+                let tall = if b == 0 { low } else { low + 0.38 * t.m.rand() }
+                hung_column(mut t, v3(x + 0.012 * t.m.rand(), -0.16, (a.to_f64() - 6.5) * step), r, tall + 0.16, false)
+            } else if from >= 0 {
+                let (first, last) = (from.to_f64() - 6.5, a.to_f64() - 7.5)
+                t.hull.push(Block.Slab { at: v3(x + 0.006, 0.5 * low - 0.08, 0.5 * (first + last) * step), half: v3(0.8 * r, 0.5 * low + 0.08 - 0.01, (0.5 * (last - first) + 0.4) * step), turn: 0.0 })
+                from = -1
+            }
+        }
+    } }
+    t
+}
+/// How much wider the hull of a column is than the column. A ship is pushed out by the nearest face: at the seam
+/// of two columns that would be the side, into the other one, and it would sink in between them. So the way out
+/// by a side is longer than the way that it makes in a frame.
+const SEAM: f64 = 0.018
+/// A column of six sides on `foot`; one that is `lit` has a light in its lower end.
+priv fn hung_column(mut t: Thing, foot: math.DVec3, r: f64, tall: f64, lit: bool) {
+    let stone = if t.m.rand() < 0.2 { DIM } else { STONE }
+    let low: [math.DVec3; 6] = [math.DVec3.ZERO; 6]
+    for k in 0..6u64 { low[k] = foot.add(polar(ring_at(k, 6), r * 0.985, 0.0)) }
+    let up = v3(0.0, tall, 0.0)
+    t.m.whole()
+    for k in 0..6u64 {
+        t.m.paint(stone)
+        let e = (k + 1) % 6
+        t.face([low[k], low[e], low[e].add(up), low[k].add(up)], low[k].add(low[e]).sub(foot.scale(2.0)))
+    }
+    for (at, way) in [(up, UP), (math.DVec3.ZERO, UP.neg())] {
+        if lit && way.y < 0.0 { t.m.light(OTHER, 1.3) } else { t.m.paint(if way.y > 0.0 { stone } else { DIM }) }
+        t.face([low[0].add(at), low[1].add(at), low[2].add(at), low[3].add(at)], way)
+        t.face([low[3].add(at), low[4].add(at), low[5].add(at), low[0].add(at)], way)
+    }
+    // (straight, for a rod has round ends and a column has not: from each side to the one across from it, which together are all of it)
+    for k in 0..3u64 { t.hull.push(Block.Slab { at: foot.add(up.scale(0.5)), half: v3(0.866 * r * 0.985 + SEAM, 0.5 * tall, 0.5 * r * 0.985), turn: k.to_f64() * std.f64.PI / 3.0 }) }
+}
+
+test "a hall has walls that a ship cannot pass, and doors that it can" {
+    for sort in [SINKS, COLUMNS, BALLS, GLACIERS] {
+        let c = hall_crop(sort)
+        assert c.models.len() == 3 && c.hulls.len() == 3
+        for i in 0..3u64 { assert c.hulls[i].len() > 60 && c.hulls[i].len() < 700 && c.models[i].verts.len() / 8 < 3 * 3000 }
+    }
+}

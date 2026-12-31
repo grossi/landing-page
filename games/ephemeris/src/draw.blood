@@ -223,7 +223,12 @@ priv fn draw_world(g: Game, gr: Ground, m: Xf, extra: [f32; 52], signals: [f32; 
         let shell = Xf { x: m.x.scale(deck), y: m.y.scale(deck), z: m.z.scale(deck), t: m.t }
         out.push(Draw { program: P_CLOUDS, mesh: M_CLOUDS, blend: ALPHA, model: shell, layer: if low < SKY_TOP { L_CLOUDS } else { L_SPACE }, extra, signals })
     }
-    if low < 26.0 { out.push(Draw { program: P_MOTES, mesh: M_MOTES, mode: POINTS, blend: ALPHA, model: Xf { x: local.x, y: local.y, z: local.z, t: math.DVec3.ZERO }, layer: L_MOTES, extra, signals }) }
+    if low < 26.0 {
+        let e = extra
+        // (it does not snow under a roof: a ship is taken to be as high there as none falls)
+        if s.spot is .Some(spot) { if s.garden(spot.key()) is .Some(i) { e[4] += (30.0 * gr.scale * roofed_over(gr, s.q, s.gardens[i].scatter.halls(gr, s.q, 26.0))).to_f32() } }
+        out.push(Draw { program: P_MOTES, mesh: M_MOTES, mode: POINTS, blend: ALPHA, model: Xf { x: local.x, y: local.y, z: local.z, t: math.DVec3.ZERO }, layer: L_MOTES, extra: e, signals })
+    }
 }
 
 /// What happens by itself on the planet at hand (src/worlds/7_events.blood): three lists of puffs.
