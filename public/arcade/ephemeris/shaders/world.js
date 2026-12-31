@@ -57,7 +57,8 @@
 //            `add` is light, laid on what is behind; `over` says that its color is
 //            already multiplied by its cover, so that it can do both.
 //            `soft` is for volumes: painted at half size, all of them in one go, over
-//            what is solid. End the march at `room()` and leave gl_FragDepth alone
+//            what is solid. End the march at `room()` and leave gl_FragDepth alone. `reach(params)`:
+//            local km from its place to its farthest corner; without it, it may be anywhere on the screen
 //
 //   begins   GLSL: `void begins()`, run first in every shader of a world that is not one
 //            world but many: it sets AIR, NIGHT and AIRS (how much air there is, 0..1)

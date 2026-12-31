@@ -106,7 +106,7 @@ From far a ring is a sheet, painted by how far out it is. That sheet is flat, so
 `node tools/gpu.mjs` times it to the last pixel, and `node tools/versus.mjs OTHER` against another copy, in turns. These keep it down:
 
 - Depth is a reversed float where the browser has `EXT_clip_control`, so that what a hill hides is never shaded. Without it the shaders write a logarithm, which looks the same and is slower (`?depth=log` to see it).
-- Gas, tornadoes, thunderheads and the cloud deck are painted at half size and laid over the picture by depth; the sky and the clouds are painted at half size and laid on the balls they are drawn on.
+- Gas, tornadoes, thunderheads and the cloud deck are painted at half size and laid over the picture by depth, only on the part of the screen they are on; the sky and the clouds are painted at half size and laid on the balls they are drawn on.
 - What is solid goes first, near to far, and the sky only where it shows.
 - What stands wholly behind a world is left out (`web/wall.js`): from a third of a radius up that is twenty planets and all that stands on them. So is an Eyelet that is out of sight, for which the whole picture would be copied. That took up to 2.8 ms off a frame there, on an M4 at 1920 x 1080.
 - The tiles of the world at hand and the ball a world is from space have a program each, made of one text with `tiled` as a constant. A program is slow for what it could do, not only for what it does: this alone took 3 to 11% off five of the worlds on an M4.

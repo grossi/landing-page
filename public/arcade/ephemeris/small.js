@@ -3,8 +3,8 @@
 // (the haze), and gas and tails out in space (the sheet).
 import { MIX, UNITS, addPart, bind, blend, canvasOf, clearToNothing, copy, cull, filter } from './calls.js';
 import { HEAD, PLANET, PROGRAM, STRIDE } from './layout.js';
-import { ROWS, isSmall, isSoft } from './table.js';
-import { dot, long } from './vectors.js';
+import { ROWS, effectOf, isSmall, isSoft } from './table.js';
+import { dot, largest, long, spanOf } from './vectors.js';
 
 const { WEATHER, CLOUDS } = PROGRAM;
 const TILES = [2, 4]; // of the sheet
@@ -14,6 +14,20 @@ const shareOf = ({ width, height }, pixels, least, most) => Math.min(most, Math.
 function ofTile(d, at) {
   const place = d.subarray(at + HEAD.place);
   return [0, 4, 8].every((k) => { const way = d.subarray(at + HEAD.model + k); return Math.abs(dot(way, place)) < 0.5 * dot(way, way); }) ? 0.7 : 1;
+}
+
+/** The part of the screen that the soft effects in a list are on, as `spanOf` has it; null if they are nowhere on it.
+ *  One that does not say how far it reaches (`reach`) may be anywhere. */
+function spanOfSoft(d, count, s) {
+  let all = null;
+  for (let at = 0; at < count * STRIDE; at += STRIDE) if (isSoft(d, at)) {
+    const { reach } = effectOf(d, at);
+    if (!reach) return [0, 0, 1, 1];
+    const place = at + HEAD.place, far = reach(d.subarray(at + PLANET.params, at + PLANET.params + 16)) * largest(d, at + HEAD.model);
+    const span = spanOf(d.subarray(place, place + 3), far, s);
+    if (span) all = all ? all.map((v, k) => (k < 2 ? Math.min : Math.max)(v, span[k])) : span;
+  }
+  return all;
 }
 
 /** `pen` is what gl.js draws with. */
@@ -31,7 +45,13 @@ export function createSmall(gl, { canvas, picture, depth, programs, choice, mesh
   return {
     /** Paints every soft effect in the list, and lays them over the picture. */
     paintVeil(d, count, s) {
-      const { width, height } = canvas;
+      const { width, height } = canvas, span = spanOfSoft(d, count, s);
+      if (!span) return;
+      // Only there, and `more` pixels round it: the same picture, and most of what this costs is by the pixel
+      const only = (w, h, more) => {
+        const [x, y] = [Math.max(0, Math.floor(span[0] * w) - more), Math.max(0, Math.floor(span[1] * h) - more)];
+        gl.scissor(x, y, Math.min(w, Math.ceil(span[2] * w) + more) - x, Math.min(h, Math.ceil(span[3] * h) + more) - y);
+      };
       if (veil.size !== picture.size) {
         const k = shareOf(canvas, 300000, 0.4, 0.5);
         Object.assign(veil, { size: picture.size, w: Math.ceil(width * k), h: Math.ceil(height * k) });
@@ -42,10 +62,14 @@ export function createSmall(gl, { canvas, picture, depth, programs, choice, mesh
           gl.framebufferTexture2D(INTO, at, FLAT, t, 0);
         }
       }
+      gl.enable(gl.SCISSOR_TEST);
+      // (what is laid in looks at the depth of its neighbours, at most three pixels of the small one off)
+      only(width, height, 12);
       copy(gl, picture.into, veil.depthTo, width, height, gl.DEPTH_BUFFER_BIT);
       bind(gl, UNITS.layer, FLAT, null);
       gl.bindFramebuffer(INTO, veil.into);
       gl.viewport(0, 0, veil.w, veil.h);
+      only(veil.w, veil.h, 3);
       gl.disable(gl.DEPTH_TEST);
       clearToNothing(gl);
       blend(gl, MIX.VEIL);
@@ -64,6 +88,7 @@ export function createSmall(gl, { canvas, picture, depth, programs, choice, mesh
       }
       gl.bindFramebuffer(INTO, picture.into);
       gl.viewport(0, 0, width, height);
+      only(width, height, 4);
       const p = programs.get('softly');
       drawnAs(p, 'picture', MIX.LAID);
       bind(gl, UNITS.layer, FLAT, veil.paint);
@@ -73,6 +98,7 @@ export function createSmall(gl, { canvas, picture, depth, programs, choice, mesh
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.disable(gl.CULL_FACE);
       cover();
+      gl.disable(gl.SCISSOR_TEST);
       gl.enable(gl.DEPTH_TEST);
     },
 
