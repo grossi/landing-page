@@ -272,9 +272,16 @@ priv fn Stood.step(mut t: Stood, g: Ground, q: math.DVec3, mut depot: Depot) {
     }
 }
 
-pub struct Scatter { pub beds: Vec<Bed>, pub stands: Vec<Stood>, fresh: bool }
+pub struct Scatter {
+    pub beds: Vec<Bed>
+    pub stands: Vec<Stood>
+    /// What a like of a home world has of its own (`like_stands`), and what of each model of that is solid.
+    likes: Vec<Stand>
+    solid: Vec<Vec<Block>>
+    fresh: bool
+}
 
-pub fn Scatter.none() -> Scatter { Scatter { beds: [], stands: [], fresh: true } }
+pub fn Scatter.none() -> Scatter { Scatter { beds: [], stands: [], likes: [], solid: [], fresh: true } }
 
 /// `fresh`: the ship is there already, and all of it is wanted as soon as may be.
 pub fn Scatter.new(make: u32, crops: Vec<Sown>, fresh: bool, mut depot: Depot) -> Scatter {
@@ -290,12 +297,15 @@ pub fn Scatter.new(make: u32, crops: Vec<Sown>, fresh: bool, mut depot: Depot) -
         let bands = [Band { patches: [], due: [], at: v3(1.0e9, 0.0, 0.0) } for _ in 0..c.bands.len()]
         beds.push(Bed { crop: c.clone(), bands: move bands, meshes: move meshes, lists: move lists, counts: move counts, stale: false, waited: 0, looked: 0.0, listed: v3(1.0e9, 0.0, 0.0), above: false })
     }
-    Scatter { beds: move beds, stands: [], fresh }
+    Scatter { beds: move beds, stands: [], likes: [], solid: [], fresh }
 }
 
 /// Puts up what a world has standing about.
-pub fn Scatter.stand(mut s: Scatter, g: Ground, mut depot: Depot) {
+pub fn Scatter.stand(mut s: Scatter, g: Ground, lat: [f32], mut depot: Depot) {
+    s.likes = like_stands(g, lat)
+    if s.likes.len() > 0 { s.solid = [like_hull(g.kind, i) for i in 0..LIKE_MODELS] }
     let all = stands_of(g)
+    for t in s.likes { all.push(t.clone()) }
     let most: u64 = 0
     for t in all { most = std.num.max(most, t.model + 1) }
     for m in 0..most {
@@ -727,7 +737,31 @@ pub fn Scatter.clear(s: Scatter, mut q: math.DVec3, r: f64) -> bool {
         for b in bed.crop.hulls[h.model] { if b.sized(h.wide, h.tall).clear(mut at, r) { hit = true } }
         if at != was { q = h.at.add(turn(h.q, at)) }
     } } } } } }
+    for t in s.likes {
+        let size = t.at.x.length()
+        let off = q.sub(t.at.t)
+        if off.length_sq() > (LIKE_REACH * size + r) * (LIKE_REACH * size + r) { continue }
+        // (as large every way: only turned, and made larger or smaller)
+        let k = 1.0 / (size * size)
+        let at = v3(off.dot(t.at.x) * k, off.dot(t.at.y) * k, off.dot(t.at.z) * k)
+        let was = at
+        for b in s.solid[t.model - LIKE_FROM] { if b.clear(mut at, r / size) { hit = true } }
+        if at != was { q = t.at.at(at) }
+    }
     hit
+}
+
+/// Draws what a like of a home world has of its own, nearer than the rest of its list is drawn: see `Stand`.
+pub fn Scatter.show_likes(s: Scatter, g: Ground, q: math.DVec3, mut show: Show) {
+    for t in s.likes {
+        let far = dist(t.at.t, q)
+        let there = stands_near(far)
+        if there <= 0.0 || far > past_edge(g, q, OVER_EDGE + LIKE_REACH) { continue }
+        // where on the planet it stands, for the shader (`pierces` in web/shaders/world.js)
+        let (x, y, z, o) = (unit(t.at.x), unit(t.at.y), unit(t.at.z), t.at.t)
+        show.mover(t.model, t.at, params([0.0, 0.0, 1.0, 0.0, x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z, o.x, o.y, o.z]))
+        show.let_in(there)
+    }
 }
 
 test "a plant is in one band, whichever patch it is looked for in, and the bands have them all" {

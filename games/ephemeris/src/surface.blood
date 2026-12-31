@@ -129,11 +129,11 @@ pub fn Surface.garden(s: Surface, key: u64) -> Option<u64> {
 
 /// Has what grows on a planet stand there, unless it does already, and says where it is
 /// kept. `fresh`: all of it at once.
-pub fn Surface.sow(mut s: Surface, spot: Spot, g: Ground, fresh: bool, mut depot: Depot) -> u64 {
+pub fn Surface.sow(mut s: Surface, spot: Spot, g: Ground, lat: [f32], fresh: bool, mut depot: Depot) -> u64 {
     if s.garden(spot.key()) is .Some(i) { return i }
     s.learn(g.make().to_u64())
     let scatter = if s.crops.get_view(g.make().to_u64()) is .Some(c) { Scatter.new(g.make(), c, fresh, mut depot) } else { Scatter.none() }
-    scatter.stand(g, mut depot)
+    scatter.stand(g, lat, mut depot)
     s.gardens.push(Garden { key: spot.key(), scatter: move scatter })
     s.gardens.len() - 1
 }
@@ -159,7 +159,7 @@ pub fn Surface.unsow(mut s: Surface, but: Vec<u64>, mut depot: Depot) {
 /// Brings what grows up to date on a planet that is still a ball, by so many tries, and
 /// answers how many are left.
 pub fn Surface.grow(mut s: Surface, spot: Spot, g: Ground, lat: [f32], anchor: Xf, ship: math.DVec3, t: f64, age: f64, tries: u64, mut depot: Depot) -> u64 {
-    let i = s.sow(spot, g, false, mut depot)
+    let i = s.sow(spot, g, lat, false, mut depot)
     let q = turn(spin_of(anchor).conjugate(), ship.sub(anchor.t)).scale(1.0 / g.scale)
     s.gardens[i].scatter.step(g, lat, flood_of(g.kind, t), q, age, tries, mut depot)
 }
@@ -261,7 +261,7 @@ pub fn Surface.step(
     if s.spot != .Some(spot) {
         s.reset(mut depot)
         // (put down here all at once, it is all wanted at once)
-        let _ = s.sow(spot, g, true, mut depot)
+        let _ = s.sow(spot, g, lat, true, mut depot)
         s.show.movers = [mover_mesh(g.kind, i) for i in 0..MOVERS]
     }
     s.spot = .Some(spot)
@@ -299,8 +299,9 @@ pub fn Surface.step(
 
     // what is underneath: land and what stands on it, or a flood over both
     let land = (g.probe(lat, s.dir).height - g.radius) * k
-    let mine = s.sow(spot, g, true, mut depot)
+    let mine = s.sow(spot, g, lat, true, mut depot)
     let _ = s.gardens[mine].scatter.step(g, lat, s.flood, s.q, clock.age, TRIES, mut depot)
+    s.gardens[mine].scatter.show_likes(g, s.q, mut s.show)
     let floor = if height - land < 14.0 { s.gardens[mine].scatter.over(s.q, height, land) } else { land }
     let top = surface_at(g, s.flood, s.q, clock.t, clock.age)
     let under = false

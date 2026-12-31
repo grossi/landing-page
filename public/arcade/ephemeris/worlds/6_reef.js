@@ -94,7 +94,10 @@ vec3 swum(vec3 p, vec3 n, float own) {
 }
 // Turns the way that this one is turned.
 vec3 spun(vec3 v) { return v + 2. * cross(turned.xyz, cross(turned.xyz, v) + turned.w * v); }
+vec3 placed_();
 vec3 grown() {
+  // (what stands there, seen from afar, is not grown: see draw_growth in src/draw.blood)
+  if (listed > .5 && params[1] > 99.) { leaf = vec4(0., 0., 0., -1.); light_ = aux.x; mine = vec4(position, 1.); return placed_(); }
   vec3 p = position, n = vec3(0., 1., 0.);
   float flutter = 0., loose = aux.y;
   leaf = vec4(0., 0., 0., -1.);

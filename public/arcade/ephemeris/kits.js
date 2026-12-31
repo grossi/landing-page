@@ -12,7 +12,7 @@ import { apart, largest } from './vectors.js';
 
 // (from FIRST_SORT on a kit is that of one sort of bare planet, of two that meet, or of one with its second family of things: `kit_of` in src/kit.blood)
 export const KINDS = 48;
-const PLACES = 7, FIRST_SORT = 9;
+const PLACES = 7, FIRST_SORT = 9, OWN = 9; // (OWN: the part that only the likes of a home world have)
 const NEAR = 55, FAR = 28; // pixels of a world's radius from which its models are had, and let go
 const EASE = 0.45; // seconds for what came late, or stands there all at once, to come in
 const COARSE = 1.1; // pixels of coarseness from which the finer likeness begins to come, and by twice that is there
@@ -25,6 +25,8 @@ const FINER = [[0], [1, 3, 2, 0], [2, 0], [3, 2, 0]], FINER_BUILT = [[0], [1, 0]
 export const isKit = (id) => id >= KIT.FIRST;
 const kindOf = (id) => Math.floor((id - KIT.FIRST) / KIT.ROOM);
 /** 0 what grows, 1 what moves, from 2 on the places. */
+/** What stands at a place: the coarsest of that is kept for good. */
+const isPlace = (part) => part >= 2 && part !== OWN;
 const partOf = (id) => { const at = (id - KIT.FIRST) % KIT.ROOM; return at < 512 ? 0 : at < 1024 ? 1 : 2 + Math.floor((at - 1024) / 4); };
 // (what stands where a flight begins comes first)
 const partsOf = (kind) => (kind < 7 ? [2, 0, 1].concat(Array.from({ length: PLACES - 1 }, (_, i) => i + 3)) : kind >= FIRST_SORT ? [0] : []);
@@ -33,6 +35,7 @@ const partsOf = (kind) => (kind < 7 ? [2, 0, 1].concat(Array.from({ length: PLAC
 export function createKits({ ask, renderer }) {
   // by kind of world: which parts are there in full, and which are asked for
   const all = Array.from({ length: KINDS }, () => ({ low: new Set(), full: new Set(), asked: new Set(), wanted: false }));
+  const like = (p) => p.kit < 7 && !p.home;
   const back = []; // meshes made and not handed over yet
   let pinned = null, first = null, since = 0, clock = 0, sent = null;
   const lowest = (meshes) => { const best = new Map(); for (const m of meshes) { const base = m.id - (m.id % 4); if (!(best.get(base)?.id > m.id)) best.set(base, m); } return new Set(best.values()); };
@@ -46,11 +49,11 @@ export function createKits({ ask, renderer }) {
       const low = lowest(meshes);
       for (const m of meshes) {
         // (once more is no use of what is there)
-        const stays = part >= 2 && low.has(m);
+        const stays = isPlace(part) && low.has(m);
         if ((!whole && !stays) || (stays && k.low.has(part))) continue;
         back.push({ ...m, kind, key });
       }
-      back.push({ kind, key, end() { if (part >= 2) k.low.add(part); if (whole) k.full.add(part); } });
+      back.push({ kind, key, end() { if (isPlace(part)) k.low.add(part); if (whole) k.full.add(part); } });
     });
   }
   function drop(kind) {
@@ -76,6 +79,7 @@ export function createKits({ ask, renderer }) {
           for (const part of partsOf(kind).reverse()) want(kind, part, true);
         } else if (k.wanted && !must && px < FAR) drop(kind);
       }
+      for (const p of planets) if (like(p) && all[p.kit].wanted) want(p.kit, OWN, true);
       // the coarsest of all the others, one part at a time
       if (!all.some((k) => [...k.asked].some((key) => key.endsWith('false') && !k.low.has(Number(key.split(' ')[0]))))) {
         search: for (let kind = 0; kind < 7; kind++) for (let part = 2; part < 2 + PLACES; part++) if (!all[kind].low.has(part) && !all[kind].asked.has(`${part} true`) && !all[kind].asked.has(`${part} false`)) { want(kind, part, false); break search; }
@@ -105,6 +109,8 @@ export function createKits({ ask, renderer }) {
     /** Has these kinds stay (all, or none for null), for whoever measures. */
     pin(kinds) { pinned = kinds; },
     has: (kinds) => kinds.every((kind) => partsOf(kind).every((part) => all[kind].full.has(part))),
+    /** The same for all that one planet has. */
+    hasAll: (p) => partsOf(p.kit).concat(like(p) ? [OWN] : []).every((part) => all[p.kit].full.has(part)),
     /** The GPU has lost them. */
     again() { for (const k of all) { k.low.clear(); k.full.clear(); k.asked.clear(); k.wanted = false; } back.length = 0; sent = null; },
   };
