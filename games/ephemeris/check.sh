@@ -45,6 +45,7 @@ try 93-edges node checks/edges.mjs
 try 93-held node checks/held.mjs
 try 93-likes node checks/likes.mjs
 try 93-crawl node checks/crawl.mjs
+try 93-ground node checks/ground.mjs
 try 93-hops node checks/hops.mjs
 try 93-comes node checks/comes.mjs
 try 94-tour node tools/tour.mjs

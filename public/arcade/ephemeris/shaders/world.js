@@ -24,6 +24,7 @@
 //   slopes   true if `flood` works out its own slope: `n` is then straight up, which is cheaper
 //   eases    true if its flood has a shape of its own that is as fine as the tiles are: each takes it up from its
 //            parent's bit by bit, at the price of two more `wave` for most corners
+//   yields   true if its flood does that where its tiles are, and is on the ball as it was
 //   pierces  GLSL, a condition: where it holds, what stands up through the clouds meets them softly
 //   legs     { where, lies, flood }, if what its likes have that is large stands down in its flood. GLSL, a condition:
 //            where it holds; `float lies(vec3 q, float range)`: `wave`, as coarse as it is drawn from `range` local km; and how
@@ -305,17 +306,35 @@ vec3 lit(vec3 color, vec3 n, vec3 up, float shine, vec3 from, float sunny) {
 
 const groundVertex = (w) => `
 ${NOISE} uniform float time, tide, signals[32];
-uniform float minWidth, stretch, radius, unit, tiled, level, stuff;
+uniform float altitude, stretch, radius, unit, tiled, level, stuff;
 #define MESH
 ${waves(w)}
 ${w.meshed ? `${w.meshed}
 #define MESHED(p) meshed(p, length((model * vec4(p, 1.)).xyz) / unit)` : '#define MESHED(p) (p)'}
 out vec3 local, eye, normal_; out vec3 land; out float smoothed;
 uniform vec3 shipDir;
-float eased = 0.; // how much of the tile is as its parent has it
+float eased = 0., shifted = 0.; // how much of the tile is as its parent has it, and how far that puts this corner, planet km
+vec2 elderly = vec2(0.), beside = vec2(0.); // the same of the parent, along the borders that this corner is on or beside, to the one side and the other; and which way those are
+/** A point on the cube: its face, and where on that, as in src/tiles.blood. What is over an edge is on the next face. */
+vec3 onCube(int face, vec2 c) {
+  float side = (face & 1) == 0 ? 1. : -1., z = side * (1. - max(max(abs(c.x), abs(c.y)) - 1., 0.));
+  c = clamp(c, -1., 1.);
+  return face < 2 ? vec3(c.x * side, c.y, z) : face < 4 ? vec3(z, c.x * side, c.y) : vec3(c.y, z, c.x * side);
+}
+/** The middle of the tile so wide that this point is in. */
+vec2 middleOf(vec2 c, float wide) { return (floor((c + 1.) / wide) + .5) * wide - 1.; }
+// How much of a tile's four children is still as it is itself: all of it where it gives way to them, by the same number
+// that has it split (visit in src/tiles.blood), and nothing before one of them can be split in turn
+float asElder(int face, vec2 c, float wide) {
+  if (wide > .5) return 0.; // (those are always split)
+  vec3 q = onCube(face, c);
+  float r = length(q);
+  // (by the height itself: min_width goes no lower than for a ship at 1.7 km, and what is under one that is lower has to be its own)
+  return max(smoothstep(.76, 1., distance(q / r, shipDir) * r / (1.45 * wide)), smoothstep(.55, 1., .36 * altitude / radius * r / wide));
+}
+float widthOf(float told) { return intBitsToFloat(floatBitsToInt(told) & 0x7F800000); }
 vec3 settled() {
-  // ease toward the parent tile near the distance where it takes over
-  float width = aux.y;
+  float width = widthOf(aux.y);
   if (tiled < .5) {
     // from afar the flood is part of the shape
     vec3 d = normalize(position);
@@ -329,18 +348,40 @@ vec3 settled() {
   }
   vec3 d = normalize(position), at = position;
   if (width > 0.) {
-    float far = length(d - shipDir), span = width / 1.35;
-    eased = max(smoothstep(1.5, 2.2, far / span), 1. - smoothstep(1., 1.35, 2. * span / minWidth));
-    at += d * aux.x * eased;
+    // the tile goes over to its parent's shape as a whole; and along a border as the later of the two that share it does,
+    // so that no seam opens. (web/elders.js has what the gaps are)
+    int face = (floatBitsToInt(aux.y) >> 20) & 7, nth = gl_VertexID % 169;
+    float side = (face & 1) == 0 ? 1. : -1., two = 2. * width;
+    vec3 p = d / abs(face < 2 ? d.z : face < 4 ? d.x : d.y);
+    vec2 in_ = vec2(nth % 13, nth / 13) - 6., c = (face < 2 ? vec2(p.x * side, p.y) : face < 4 ? vec2(p.y * side, p.z) : vec2(p.z * side, p.x)) - width * in_ / 12.;
+    vec2 on = abs(in_), way = vec2(on.x > 5.5 ? sign(in_.x) : 0., on.y > 5.5 ? sign(in_.y) : 0.), mine = middleOf(c, two);
+    eased = asElder(face, mine, two);
+    if (way.x != 0.) eased = max(eased, asElder(face, middleOf(c + vec2(way.x, 0.) * width, two), two));
+    if (way.y != 0.) eased = max(eased, asElder(face, middleOf(c + vec2(0., way.y) * width, two), two));
+    if (way.x * way.y != 0. && min(abs(c.x + way.x * width), abs(c.y + way.y * width)) < 1.) eased = max(eased, asElder(face, middleOf(c + way * width, two), two));
+    shifted = gaps.x * eased;
+    // which borders it is on, or beside
+    beside = vec2(on.x > 4.5 ? sign(in_.x) : 0., on.y > 4.5 ? sign(in_.y) : 0.);
+    float third = nth == 14 || nth == 154 ? unpackHalf2x16(uint(floatBitsToInt(aux.y))).x : 0.;
+    if (gaps.y != 0. || third != 0.${w.eases || w.yields ? ' || beside != vec2(0.)' : ''}) {
+      float four = 2. * two, own_ = asElder(face, middleOf(mine, four), four);
+      vec2 one = middleOf(c + vec2(beside.x, 0.) * width, two), other = middleOf(c + vec2(0., beside.y) * width, two);
+      // (the parent's own border, and not the line between two of its children)
+      if (one != mine) elderly.x = max(own_, asElder(face, middleOf(one, four), four));
+      if (other != mine) elderly.y = max(own_, asElder(face, middleOf(other, four), four));
+      bool across = on.x > 5.5 || on.y < 5.5 && on.x > 4.5;
+      shifted += (gaps.y * (across ? elderly.x : elderly.y) + third * elderly.y) * (((nth % 13) | (nth / 13)) % 2 == 0 ? 1. : eased);
+    }
+    at += d * shifted;
   }
   return MESHED(at);
 }`;
 const groundMain = `
   local = position; eye = -world;
-  land = vec3(extra.x + aux.x * eased / unit, mix(extra.yz, elderLand, eased));
+  land = vec3(extra.x + shifted / unit, mix(extra.yz, elderLand, eased));
   smoothed = dot(slope4.xyz, slope4.xyz) > .2 ? 1. : 0.;
   normal_ = mix(slope4.xyz, elder.xyz, eased);`;
-const groundDecl = (w) => `layout(location = 2) in vec4 slope4; layout(location = 3) in vec2 aux; layout(location = 4) in vec4 elder; layout(location = 5) in vec2 elderLand; ${groundVertex(w)}`;
+const groundDecl = (w) => `layout(location = 2) in vec4 slope4; layout(location = 3) in vec2 aux; layout(location = 4) in vec4 elder; layout(location = 5) in vec2 elderLand; layout(location = 6) in vec2 gaps; ${groundVertex(w)}`;
 /** How high the clouds are, local km over the datum: over a tide that stands higher
  *  than they do elsewhere, they ride up. */
 const DECK = (w) => `const float ALOFT = 16.;\nfloat deckAt(vec3 up) { return stuff > .5 ? max(ALOFT, level + wave(up * stretch) + 3.) : ALOFT${w.lies ? ' + lie(up)' : ''}; }`;
@@ -528,23 +569,34 @@ ${w.last ? '  color = last(color);\n  up = turn * normalize(local);\n' : ''}${w.
   pixel = vec4(${drowned(w, 'color', 's.range', 'normalize(from)')}, alpha);
 }`)],
     flood: [vertex(groundMain, `${groundDecl(w)}
-vec3 lifted() {
+${w.eases || w.yields ? `float deckOf(vec3 p) { return stretch + level + wave(normalize(p) * stretch); }
+// the same at corner \`i\` of the tile, one that its parent has too: along a border that may still be on its way itself
+float deckOf(vec3 p, ivec2 i, vec3 a, vec3 b) {
+  float high = deckOf(p);
+  bvec2 on = equal(i * 2 - 12, ivec2(beside) * 12) , mid = equal(i & 3, ivec2(2));
+  bool across = on.x && beside.x != 0. && mid.y;
+  float much = across ? elderly.x : on.y && beside.y != 0. && mid.x ? elderly.y : 0.;
+  if (much <= 0.) return high;
+  vec3 along = 2. * (across ? b : a), one = p + along, two = p - along;
+  return high + (.5 * length(normalize(one) * deckOf(one) + normalize(two) * deckOf(two)) - high) * much;
+}
+` : ''}vec3 lifted() {
   vec3 at = settled(), d = normalize(at);
-  float high = level + wave(d * stretch);${w.eases ? `
+  float high = level + wave(d * stretch);${w.eases || w.yields ? `
   // as the parent tile has it, where that takes over: it has every other corner of this one, and
   // between two of them the middle of an edge. (Where they lie is as in src/tiles.blood: the cube,
-  // the two ways along its face, and twelve steps to a tile. The border holds still there too)
-  if (eased > 0.) {
-    vec3 far = abs(d), p = d / max(far.x, max(far.y, far.z));
-    bool z = far.z > max(far.x, far.y), x = far.x > far.y;
-    vec3 a = z ? vec3(sign(p.z), 0., 0.) : x ? vec3(0., sign(p.x), 0.) : vec3(0., 0., sign(p.y)), b = z ? vec3(0., 1., 0.) : x ? vec3(0., 0., 1.) : vec3(1., 0., 0.);
-    float pace = aux.y / 12.;
-    vec2 i = floor((vec2(dot(p, a), dot(p, b)) + 1.) / pace + .5), odd = mod(i, 2.), edge = mod(i, 12.);
-    vec3 to = (a * odd.x - b * odd.y) * pace;
-    if (odd.x + odd.y > 0. && edge.x * edge.y > 0.) {
-      vec3 one = normalize(p + to), two = normalize(p - to);
-      float its = .5 * length(one * (stretch + level + wave(one * stretch)) + two * (stretch + level + wave(two * stretch))) - stretch;
-      high = mix(high, its, eased);
+  // the two ways along its face, and twelve steps to a tile)
+  if (tiled > .5 && max(eased, max(elderly.x, elderly.y)) > 0.) {
+    int face = (floatBitsToInt(aux.y) >> 20) & 7, nth = gl_VertexID % 169;
+    float side = (face & 1) == 0 ? 1. : -1.;
+    vec3 p = d / abs(face < 2 ? d.z : face < 4 ? d.x : d.y), a = face < 2 ? vec3(side, 0., 0.) : face < 4 ? vec3(0., side, 0.) : vec3(0., 0., side), b = face < 2 ? vec3(0., 1., 0.) : face < 4 ? vec3(0., 0., 1.) : vec3(1., 0., 0.);
+    a *= widthOf(aux.y) / 12.; b *= widthOf(aux.y) / 12.;
+    ivec2 i = ivec2(nth % 13, nth / 13), odd = i & 1;
+    if (odd == ivec2(0)) high = deckOf(p, i, a, b) - stretch;
+    else {
+      vec3 to = a * float(odd.x) - b * float(odd.y), one = p + to, two = p - to;
+      ivec2 way = ivec2(odd.x, -odd.y);
+      high = mix(high, .5 * length(normalize(one) * deckOf(one, i + way, a, b) + normalize(two) * deckOf(two, i - way, a, b)) - stretch, eased);
     }
   }` : ''}
   return d * (stretch + high) * unit;
@@ -755,7 +807,7 @@ void main() {
   vec4 c = mote(id, dayAt(skyUp));
   pixel = vec4(c.rgb, c.a * near * smoothstep(1., .2, length(gl_PointCoord * 2. - 1.)) * (1. - smoothstep(10., 24., altitude / unit)));
 }`)],
-    shadowGround: [vertex('', `layout(location = 2) in vec4 slope4; layout(location = 3) in vec2 aux; ${groundVertex(w).replace('out vec3 local, eye, normal_; out vec3 land; out float smoothed;', '')} uniform mat4 sunMatrix;`, 'settled()').replace('gl_Position = project(world);', 'gl_Position = sunMatrix * vec4(world, 1.);'), fragment('in float reach; void main() { pixel = vec4(1.); }')],
+    shadowGround: [vertex('', `layout(location = 2) in vec4 slope4; layout(location = 3) in vec2 aux; layout(location = 6) in vec2 gaps; ${groundVertex(w).replace('out vec3 local, eye, normal_; out vec3 land; out float smoothed;', '')} uniform mat4 sunMatrix;`, 'settled()').replace('gl_Position = project(world);', 'gl_Position = sunMatrix * vec4(world, 1.);'), fragment('in float reach; void main() { pixel = vec4(1.); }')],
     shadowScenery: [`#version 300 es
 precision highp float; precision highp sampler2D;
 ${SCENERY_VERTEX(w)}
