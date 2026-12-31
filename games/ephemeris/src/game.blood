@@ -447,10 +447,8 @@ priv fn ride(mut g: Game, p: u64, were: [math.DVec3]) {
     for i in 0..were.len() { for second in [false, true] {
         let .Some(ring) = ring_of(g.places[p], p == 0, i, second) else { continue }
         let hold = ring_hold(ring, g.rig.pos)
-        // (over a planet beyond home only its own ring does, not that of another that comes by; and low
-        // over it the ground has the ship already)
-        let low = if p > 0 { if g.landed() is .Some(at) { if at == (p, i) { g.surface.proximity } else { 1.0 } } else { 0.0 } } else { 0.0 }
-        if low >= 1.0 { continue }
+        // (what the ground of a planet beyond home has of the ship no ring takes, its own or that of another that comes by)
+        let low = if p > 0 && g.landed().is_some() { g.surface.proximity } else { 0.0 }
         let weight = hold / (1.001 - hold)
         all += weight
         along = madd(along, g.places[p].at(g.places[p].bodies[i].node).sub(were[i]), weight * hold * (1.0 - low))
@@ -1177,36 +1175,74 @@ priv fn at_a_sun(wants: (Content) -> Option<u64>) -> (Game, u64, u64) {
     (g, 0, 0)
 }
 
-test "a ring that comes by does not take along who has stopped low over another planet" {
+/// At a sun beyond home, a planet with a ring and another that the edge of it misses now by so many km:
+/// the game, the sector's number, and which two bodies they are.
+priv fn close_by(gap: f64) -> (Game, u32, u64, u64) {
     let (g, p, i) = at_a_sun({ c =>
         for b in 1..c.bodies.len() { if c.bodies[b].ring.is_some() && c.bodies.len() > 2 { return .Some(b) } }
         .None
     })
-    let uid = g.places[p].uid
     let j = if i == 1 { 2u64 } else { 1 }
+    // (two rings never meet: here they might)
+    g.places[p].bodies[j].ring = .None
     let (ringed, wide) = (g.places[p].bodies[i].node, g.places[p].bodies[i].radius)
     let (other, radius) = (g.places[p].bodies[j].node, g.places[p].bodies[j].radius)
-    // the ringed one is put on a way that takes it past the other now, 30 km between them
     let far = 0.0
     let angle = 0.0
     for m in g.places[p].motions { if m is .Orbit { node, r, speed, phase, tilt: _ } { if node == other { far = r; angle = phase + speed * g.time } } }
     for k in 0..g.places[p].motions.len() { if g.places[p].motions[k] is .Orbit { node, r: _, speed, phase: _, tilt } { if node == ringed {
-        let way = far + radius + wide * RING_OUT + 30.0
+        let way = far + radius + wide * RING_OUT + gap
         g.places[p].motions[k] = .Orbit { node, r: way, speed: speed * 3.0, phase: angle - speed * 3.0 * g.time, tilt }
     } } }
     test_hands(mut g, 1, Hands { slow: true })
-    let planet = g.places[p].at(other)
-    let out = unit(planet.sub(g.places[p].at(g.places[p].bodies[0].node)))
-    g.warp(planet.add(g.origin).add(out.scale(radius + 5.0)), .None)
-    test_hands(mut g, 5, Hands { slow: true })
-    let q = g.index_of(uid) ?? 0
-    assert g.landed() == .Some((q, j)) && g.surface.proximity > 0.99
-    let .Some(ring) = ring_of(g.places[q], false, i, false) else { assert false; return }
-    assert ring_hold(ring, g.rig.pos) > 0.5
-    let off = g.rig.pos.sub(g.places[q].at(other))
-    test_hands(mut g, 120, Hands { slow: true })
-    q = g.index_of(uid) ?? 0
-    assert dist(g.rig.pos.sub(g.places[q].at(other)), off) < 0.5
+    let uid = g.places[p].uid
+    (g, uid, i, j)
+}
+
+/// How far a ship that is put `high` over a body, on the side `out` of it, and stops there has gone from it after `frames`.
+priv fn strays(mut g: Game, uid: u32, body: u64, out: math.DVec3, high: f64, frames: u64) -> f64 {
+    let p = g.index_of(uid) ?? 0
+    let b = g.places[p].bodies[body]
+    let (node, radius) = (b.node, b.radius)
+    g.warp(g.places[p].at(node).add(g.origin).add(out.scale(radius + high)), .None)
+    // (it comes with some way on it)
+    test_hands(mut g, 90, Hands { slow: true })
+    p = g.index_of(uid) ?? 0
+    let off = g.rig.pos.sub(g.places[p].at(node))
+    test_hands(mut g, frames, Hands { slow: true })
+    p = g.index_of(uid) ?? 0
+    dist(g.rig.pos.sub(g.places[p].at(node)), off)
+}
+
+test "a ring that comes by does not take along who has stopped low over another planet" {
+    let (g, uid, i, j) = close_by(30.0)
+    let p = g.index_of(uid) ?? 0
+    let out = unit(g.places[p].at(g.places[p].bodies[j].node).sub(g.places[p].at(g.places[p].bodies[0].node)))
+    let off = strays(mut g, uid, j, out, 5.0, 120)
+    assert g.landed().is_some() && g.surface.proximity > 0.99
+    assert off < 0.5
+    // nor does a planet's own ring move whoever the ground moves already. (Where there are no pieces to part the way)
+    p = g.index_of(uid) ?? 0
+    let .Some(ring) = ring_of(g.places[p], false, i, false) else { assert false; return }
+    let up = unit(ring.frame.x)
+    let own = strays(mut g, uid, i, up, 2.0, 120)
+    let .Some(now) = ring_of(g.places[g.index_of(uid) ?? 0], false, i, false) else { assert false; return }
+    assert ring_hold(now, g.rig.pos) > 0.5 && g.surface.proximity > 0.9
+    assert own < 0.5
+}
+
+test "who has stopped in a ring keeps to it when another planet comes near" {
+    let (g, uid, i, j) = close_by(60.0)
+    let p = g.index_of(uid) ?? 0
+    let radius = g.places[p].bodies[i].radius
+    let toward = unit(g.places[p].at(g.places[p].bodies[j].node).sub(g.places[p].at(g.places[p].bodies[i].node)))
+    // in the plane of the ring
+    let .Some(ring) = ring_of(g.places[p], false, i, false) else { assert false; return }
+    let flat = unit(ring.frame.z)
+    let off = strays(mut g, uid, i, unit(madd(toward, flat, -toward.dot(flat))), radius * 1.2, 120)
+    // (it is within the reach of the other, whose ground has nothing of it yet)
+    assert (g.landed() ?? (0u64, 0u64)).1 == j && g.surface.proximity == 0.0
+    assert off < 0.5
 }
 
 test "what keeps a lane is hard over its planet too, where nothing else in space moves a ship" {
