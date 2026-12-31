@@ -509,8 +509,8 @@ pub fn Game.take_up(mut g: Game, kept: [u8]) -> bool {
 /// bit: it is no deeper in one than their speeds can have brought it, since a stone gives way at once.
 priv fn stand_clear(mut g: Game) {
     let epoch = clock_offset(g.seed)
-    // (out of one it may come into another)
-    for _ in 0..4 {
+    // (out of one it may come into another, and in a field of rock into the next)
+    for _ in 0..12 {
         let moved = false
         for p in 1..g.places.len() {
             if g.places[p].kind != 0 && g.places[p].kind != 2 && g.places[p].kind != SUN_KIND { continue }
@@ -521,7 +521,7 @@ priv fn stand_clear(mut g: Game) {
             g.places[p].step(0.0, g.time, epoch)
             // each as where its middle line is nearest, how wide it is, and how deep a ship can be in it
             // (one on the list has a floor that lets nobody in)
-            let all: Vec<(math.DVec3, f64, f64)> = [(g.places[p].at(q.node), q.radius, 0.1 * q.radius) for q in g.places[p].pois if q.body.is_none()]
+            let all: Vec<(math.DVec3, f64, f64)> = [(g.places[p].at(q.node), q.radius, 0.1 * q.radius) for q in g.places[p].pois if q.solid && q.body.is_none()]
             for k in 0..g.places[p].stones.len() {
                 let s = g.places[p].stones[k]
                 let (mid, long) = (m.at(s.at), m.dir(s.long))
@@ -584,17 +584,19 @@ test "what is not a flight, or not of this day, is refused, and nothing comes of
     assert !other.take_up(kept) && other.phase == .Title
 }
 
-test "a flight that lies where a moon is now is set beside it, camera and all" {
+test "a flight that lies where a moon or a rock is now is set beside it, camera and all" {
     let g = Game.new(seed_of("20261127"), Vec.filled<bool>(PLACE_ROOM, false))
     g.start(.None)
     let tried: u64 = 0
-    for i in 0..40u64 {
-        if tried > 5 { break }
+    let rocks: u64 = 0
+    for i in 0..60u64 {
+        if tried > 5 && rocks > 3 { break }
         let a = i.to_f64() * 2.4
         g.warp(v3(a.cos(), 0.5 * (i % 3).to_f64() - 0.5, a.sin()).scale(30000.0 + 900.0 * i.to_f64()), .None)
         for _ in 0..20 { g.frame(1.0 / 60.0, Hands { slow: true }, 1280.0, 720.0) }
         for p in 1..g.places.len() {
-            if (g.places[p].kind != 2 && g.places[p].kind != SUN_KIND) || g.places[p].stones.len() == 0 { continue }
+            if (g.places[p].kind != 2 && g.places[p].kind != SUN_KIND && g.places[p].kind != 0) || g.places[p].stones.len() == 0 { continue }
+            if g.places[p].kind == 0 && rocks > 3 { continue }
             // (the largest there is: in a small one a ship is soon out again)
             let s = g.places[p].stones[0]
             for q in g.places[p].stones { if q.r > s.r { s = q } }
@@ -609,17 +611,25 @@ test "a flight that lies where a moon is now is set beside it, camera and all" {
             assert h.take_up(kept)
             assert dist(h.rig.cam.sub(h.rig.pos), v3(0.0, 2.0, 9.0)) < 1.0e-6
             assert dist(h.rig.pos, g.rig.pos) < s.r * 6.0 + 100.0
-            // and past the cushion of any
-            for q in h.places { if q.uid == g.places[p].uid { assert turn_aside(q, h.rig.pos, 1.0 / 60.0).length() < 1.0 } }
+            // and past the cushion of any moon; among rocks, where the next is near, at least in none of them
+            for q in h.places { if q.uid == g.places[p].uid {
+                if q.kind != 0 { assert turn_aside(q, h.rig.pos, 1.0 / 60.0).length() < 1.0 }
+                let m = q.nodes[q.frame].world
+                for o in q.stones {
+                    let (mid, long) = (m.at(o.at), m.dir(o.long))
+                    let along = if long.length_sq() > 0.0 { std.f64.clamp(h.rig.pos.sub(mid).dot(long) / long.length_sq(), -1.0, 1.0) } else { 0.0 }
+                    assert dist(h.rig.pos, madd(mid, long, along)) > o.r * 0.98 - 2.0
+                }
+            } }
             // but one that flies through as fast as a ship can was left there by this version
             g.vel = v3(900.0, 0.0, 0.0)
             let fast = g.put_down()
             assert h.take_up(fast) && h.put_down() == fast
-            tried += 1
+            if g.places[p].kind == 0 { rocks += 1 } else { tried += 1 }
             g.rig.pos = was.0
             g.rig.cam = was.1
             break
         }
     }
-    assert tried > 5
+    assert tried > 5 && rocks > 3
 }
