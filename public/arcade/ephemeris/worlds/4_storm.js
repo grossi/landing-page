@@ -649,7 +649,7 @@ void main() {
 }`,
     },
     { // 2: a tornado, marched through a hull that is always larger than it
-      soft: true,
+      soft: true, reach: ([wide, top]) => Math.hypot(5.4 * wide, Math.max(15, top + 4)),
       vary: 'hull = at;',
       vertex: /* glsl */ `
 out vec3 hull;
@@ -798,7 +798,7 @@ void main() {
 }`,
     },
     { // 4: a thunderhead, marched like the tornadoes
-      soft: true,
+      soft: true, reach: ([wide, top]) => Math.hypot(1.75 * wide, 1.16 * top + 5),
       vary: 'hull = at;',
       vertex: /* glsl */ `
 out vec3 hull;

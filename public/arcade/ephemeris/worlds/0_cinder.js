@@ -431,7 +431,7 @@ void main() {
       // shred, and add up to its color; over them sparks, and the smoke it ends in.
       // What it is told: how tall and wide it is, km; 1 at its height, 0 once it is
       // out; a number of its own; and how much smoke it gives
-      soft: true, vary: 'hull = at;',
+      soft: true, reach: ([tall, wide]) => Math.hypot(2.2 * wide, 1.5 * tall), vary: 'hull = at;',
       vertex: /* glsl */ `
 out vec3 hull;
 vec3 shaped(vec3 p) { return vec3(p.x * 3.1 * params[1], (p.y + .5) * 1.5 * params[0], p.z * 3.1 * params[1]); }`,

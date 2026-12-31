@@ -583,7 +583,7 @@ void scenery(vec3 q, inout vec3 color, inout float glow) {
 
   effects: [
     { // 1: the front of the flood, marched: a rolling face with a lip, and the spray and dust before it
-      soft: true,
+      soft: true, reach: ([wide, top, floor]) => Math.hypot(wide + 26, Math.max(Math.abs(top + 8), Math.abs(floor - 2)), 22),
       vary: 'hull = at;',
       vertex: /* glsl */ `
 out vec3 hull;

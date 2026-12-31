@@ -705,7 +705,7 @@ void main() {
 }`,
     },
     { // 5: the storm: a mountain of dust, marched through
-      soft: true,
+      soft: true, reach: () => 40,
       vary: 'hull = at;',
       vertex: 'out vec3 hull; vec3 shaped(vec3 p) { return p * 40.; }',
       fragment: /* glsl */ `
