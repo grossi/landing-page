@@ -22,6 +22,7 @@ run 4-gates-b node checks/gates.mjs 3. 4. 6.
 run 4-gates-c node checks/gates.mjs 5.
 run 4-gates-shut node checks/gates.mjs --without
 run 4-keep node checks/keep.mjs
+run 4-sown node checks/sown.mjs
 run 5-memory-space node checks/soak.mjs space
 run 6-memory-ground node checks/soak.mjs ground
 run 7-memory-holes node checks/soak.mjs holes
