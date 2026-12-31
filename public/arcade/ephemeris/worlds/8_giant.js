@@ -24,18 +24,18 @@ export default {
 #ifndef RELIEF
 #define RELIEF
 float bent_(vec3 q) {
-  float b = sin(dot(q, vec3(.0083, -.0061, .0072)) + 1.3), c = sin(dot(q, vec3(.0119, .0171, -.0143)) + 1.5 * b);
-  return sin(dot(q, vec3(-.0094, .0127, .0109)) + 1.7 * b + .8 * c);
+  float b = sin(dot(q, vec3(.0083, -.0061, .0072)) + 1.3), c = sin(dot(q, vec3(.0119, .0171, -.0143)) + b);
+  return sin(dot(q, vec3(-.0094, .0127, .0109)) + 1.2 * b + .5 * c);
 }
 // how its deck is shaped, by its form: giant_relief in the Blood
 float relief(vec3 q) {
   vec3 d = q / stretch;
   int form = int(signals[29] + .5);
   float own = signals[2];
-  q *= form == 0 || form == 7 ? .75 : form == 4 || form == 5 ? .7 : 1.;
+  q *= form == 0 ? .5 : form == 7 ? .75 : form == 4 || form == 5 ? .6 : 1.;
   if (form == 0) {
     float b = sin(dot(q, vec3(.0123, 0., .0088)) + own), c = sin(dot(q, vec3(-.0083, .0094, 0.)) + .8 * b), w = .5 + .5 * sin(dot(q, vec3(.041, .017, -.027)) + 1.5 * c) * sin(dot(q, vec3(0., .049, .021)) + 1.2 * b + own);
-    return 24. * w * w * smoothstep(-.7, .5, b + .7 * c) - 6.;
+    return 20. * w * w * smoothstep(-.1, .9, b + .7 * c) - 4.;
   }
   if (form == 1) return 25. * smoothstep(-.85, .85, sin(.0019 * q.y * signals[1] + own + .9 * sin(d.x * 5. + d.z * 3.))) - 20.;
   if (form == 2) {

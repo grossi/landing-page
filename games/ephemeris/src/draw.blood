@@ -397,8 +397,10 @@ priv fn draw_bodies(mut g: Game, p: u64, aspect: f64, mut rings: u32, mut out: V
         }
         let here = g.surface.spot == .Some(Spot { uid: c.uid, body: i })
         let over = L_SPACE
-        if b.ground is .Some(gr) {
-            if b.level == 0 && !here { continue }
+        // beyond home a ring is there before its planet is more than a dot: it comes in with the distance alone
+        let speck = b.ground.is_some() && b.level == 0 && !here
+        if speck && (p == 0 || b.ring.is_none()) { continue }
+        if speck {} else if b.ground is .Some(gr) {
             let extra = ground_extra(g, p, i, gr, n.world, here)
             // (its ground alone is told of its second land, if it has two)
             let both = extra
@@ -450,12 +452,12 @@ priv fn draw_bodies(mut g: Game, p: u64, aspect: f64, mut rings: u32, mut out: V
                 out.push(Draw { program: P_CORONA, mesh: M_SPHERE, blend: ADD, cull: CULL_FRONT, model: m.mul(around(b.radius * size * 3.5)), color: star_color(b, p == 0), alpha: near * seen, extra: e })
             }
         }
-        if ring_of(c, p == 0, i) is .Some(ring) {
+        for second in [false, true] { if ring_of(c, p == 0, i, second) is .Some(ring) {
             let e = ring_told(ring, g.cam, g.sun_over(p, n.world.t))
             let disc = from_camera(g, ring.frame.mul(around(b.radius)))
             out.push(Draw { program: P_RINGS, mesh: M_DISC, blend: ALPHA, model: disc, alpha: seen, layer: over, extra: e })
             draw_pieces(mut g, ring, e, aspect, mut rings, mut out)
-        }
+        } }
     }
 }
 
