@@ -766,45 +766,47 @@ pub fn draw_header(mut r: Rng, cell: (i64, i64, i64)) -> Header {
 pub fn cell_stream(cell: (i64, i64, i64), seed: u32) -> Rng { Rng.new(hash_coords(cell.0, cell.1, cell.2, seed)) }
 
 /// How many forms each kind of place has, in the order of KINDS: no two of them alike.
-const FORMS: [u64; 9] = [7, 7, RING_FORMS, 5, 3, 7, 5, 3, 6]
+const FORMS: [u64; 9] = [COMMON + 8, COMMON + 8, RING_FORMS, 5, 3, COMMON + 8, 5, 3, 6]
+/// Of fields, clouds and slabs: so many forms are found everywhere. Past them each chapter has its own.
+pub const COMMON: u64 = 7
 pub fn forms(kind: u64) -> u64 { FORMS[kind] }
 
 /// What seeds all that is not drawn from a sector's own stream.
 pub fn salt_of(cell: (i64, i64, i64), seed: u32) -> u32 { hash_coords(cell.0, cell.1, cell.2, seed ^ 0xdee9) }
 
-/// A long flight has chapters: under each of the eight skies (`SKIES`) rock and gas have colors of their own,
-/// and fields, clouds and slabs only four of their seven forms.
+/// A long flight has chapters: under each of the eight skies (`SKIES`) rock and gas have colors of their own, and
+/// besides the seven forms that fields, clouds and slabs have everywhere, each has one that is found nowhere else.
 @derive(Copy)
 pub struct Chapter {
     /// What the rock is (`ROCKS`): as it lies, splintered, and in crystals.
     pub rocks: [u64; 3]
     pub splinters: u64
     pub crystals: u64
-    /// The colors of its gas, and the light in its slabs.
+    /// The colors of its gas, and the light in its slabs. One of the three is set off from the sky.
     pub gases: [u64; 3]
     pub ink: u32
-    /// Which of the forms: a form has its place in the deal, `form % 4`, and at most one other has the same.
-    /// A bit for each of the first three places says which of the two it is here.
-    pub picks: u64
 }
 pub const CHAPTERS: [Chapter; 8] = [
-    // embers: rust and cinders under a red sky
-    Chapter { rocks: [1, 5, 6], splinters: 6, crystals: 9, gases: [0, 4, 2], ink: 0xffb48a, picks: 1 }
-    // moss: green glass
-    Chapter { rocks: [3, 8, 2], splinters: 8, crystals: 8, gases: [1, 6, 1], ink: 0xc4ffd8, picks: 4 }
-    // violets
-    Chapter { rocks: [5, 9, 4], splinters: 9, crystals: 9, gases: [5, 3, 5], ink: 0xd2c4ff, picks: 6 }
-    // ash and bone
-    Chapter { rocks: [4, 0, 3], splinters: 0, crystals: 7, gases: [7, 2, 7], ink: 0xfff4e0, picks: 0 }
-    // ice
-    Chapter { rocks: [7, 2, 7], splinters: 7, crystals: 7, gases: [3, 6, 3], ink: 0xb8f4ff, picks: 5 }
-    // amber
-    Chapter { rocks: [0, 1, 3], splinters: 6, crystals: 8, gases: [2, 7, 2], ink: 0xffe2b0, picks: 2 }
-    // rose and steel
-    Chapter { rocks: [2, 5, 10], splinters: 10, crystals: 9, gases: [4, 5, 0], ink: 0xffb8dc, picks: 3 }
-    // the dark
-    Chapter { rocks: [10, 6, 10], splinters: 6, crystals: 7, gases: [6, 3, 4], ink: 0x9ab4ff, picks: 7 }
+    // embers: rust and cinders under a red sky, and bone
+    Chapter { rocks: [1, 6, 4], splinters: 6, crystals: 7, gases: [0, 2, 7], ink: 0xffb48a }
+    // moss: green glass, and copper
+    Chapter { rocks: [3, 8, 1], splinters: 8, crystals: 8, gases: [6, 1, 2], ink: 0xc4ffd8 }
+    // violets: pale rock, and gold
+    Chapter { rocks: [4, 7, 0], splinters: 9, crystals: 9, gases: [3, 7, 2], ink: 0xffe2b0 }
+    // ash and bone, and one red
+    Chapter { rocks: [4, 0, 3], splinters: 4, crystals: 7, gases: [7, 2, 0], ink: 0xfff4e0 }
+    // ice, and rust
+    Chapter { rocks: [7, 2, 1], splinters: 7, crystals: 7, gases: [7, 5, 4], ink: 0xb8f4ff }
+    // amber, and sea green
+    Chapter { rocks: [0, 1, 3], splinters: 6, crystals: 8, gases: [2, 7, 6], ink: 0xffe2b0 }
+    // rose and steel, and green
+    Chapter { rocks: [2, 7, 4], splinters: 7, crystals: 9, gases: [4, 6, 1], ink: 0xffb8dc }
+    // the dark: what little there is has a light of its own
+    Chapter { rocks: [6, 2, 4], splinters: 6, crystals: 8, gases: [3, 5, 2], ink: 0x9ab4ff }
 ]
+
+/// The colors of a sector: its chapter's, but for one in eleven, that has come from elsewhere.
+pub fn chapter_colors(c: Content) -> Chapter { CHAPTERS[if c.salt % 11 == 0 { (c.salt / 11).to_u64() % 8 } else { c.chapter }] }
 
 /// The chapter a cell is in: that of the sky over it. Between two skies some are of the one and some of the
 /// other, as much as the sky is; and home's own sky has a little of all.
@@ -818,11 +820,13 @@ pub fn chapter_of(cell: (i64, i64, i64), seed: u32) -> u64 {
 priv fn form_of(cell: (i64, i64, i64), kind: u64, seed: u32) -> u64 {
     let r = Rng.new(seed ^ 0xf04)
     let many = forms(kind)
-    if many == 7 {
-        // four places in the deal, and the chapter says which form has each: so the next one differs in any chapter
-        let i = cell.0 + 2 * cell.1 + 3 * cell.2 + r.below(4).to_i64() + kind.to_i64()
-        let place = (((i % 4) + 4) % 4).to_u64()
-        return place + (if place < 3 && (CHAPTERS[chapter_of(cell, seed)].picks >> place) % 2 == 1 { 4u64 } else { 0 })
+    if many == COMMON + 8 {
+        // Nine places in the deal. The chapter's own form has two of them, that are never side by side, so
+        // that the next one differs, in one chapter or between two
+        let i = cell.0 + 2 * cell.1 + 3 * cell.2 + r.below(9).to_i64()
+        let place = (((i % 9) + 9) % 9).to_u64()
+        if place == 3 || place == 8 { return COMMON + chapter_of(cell, seed) }
+        return if place > 3 { place - 1 } else { place }
     }
     let n = many.to_i64()
     let i = (cell.0 + 2 * cell.1 + (if n == 3 { 1i64 } else { 3 }) * cell.2) % n
@@ -964,7 +968,6 @@ test "the home budget is the original's" {
 test "no sector has the form of the one beside it, in one chapter or between two" {
     // (all about home, and across the border of the next region)
     for x in -14i64..15 { for y in -3i64..4 { for z in -3i64..14 {
-        if x > 3 && x < 7 && z > 3 { continue }
         for kind in 0..9u64 {
             if forms(kind) == 1 { continue }
             let f = form_of((x, y, z), kind, 42)
@@ -973,12 +976,7 @@ test "no sector has the form of the one beside it, in one chapter or between two
     } } }
 }
 
-test "each chapter of space has its own forms, and in the middle of a region there is no other" {
-    let known = 0u64
-    for c in CHAPTERS {
-        assert (known >> c.picks) % 2 == 0
-        known += 1 << c.picks
-    }
+test "in the middle of a region there is one chapter, and about home all of them" {
     // ten sectors on is the middle of the next region, whatever the day
     for (x, z) in [(10i64, 0i64), (0, 10), (-10, 10), (20, -10)] {
         let own = chapter_of((x, 0, z), 42)
