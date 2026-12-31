@@ -930,7 +930,8 @@ pub fn strange_plant(sort: u32, g: Ground, c: u64, id: f64, land: Land, mut r: R
                 let s = mix(6.0, 15.0, size) * tall
                 return .Some(Plant { model: l.pick(4), wide: s * mix(0.7, 1.0, which), tall: s, sink: 0.04 * s })
             }
-            if land.wear < 0.9 { return .None }
+            // (`sizes_of` tries no ground with more `wear` than 0.9: a crop that asked for all of that would have no size)
+            if land.wear < 0.85 { return .None }
             if c == 0 {
                 if luck > 0.25 + 0.4 * thick { return .None }
                 return l.one(3, sized(size, 2.4, 8.0) * tall, 0.08, 0.02)
