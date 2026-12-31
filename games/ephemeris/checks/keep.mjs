@@ -31,7 +31,7 @@ const to = (name) => (i, g) => { const p = at(g, name), s = toward(g.debug(), [p
 const MOMENTS = {
   'just off, on the burn': (g) => { g.start(); run(g, 200, () => [0, 0, true]); },
   'among the worlds': (g) => { g.start(); run(g, 1500); },
-  'on the burn at a world, before its air': (g) => { g.start(); run(g, 900, to('TAUALK')); },
+  'on the burn at a world, before its air': (g) => { g.start(); run(g, 900, to('MIRKHE')); },
   'low over Cinder Sound': (g) => { over(0, 7, 30, 6, 40)(g); run(g, 500, low); },
   'over the Sunken Dial, nose down at the sand': (g) => { over(1, 30, -20, 5, 60, -20)(g); run(g, 300, () => [0.1, -0.5, false]); },
   'sowing on the Seed Library': (g) => { g.start(2); run(g, 1300, low); },
@@ -39,7 +39,9 @@ const MOMENTS = {
   'in a funnel of Storm Anchorage': (g) => { over(4, -9, -34, 9, 30)(g); run(g, 700, low); },
   'in a canyon of Redwater as the sea comes': (g) => { over(5, 14, -58, 1.5, 58)(g); run(g, 500, low); },
   'under the Listening Sea': (g) => { over(6, 8, -8, 2, 20, -30)(g); run(g, 420, () => [0.05, -0.7, false]); },
-  'burned by the sun, and thrown': (g) => { g.start(); const s = at(g, 'THE SUN'); e.eph_warp(g.h, s.x, s.y + 1400, s.z, s.x, s.y, s.z + 100); until(g, (d) => d.mercy > 0, () => [0, 0, true]); run(g, 20, () => [0, 0, true]); },
+  'where the sun pulls': (g) => { g.start(); const s = at(g, 'THE SUN'); e.eph_warp(g.h, s.x, s.y + 1600, s.z, s.x + 1000, s.y + 1600, s.z); run(g, 40, () => [0, 0, false]); },
+  'on a circle round the sun': (g) => { g.start(); const s = at(g, 'THE SUN'); e.eph_warp(g.h, s.x, s.y + 1500, s.z, s.x + 1000, s.y + 1500, s.z); run(g, 200, () => [0, 0, false, true]); run(g, 200, () => [0, 0, false]); },
+  'on the flight that begins after the sun': (g) => { g.start(3); run(g, 60); const s = at(g, 'THE SUN'); e.eph_warp(g.h, s.x, s.y + 1400, s.z, s.x, s.y, s.z + 100); until(g, (d) => d.dark > 0); until(g, (d) => !d.dark); run(g, 60); },
   'being slowed down': (g) => { g.start(); run(g, 120); run(g, 40, () => [0, 0, false, true]); },
   'at a slow pace': (g) => { g.start(3); run(g, 50, () => [0.2, 0, false, true]); run(g, 60, () => [0.2, 0, false]); },
   'stopped, and looking about': (g) => { g.start(6); run(g, 180, () => [0, 0, false, true]); run(g, 40, (i) => [0.3, -0.2, false, false, [0.01, 0.004 * (i % 3)]]); },
@@ -58,7 +60,8 @@ const MOMENTS = {
   'far out in the open': (g) => { g.start(); e.eph_warp(g.h, 200000, 30000, -90000, 0, 0, 0); run(g, 900, () => [0.1, 0.05, true]); },
 };
 
-const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i] || (Number.isNaN(v) && Number.isNaN(b[i])));
+// (a flight that a star has is not kept: then neither is)
+const same = (a, b) => (!a || !b ? a === b : a.length === b.length && a.every((v, i) => v === b[i] || (Number.isNaN(v) && Number.isNaN(b[i]))));
 /** What must be the same in the numbers of a frame: all but how much of the ground and the models is made, and whether the page has news. */
 const seen = (v) => [...v.slice(0, 17), ...v.slice(22)];
 let most = 0, longest = 0;

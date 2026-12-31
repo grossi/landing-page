@@ -61,6 +61,8 @@ export function openModule(e) {
       return {
         p: d.slice(0, 3), fov: d[3], speed: d[4], altitude: d[5], planet: d[6], mouth: d.slice(7, 10), radius: d[10], side: d[11], transit: d[12], lasts: d[13],
         nose: d.slice(14, 17), crown: d.slice(17, 20), deep: d[20], sunk: !!d[21], stands: !!d[22], mercy: d[23], tide: d[24], age: d[25], trial: d[26], slowed: !!d[27],
+        // of the stars: how hot it is, how black, whether one has the ship for good, and whether it could still get away
+        heat: d[28], dark: d[29], kept: !!d[30], spared: !!d[31],
       };
     },
     /** The draws of the last frame. Good until the memory moves: take the meshes first. */

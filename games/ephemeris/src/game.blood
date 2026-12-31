@@ -91,9 +91,10 @@ pub struct Game {
     pub hurt_now: bool
     /// How near a star is to burning the ship, 0..1.
     pub heat: f64
-    /// Where the nose is being turned to, and for how much longer.
-    aside: math.DVec3
-    aside_left: f64
+    /// Seconds since the ship went into a star, until the next flight is all in sight; below
+    /// zero else. And whether that has just begun by itself.
+    ended: f64
+    pub begun_anew: bool
 
     /// Every home world's places.
     pub guide: Vec<Vec<Place>>
@@ -129,8 +130,7 @@ pub fn Game.new(seed: u32, visited: Vec<bool>) -> Game {
         rig: Rig {}, vel: math.DVec3.ZERO, knock: 0.0, loose: 0.0, thrust: 0.0, effort: 0.0, swift: 0.0, stick: Stick {}, cam: math.DVec3.ZERO, cam_q: math.DQuat.IDENTITY, aspect: 1.0, boost: false
         surface: Surface.new(), nearest: Near {}, solid: Near {}, drag: 1.0, sunlight: Sunlight {}
         phase: .Title, time: offset, title_time: 0.0, pace: std.f64.INFINITY, usual: CRUISE, calm: 0.0, slows: false, press: 0.0
-        mercy: 0.0, stun: 0.0, hurt_now: false, heat: 0.0
-        aside: math.DVec3.ZERO, aside_left: 0.0
+        mercy: 0.0, stun: 0.0, hurt_now: false, heat: 0.0, ended: -1.0, begun_anew: false
         guide: [places_of(k) for k in 0..7u64], visited: [i < visited.len() && visited[i] for i in 0..PLACE_ROOM], visits_changed: false, hud: Hud {}, hud_changed: true, found_place: .None, thrown: 0.0, hud_left: 0.0
     }
     g.depot.put(M_STARS, 5, star_field(seed), [])
@@ -201,7 +201,7 @@ priv fn set_phase(mut g: Game, p: Phase) {
     g.mercy = 0.0
     g.stun = 0.0
     g.heat = 0.0
-    g.aside_left = 0.0
+    g.ended = -1.0
     g.sunlight = Sunlight {}
     // the title is of home, sky and all
     if p == .Title && g.beyond() { g.warp(SPAWN, .Some(SPAWN.add(spawn_heading()))) }
@@ -293,7 +293,14 @@ priv fn step_pace(mut g: Game, slow: bool, dt: f64) {
     }
     g.press = if g.slows { std.f64.min(1.0, g.press + dt / 0.3) } else { 0.0 }
     let yields = g.hole_yields()
-    if g.slows && g.hole_holds() && g.hole_open() > 0.0 && !yields {
+    let circle: Option<f64> = if g.slows { star_circle(g) } else { .None }
+    if circle is .Some(at) && at > 0.0 {
+        // (not for a touch, as at the hole)
+        if g.press == 1.0 && !g.stands() {
+            g.pace = 0.0
+            g.hole.held_at = at
+        }
+    } else if g.slows && g.hole_holds() && g.hole_open() > 0.0 && !yields {
         // (not for a touch: there is no slow pace here, only a circle)
         if g.press == 1.0 { g.hold_here() }
     } else if g.slows {
@@ -304,7 +311,7 @@ priv fn step_pace(mut g: Game, slow: bool, dt: f64) {
         // (never far below what the ship does: one that was thrown cannot stop yet)
         let pace = std.f64.max(std.f64.min(g.pace, speed) - shed * dt, speed - 0.3 * shed)
         g.pace = if pace < CRAWL * g.usual { 0.0 } else { pace }
-        if g.stands() { g.hole.held_at = if yields { 0.0 } else { g.stops_at() } }
+        if g.stands() { g.hole.held_at = if yields || circle.is_some() { 0.0 } else { g.stops_at() } }
     }
     let want = if g.pace == std.f64.INFINITY { 0.0 } else { 1.0 - clamp01(g.pace / g.usual) }
     // (as it goes on, one steers again as fast as the ship gathers speed)
@@ -482,6 +489,10 @@ pub fn Game.frame(mut g: Game, real: f64, hands: Hands, width: f64, height: f64)
     g.found_place = .None
     g.thrown = 0.0
     g.hurt_now = false
+    g.begun_anew = false
+    step_over(mut g, real)
+    // (what is still held was for the flight before)
+    let hands = if g.begun_anew { Hands {} } else { hands }
     g.aspect = width / std.f64.max(1.0, height)
     // near the hole the ship's second is several of everyone else's
     let flown = g.flies()
@@ -491,7 +502,8 @@ pub fn Game.frame(mut g: Game, real: f64, hands: Hands, width: f64, height: f64)
     g.time += dt * rush
     g.mercy = std.f64.max(0.0, g.mercy - dt)
     g.stun = std.f64.max(0.0, g.stun - dt)
-    let flying = g.flies()
+    // (from the fire on there are no hands on it)
+    let flying = g.flies() && !g.dying()
     let boost = flying && hands.burn && g.stun <= 0.0
     g.boost = boost
     step_pace(mut g, flying && hands.slow, dt)
@@ -500,28 +512,28 @@ pub fn Game.frame(mut g: Game, real: f64, hands: Hands, width: f64, height: f64)
     let sy = if flying { g.stick.y } else { 0.0 }
     // struck: the hull rolls with it, and the hands have less say for a moment
     g.knock = std.f64.max(0.0, g.knock - dt * 0.9)
-    let say = (1.0 - 0.65 * g.knock) * (if g.stun > 0.0 { 0.15 } else { 1.0 })
+    let say = (1.0 - 0.65 * g.knock) * (if g.stun > 0.0 { 0.15 } else { 1.0 }) * star_say(g)
     g.rig.steer(sx * say, sy * say, dt)
     g.rig.look(look.0 * say, look.1 * say)
-    if g.aside_left > 0.0 {
-        // turned away from what hurt it
-        g.aside_left -= dt
-        g.rig.q = slerp(g.rig.q, arc(g.rig.forward(), g.aside).mul(g.rig.q), std.f64.min(1.0, dt * 4.5))
-    }
     g.rig.bank += (g.title_time * 19.0).sin() * 9.0 * g.knock * g.knock * dt
 
-    step_speed(mut g, dt, flown)
+    if g.dying() { step_end(mut g, dt) } else { step_speed(mut g, dt, flown) }
+    // (what a star keeps nothing else moves)
+    let free = flying && !g.star_keeps()
     // what the places in range do to it, away from any ground
-    if flying && g.landed().is_none() && g.hole.transit < 0.0 {
+    if free && g.landed().is_none() && g.hole.transit < 0.0 {
         let push = math.DVec3.ZERO
-        for c in g.places { push = push.add(sector_push(c, g.rig.pos, g.time, dt, g.calm)) }
+        for c in g.places {
+            let one = sector_push(c, g.rig.pos, g.time, dt, g.calm)
+            push = push.add(if c.kind == PAIR_KIND { one.scale(star_leaves(g)) } else { one })
+        }
         // (the marvel stays at the far end of the fall when the ship comes home)
         if g.wonder is .Some(w) { if g.beyond() { push = push.add(sector_push(w.c, g.rig.pos, g.time, dt, g.calm)) } }
         g.rig.pos = madd(g.rig.pos, push, dt)
         g.rig.cam = madd(g.rig.cam, push, dt)
     }
 
-    if flying && g.hole.transit < 0.0 {
+    if free && g.hole.transit < 0.0 {
         // (the mountains of the belt also over a world: two of them reach into it)
         let push = math.DVec3.ZERO
         if g.landed() is .Some(at) {
@@ -530,14 +542,17 @@ pub fn Game.frame(mut g: Game, real: f64, hands: Hands, width: f64, height: f64)
             let c = g.places[at.0]
             if (c.kind == 2 || c.kind == SUN_KIND) && c.stones.len() > 0 { push = push.add(turn_aside(c, g.rig.pos, dt)) }
         }
-        for p in 0..g.places.len() { for i in 0..g.places[p].bodies.len() {
+        for p in 0..g.places.len() { for i in 0..ringed(g.places[p]) {
             for second in [false, true] { if ring_of(g.places[p], p == 0, i, second) is .Some(ring) { push = push.add(ring_push(ring, g.pieces, g.lat, g.rig.pos, dt)) } }
         } }
         g.rig.pos = madd(g.rig.pos, push, dt)
         g.rig.cam = madd(g.rig.cam, push, dt)
     }
 
-    if flown { step_hole(mut g, dt) }
+    if flying {
+        step_hole(mut g, dt)
+        step_stars(mut g, dt)
+    }
 
     if g.rig.pos.abs().x > SECTOR || g.rig.pos.abs().y > SECTOR || g.rig.pos.abs().z > SECTOR {
         let d = g.rig.pos.scale(1.0 / SECTOR).floor().scale(SECTOR)
@@ -553,12 +568,15 @@ pub fn Game.frame(mut g: Game, real: f64, hands: Hands, width: f64, height: f64)
     let adrift = flying && g.hole.transit < 0.0
     if adrift { ride(mut g, 0, were) }
     g.stream(false)
+    let stars = stars_were(g)
     for i in 1..g.places.len() {
         let rings = adrift && g.places[i].bodies.any() { b => b.ring.is_some() }
         let were = if rings { [g.places[i].at(b.node) for b in g.places[i].bodies] } else { [] }
         g.places[i].step(dt, g.time, offset)
         if rings { ride(mut g, i, were) }
     }
+    // (only the two of a pair move, and those have no planets with rings)
+    ride_stars(mut g, stars)
     step_wonder(mut g, dt)
     if g.landed() is .Some(at) {
         let anchor = g.anchor(at)
@@ -569,7 +587,8 @@ pub fn Game.frame(mut g: Game, real: f64, hands: Hands, width: f64, height: f64)
     scan(mut g)
     let solid = g.solid
     let in_band = solid.envelope && solid.dist < solid.radius * ENVELOPE_RADII
-    if in_band && solid.dist < solid.radius * 0.85 {
+    // (among the two of a pair there is no up)
+    if in_band && solid.dist < solid.radius * 0.85 && g.places[solid.place].kind != PAIR_KIND {
         let out = g.rig.pos.sub(solid.center)
         if out.length_sq() > 1.0e-9 { g.rig.up = ease_up(g.rig.up, unit(out), dt) }
     }
@@ -588,6 +607,7 @@ pub fn Game.frame(mut g: Game, real: f64, hands: Hands, width: f64, height: f64)
     // where there is air the wing tips draw lines in it, in a turn or at a burn
     let air = if down { g.surface.proximity * (1.0 - clamp01(g.surface.deep * 20.0)) } else { 0.0 }
     g.jets.step(dt, g.rig.q.mul(math.DQuat.from_rotation_z(g.rig.bank)), if boost && g.hole.transit < 0.0 { 0.55 + 0.45 * g.effort } else { 0.0 }, air * clamp01(1.6 * std.f64.hypot(sx, sy) + 0.7 * g.jets.fire - 0.35))
+    if g.flies() { hold_eye(mut g) }
     if floor > 0.0 {
         let out = g.rig.cam.sub(solid.center)
         if out.length_sq() < floor * floor { g.rig.cam = madd(solid.center, unit(out), floor) }
@@ -648,7 +668,7 @@ priv fn step_speed(mut g: Game, dt: f64, flown: bool) {
     let weak = 1.0
     // how much of the law is left to it: what else has hold of the ship takes the
     // rest, and this is the one place to say so
-    let grip = g.hole_grip()
+    let grip = g.hole_grip() * star_grip(g)
     if g.loose > 0.0 {
         // thrown: the pilot can steer, but not yet stop
         g.loose -= dt
@@ -746,28 +766,6 @@ priv fn title_view(g: Game, width: f64, height: f64) -> (math.DVec3, math.DQuat)
     (madd(outer.t, from, HOME_RADII[7] * away), heading(from.neg(), UP))
 }
 
-/// A star burns whoever reaches it, and throws them off.
-priv fn step_heat(mut g: Game, dt: f64) {
-    g.heat = std.f64.max(0.0, g.heat - dt * 1.5)
-    let s = g.solid
-    if s.dist == std.f64.INFINITY || s.place >= g.places.len() || s.planet { return }
-    let star = match g.places[s.place].pois[s.poi].body { .Some(b) => g.places[s.place].bodies[b].ground.is_none(), .None => false }
-    if !star { return }
-    let out = unit(g.rig.pos.sub(s.center))
-    let near = s.dist / s.radius
-    g.heat = std.f64.max(g.heat, 1.0 - smoothstep(near, 0.25, 1.3))
-    if near > 0.3 { return }
-    // off along the edge of it, not back the way it came
-    let side = madd(g.rig.forward(), out, -g.rig.forward().dot(out))
-    let edge = if side.length() > 0.05 { unit(side) } else { unit(out.cross(if out.y.abs() < 0.9 { UP } else { math.DVec3.X })) }
-    g.vel = out.scale(1500.0).add(edge.scale(700.0))
-    g.loose = 1.5
-    g.thrown = 1.0
-    g.aside = unit(out.add(edge.scale(1.2)))
-    g.aside_left = 1.2
-    let _ = g.hurt()
-}
-
 /// How fast the worlds at hand let the ship go: the least that any of them allows,
 /// for the way the nose points and for the way it still moves, where it will be
 /// once the law has answered.
@@ -775,14 +773,18 @@ priv fn world_limit(g: Game, nose: math.DVec3, soon: f64) -> f64 {
     let course = if g.vel.length() > 20.0 { unit(g.vel) } else { nose }
     let at = madd(g.rig.pos, g.vel, soon)
     let least = std.f64.INFINITY
-    for c in g.places { for p in c.pois {
-        if !p.solid { continue }
-        let to = c.at(p.node).sub(at)
-        let d = to.length()
-        // from there on it would let anything pass
-        if d > 34000.0 + p.radius || d < 1.0 { continue }
-        for way in [nose, course] { least = std.f64.min(least, swell_limit(d, to.dot(way) / d, p.radius)) }
-    } }
+    for c in g.places {
+        // the two of a pair each for itself: one can fly between them
+        let round = [(p.node, p.radius) for p in c.pois if p.solid && c.kind != PAIR_KIND]
+        if c.kind == PAIR_KIND { for b in c.bodies { round.push((b.node, b.radius * std.f64.max(1.0, b.drawn()))) } }
+        for (node, radius) in round {
+            let to = c.at(node).sub(at)
+            let d = to.length()
+            // from there on it would let anything pass
+            if d > 34000.0 + radius || d < 1.0 { continue }
+            for way in [nose, course] { least = std.f64.min(least, swell_limit(d, to.dot(way) / d, radius)) }
+        }
+    }
     least
 }
 
@@ -800,6 +802,10 @@ priv fn wrap_dust(mut g: Game) {
 priv fn hold_floor(mut g: Game, dt: f64) -> f64 {
     let s = g.solid
     if !(s.dist < s.radius * 0.16 + 25.0) { return 0.0 }
+    // (a star keeps nobody out)
+    let kind = g.places[s.place].kind
+    if kind == PAIR_KIND || kind == PULSAR_KIND { return 0.0 }
+    if g.places[s.place].pois[s.poi].body is .Some(b) { if g.places[s.place].bodies[b].ground.is_none() { return 0.0 } }
     let out = g.rig.pos.sub(s.center)
     let n = out.length_sq().sqrt()
     if n <= 1.0e-6 { return 0.0 }
@@ -905,23 +911,6 @@ priv fn test_flight() -> Game {
     let g = Game.new(seed_of("20261127"), Vec.filled<bool>(35, true))
     g.start(.None)
     g
-}
-
-test "the sun burns, and throws the ship clear" {
-    let g = test_flight()
-    let sun = g.places[0].at(g.places[0].pois[0].node).add(g.origin)
-    // from above, where no world is in the way
-    g.warp(sun.add(math.DVec3.new(400.0, 16000.0, 0.0)), .Some(sun.add(math.DVec3.new(0.0, 0.0, 300.0))))
-    let burned = false
-    let frames: f64 = 0.0
-    while !burned && frames < 1800.0 {
-        frames += 1.0
-        g.frame(1.0 / 60.0, Hands { burn: true }, 1280.0, 720.0)
-        burned = g.hurt_now
-    }
-    assert burned
-    for _ in 0..60 { g.frame(1.0 / 60.0, Hands {}, 1280.0, 720.0) }
-    assert dist(g.absolute(), sun) > 1500.0
 }
 
 test "a hurt takes the hands off the ship, for a moment" {
@@ -1273,4 +1262,67 @@ test "what keeps a lane is hard over its planet too, where nothing else in space
     q = g.index_of(uid) ?? 0
     assert g.landed() == .Some((q, b))
     assert dist(g.rig.pos, g.places[q].at(moon)) > size
+}
+
+test "who has stopped in a ring that reaches as near a star as its pull stays in the ring, and beside it does not" {
+    let (g, p, b) = at_a_sun({ c =>
+        if c.bodies.len() > 1 && c.bodies[1].ring.is_some() { return .Some(1) }
+        .None
+    })
+    let uid = g.places[p].uid
+    let (star, wide) = (g.places[p].bodies[0].radius, g.places[p].bodies[b].radius)
+    // as near as one can be
+    let node = g.places[p].bodies[b].node
+    let way = star * 2.0 + wide * RING_OUT + 60.0
+    for k in 0..g.places[p].motions.len() { if g.places[p].motions[k] is .Orbit { node: n, r: _, speed, phase, tilt } { if n == node { g.places[p].motions[k] = .Orbit { node, r: way, speed, phase, tilt } } } }
+    test_hands(mut g, 1, Hands { slow: true })
+    let q = g.index_of(uid) ?? 0
+    let .Some(ring) = ring_of(g.places[q], false, b, false) else { assert false; return }
+    let flat = unit(ring.frame.z)
+    let toward = unit(g.places[q].at(g.places[q].bodies[0].node).sub(g.places[q].at(node)))
+    let in_plane = unit(madd(toward, flat, -toward.dot(flat)))
+    let off = strays(mut g, uid, b, in_plane, wide * 1.2, 600)
+    q = g.index_of(uid) ?? 0
+    let sun = g.places[q].at(g.places[q].bodies[0].node)
+    // (its lean may carry that side of the ring past the star, over or under it)
+    assert dist(g.rig.pos, sun) < STAR_REACH * star && g.stands() && off < 60.0
+    // from the same side of the star, but far from the planet, it is on a circle
+    g.warp(sun.add(g.origin).add(unit(sun.sub(g.places[q].at(node))).scale(2.2 * star)), .None)
+    test_hands(mut g, 300, Hands { slow: true })
+    assert g.stands() && g.vel.length() > 20.0
+}
+
+test "the pieces of a moon's ring part a ship's way, and take it nowhere" {
+    let g = test_flight()
+    let tried: u64 = 0
+    for i in 0..80u64 {
+        if tried > 3 { break }
+        let a = i.to_f64() * 2.4
+        g.warp(v3(a.cos(), 0.5 * (i % 3).to_f64() - 0.5, a.sin()).scale(30000.0 + 700.0 * i.to_f64()), .None)
+        test_hands(mut g, 20, Hands { slow: true })
+        let found: Option<u32> = .None
+        for p in 1..g.places.len() { if g.places[p].moon_ring.is_some() { found = .Some(g.places[p].uid) } }
+        let .Some(uid) = found else { continue }
+        // stopped by it, and then at once in one of its pieces
+        let moon = g.places[g.index_of(uid) ?? 0].at((g.places[g.index_of(uid) ?? 0].moon_ring ?? (0u64, 0.0)).0)
+        g.warp(moon.add(g.origin).add(v3(0.0, 900.0, 0.0)), .None)
+        test_hands(mut g, 120, Hands { slow: true })
+        let p = g.index_of(uid) ?? 0
+        let .Some(ring) = ring_of(g.places[p], false, g.places[p].bodies.len(), false) else { continue }
+        for k in 0..4000u64 {
+            let b = k.to_f64() * 0.37
+            let at = ring.frame.at(v3(b.cos(), b.sin(), 0.0).scale(ring.radius * (1.3 + 0.9 * ((k * 7) % 100).to_f64() / 100.0)))
+            let push = ring_push(ring, g.pieces, g.lat, at, 1.0 / 60.0)
+            if push.length() < 60.0 { continue }
+            g.vel = math.DVec3.ZERO
+            g.rig.pos = at
+            let was = g.absolute()
+            test_hands(mut g, 1, Hands { slow: true })
+            // as far as the piece pushes, and not with the moon as well
+            assert dist(g.absolute().sub(was), push.scale(1.0 / 60.0)) < 0.2
+            tried += 1
+            break
+        }
+    }
+    assert tried > 1
 }

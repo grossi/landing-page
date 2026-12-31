@@ -1,11 +1,12 @@
 // What stands before the sun, seen from under a world's sky. The star itself is hidden by depth;
 // the light that a sky paints round the sun has to be told (`sunned` in shaders/world.js).
 import { HEAD, PLANET, PROGRAM, STRIDE } from './layout.js';
-import { dot, largest, long } from './vectors.js';
+import { dot, long } from './vectors.js';
 
 const { WEATHER, GROUND, MOON, STAR } = PROGRAM;
 const between = (a, b) => Math.acos(Math.min(1, Math.max(-1, dot(a, b) / (long(a) * long(b)))));
-/** The planet or moon that hides the most of the sun: the way to it and radians across half of it,
+/** (A long moon counts as wide as it is across.)
+ *  The planet or moon that hides the most of the sun: the way to it and radians across half of it,
  *  and how much of the sun it hides, 0 to 1. All are 0 where there is none, or no sky. */
 export function sunCover(d, count) {
   const cover = { before: [0, 0, 0, 0], hides: 0 }, end = count * STRIDE, placeOf = (k) => d.subarray(k + HEAD.place, k + HEAD.place + 3);
@@ -24,7 +25,7 @@ export function sunCover(d, count) {
     if ((d[k] !== GROUND && d[k] !== MOON) || d[k + HEAD.mode] < 8 || d[k + HEAD.blend]) continue;
     const place = placeOf(k), away = long(place);
     if (away >= star) continue;
-    const half = Math.asin(Math.min(1, (d[k] === GROUND ? d[k + PLANET.radius] : largest(d, k + HEAD.model)) / away)), least = Math.abs(half - wide);
+    const half = Math.asin(Math.min(1, (d[k] === GROUND ? d[k + PLANET.radius] : long(d.subarray(k + HEAD.model + 4, k + HEAD.model + 7))) / away)), least = Math.abs(half - wide);
     const x = Math.min(1, Math.max(0, (between(place, sun) - least) / (half + wide - least))), hides = Math.min(1, (half / wide) ** 2) * (1 - x * x * (3 - 2 * x));
     if (hides > cover.hides) Object.assign(cover, { hides, before: [place[0] / away, place[1] / away, place[2] / away, half] });
   }

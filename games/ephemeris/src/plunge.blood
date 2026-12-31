@@ -18,7 +18,8 @@ pub fn Game.hole_grip(g: Game) -> f64 {
         // a throw wears off, it does not end; and who drifts near is let fall
         let carried = if g.loose > 0.0 && g.hole.flung > 0.0 { 0.25 } else { 1.0 - 0.94 * smoothstep(g.hole.flung, 0.0, 5.0) }
         // (but not over the ground of a planet, which has it: there it would be let fall off that)
-        let held = 1.0 - g.hole_open()
+        // (nor near a star, which sees to it itself)
+        let held = std.f64.max(1.0 - g.hole_open(), 1.0 - star_leaves(g))
         if g.pace < std.f64.INFINITY {
             if r >= m.holds_from() || g.hole_stands_still() { return carried }
             if g.stands() { return 0.0 }
@@ -35,8 +36,10 @@ pub fn Game.hole_grip(g: Game) -> f64 {
 /// it lets go, so that one can land on what stands beside the far mouth, or not far from the one at home.
 pub fn Game.hole_open(g: Game) -> f64 {
     let s = g.solid
-    if s.planet && s.dist < std.f64.INFINITY { smoothstep(s.dist / s.radius, 0.6, 1.6) } else { 1.0 }
+    if s.planet && s.dist < std.f64.INFINITY { clear_of(s.dist / s.radius) } else { 1.0 }
 }
+/// How much of a pull there is so many of its radii over a planet's ground, 0 to 1.
+pub fn clear_of(high: f64) -> f64 { smoothstep(high, 0.6, 1.6) }
 
 /// Whether the ship is over a planet out where the hole only draws, and keeps who stops on a
 /// circle: a stop there is one, and not a circle.
@@ -45,8 +48,9 @@ fn Game.hole_yields(g: Game) -> bool {
     g.hole.transit < 0.0 && dist(m.at, g.absolute()) >= m.radius * HOLE_REACH && g.hole_holds() && g.hole_open() < 1.0
 }
 /// Whether it was stopped like that. It stays where it is until it burns, though the planet goes
-/// on its way: a circle there is none to hold (`held_at`).
-fn Game.hole_stands_still(g: Game) -> bool { g.stands() && g.hole.held_at <= 0.0 }
+/// on its way: a circle there is none to hold (`held_at`). Nor is there one round the hole for a ship that
+/// a star has: stars stand where the hole only draws.
+fn Game.hole_stands_still(g: Game) -> bool { g.stands() && (g.hole.held_at <= 0.0 || star_near(g).is_some()) }
 
 /// Radii from the mouth at which the speed law has the ship again.
 const LET_GO: f64 = 6.5
@@ -68,7 +72,7 @@ priv fn step_hole(mut g: Game, dt: f64) {
         g.hole.flung = std.f64.max(0.0, g.hole.flung - dt)
         // far out it draws only who does nothing against it
         if g.hole_stands_still() { return }
-        if r < m.draws_from() && !g.boost { g.vel = madd(g.vel, unit(to), m.pull(r) * g.hole_open() * dt) }
+        if r < m.draws_from() && !g.boost { g.vel = madd(g.vel, unit(to), m.pull(r) * g.hole_open() * star_leaves(g) * dt) }
         if g.stands() && r < m.holds_from() { hold_orbit(mut g, m, to, dt) }
         return
     }
@@ -142,13 +146,17 @@ priv fn step_hole(mut g: Game, dt: f64) {
     }
 }
 
-/// Keeps the ship on its circle, with the nose along that and a little inward, so
-/// that the hole is in sight. Whoever has looked about sees it go by no more than it
-/// does then: what is before the ship stays there all the way round.
+/// Keeps the ship on its circle.
 priv fn hold_orbit(mut g: Game, m: Mouth, to: math.DVec3, dt: f64) {
     g.vel = m.hold(to, g.vel, disc_normal(m.home, m.at, g.hole.view), g.hole.held_at, dt)
     // (over the ground of a planet beside the far mouth it is on no circle)
-    let open = g.hole_open()
+    go_round(mut g, to, g.hole_open(), dt)
+}
+
+/// Where a ship on a circle looks: along that and a little inward, so that what it goes round is in
+/// sight. Whoever has looked about sees that go by no more than it does then: what is before the
+/// ship stays there all the way round.
+priv fn go_round(mut g: Game, to: math.DVec3, open: f64, dt: f64) {
     if g.stick.has_looked() {
         let on = arc(unit(to), unit(madd(to, g.vel, -dt * open)))
         g.rig.q = qnorm(on.mul(g.rig.q))
@@ -162,7 +170,7 @@ priv fn steers(g: Game) -> bool { std.f64.hypot(g.stick.x, g.stick.y) > 0.12 }
 
 /// Turns the nose some of the way to where it should be, and rolls nothing. It
 /// never whips round, however far it has to go.
-priv fn Game.turn_nose(mut g: Game, way: math.DVec3, much: f64) {
+fn Game.turn_nose(mut g: Game, way: math.DVec3, much: f64) {
     if much <= 0.0 { return }
     let off = std.f64.clamp(g.rig.forward().dot(way), -1.0, 1.0).acos()
     g.rig.q = slerp(g.rig.q, arc(g.rig.forward(), way).mul(g.rig.q), std.f64.min(std.f64.min(1.0, much), 0.044 / std.f64.max(off, 0.001)))

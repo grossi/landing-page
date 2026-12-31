@@ -1118,7 +1118,8 @@ priv fn carry_round(c: Content, ship: math.DVec3) -> math.DVec3 {
     let flat = madd(to, up, -high)
     let r = flat.length_sq().sqrt()
     if r < 1.0 || r > c.reach { return math.DVec3.ZERO }
-    let run = (1.0 - smoothstep(high.abs(), 120.0, 420.0)) * (1.0 - smoothstep(r, c.reach * 0.7, c.reach))
+    // (within the way of the two it slackens, to nothing in the middle)
+    let run = (1.0 - smoothstep(high.abs(), 120.0, 420.0)) * (1.0 - smoothstep(r, c.reach * 0.7, c.reach)) * smoothstep(r, 0.0, c.reach / WHIRL_REACH)
     // an orbit's angle grows from X toward Z
     flat.scale(1.0 / r).cross(up).scale(900.0 * run)
 }
@@ -1146,8 +1147,8 @@ pub const STAR_DWARF: u64 = 2
 pub const STAR_EATEN: u64 = 3
 pub const STAR_COMPANION: u64 = 4
 
-/// How large a star is drawn, in its own radii. A ship is thrown off at 1.3 of them
-/// (`step_heat`), and no star may stand out that far, with what its shader adds.
+/// How large a star is drawn, in its own radii. There a ship ends (`Star.edge`, stars.blood), and what its
+/// shader adds may stand out no farther than the point of no return.
 pub fn Body.drawn(b: Body) -> f64 { match b.sort { STAR_GIANT => 1.18, STAR_DWARF => 0.44, STAR_EATEN => 0.94, _ => 1.0 } }
 
 /// What a star's shader is told: 0 its sort, 1 a number of its own, 2 its radius, 3 how far
@@ -1562,8 +1563,10 @@ test "planets round a sun have rings that differ and keep clear of the others, a
             if kind == SUN_KIND { ringed += 1 }
         }
         // each lane has its moon, there and nowhere else, and that is hard
-        assert c.stones.len() == (known >> RING_LANE) % 2
-        if c.stones.len() == 0 { continue }
+        let kept: u64 = 0
+        for m in c.motions { if m is .Lane { node: _, of: _, far: _, stone: _ } { kept += 1 } }
+        assert kept == (known >> RING_LANE) % 2
+        if kept == 0 { continue }
         lanes += 1
         let t: f64 = 30.0
         for m in c.motions { if m is .Lane { node, of, far: out, stone } {
@@ -1587,4 +1590,116 @@ test "planets round a sun have rings that differ and keep clear of the others, a
         } }
     } } }
     assert ringed > 20 && lanes > 5
+}
+
+/// How far what goes round a node reaches from it at the most, by the ways and not by where it is now.
+priv fn reach_of(c: Content, node: u64) -> f64 {
+    let most = 0.0
+    for m in c.motions { if m is .Round { node: moon, of, r, speed: _, phase: _, tilt: _, stone: _ } { if of == node {
+        let s = c.nodes[moon].size
+        most = std.f64.max(most, r + std.f64.max(reach_of(c, moon), std.f64.max(s.x, std.f64.max(s.y, s.z))))
+    } } }
+    if c.moon_ring is .Some(m) { if m.0 == node { most = std.f64.max(most, m.1 * RING_OUT) } }
+    most
+}
+
+/// The pace, the start and the lean of a way round something.
+priv fn going_round(c: Content, motion: u64) -> (f64, f64, f64) {
+    if c.motions[motion] is .Round { node: _, of: _, r: _, speed, phase, tilt, stone: _ } { (speed, phase, tilt) } else { (0.0, 0.0, 0.0) }
+}
+
+test "the moons beyond home keep clear of rings and of other planets, and nothing stays inside one" {
+    let forms: u64 = 0
+    let round: u64 = 0
+    let touched: u64 = 0
+    for x in -4i64..5 { for y in -3i64..4 { for z in -4i64..5 {
+        if std.num.max(x.abs(), std.num.max(y.abs(), z.abs())) < 2 { continue }
+        let day = seed_of("20261127")
+        for many in [5u64, 7] { for (a, b, d) in [(1i64, 0i64, 0i64), (0, 1, 0), (0, 0, 1)] { assert moon_form((x, y, z), day, many) != moon_form((x + a, y + b, z + d), day, many) } }
+        let head = cell_stream((x, y, z), day)
+        let kind = draw_header(mut head, (x, y, z)).kind
+        if kind != 2 && kind != SUN_KIND { continue }
+        let c = on_the_day((x, y, z))
+        if kind == 2 { forms = forms | (1 << moon_form((x, y, z), day, MOON_FORMS)) }
+        let far: Vec<(f64, f64, bool)> = []
+        for b in c.bodies {
+            let away = dist(c.at(b.node), c.at(c.bodies[0].node))
+            let own = reach_of(c, b.node)
+            // (out of reach of the star, which pulls from 2.45 of its radii)
+            if own > 0.0 && kind == SUN_KIND { round += 1; assert b.ring.is_none() && away - own > c.bodies[0].radius * 2.5 }
+            let reach = std.f64.max(own, b.radius * (if b.ring.is_some() { RING_OUT } else { 1.0 }))
+            for (at, wide, has) in far { assert away - reach > at + wide || !(has || own > 0.0) }
+            far.push((away, reach, own > 0.0))
+            // all of it past the edge of a ring, and off the ground
+            let clear = b.radius * (if kind == 2 { RING_OUT } else { 1.25 })
+            for m in c.motions {
+                if m is .Round { node, of, r, speed: _, phase: _, tilt: _, stone: _ } { if of == b.node {
+                    let s = c.nodes[node].size
+                    assert r - std.f64.max(reach_of(c, node), std.f64.max(s.x, s.y)) > clear
+                } else {
+                    // (and what goes round a moon is off that)
+                    assert r - c.nodes[node].size.x > c.nodes[of].size.x * 1.05
+                } }
+                if m is .Orbit { node, r, speed: _, phase: _, tilt: _ } { if kind == 2 { assert r - std.f64.max(reach_of(c, node), c.nodes[node].size.x) > clear } }
+            }
+        }
+        // each of those round one planet or moon has a share of the way out to itself, or goes on one way
+        // with others at one pace, well apart: no two can meet
+        for a in 0..c.motions.len() { for b in 0..a { if c.motions[a] is .Round { node, of, r, speed: _, phase: _, tilt: _, stone: _ } { if c.motions[b] is .Round { node: node2, of: of2, r: r2, speed: _, phase: _, tilt: _, stone: _ } {
+            if of != of2 { continue }
+            let both = std.f64.max(reach_of(c, node), c.nodes[node].size.x) + std.f64.max(reach_of(c, node2), c.nodes[node2].size.x)
+            if r == r2 {
+                let (sa, sb) = (going_round(c, a), going_round(c, b))
+                assert sa.0 == sb.0 && sa.2 == sb.2 && 2.0 * r * ((sa.1 - sb.1) * 0.5).sin().abs() > both
+            } else { assert (r - r2).abs() > both }
+        } } } }
+        // nor those that are on the list, which go round on ways that are a little drawn out
+        let ways: Vec<(f64, f64, f64)> = []
+        for m in c.motions { if m is .Orbit { node, r, speed: _, phase: _, tilt } { if kind == 2 { ways.push((r, r * (1.0 + tilt * tilt).sqrt(), std.f64.max(reach_of(c, node), c.nodes[node].size.x))) } } }
+        if ways.len() == 2 {
+            let (one, two) = if ways[0].0 < ways[1].0 { (ways[0], ways[1]) } else { (ways[1], ways[0]) }
+            assert two.0 - two.2 > one.1 + one.2
+        }
+        if ways.len() > 0 && kind == 2 { for m in c.motions { if m is .Round { node, of, r, speed: _, phase: _, tilt: _, stone: _ } { if of == c.bodies[0].node { for w in ways { assert w.0 - w.2 > r + c.nodes[node].size.x } } } } }
+        // whoever is in one is put out of it, wherever that goes meanwhile
+        if c.stones.len() == 0 || touched > 40 { continue }
+        let i = (x.abs() + 2 * y.abs()).to_u64() % c.stones.len()
+        let ship = c.nodes[c.frame].world.at(c.stones[i].at).add(v3(c.stones[i].r * 0.2, c.stones[i].r * 0.3, 0.0))
+        let t: f64 = 30.0
+        for _ in 0..240 {
+            t += 1.0 / 60.0
+            c.step(1.0 / 60.0, t, 0.0)
+            ship = madd(ship, sector_push(c, ship, t, 1.0 / 60.0, 1.0), 1.0 / 60.0)
+        }
+        assert dist(ship, c.nodes[c.frame].world.at(c.stones[i].at)) > c.stones[i].r * 0.98
+        touched += 1
+    } } }
+    assert forms == 127 && round > 40 && touched > 30
+}
+
+test "a long moon is hard from end to end, wherever it goes, and once" {
+    let tried: u64 = 0
+    for x in -4i64..5 { for y in -3i64..4 { for z in -4i64..5 {
+        if std.num.max(x.abs(), std.num.max(y.abs(), z.abs())) < 2 || tried > 11 { continue }
+        let head = cell_stream((x, y, z), seed_of("20261127"))
+        let kind = draw_header(mut head, (x, y, z)).kind
+        if kind != 2 && kind != SUN_KIND { continue }
+        let c = on_the_day((x, y, z))
+        c.step(4.0, 34.0, 0.0)
+        for m in c.motions { if m is .Touch { node, stone } {
+            let size = c.nodes[node].size
+            assert size.x > 2.0 * size.y && dist(c.stones[stone].at, c.nodes[node].pos) < 1.0e-6
+            for end in [-1.0f64, 0.0, 1.0] {
+                // on its skin, there and at each end
+                let skin = c.nodes[node].world.at(if end == 0.0 { v3(0.0, 0.97, 0.0) } else { v3(end * 0.97, 0.0, 0.0) })
+                let push = sector_push(c, skin, 34.0, 1.0 / 60.0, 1.0)
+                assert push.dot(skin.sub(c.at(node))) > 0.0 && push.length() > 100.0
+                let by: u64 = 0
+                for s in c.stones { if dist(c.nodes[c.frame].world.at(s.at), c.at(node)) < 1.0 { by += 1 } }
+                assert by == 1
+            }
+            tried += 1
+        } }
+    } } }
+    assert tried > 5
 }

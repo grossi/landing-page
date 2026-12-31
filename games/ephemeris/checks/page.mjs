@@ -325,6 +325,81 @@ async function lostAndDragged() {
   check('and comes back where it was', says && back.frames > later.frames && !back.says && back.bright > 20, `${back.bright.toFixed(0)} of 255`);
   await page.close();
 }
+/** Into the sun with the burn held: black in a second, and a new flight out of it, with nothing else on the screen. */
+async function intoTheSun() {
+  const page = await open();
+  await page.evaluate(watchCanvas);
+  await page.click('#play');
+  await page.waitForTimeout(4600);
+  const over = (r) => page.evaluate((r) => { const b = window.__EPHEMERIS_BLOOD; b.exports.eph_warp(b.game, 0, 800 * r, 0, 0, 0, 0); }, r);
+  /** Every frame until it is over: how black, what else is seen, how late. */
+  const watch = () => page.evaluate(() => {
+    const seen = (window.__seen = []), b = window.__EPHEMERIS_BLOOD, el = (id) => document.getElementById(id);
+    let last = performance.now();
+    const look = (now) => {
+      const d = b.module.debug(b.game);
+      seen.push({ now, late: now - last, dark: Number(getComputedStyle(el('dark')).opacity), age: d.age, speed: d.speed, y: d.p[1], z: d.p[2], burns: b.input.read()[7], loading: el('loading').dataset.open === 'true', dialog: !!document.querySelector('dialog[open]'), phase: el('page').dataset.phase, bright: window.__bright(), kept: localStorage.getItem('ephemeris.flight.20261127') });
+      last = now;
+      if (seen.length < 1500 && !window.__enough) requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  const until = (what) => page.waitForFunction(what, null, { timeout: 20000, polling: 'raf' });
+  await over(3);
+  await page.keyboard.down('KeyW');
+  await watch();
+  await until(() => window.__seen.some((s) => s.dark === 1));
+  await page.screenshot({ path: `${out}/page-sun-black.png` });
+  await until(() => window.__seen.some((s) => s.dark === 1) && window.__seen.at(-1).dark === 0);
+  await page.waitForTimeout(500);
+  const all = await page.evaluate(() => { window.__enough = true; return window.__seen; });
+  await page.screenshot({ path: `${out}/page-sun-after.png` });
+  const first = all.findIndex((s) => s.dark > 0), black = all.findIndex((s) => s.dark === 1), born = all.findIndex((s, i) => i > first && s.age < all[i - 1].age), up = all.findIndex((s, i) => i > black && s.dark < 1), clear = all.findIndex((s, i) => i > black && s.dark === 0);
+  const secs = (a, b) => (all[b].now - all[a].now) / 1000;
+  check('into the sun: all is black in about a second', first > 0 && secs(first, black) > 0.6 && secs(first, black) < 1.6 && all.slice(first, black).every((s, i, l) => !i || s.dark >= l[i - 1].dark), `${secs(first, black).toFixed(2)} s`);
+  check('and a new flight begins behind that, at the usual place, and comes up out of it', born > black && born < up && Math.abs(all[clear].y - 680) < 300 && all[clear].z > 12000 && all[clear].bright > 0 && secs(black, clear) < 4, `begun after ${secs(first, born).toFixed(2)} s, seen again after ${secs(first, up).toFixed(2)}, all of it after ${secs(first, clear).toFixed(2)}`);
+  check('with no words, no menu and no loading screen', all.every((s) => !s.loading && !s.dialog && s.phase === 'flight'));
+  check('a burn that is held all through it does not burn in the new flight', all.slice(born + 1).every((s) => !s.burns && s.speed < 130));
+  await page.keyboard.up('KeyW');
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(500);
+  check('and pressed afresh it does', (await at(page)).speed > 130);
+  await page.keyboard.up('KeyW');
+  console.log(`     the latest frame of it ${Math.max(...all.slice(first, clear).map((s) => s.late)).toFixed(0)} ms, that of the new flight ${Math.max(...all.slice(born - 1, born + 3).map((s) => s.late)).toFixed(0)}`);
+  // paused in the middle of it, hidden, and left there
+  const dying = async () => { await page.evaluate(() => { window.__flight = localStorage.getItem('ephemeris.flight.20261127'); }); await over(1.2); await until(() => Number(getComputedStyle(document.getElementById('dark')).opacity) > 0.3); };
+  await dying();
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(100);
+  const dark = () => page.evaluate(() => Number(getComputedStyle(document.getElementById('dark')).opacity)), stood = await dark();
+  await page.waitForTimeout(700);
+  const says = await text(page, 'leave');
+  await page.evaluate(() => dispatchEvent(new Event('pagehide')));
+  check('paused in the middle of the black it stands still, and that flight is not kept', stood > 0.3 && (await dark()) === stood && says === 'Leave' && (await page.evaluate(() => window.__flight === localStorage.getItem('ephemeris.flight.20261127'))), `${stood} black, "${says}"`);
+  await page.keyboard.press('Escape');
+  await until(() => Number(getComputedStyle(document.getElementById('dark')).opacity) === 0);
+  check('and goes on from there to the new flight', (await phase(page)) === 'flight' && (await at(page)).p[2] > 12000);
+  await dying();
+  await page.keyboard.press('Escape');
+  await page.click('#leave');
+  await page.waitForTimeout(300);
+  check('left there, the title is not black, nor hot', (await phase(page)) === 'title' && (await dark()) === 0 && (await page.evaluate(() => Number(getComputedStyle(document.getElementById('heat')).opacity))) === 0);
+  // what waits is from before, and can be flown
+  await page.click('#play');
+  await page.waitForTimeout(400);
+  const again = await at(page);
+  check('and what it goes on with is a sound flight', (await phase(page)) === 'flight' && !again.dark && !again.kept && again.spared);
+  // the picture lost in the middle of it
+  await page.keyboard.press('KeyD', { delay: 80 });
+  await dying();
+  await page.evaluate(() => { window.__gone = window.__EPHEMERIS_BLOOD.renderer.gl.getExtension('WEBGL_lose_context'); window.__gone.loseContext(); });
+  await page.waitForTimeout(400);
+  const [was, still] = [await dark(), (await page.waitForTimeout(400), await dark())];
+  await page.evaluate(() => window.__gone.restoreContext());
+  const back = await page.waitForFunction(() => { const b = window.__EPHEMERIS_BLOOD, d = b.module.debug(b.game); return !d.dark && d.p[2] > 12000 && document.getElementById('trouble').hidden && document.getElementById('loading').dataset.open === 'false'; }, null, { timeout: 60000 }).then(() => true, () => false);
+  check('a picture that is lost in the black comes back, and the new flight with it', was === still && was > 0.3 && back, `${was} black`);
+  await page.context().close();
+}
 /** The screen before the game says how far it is, gives way to the title, and comes
  *  back for whoever is quicker than the shaders: not a second of the flight is lost to it. */
 async function loadingScreen() {
@@ -522,7 +597,7 @@ async function landing() {
 const PARTS = {
   sharpness, flying: () => Promise.all([controls(), phone()]),
   desk: () => leaving('desk', {}, false), hand: () => leaving('hand', HAND, true), otherFlights, twoPages,
-  lostAndDragged, lostEarly, loadingScreen, cannotStart, leftovers, waysDown,
+  lostAndDragged, intoTheSun, lostEarly, loadingScreen, cannotStart, leftovers, waysDown,
   // alone, so nothing else shares the GPU
   landing,
 };

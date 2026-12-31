@@ -27,6 +27,8 @@ function fly(k, way, aim, done) {
   for (let i = 0; i < 1500; i++) {
     const s = toward(g.debug(), aim(side));
     g.frame(1 / 60, s.x, s.y, s.off < 0.5);
+    // (from the first world one of these ways leads into it, and what comes after that is another flight)
+    if (g.debug().dark) break;
     worlds = places();
     const list = g.list(), ship = g.debug().p;
     // where the eye is: a world is drawn from there
