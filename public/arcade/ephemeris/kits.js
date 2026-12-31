@@ -119,8 +119,9 @@ export function createLooks(meshes) {
   let was = null, stood = null, began = 0, before = 0, last = 0, out = new Float32Array(0), hidden = new Uint8Array(0);
   /** How much of a thing is there: all of it, unless it was put on the list just now. If
    *  that was in place of another, `of` is that one's mesh: a world may have a model for
-   *  afar and one for near by, and then the one is laid over the other. */
-  function since(key, mesh, at, size, now) {
+   *  afar and one for near by, and then the one is laid over the other. What is out of the
+   *  picture (`unseen`) is there at once: who turns to it finds it standing. */
+  function since(key, mesh, at, size, now, unseen) {
     let mine = known.get(key);
     if (!mine) known.set(key, (mine = []));
     let best = null, off = Infinity;
@@ -135,6 +136,7 @@ export function createLooks(meshes) {
       mine.push((best = { born: now - began < 0.3 ? -9 : now, mesh, of }));
     }
     Object.assign(best, { at, last: now, taken: true });
+    if (unseen) best.born = -9;
     return { much: smooth(now - best.born, 0, EASE), of: best.of };
   }
   return {
@@ -154,6 +156,10 @@ export function createLooks(meshes) {
       for (const [key, mine] of known) { const left = mine.filter((it) => now - it.last < 3 && now >= it.last); for (const it of left) it.taken = false; if (left.length) known.set(key, left); else known.delete(key); }
       // which way the four sides of the view look, from the eye
       const sides = [[L[0], 0, L[2] + 1], [-L[0], 0, 1 - L[2]], [0, L[1], L[3] + 1], [0, -L[1], 1 - L[3]]].map((v) => { const k = Math.hypot(...v); return v.map((x) => x / k); });
+      const outside = (x, y, z, reach) => {
+        const v = [V[0] * x + V[3] * y + V[6] * z, V[1] * x + V[4] * y + V[7] * z, V[2] * x + V[5] * y + V[8] * z];
+        return sides.some((w) => w[0] * v[0] + w[1] * v[1] + w[2] * v[2] > reach);
+      };
       const put = (at, id, alpha, unseen) => {
         out.set(d.subarray(at, at + STRIDE), n * STRIDE);
         out[n * STRIDE + HEAD.mesh] = id;
@@ -176,8 +182,7 @@ export function createLooks(meshes) {
         const lay = (mesh, share) => {
           const levels = isKit(mesh) ? [0, 1, 2, 3].map((l) => meshes.get(mesh + l)).map((m) => (m?.born >= 0 ? m : null)) : [], any = levels.find(Boolean);
           if (!any || share <= 0) return;
-          const reach = any.reach * size, v = [V[0] * x + V[3] * y + V[6] * z, V[1] * x + V[4] * y + V[7] * z, V[2] * x + V[5] * y + V[8] * z];
-          const unseen = sides.some((w) => w[0] * v[0] + w[1] * v[1] + w[2] * v[2] > reach) ? 1 : 0;
+          const reach = any.reach * size, unseen = outside(x, y, z, reach) ? 1 : 0;
           // what is a pixel or two high is as good as not there
           const away = Math.max(Math.hypot(x, y, z) - reach, 0.05 * unit), px = (reach * lens) / away, alpha = d[at + HEAD.alpha] * share * smooth(px, 1.2, 3.5);
           if (alpha <= 0) return;
@@ -197,7 +202,8 @@ export function createLooks(meshes) {
             l = next;
           }
         };
-        const reach = ([0, 1, 2, 3].map((l) => meshes.get(mesh + l)).find((m) => m?.born >= 0)?.reach ?? 1) * size, { much, of } = since(`${id} ${mesh}`, mesh, spot, reach + 2 * unit, now);
+        const reach = ([0, 1, 2, 3].map((l) => meshes.get(mesh + l)).find((m) => m?.born >= 0)?.reach ?? 1) * size;
+        const { much, of } = since(`${id} ${mesh}`, mesh, spot, reach + 2 * unit, now, id === SCENERY && !(d[at + PLANET.swims] > 0.5) && outside(x, y, z, reach));
         if (id > EFFECT) { put(at, mesh, d[at + HEAD.alpha] * much, 0); continue; }
         // (what swims is not where its model stands, but where its shader has it swim)
         if (d[at + PLANET.swims] > 0.5) { if (meshes.get(mesh)?.born >= 0) put(at, mesh, d[at + HEAD.alpha] * much, 0); continue; }

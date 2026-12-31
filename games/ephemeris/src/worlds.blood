@@ -107,7 +107,44 @@ pub struct Env {
     pub burn: bool = false
     /// It has been brought to a stop.
     pub stands: bool = false
+    /// Where the eye was when the last picture was taken, which way it looked, and the cosine
+    /// of how far from that the corners of the picture were.
+    pub eye: math.DVec3 = math.DVec3.ZERO
+    pub look: math.DVec3 = math.DVec3.ZERO
+    pub sees: f64 = 1.0
+    /// The way to the sun.
+    pub sun: math.DVec3 = UP
 }
+
+/// Whether nobody would see it if something came to stand at `at` now, `wide` round that and as
+/// high over the ground: it has to be out of the picture, or under the horizon of a world of
+/// `radius`, and so has the ground that its shadow would fall on. This is how a thing may come
+/// that was not there before. In view nothing does, and least of all does it grow.
+pub fn Env.hides(e: Env, at: math.DVec3, wide: f64, radius: f64) -> bool {
+    if !e.misses(at, wide, radius) { return false }
+    // (shadows are thrown near the ship only: `REACH` in web/shadows.js, to the corners of that)
+    let high = e.sun.dot(unit(at))
+    // (and by night there are none: `lit` in web/shaders/world.js)
+    if high < -0.12 { return true }
+    let way = 2.0 * wide / std.f64.max(0.05, high)
+    let steps = (way / wide).ceil().to_u64()
+    for i in 1..steps + 1 {
+        let p = madd(at, e.sun, -wide * i.to_f64())
+        if dist(p, e.q) < 23.0 + wide && !e.misses(p, 1.2 * wide, radius) { return false }
+    }
+    true
+}
+priv fn Env.misses(e: Env, at: math.DVec3, wide: f64, radius: f64) -> bool {
+    let off = at.sub(e.eye)
+    let far = off.length()
+    if far <= wide { return false }
+    if std.f64.clamp(off.dot(e.look) / far, -1.0, 1.0).acos() - (wide / far).asin() > e.sees.acos() { return true }
+    // how far off the eye's horizon is, and how far beyond it one that is so high could still be seen
+    let over = e.eye.length()
+    over > 1.0 && std.f64.clamp(at.dot(e.eye) / (at.length() * over), -1.0, 1.0).acos() > dips(radius, over) + dips(radius, at.length() + wide)
+}
+/// How far round a world of `radius` its horizon is, for who is `r` from its middle.
+priv fn dips(radius: f64, r: f64) -> f64 { std.f64.min(1.0, radius / std.f64.max(r, 1.0)).acos() }
 
 /// What the world does to the ship this frame.
 pub struct Push {
@@ -446,4 +483,24 @@ test "a world's numbers are finite everywhere, at any tide" {
         let g = Ground.new(977, 500.0, k, k < 7)
         for t in [0.0f64, 37.0, 119.9, 180.0, 239.9] { for v in signals_of(g, t, 1000.0 + t) { assert std.f64.is_finite(v.to_f64()) } }
     }
+}
+
+test "a thing comes to stand behind the eye or under the horizon, but not where its shadow would be seen to" {
+    let radius = 620.0
+    let up = UP
+    let ahead = math.DVec3.X
+    let q = up.scale(radius + 2.0)
+    let e = Env { q, up, eye: madd(q, ahead, -0.6), look: ahead, sees: 0.6, sun: up }
+    let spots = [unit(madd(q, ahead, x)).scale(radius + 3.0) for x in [-30.0f64, -4.0, 30.0, 90.0, 260.0]]
+    // behind, too near, in view twice, and beyond the horizon
+    assert e.hides(spots[0], 8.0, radius) && !e.hides(spots[1], 8.0, radius)
+    assert !e.hides(spots[2], 8.0, radius) && !e.hides(spots[3], 8.0, radius) && e.hides(spots[4], 8.0, radius)
+    // a sun low behind the ship throws the shadow past it
+    let low = Env { sun: unit(madd(up.scale(0.12), ahead, -1.0)), ..e }
+    assert !low.hides(spots[0], 8.0, radius)
+    // but not one that is low before it, nor from very far
+    assert Env { sun: unit(madd(up.scale(0.12), ahead, 1.0)), ..e }.hides(spots[0], 8.0, radius)
+    assert low.hides(unit(madd(q, ahead, -200.0)).scale(radius + 3.0), 8.0, radius)
+    // by night there is no shadow
+    assert Env { sun: unit(madd(up.scale(-0.3), ahead, -1.0)), ..e }.hides(spots[0], 8.0, radius)
 }

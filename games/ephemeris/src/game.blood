@@ -60,6 +60,8 @@ pub struct Game {
     pub stick: Stick
     pub cam: math.DVec3
     pub cam_q: math.DQuat
+    /// How many times as wide as high the picture is.
+    aspect: f64
     pub boost: bool
     pub surface: Surface
     nearest: Near
@@ -125,7 +127,7 @@ pub fn Game.new(seed: u32, visited: Vec<bool>) -> Game {
     let g = Game {
         seed, levels: move levels, lat: make_lattice(), depot: move depot, places: [move home], next_uid: 1, queue: [], held: [], cell: .None
         origin: math.DVec3.ZERO, hole: Hole.new(), jets: Jets.new(), wonder: .None, beacons: [], dust: move dust, pieces: make_pieces()
-        rig: Rig {}, vel: math.DVec3.ZERO, knock: 0.0, loose: 0.0, thrust: 0.0, effort: 0.0, swift: 0.0, stick: Stick {}, cam: math.DVec3.ZERO, cam_q: math.DQuat.IDENTITY, boost: false
+        rig: Rig {}, vel: math.DVec3.ZERO, knock: 0.0, loose: 0.0, thrust: 0.0, effort: 0.0, swift: 0.0, stick: Stick {}, cam: math.DVec3.ZERO, cam_q: math.DQuat.IDENTITY, aspect: 1.0, boost: false
         surface: Surface.new(), nearest: Near {}, solid: Near {}, drag: 1.0, sunlight: Sunlight {}
         phase: .Title, time: offset, title_time: 0.0, pace: std.f64.INFINITY, usual: CRUISE, calm: 0.0, slows: false, press: 0.0
         mercy: 0.0, stun: 0.0, hurt_now: false, heat: 0.0, ended: -1.0, begun_anew: false
@@ -410,7 +412,14 @@ pub fn Game.tide(g: Game) -> f64 {
 priv fn touch_ground(mut g: Game, place: u64, body: u64, pitch: f64, dt: f64) {
     let spot = Spot { uid: g.places[place].uid, body }
     let anchor = g.places[place].nodes[g.places[place].bodies[body].node].world
-    let clock = Env { t: g.tide(), age: g.age(), dt, burn: g.boost }
+    // (the eye is where the last picture was taken from: nobody has seen another one yet)
+    let back = spin_of(anchor).conjugate()
+    let high = (g.rig.sees() * std.f64.PI / 360.0).tan() * 1.05
+    let clock = Env {
+        t: g.tide(), age: g.age(), dt, burn: g.boost
+        eye: turn(back, g.cam.sub(anchor.t)).scale(1.0 / ground_scale(g, (place, body))), look: turn(back, turn(g.cam_q, FORWARD))
+        sees: 1.0 / (1.0 + high * high * (1.0 + g.aspect * g.aspect)).sqrt(), sun: turn(back, g.sun_over(place, anchor.t))
+    }
     let push = Push {}
     if g.places[place].bodies[body].ground is .Some(gr) {
         push = g.surface.step(spot, gr, g.lat, anchor, g.origin, mut g.depot, mut g.rig, mut g.vel, clock, pitch, g.stands(), smoothstep(1.0 - g.calm, 0.45, 1.0), g.loose > 0.0)
@@ -484,6 +493,7 @@ pub fn Game.frame(mut g: Game, real: f64, hands: Hands, width: f64, height: f64)
     step_over(mut g, real)
     // (what is still held was for the flight before)
     let hands = if g.begun_anew { Hands {} } else { hands }
+    g.aspect = width / std.f64.max(1.0, height)
     // near the hole the ship's second is several of everyone else's
     let flown = g.flies()
     let mouth = g.mouth()

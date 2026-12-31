@@ -8,12 +8,14 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
-const WAYS = { darwin: ['metal'], linux: ['vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface'], win32: ['d3d11'] };
+// (On Linux not with `--enable-features=Vulkan --disable-vulkan-surface` as well: with both, any page that asks for
+// WebGL within a second or so of the browser's start loses it again at once, an empty one too.)
+const WAYS = { darwin: 'metal', linux: 'vulkan', win32: 'd3d11' };
 
 /** `more` are further arguments of Chromium's; `shown` puts its window on the screen. */
 export function launch(more = [], shown = false) {
-  const [way, ...rest] = process.env.ANGLE ? [process.env.ANGLE] : WAYS[process.platform] ?? ['gl'];
-  return chromium.launch({ headless: !shown, executablePath: process.env.CHROMIUM_PATH || undefined, args: [`--use-angle=${way}`, ...rest, '--enable-gpu', '--ignore-gpu-blocklist', ...more] });
+  const way = process.env.ANGLE || WAYS[process.platform] || 'gl';
+  return chromium.launch({ headless: !shown, executablePath: process.env.CHROMIUM_PATH || undefined, args: [`--use-angle=${way}`, '--enable-gpu', '--ignore-gpu-blocklist', ...more] });
 }
 
 /** Serves the copy of the game in the folder `root` for as long as this process runs. Gives its address. */
