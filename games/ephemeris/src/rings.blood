@@ -190,8 +190,25 @@ priv fn ring_mix(look: RingLook, size: u64) -> f64 {
 @derive(Copy)
 pub struct Ring { pub frame: Xf, pub radius: f64, pub look: RingLook }
 
-/// The ring of body `i` of a place, if it has one, or the second of two that cross.
+/// How many of a place may have a ring: its bodies, and past them a moon of the planet beyond home.
+pub fn ringed(c: Content) -> u64 { c.bodies.len() + (if c.moon_ring.is_some() { 1u64 } else { 0 }) }
+
+/// The node that the ring of one of those goes with.
+pub fn ring_node(c: Content, i: u64) -> u64 {
+    if i < c.bodies.len() { return c.bodies[i].node }
+    if c.moon_ring is .Some(m) { m.0 } else { 0 }
+}
+
+/// The ring of body `i` of a place, if it has one, or the second of two that cross. Past the bodies it is that of a moon.
 pub fn ring_of(c: Content, home: bool, i: u64, second: bool) -> Option<Ring> {
+    if i >= c.bodies.len() {
+        let .Some((moon, radius)) = c.moon_ring else { return .None }
+        if second { return .None }
+        // (one of those that are seen from far, for it is small)
+        let form = match c.salt % 3 { 0 => RING_ICE, 1 => RING_THREADS, _ => RING_BELTS }
+        let lies = euler(c.nodes[0].rot).mul(ring_lies(0.35 + (c.salt % 11).to_f64() * 0.07, false))
+        return .Some(Ring { frame: Xf.of(c.nodes[moon].world.t, lies, math.DVec3.ONE), radius, look: ring_look(false, c.salt ^ 0x9e1, form, false) })
+    }
     let b = c.bodies[i]
     let .Some(roll) = b.ring else { return .None }
     if second && (home || b.ring_form != RING_CROSSED) { return .None }
