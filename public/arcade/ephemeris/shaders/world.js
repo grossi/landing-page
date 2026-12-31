@@ -654,7 +654,7 @@ ${w.pierces ? `  // The clouds are a shell with no thickness, and what stands up
       vec3 d = at / (high + stretch);
       // (the shell has flat faces, 160 round it and 100 from pole to pole (mesh.blood): between its corners it hangs lower)
       vec2 cell = fract(vec2(atan(d.z, d.x) * 25.4647909, acos(clamp(d.y, -1., 1.)) * 31.8309886)); cell *= 1. - cell;
-      float gap = (high - deckAt(d) + .5 * (stretch + ALOFT) * (.00154212569 * dot(d.xz, d.xz) * cell.x + .00098696 * cell.y)) * (altitude < ALOFT * unit ? -1. : 1.), c = gap > 0. && gap < 7. ? cover(d * (stretch + ALOFT)) : 0.;
+      float gap = (high - deckAt(d) + .5 * (stretch + ALOFT) * (.00154212569 * dot(d.xz, d.xz) * cell.x + .00098696 * cell.y)) * (length(told ? model[3].xyz - stands * length(vec3(params[13], params[14], params[15])) * unit : model[3].xyz) < (stretch + deckAt(d)) * unit ? -1. : 1.), c = gap > 0. && gap < 7. ? cover(d * (stretch + ALOFT)) : 0.;
       if (c > 0.) { vec3 ray = normalize(from); out_ = mix(out_, aired(clouded(c, up, ray, range), up, ray, range), c * smoothstep(.3, 3., range) * .9 * (1. - smoothstep(0., 7., gap))); }
     }
   }

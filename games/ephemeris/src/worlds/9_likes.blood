@@ -19,10 +19,17 @@ pub fn like_models(kind: u32) -> Vec<Model> { if kind == 6 { [tall_ribs(), tall_
 pub fn like_hull(kind: u32, i: u64) -> Vec<Block> {
     if kind != 6 { return [] }
     let out: Vec<Block> = []
-    for (path, r) in tall_limbs(i) { for k in 1..path.len() { out.push(Block.Rod { a: path[k - 1], b: path[k], r: std.f64.max(r[k - 1], r[k]) * 0.92 }) } }
+    for (path, r) in tall_limbs(i) { for k in 1..path.len() {
+        // (a rod is as thick all along: one that grows thinner is of several)
+        let n = 1 + ((r[k] - r[k - 1]).abs() * 5.0).to_u64()
+        for j in 0..n {
+            let (u, v) = (j.to_f64() / n.to_f64(), (j + 1).to_f64() / n.to_f64())
+            out.push(Block.Rod { a: path[k - 1].lerp(path[k], u), b: path[k - 1].lerp(path[k], v), r: 0.92 * mix(r[k - 1], r[k], (u + v) * 0.5) })
+        }
+    } }
     out
 }
-pub const LIKE_REACH: f64 = 110.0
+pub const LIKE_REACH: f64 = 185.0
 
 /// Those of one planet, where the ground lets them stand.
 pub fn like_stands(g: Ground, lat: [f32]) -> Vec<Stand> {
@@ -34,6 +41,7 @@ pub fn like_stands(g: Ground, lat: [f32]) -> Vec<Stand> {
     let two = (one + 1 + r.below(LIKE_MODELS - 1)) % LIKE_MODELS
     let n = std.num.min(LIKE_MOST, (4.0 * std.f64.PI * g.stretch * g.stretch / (LIKE_APART * LIKE_APART)).to_u64())
     let from = std.f64.TAU * r.next()
+    let feet = [[limb.0[0] for limb in tall_limbs(i)] for i in 0..LIKE_MODELS]
     for i in 0..n {
         // evenly round it, and each a little off
         let y = 1.0 - (2.0 * i.to_f64() + 1.0) / n.to_f64()
@@ -44,25 +52,24 @@ pub fn like_stands(g: Ground, lat: [f32]) -> Vec<Stand> {
         let model = if r.next() < 0.5 { one } else { two }
         let turned = std.f64.TAU * r.next()
         let size = 0.8 + 0.5 * r.next()
-        if r.next() < 0.15 || !like_holds(g, lat, d) { continue }
-        out.push(Stand { model: LIKE_FROM + model, at: upright(d, d.scale(g.stretch)).mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(turned), math.DVec3.splat(size))), size: 40.0 * size, own: r.next() })
+        let at = upright(d, d.scale(g.stretch)).mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(turned), math.DVec3.splat(size)))
+        if r.next() < 0.15 || !like_holds(g, lat, at, feet[model]) { continue }
+        out.push(Stand { model: LIKE_FROM + model, at, size: 40.0 * size, own: r.next() })
     }
     out
 }
 
-/// Whether one may stand there: on a Sea in open water, clear of reefs and land.
-priv fn like_holds(g: Ground, lat: [f32], d: math.DVec3) -> bool {
-    for (x, z) in [(0.0f64, 0.0f64), (22.0, 0.0), (-22.0, 0.0), (0.0, 22.0), (0.0, -22.0)] {
-        let f = upright(d, d.scale(g.stretch))
-        if g.probe(lat, unit(f.at(v3(x, 0.0, z)))).land.height > -2.5 { return false }
-    }
+/// Whether one may stand at `at`, on `feet`: on a Sea all of them in open water, clear of reefs and land at low tide.
+priv fn like_holds(g: Ground, lat: [f32], at: Xf, feet: [math.DVec3]) -> bool {
+    if g.probe(lat, unit(at.t)).land.height > -7.0 { return false }
+    for f in feet { if g.probe(lat, unit(at.at(f))).land.height > -7.0 { return false } }
     true
 }
 
 // ---- the Seas ----
 
 /// All that stands in the water goes down to its bed, out of sight.
-const TALL_DEEP: f64 = -95.0
+const TALL_DEEP: f64 = -165.0
 
 /// The limbs of model `i`, as the tubes that both the model and its hull are made of: a path, and how thick it is at each point.
 priv fn tall_limbs(i: u64) -> Vec<(Vec<math.DVec3>, Vec<f64>)> {
@@ -160,11 +167,11 @@ priv fn tall_finer(path: [math.DVec3], thick: [f64], times: u64) -> (Vec<math.DV
         let a = if i > 1 { path[i - 2] } else { path[i - 1] }
         let d = if i + 1 < path.len() { path[i + 1] } else { path[i] }
         // (the long way down is straight)
-        let steps = if path[i - 1].y < -50.0 || path[i].y < -50.0 { 1u64 } else { times }
+        let steps = if path[i - 1].y < -90.0 || path[i].y < -90.0 { 1u64 } else { times }
         for k in 1..steps + 1 {
             let u = k.to_f64() / steps.to_f64()
             let bent = path[i - 1].lerp(path[i], u)
-            if steps > 1 && path[i - 1].y > -50.0 && a.y > -50.0 && d.y > -50.0 {
+            if steps > 1 && path[i - 1].y > -90.0 && a.y > -90.0 && d.y > -90.0 {
                 let v = path[i].sub(a).scale(0.5)
                 let w = d.sub(path[i - 1]).scale(0.5)
                 let (u2, u3) = (u * u, u * u * u)
@@ -312,6 +319,12 @@ test "a like of the Sea has two sorts of large things, dealt by its number, and 
         for t in all {
             if !kinds.contains(t.model) { kinds.push(t.model) }
             assert t.model >= LIKE_FROM && t.model < LIKE_FROM + LIKE_MODELS && g.probe(lat, unit(t.at.t)).land.height < -2.0
+            // every foot in water that no tide takes away, and none that ends over the bed
+            for (path, _) in tall_limbs(t.model - LIKE_FROM) {
+                let foot = t.at.at(path[0])
+                let bed = g.probe(lat, unit(foot)).land.height
+                assert bed < -5.0 && foot.length() - g.stretch < bed + 1.0
+            }
         }
         assert kinds.len() <= 2 && all.len() <= LIKE_MOST
         // (one of shallows may have few)

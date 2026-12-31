@@ -25,6 +25,8 @@ const FINER = [[0], [1, 3, 2, 0], [2, 0], [3, 2, 0]], FINER_BUILT = [[0], [1, 0]
 export const isKit = (id) => id >= KIT.FIRST;
 const kindOf = (id) => Math.floor((id - KIT.FIRST) / KIT.ROOM);
 /** 0 what grows, 1 what moves, from 2 on the places. */
+/** What stands at a place: the coarsest of that is kept for good. */
+const isPlace = (part) => part >= 2 && part !== OWN;
 const partOf = (id) => { const at = (id - KIT.FIRST) % KIT.ROOM; return at < 512 ? 0 : at < 1024 ? 1 : 2 + Math.floor((at - 1024) / 4); };
 // (what stands where a flight begins comes first)
 const partsOf = (kind) => (kind < 7 ? [2, 0, 1].concat(Array.from({ length: PLACES - 1 }, (_, i) => i + 3)) : kind >= FIRST_SORT ? [0] : []);
@@ -47,11 +49,11 @@ export function createKits({ ask, renderer }) {
       const low = lowest(meshes);
       for (const m of meshes) {
         // (once more is no use of what is there)
-        const stays = part >= 2 && low.has(m);
+        const stays = isPlace(part) && low.has(m);
         if ((!whole && !stays) || (stays && k.low.has(part))) continue;
         back.push({ ...m, kind, key });
       }
-      back.push({ kind, key, end() { if (part >= 2) k.low.add(part); if (whole) k.full.add(part); } });
+      back.push({ kind, key, end() { if (isPlace(part)) k.low.add(part); if (whole) k.full.add(part); } });
     });
   }
   function drop(kind) {
