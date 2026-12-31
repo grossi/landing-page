@@ -570,7 +570,16 @@ test "there is room among the movers for what the likes have" {
 }
 
 test "nothing of a large thing is farther from its foot than is looked for" {
-    for kind in 0..7u32 { for i in 0..LIKE_MODELS { for b in like_hull(kind, i) { if b is .Rod { a, b: end, r } { assert a.length() + r < LIKE_REACH && end.length() + r < LIKE_REACH } } } }
+    let most = 0.0
+    for kind in 0..7u32 {
+        let rods: u64 = 0
+        for i in 0..LIKE_MODELS { for b in like_hull(kind, i) { if b is .Rod { a, b: end, r } {
+            rods += 1
+            most = std.f64.max(most, std.f64.max(a.length(), end.length()) + r)
+        } } }
+        assert (rods > 0) == like_has(kind)
+    }
+    assert most > 0.0 && most < LIKE_REACH
 }
 
 test "nothing on a Dial hangs over the sand, not even at the ebb" {
