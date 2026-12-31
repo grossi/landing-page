@@ -56,6 +56,8 @@ const SHARED = [
 ];
 /** The worlds whose flood is fire or something firm, and nothing is seen through it: `Flood.stuff` in the rules. */
 const SOLID = new Set([0, 1, 3]);
+/** The bare planets beyond home have none. */
+const DRY = 7;
 /** Of these each world has its own. */
 const OWN = [
   { id: P.GROUND, name: 'ground', bent: true, picture: [OVER] },
@@ -66,7 +68,7 @@ const OWN = [
   { name: 'groundMeets', picture: [OVER] },
   { name: 'groundNearMeets', picture: [NONE] },
   // (`small` instead, on a world that says so: that is one for the whole screen, and floodLaid lays it)
-  { id: P.FLOOD, name: 'flood', small: [NONE], picture: (kind) => (SOLID.has(kind) ? [NONE] : [OVER]) },
+  { id: P.FLOOD, name: 'flood', small: [NONE], picture: (kind) => (kind === DRY ? [] : SOLID.has(kind) ? [NONE] : [OVER]) },
   { name: 'floodDeep', picture: [OVER] },
   { id: P.AIR, name: 'air', bent: true, picture: [ADD] },
   { id: P.WEATHER, name: 'weather', laid: true, plain: [LAID] },

@@ -286,11 +286,11 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     if (light.strength > 0) { copyScene(); bloom.show(scene.paint, canvas.width, canvas.height, light, s.time); } else show();
   }
 
-  const { upload, tile, stitch, kitMesh, kitDrop, sizes } = meshes, { near, nearBlock, skinFace, skinDone, dropSkin } = skins, { lacks, hurry, has, madeOf } = choice, { owe, behind, queued } = clock;
+  const { upload, tile, stitch, kitMesh, kitDrop, sizes } = meshes, { near, nearBlock, skinFace, skinDone, dropSkin } = skins, { lacks, hurry, has, fit, madeOf } = choice, { owe, behind, queued } = clock;
   return {
     gl, kept, picture, sizes, strangers, skins: skins.skins,
     upload, tile, stitch, noise: noise.take, kitMesh, kitDrop, near, nearBlock, skinFace, skinDone, dropSkin,
-    lacks, hurry, has, madeOf, owe, behind, queued,
+    lacks, hurry, has, fit, madeOf, owe, behind, queued,
     /** Draws `count` entries of the list. `s` holds the frame's lens, view and weather. */
     render: (d, count, s) => clock.timed(s.frame, () => paint(...choice.drawable(d, count), s)),
     /** Another eye on the list, for whoever measures what is put on it. */
@@ -298,12 +298,13 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     /** True when something large can be uploaded without the page having to wait. */
     get open() { return !programs.busy && !behind(); },
     /** Goes on with the shaders, before a frame; `most` as in programs.js. True when all are ready. */
-    warm(most) {
-      programs.turn(most);
+    warm(most, lightOnly) {
+      programs.turn(most, lightOnly);
       return programs.done === programs.of;
     },
-    /** How far along they are, 0 to 1. */
+    /** How far along they are, 0 to 1; and those that a flight waits for. */
     get made() { return programs.done / programs.of; },
+    get fitness() { return programs.fitness; },
     /** ms the GPU took for a frame lately, or null where it does not say. */
     get took() { return clock.took; },
     /** What the hole bends: for the checks. */

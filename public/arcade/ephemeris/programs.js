@@ -8,7 +8,9 @@
 // holds up every picture for as long as it takes: 40 to 200 ms.
 //
 // So each is begun, looked in on without waiting, drawn with once where nobody
-// sees it, in every way it will be, and given out only then.
+// sees it, in every way it will be, and given out only then. What is needed first is
+// made first. A flight waits for the heavy ones, whose first draw would be felt; the
+// light ones may be made behind it, one at a time.
 const LANES = 12; // how many are being linked at a time
 
 /** `rehearse(program)` draws with a new one in every way it will be drawn with. */
@@ -18,7 +20,7 @@ export function createPrograms(gl, { prologue, units, rehearse }) {
   // keys not begun yet, in the order they are wanted; those being linked; those
   // linked but never drawn with; and those just drawn with, until `fence` is passed
   const line = [], linking = new Set(), linked = new Set();
-  let trying = [], fence = null, since = 0, count = 0;
+  let trying = [], fence = null, since = 0, count = 0, foremost = 0, last = 0;
 
   function begin(p) {
     p.program = gl.createProgram();
@@ -50,10 +52,10 @@ export function createPrograms(gl, { prologue, units, rehearse }) {
     return true;
   }
   return {
-    /** `sources` are pairs of texts by key. Nothing is made of them yet. */
-    declare(sources) {
+    /** `sources` are pairs of texts by key, `isLight` says of a key whether its first draw is short. Nothing is made of them yet. */
+    declare(sources, isLight = () => false) {
       for (const [key, source] of Object.entries(sources)) {
-        all.set(key, { key, source, program: null, stages: null, at: null, ready: false, looks: {} });
+        all.set(key, { key, source, program: null, stages: null, at: null, ready: false, looks: {}, light: isLight(key), rank: last++ });
         line.push(key);
       }
     },
@@ -61,8 +63,8 @@ export function createPrograms(gl, { prologue, units, rehearse }) {
     want(keys) {
       const next = keys.filter((key) => { const i = line.indexOf(key); return i >= 0 && line.splice(i, 1); });
       line.unshift(...next);
-      // (one that is linked but not tried goes to the front as well)
-      for (const p of [...linked]) if (!keys.includes(p.key)) { linked.delete(p); linked.add(p); }
+      foremost -= keys.length;
+      keys.forEach((key, i) => { const p = all.get(key); if (p) p.rank = foremost + i; });
     },
     has: (key) => all.has(key),
     /** The program, or null while it is not ready. Never waits. */
@@ -71,9 +73,14 @@ export function createPrograms(gl, { prologue, units, rehearse }) {
     get done() { return count; },
     get of() { return all.size; },
     keys: () => all.keys(),
+    /** Whether all are ready that a flight waits for: the heavy ones, and whatever `keys` names. */
+    fit: (keys = []) => { for (const p of all.values()) if (!p.ready && (!p.light || keys.includes(p.key))) return false; return true; },
+    /** How much of that there is, 0 to 1. */
+    get fitness() { let done = 0, of = 0; for (const p of all.values()) if (!p.light) { of++; done += p.ready; } return of ? done / of : 1; },
     /** Goes on with them; for every frame, before it is drawn. `most` is how many
-     *  may be drawn with for the first time: each can hold up a picture. */
-    turn(most = 1) {
+     *  may be drawn with for the first time: each can hold up a picture. With `lightOnly`
+     *  none that is heavy. */
+    turn(most = 1, lightOnly = false) {
       // one that is gone answers no to everything, and no shader is to blame
       if (count === all.size || gl.isContextLost()) return;
       if (fence) {
@@ -92,7 +99,7 @@ export function createPrograms(gl, { prologue, units, rehearse }) {
         linked.add(p);
         if (!side) break; // nobody can say, so the page may have to wait, but for one at a time
       }
-      trying = [...linked].slice(0, side ? most : 1);
+      trying = [...linked].filter((p) => p.light || !lightOnly).sort((a, b) => a.rank - b.rank).slice(0, side ? most : 1);
       if (!trying.length) return;
       // all of the asking before any of the drawing: what is asked after a first draw waits for it
       // (it may be lost at any of these)
