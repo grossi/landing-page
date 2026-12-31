@@ -214,7 +214,7 @@ priv fn draw_world(g: Game, gr: Ground, m: Xf, extra: [f32; 52], signals: [f32; 
     // the sky, its clouds, and what the air carries
     let dome = Xf { x: m.x.scale(gr.radius * 0.65), y: m.y.scale(gr.radius * 0.65), z: m.z.scale(gr.radius * 0.65), t: math.DVec3.ZERO }
     if low < SKY_TOP { out.push(Draw { program: P_WEATHER, mesh: M_SPHERE, blend: ALPHA, cull: CULL_FRONT, model: dome, layer: L_SKY, extra, signals }) }
-    if s.cam_deep == 0.0 {
+    if s.cam_deep == 0.0 && (gr.kind != STRANGE_BARE || strange_sky(gr)) {
         let deck = gr.radius + 16.0 * gr.scale
         let shell = Xf { x: m.x.scale(deck), y: m.y.scale(deck), z: m.z.scale(deck), t: m.t }
         out.push(Draw { program: P_CLOUDS, mesh: M_CLOUDS, blend: ALPHA, model: shell, layer: if low < SKY_TOP { L_CLOUDS } else { L_SPACE }, extra, signals })
@@ -639,7 +639,8 @@ priv fn under_sky(g: Game, mut list: Vec<Draw>) -> f64 {
     // the same day as in web/shaders/world.js
     let day = smoothstep(g.surface.up.dot(g.sun_over(at.0, center)), -0.22, 0.32) * (1.0 - smoothstep(low, 9.0, 152.0))
     // where there is no air the sky is black at noon
-    if body.ground is .Some(gr) { day *= strange_air(gr) }
+    // and nearly so on a mountain that stands out of most of it (`thinned` in 7_strange.js)
+    if body.ground is .Some(gr) { day *= strange_air(gr) * (1.0 - 0.8 * smoothstep(g.surface.q.length() - gr.stretch - low, 14.0, 40.0)) }
     1.0 - smoothstep(day, 0.55, 0.9)
 }
 

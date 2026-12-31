@@ -25,6 +25,8 @@ const LENS = 841; // pixels of 1080 that a thing as large as it is far off is hi
 /** The most that a plant may be high where it begins to come in, in the middle and for one in a hundred. */
 const USUAL = 8, MOST = 20;
 const half = (h) => { const x = (h >> 10) & 31, m = h & 1023; return x ? 2 ** (x - 15) * (1 + m / 1024) : 2 ** -14 * (m / 1024); };
+/** On a bare planet each large thing has this share of the way to itself to come in (`inSpace` in web/shaders/world.js). */
+const OWN = 0.26;
 const PLANTED = 7, ROW = 8, at = (list, q) => [...list].sort((a, b) => a - b)[Math.floor(q * (list.length - 1))] ?? 0;
 
 /** How high and how wide each model of a part of a kit is. */
@@ -44,10 +46,13 @@ function kitOf(kind, part) {
 }
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 /** How much there is of a plant at `q` for a ship at `ship`, both from the middle of its world: `come` of its shader, and `inSpace`. */
-function comes(q, ship, sight, own, thins) {
+function comes(q, ship, sight, own, thins, bare) {
   const to = ship.map((v, i) => v - q[i]), d = Math.hypot(...to), r = Math.hypot(...q), high = Math.hypot(...ship) / r - 1, slant = to.reduce((a, v, i) => a + v * q[i], 0) / d / r;
   const much = (1 - smooth(sight * 0.6, sight * 0.98, d)) * (1 + (smooth(0.22, 0.5, slant) - 1) * smooth(0.02, 0.12, high));
-  return thins > 0 ? much * (1 - smooth(0, 1, 1 + Math.log((d * (1 + 0.4 * own)) / thins) / Math.log(5))) : much;
+  if (thins <= 0) return much;
+  // (on a bare planet each has a short part of that way to itself)
+  if (bare) return much * smooth(own * (1 - OWN), own * (1 - OWN) + OWN, -Math.log(d / thins) / Math.log(5));
+  return much * (1 - smooth(0, 1, 1 + Math.log((d * (1 + 0.4 * own)) / thins) / Math.log(5)));
 }
 /** A game that keeps the lists it is given. */
 function open() {
@@ -61,7 +66,7 @@ const groundOf = (g) => { const d = g.list(); for (let i = 0; i < g.draws; i++) 
 
 /** 3: whether anything is handed over too late on the way down on the burn to a planet about `mid`. */
 function descends(name, f, mid, radius) {
-  const known = new Set();
+  const known = new Set(), bare = /^sort/.test(name);
   let late = 0, came = 0;
   // (put down there, and not flown there: what is to be seen from there comes first)
   for (let i = 0; i < 90; i++) f.frame(0, 0, 0, false, { w: 1920, h: 1080 });
@@ -86,7 +91,7 @@ function descends(name, f, mid, radius) {
         came++;
         // half there, or more, the first time it is there at all
         const own = new Uint32Array(rows.buffer, rows.byteOffset + (o + 7) * 4, 1)[0] >>> 24;
-        if (d[PLANET.thins] >= 0 && comes([0, 1, 2].map((k) => rows[o + k] / unit), q.map((v) => v / unit), rows[o + 4], own / 255, d[PLANET.thins]) > 0.5) late++;
+        if (d[PLANET.thins] >= 0 && comes([0, 1, 2].map((k) => rows[o + k] / unit), q.map((v) => v / unit), rows[o + 4], own / 255, d[PLANET.thins], bare) > 0.5) late++;
       }
     }
   }
@@ -233,6 +238,7 @@ if (!numbersOnly) {
       set('thins', 'uniform1f', 0);
       for (let far = 5; far < SIGHT * 1.1; far += 2.5) { const [high, come] = look(far); if (high > 0) { sizes.push(high); comes.push(come); } }
       // a large one, that comes in by how far off it is: never a tenth of it over a thirtieth of the way
+      // (or of its own part of the way, on a bare planet)
       gl.vertexAttrib1f(6, 1e4);
       set('thins', 'uniform1f', SIGHT);
       for (let far = 5; far < SIGHT * 1.1; far += SIGHT / 30) slow.push(look(far)[1]);
@@ -241,7 +247,7 @@ if (!numbersOnly) {
     }
     return results;
   }, [...kinds, ...(args.length ? [] : [7])].filter((k) => k < 8));
-  for (const r of out) say(!r.error && r.n > 20 && r.most / r.least < 1.001 && r.first > 0.999 && r.last < 0.2 && r.whole > 0.999 && r.none === 0 && r.leap < 0.1, `world ${r.kind}, ${r.key}: a plant is ${r.least.toFixed(3)} to ${r.most.toFixed(3)} high at ${r.n} distances, all there near by and ${(r.last * 100).toFixed(1)}% where it is last seen${r.error ? `, error ${r.error}` : ''}`);
+  for (const r of out) say(!r.error && r.n > 20 && r.most / r.least < 1.001 && r.first > 0.999 && r.last < 0.2 && r.whole > 0.999 && r.none === 0 && r.leap < 0.1 / (r.kind === 7 ? OWN : 1), `world ${r.kind}, ${r.key}: a plant is ${r.least.toFixed(3)} to ${r.most.toFixed(3)} high at ${r.n} distances, all there near by and ${(r.last * 100).toFixed(1)}% where it is last seen${r.error ? `, error ${r.error}` : ''}`);
   await browser.close();
 }
 finish();

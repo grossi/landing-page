@@ -1,0 +1,278 @@
+/// What tells one bare planet from another before one is there: a landmark that is seen
+/// from orbit, on one planet in three, and its weather. Both are drawn once for a planet,
+/// here; the land has the shape of a landmark, and web/worlds/7_strange.js its colors.
+namespace eph
+
+/// One great thing in the land of a planet.
+@derive(Copy)
+pub struct Mark {
+    pub kind: u32 = 0
+    /// Its middle, or for a rift the pole of the circle it runs along.
+    pub at: math.DVec3 = UP
+    /// For a rift, the way to the middle of it.
+    pub ahead: math.DVec3 = math.DVec3.X
+    /// How wide it is from its middle, as a share of the planet's radius, and how high or deep, local km.
+    pub wide: f64 = 0.0
+    pub tall: f64 = 0.0
+}
+/// A crater a third as wide as the planet.
+pub const BASIN: u32 = 1
+/// From pole to pole, and in some there is fire.
+pub const RIFT: u32 = 2
+/// A mountain that stands out of the clouds, and of most of the air.
+pub const PEAK: u32 = 3
+/// One side is high ground, and the other as flat as glass.
+pub const HALF: u32 = 4
+/// Peaks in a ring.
+pub const CROWN: u32 = 5
+/// What is left of a high plain: flat on top, and straight down on all sides.
+pub const TOWER: u32 = 6
+
+/// Those that each sort may have.
+const MARKS_OF: [[u32; 3]; 16] = [
+    [BASIN, RIFT, PEAK], [RIFT, BASIN, HALF], [RIFT, PEAK, PEAK], [TOWER, RIFT, PEAK]
+    [HALF, BASIN, CROWN], [RIFT, TOWER, PEAK], [BASIN, TOWER, CROWN], [RIFT, PEAK, TOWER]
+    [PEAK, BASIN, CROWN], [PEAK, BASIN, HALF], [BASIN, HALF, CROWN], [RIFT, CROWN, TOWER]
+    [CROWN, BASIN, RIFT], [TOWER, RIFT, PEAK], [BASIN, CROWN, HALF], [PEAK, RIFT, CROWN]
+]
+
+pub fn mark_of(seed: u32, sort: u32, stretch: f64) -> Mark {
+    let r = Rng.new(seed ^ 0x6d61726b)
+    if r.next() > 0.36 { return Mark {} }
+    let kind = MARKS_OF[sort.to_u64() % 16][r.below(3)]
+    // Near the pole that the light falls on (`strange_lean`), or it would be by night for half of each
+    // turn. That is so for a planet that is alone; one of a star has its other pole lit for half of
+    // its way round, and nowhere on it would be better. A rift has its middle there, and a planet of
+    // two halves its shore
+    let roll = strange_lean(seed, STRANGE_BARE + 16 * sort).z
+    let pole = v3(roll.sin(), roll.cos(), 0.0)
+    let round = v3(r.mid(), r.mid(), r.mid())
+    let spot = unit(madd(pole, unit(round), 0.62))
+    let across = unit(spot.cross(v3(r.mid(), r.mid(), r.mid())))
+    let (at, ahead) = if kind == RIFT { (across, spot) } else if kind == HALF { (unit(madd(across, spot, 0.12)), spot) } else { (spot, across) }
+    let own = r.next()
+    let (wide, tall): (f64, f64) = match kind {
+        1 => (mix(0.28, 0.36, own), mix(17.0, 27.0, r.next()))
+        2 => (mix(0.024, 0.036, own), mix(13.0, 19.0, r.next()))
+        3 => (mix(0.115, 0.165, own), mix(36.0, 50.0, r.next()))
+        4 => (1.0, mix(5.0, 8.0, own))
+        5 => (mix(0.20, 0.28, own), mix(20.0, 30.0, r.next()))
+        _ => (mix(0.09, 0.14, own), mix(20.0, 30.0, r.next()))
+    }
+    // on a large planet it is higher too, or it would be flat for its width
+    Mark { kind, at, ahead, wide, tall: if kind == RIFT || kind == HALF { tall } else { tall * (stretch / 620.0).sqrt() } }
+}
+
+/// Down a wall in three steps, 0 at its edge and 1 at its foot.
+priv fn slumped(t: f64) -> f64 {
+    let x = clamp01(t) * 3.0
+    let k = std.f64.min(2.0, x.floor())
+    (k + smoothstep(x - k, 0.42, 1.0)) / 3.0
+}
+
+/// The land with the planet's landmark in it: `d` is the way up, `n` where noise is read.
+pub fn marked(g: Ground, lat: [f32], d: math.DVec3, n: math.DVec3, base: Land) -> Land {
+    let m = g.mark
+    let size = m.wide * g.stretch
+    match m.kind {
+        1 => {
+            let far = dist(d, m.at) / m.wide
+            if far > 3.1 { return base }
+            let x = far * (1.0 + 0.07 * noise(lat, n, 3.0 / size) + 0.025 * noise(lat, n, 11.0 / size))
+            let within = 1.0 - smoothstep(x, 0.78, 1.0)
+            let rim = (x - 1.0) / (if x < 1.0 { 0.045 } else { 0.24 })
+            let inner = (x - 0.43) / 0.065
+            let peaks = if x < 0.7 { (-inner * inner).exp() * clamp01(0.45 + 1.5 * noise(lat, n, 13.0 / size)) } else { 0.0 }
+            let h = base.height * (1.0 - 0.6 * within) + m.tall * (0.34 * (-rim * rim).exp() + 0.46 * peaks - slumped((1.0 - x) / 0.24))
+            // glass, and mud, set with the rings in them
+            if (g.sort == SPLASHED || g.sort == FROZEN) && x > 1.0 { h += 0.2 * m.tall * ((x - 1.0) * std.f64.TAU / 0.40).cos() * (-(x - 1.0) * 1.7).exp() * smoothstep(x, 1.0, 1.14) * (1.0 - smoothstep(x, 2.2, 2.7)) }
+            Land { height: h, matter: base.matter, wear: base.wear * (1.0 - 0.7 * within) }
+        }
+        2 => {
+            let ahead = d.dot(m.ahead)
+            if ahead < 0.0 { return base }
+            let open = smoothstep(ahead, 0.03, 0.40)
+            let off = d.dot(m.at) * g.stretch
+            if off.abs() > 0.37 * g.stretch { return base }
+            // it wanders as far as the planet is large, and is wider here and narrower there
+            let far = off + g.stretch * (0.105 * noise(lat, n, 1.7 / g.stretch) + 0.036 * noise(lat, n, 5.3 / g.stretch)) + 9.0 * noise(lat, n, 0.021) + 2.4 * noise(lat, n, 0.085)
+            let s = far.abs()
+            let half = size * open * (0.95 + 0.75 * noise(lat, n, 3.1 / g.stretch))
+            let deep = m.tall * open
+            let past = s - half
+            let t = slumped(-past / 10.0)
+            // others run into it, and give out some way off
+            let lesser = 0.42 * size * open * (1.0 - smoothstep(s, 0.05 * g.stretch, 0.20 * g.stretch))
+            if lesser > 0.6 {
+                let b = 0.13 * g.stretch * noise(lat, n.add(math.DVec3.splat(717.0)), 3.7 / g.stretch).abs()
+                t = std.f64.max(t, 0.62 * slumped((lesser - b) / 6.0))
+            } else { if past > 40.0 { return base } }
+            // the ground on either side was lifted when it opened
+            let side = if past > 0.0 { past / 17.0 } else { past / 5.0 }
+            let bed = 1.0 - smoothstep(s, 0.22 * half, 0.34 * half)
+            Land { height: base.height * (1.0 - 0.75 * t) - deep * t + 0.16 * deep * (-side * side).exp() - 1.2 * bed * open, matter: base.matter * (1.0 - t), wear: base.wear * (1.0 - t) }
+        }
+        3 => {
+            let off = d.sub(m.at)
+            let far = off.length()
+            if far > m.wide * 1.1 { return base }
+            let way = off.scale(1.0 / std.f64.max(far, 1.0e-4)).add(math.DVec3.splat(g.own[3] * 40.0))
+            let x = far / m.wide * (1.0 + 0.06 * noise(lat, n, 4.0 / size))
+            if x >= 1.0 { return base }
+            let up = 1.0 - x
+            let gully = noise(lat, way, 4.3) + 0.6 * noise(lat, way, 10.7)
+            let rise = m.tall * (0.36 * up + 0.64 * up * up * up.sqrt()) * (1.0 + 0.13 * gully * smoothstep(x, 0.08, 0.45)) + 2.6 * smoothstep(up, 0.0, 0.03)
+            // it is hollow at the top
+            let pit = 1.0 - smoothstep(x, 0.040, 0.062)
+            rise -= 0.12 * m.tall * pit
+            if g.sort == LAYERED { rise = terrace(rise, 5.1, 0.28) }
+            let hot = if g.sort == BURNING { 1.0 - smoothstep(x, 0.030, 0.048) } else { 0.0 }
+            Land { height: base.height * (1.0 - 0.7 * smoothstep(up, 0.0, 0.5)) + rise, matter: base.matter * (1.0 - smoothstep(up, 0.1, 0.5)), wear: std.f64.max(hot, base.wear * (1.0 - smoothstep(up, 0.1, 0.5))) }
+        }
+        4 => {
+            let v = d.dot(m.at) + 0.20 * noise(lat, n, 2.1 / g.stretch) + 0.07 * noise(lat, n, 7.0 / g.stretch) + 0.018 * noise(lat, n, 27.0 / g.stretch)
+            let land = smoothstep(v, -0.006, 0.010)
+            Land { height: mix(-m.tall + 0.03 * base.height, base.height + 1.5, land), matter: base.matter * land, wear: base.wear * land }
+        }
+        5 => {
+            let x = dist(d, m.at) / m.wide * (1.0 + 0.05 * noise(lat, n, 3.0 / size))
+            if x > 1.8 { return base }
+            let p = (x - 1.0) / 0.19
+            let on = (-p * p).exp()
+            let teeth = 0.30 + 0.95 * ridges(lat, n, 5.0 / size, 3)
+            let floor = 1.0 - smoothstep(x, 0.75, 0.95)
+            Land { height: base.height * (1.0 - 0.6 * floor) - 2.5 * floor + m.tall * on * teeth, matter: base.matter * (1.0 - on), wear: base.wear * (1.0 - on) }
+        }
+        _ => {
+            let off = d.sub(m.at)
+            let far = off.length()
+            if far > m.wide * 1.9 { return base }
+            let way = off.scale(1.0 / std.f64.max(far, 1.0e-4)).add(math.DVec3.splat(g.own[3] * 40.0))
+            let x = far / m.wide * (1.0 + 0.16 * noise(lat, way, 1.7) + 0.030 * noise(lat, way, 8.0) + 0.014 * noise(lat, way, 27.0))
+            let edge = 7.0 / size
+            let top = slumped((1.0 - x) / edge * 0.9)
+            // what has fallen from it lies round its foot
+            let foot = 1.0 - smoothstep(x, 0.98, 1.5)
+            Land { height: base.height * (1.0 - 0.5 * foot) + m.tall * (0.20 * foot * foot * (1.0 - top) + top), matter: base.matter * (1.0 - foot + foot * top), wear: base.wear * (1.0 - foot + foot * top) }
+        }
+    }
+}
+
+// ---- its weather ----
+
+/// What its clouds are like, 0 for none.
+const IN_STREAKS: f64 = 1.0
+const IN_STREETS: f64 = 2.0
+const IN_PUFFS: f64 = 3.0
+const IN_SWIRLS: f64 = 4.0
+const IN_STORM: f64 = 5.0
+const IN_PLUMES: f64 = 6.0
+const IN_LACE: f64 = 7.0
+/// Two skies for each sort: the clouds, how much of the sky they hide, their color (0 white, 1
+/// that of its ground, 2 ash, 3 that of its marks), how high mist stands over the datum and how soon it thins out
+/// above that, local km (0: there is none).
+const WEATHER_OF: [[[f64; 5]; 2]; 16] = [
+    [[0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0]]
+    [[0.0, 0.0, 0.0, 0.0, 0.0], [IN_STREAKS, 0.40, 0.0, 0.0, 0.0]]
+    [[IN_PLUMES, 0.60, 2.0, 0.0, 0.0], [IN_PLUMES, 0.42, 2.0, -0.6, 0.9]]
+    [[IN_STREAKS, 0.50, 1.0, 0.0, 0.0], [IN_STORM, 0.50, 1.0, -7.0, 2.0]]
+    [[IN_LACE, 0.50, 0.0, 0.0, 0.0], [IN_STREAKS, 0.35, 0.0, 0.1, 0.25]]
+    [[IN_STREETS, 0.55, 0.0, 0.6, 1.1], [IN_PUFFS, 0.55, 0.0, 0.9, 0.9]]
+    [[IN_STORM, 0.55, 1.0, 0.0, 0.0], [IN_STREAKS, 0.35, 0.0, 0.0, 0.0]]
+    [[IN_STREAKS, 0.40, 0.0, -4.0, 0.8], [IN_PUFFS, 0.50, 0.0, -3.2, 0.7]]
+    [[IN_STORM, 0.66, 1.0, 0.0, 0.0], [IN_STREAKS, 0.45, 1.0, 0.0, 0.0]]
+    [[IN_PUFFS, 0.62, 0.0, -1.6, 1.0], [IN_SWIRLS, 0.50, 0.0, -1.2, 0.8]]
+    [[0.0, 0.0, 0.0, 0.0, 0.0], [IN_LACE, 0.30, 3.0, 0.0, 0.0]]
+    [[IN_STREETS, 0.60, 0.0, 0.0, 0.0], [IN_SWIRLS, 0.55, 0.0, 0.2, 0.7]]
+    [[IN_PUFFS, 0.68, 0.0, -4.6, 0.9], [IN_SWIRLS, 0.55, 0.0, -5.2, 0.8]]
+    [[IN_SWIRLS, 0.66, 0.0, -2.6, 1.0], [IN_STREETS, 0.60, 0.0, 0.0, 0.0]]
+    [[IN_STREAKS, 0.50, 0.0, 0.0, 0.0], [IN_LACE, 0.45, 0.0, -0.4, 0.6]]
+    [[IN_SWIRLS, 0.72, 0.0, 0.0, 0.0], [IN_STREETS, 0.60, 0.0, 1.6, 0.7]]
+]
+
+/// The two of its sort: which one this planet has. A little more or less of it, too.
+priv fn weather_of(g: Ground) -> ([f64; 5], f64) {
+    let r = Rng.new(g.number ^ 0x736b79)
+    (WEATHER_OF[g.sort.to_u64() % 16][r.below(2)], r.mid() * 0.16)
+}
+
+/// Whether there is anything in its sky that is seen from over it.
+pub fn strange_sky(g: Ground) -> bool { g.sort == FROZEN || g.sort == SPLASHED || g.sort == GLACIERS || weather_of(g).0[0] > 0.0 }
+
+/// Its landmark and its weather, for the shaders: from `signals[18]` on.
+pub fn tell_marks(g: Ground, dust: u32, marks: u32, mut out: [f32; 32]) {
+    let m = g.mark
+    let (w, more) = weather_of(g)
+    let wind = strange_axis(g)
+    let tint = [0xffffffu32, dust, 0x4a433f, marks][w[2].to_u64()]
+    // (how wide a rift is its shader can see, but not which half of the circle it is on: the angle to
+    // `ahead`, from a way that both can work out)
+    let side = unit(m.at.cross(if m.at.y.abs() < 0.8 { UP } else { math.DVec3.X }))
+    let turned = std.f64.atan2(m.ahead.dot(m.at.cross(side)), m.ahead.dot(side))
+    let told: [f64; 14] = [m.kind.to_f64(), m.at.x, m.at.y, m.at.z, if m.kind == RIFT { turned } else { m.wide }, m.tall, w[0], w[1] + more, tint.to_f64(), w[3], w[4], wind.x, wind.y, wind.z]
+    for i in 0..14u64 { out[18 + i] = told[i].to_f32() }
+}
+
+/// Whether the land jumps between two ways up: what is only steep is level enough once looked at closely.
+priv fn jumps(g: Ground, lat: [f32], from: math.DVec3, to: math.DVec3) -> bool {
+    let flat = Land { height: 4.0, matter: 0.5, wear: 0.5 }
+    let (a, b) = (from, to)
+    for _ in 0..24 {
+        let (x, y) = (marked(g, lat, a, a.scale(g.stretch).add(g.offset), flat), marked(g, lat, b, b.scale(g.stretch).add(g.offset), flat))
+        if (x.height - y.height).abs() < 0.02 && (x.matter - y.matter).abs() < 0.02 { return false }
+        let mid = unit(a.add(b))
+        let m = marked(g, lat, mid, mid.scale(g.stretch).add(g.offset), flat)
+        if (m.height - x.height).abs() + (m.matter - x.matter).abs() > (m.height - y.height).abs() + (m.matter - y.matter).abs() { b = mid } else { a = mid }
+        if dist(a, b) * g.stretch < 0.0004 { return true }
+    }
+    true
+}
+
+test "a landmark joins the ground round it without a step" {
+    let lat = make_lattice()
+    let (walked, steps) = (0u64, 0u64)
+    for seed in 0u32..220 {
+        let g = Ground.new(seed, 900.0, STRANGE_BARE + 16 * (seed % 16), false)
+        if g.mark.kind == 0 { continue }
+        let r = Rng.new(seed)
+        for _ in 0..4 {
+            let side = unit(v3(r.mid(), r.mid(), r.mid()))
+            let was = g.mark.at
+            for i in 1..500u64 {
+                let d = unit(madd(if g.mark.kind == RIFT { g.mark.ahead } else { g.mark.at }, side, i.to_f64() * 0.004))
+                walked += 1
+                if i > 1 && jumps(g, lat, was, d) { steps += 1 }
+                was = d
+            }
+        }
+    }
+    assert walked > 50000 && steps == 0
+}
+
+test "a landmark is as large as it is meant to be" {
+    let lat = make_lattice()
+    let seen: [u64; 7] = [0; 7]
+    for seed in 0u32..600 {
+        let g = Ground.new(seed, 900.0, STRANGE_BARE + 16 * (seed % 16), false)
+        seen[g.mark.kind.to_u64()] += 1
+        if g.mark.kind == 0 || seen[g.mark.kind.to_u64()] > 4 { continue }
+        // no step in it that a small walk would show, but for a wall
+        let r = Rng.new(seed)
+        let side = unit(g.mark.at.cross(v3(r.mid(), r.mid(), r.mid())))
+        let (lo, hi) = (1.0e9f64, -1.0e9f64)
+        let was = 1.0e9f64
+        for i in 0..1600u64 {
+            let a = i.to_f64() / 1600.0 * 2.4
+            let d = if g.mark.kind == RIFT { unit(madd(g.mark.ahead, g.mark.at, a - 1.2)) } else { unit(madd(g.mark.at.scale(a.cos()), side, a.sin())) }
+            let h = marked(g, lat, d, d.scale(g.stretch).add(g.offset), Land {}).height
+            lo = std.f64.min(lo, h)
+            hi = std.f64.max(hi, h)
+            assert was > 1.0e8 || (h - was).abs() < 9.0
+            was = h
+        }
+        assert hi - lo > 0.5 * g.mark.tall && hi - lo < 1.6 * g.mark.tall + 4.0
+    }
+    // one planet in three has one, and there are some of each
+    assert seen[0] > 340 && seen[0] < 430
+    for k in 1..7u64 { assert seen[k] > 8 }
+}

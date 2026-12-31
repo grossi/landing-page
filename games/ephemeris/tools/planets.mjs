@@ -1,8 +1,16 @@
 // The planets beyond home, and what each of them is made as, without a browser.
-import { e, seedOf, string } from '../checks/core.mjs';
+import { e, numbers, seedOf, string } from '../checks/core.mjs';
 
 /** The name of what `eph_make` gives. */
 export const madeAs = (make) => (make % 16 === 7 ? `sort${String(make >> 4).padStart(2, '0')}` : make === 8 ? 'giant' : `like${make}`);
+/** The landmarks and the clouds of the bare planets, as src/worlds/7_marks.blood numbers them. */
+export const MARKS = ['none', 'basin', 'rift', 'peak', 'half', 'crown', 'tower'], SKIES = ['clear', 'streaks', 'streets', 'puffs', 'swirls', 'storm', 'plumes', 'lace'];
+/** Those of one: `mark`, the way to its middle in the planet's frame, `wide` (a share of the radius), `tall` (local km), `sky`. */
+export function markOf(p) {
+  if (p.make % 16 !== 7) return { mark: 'none', sky: 'clear' };
+  const [kind, x, y, z, wide, tall, sky] = numbers([], 8, (a, n, o, m) => e.eph_mark(p.seed, p.make, p.radius, o, m));
+  return { mark: MARKS[kind], way: [x, y, z], wide, tall, sky: SKIES[sky] };
+}
 /** `3` is `sort03`; any other name is itself. */
 export const sortName = (text) => (/^\d+$/.test(text) ? `sort${text.padStart(2, '0')}` : text);
 
@@ -11,7 +19,7 @@ export function planetsOf(day, x, y, z) {
   const seed = seedOf(day), { pois } = JSON.parse(string((p, n) => e.eph_cell(seed, x, y, z, p, n)));
   const planets = pois.filter((p) => p.seed && /-\d+$/.test(p.name)), star = pois.find((p) => p.seed && !/-\d+$/.test(p.name))?.name ?? null;
   // (a planet that is alone is number 0, and those of a star count from 1)
-  return planets.map((p, i) => { const make = e.eph_make(seed, x, y, z, star ? i + 1 : 0, p.radius); return { ...p, star, cell: [x, y, z], make, sort: madeAs(make), far: Math.hypot(p.x, p.y, p.z) }; });
+  return planets.map((p, i) => { const make = e.eph_make(seed, x, y, z, star ? i + 1 : 0, p.radius); return { ...p, ...markOf({ ...p, make }), star, cell: [x, y, z], make, sort: madeAs(make), far: Math.hypot(p.x, p.y, p.z) }; });
 }
 /** All those up to `reach` cells from home, the nearest first. */
 export function near(day, reach = 3) {

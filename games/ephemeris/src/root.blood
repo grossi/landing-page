@@ -470,6 +470,19 @@ pub fn eph_land(h: u64, x: [f64], mut out: [f64]) {
 @export("eph_make")
 pub fn eph_make(seed: u32, x: i32, y: i32, z: i32, i: u32, radius: f64) -> u32 { strange_make(seed, (x.to_i64(), y.to_i64(), z.to_i64()), i.to_u64(), radius) }
 
+/// The landmark of a planet beyond home, and its weather: kind (0 for none), the way to its middle
+/// in the planet's own frame, how wide, how tall, then the kind of its clouds and how much there is.
+@export("eph_mark")
+pub fn eph_mark(seed: u32, make: u32, radius: f64, mut out: [f64]) -> u32 {
+    let g = Ground.new(seed, radius, make, false)
+    if g.kind != STRANGE_BARE || out.len() < 8 { return 0 }
+    let told = strange_signals(g)
+    let at = if g.mark.kind == RIFT || g.mark.kind == HALF { g.mark.ahead } else { g.mark.at }
+    let v = [g.mark.kind.to_f64(), at.x, at.y, at.z, g.mark.wide, g.mark.tall, told[24].to_f64(), told[25].to_f64()]
+    for i in 0..8u64 { out[i] = v[i] }
+    8
+}
+
 /// 1 for a cell that nothing is built in, whatever `eph_cell` says would be there: home's, and those round the Eyelet.
 @export("eph_kept")
 pub fn eph_kept(x: i32, y: i32, z: i32) -> u32 { if is_kept((x.to_i64(), y.to_i64(), z.to_i64())) { 1 } else { 0 } }

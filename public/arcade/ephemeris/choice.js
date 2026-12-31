@@ -1,6 +1,6 @@
 // Which program draws what, and which of them are made first. The making is in programs.js.
 import { SOURCES as BLOOM } from './bloom.js';
-import { EXTRA, EYELET, HEAD as DRAW, PLANET, PROGRAM, STRIDE } from './layout.js';
+import { EXTRA, EYELET, HEAD as DRAW, PLANET, PROGRAM, SIGNALS, STRIDE } from './layout.js';
 import { AT_END, HEAD, fragment } from './shaders/common.js';
 import { GAS } from './shaders/deep.js';
 import * as eyelet from './shaders/hole.js';
@@ -13,8 +13,9 @@ import { worlds } from './worlds/index.js';
 const { GROUND, SCENERY, HOLE, EFFECT } = PROGRAM;
 // dims the sky behind everything as day comes up over it
 const HUSH = [`${HEAD}layout(location = 0) in vec3 position; void main() { gl_Position = vec4(position.xy * 2., 0., 1.); ${AT_END} }`, fragment('uniform vec4 color; void main() { pixel = color; }')];
-/** What there may be of one program: the usual, for near by, for within a deep sea, and to lay what was painted small. */
-const USUAL = 0, NEAR = 1, DEEP = 2, LAID = 3, ENDS = ['', 'Near', 'Deep', 'Laid'];
+/** What there may be of one program: the usual, for near by, for within a deep sea, and to lay what was painted small;
+ *  and the first two again for a planet that has more to it than others of its kind (`fuller`). */
+const USUAL = 0, NEAR = 1, DEEP = 2, LAID = 3, FULLER = 4, ENDS = ['', 'Near', 'Deep', 'Laid', 'Fuller', 'NearFuller'];
 
 export function createChoice(programs) {
   programs.declare({ gasNoise: GAS, ...space.SOURCES, ...eyelet.SOURCES, hush: HUSH, ...BLOOM });
@@ -29,7 +30,7 @@ export function createChoice(programs) {
   const names = new Map();
   /** The key of a program, or null if there is none. */
   function nameOf(id, kind, end) {
-    const own = id > EFFECT || ROWS[id]?.own, at = ((own ? kind : 0) * 4 + end) * 256 + id;
+    const own = id > EFFECT || ROWS[id]?.own, at = ((own ? kind : 0) * 8 + end) * 256 + id;
     if (!names.has(at)) {
       const key = `${id > EFFECT ? `effect${id - EFFECT}` : ROWS[id]?.name}${ENDS[end]}${own ? `:${kind}` : ''}`;
       names.set(at, programs.has(key) ? key : null);
@@ -43,7 +44,8 @@ export function createChoice(programs) {
     if (id === HOLE) return nameOf(id, kind, d[at + EYELET.within] >= 0 || long(d, at + DRAW.place) < eyelet.SHOWS * d[at + EYELET.radius] ? NEAR : USUAL);
     // within a deep sea there are shaders of its own, and the tiles of the world at hand have one too
     const deep = ROWS[id]?.own && d[at + PLANET.under] > 0 && nameOf(id, kind, DEEP);
-    return deep || nameOf(id, kind, id === GROUND && d[at + PLANET.tiled] > 0 ? NEAR : USUAL);
+    const usual = id === GROUND && d[at + PLANET.tiled] > 0 ? NEAR : USUAL, fuller = id === GROUND ? worlds[kind].fuller : undefined;
+    return deep || nameOf(id, kind, fuller !== undefined && d[at + SIGNALS + fuller] > 0 ? FULLER + usual : usual);
   }
   /** The program for a draw, or null while it is not ready. */
   const find = (d, at) => programs.get(keyOf(d, at));
@@ -77,7 +79,7 @@ export function createChoice(programs) {
       }
       const missing = [...need].filter((key) => !programs.get(key));
       if (missing.length) programs.want(missing);
-      return missing.filter((key) => !far || !key.includes(':') || /^(ground|groundNear|air|flood):/.test(key));
+      return missing.filter((key) => !far || !key.includes(':') || /^(ground(Near)?(Fuller)?|air|flood):/.test(key));
     },
     /** The shaders of these worlds first. */
     hurry: (kinds) => programs.want(kinds.flatMap((kind) => [...whole(kind), ...ofWorld(kind)])),

@@ -114,6 +114,8 @@ pub struct Ground {
     pub own: [f64; 6]
     /// What scatters its cells (`cell_of`) otherwise than any other planet's.
     pub salt: i64
+    /// Its landmark, if it is a bare planet that has one: `src/worlds/7_marks.blood`.
+    pub mark: Mark
     pub home: bool
     /// 0 for a home world, else a number that its looks come from.
     pub number: u32
@@ -123,7 +125,7 @@ pub struct Ground {
     /// The radius in local km.
     pub stretch: f64
     /// What a wild planet adds to a point before it reads noise from it.
-    offset: math.DVec3
+    pub offset: math.DVec3
     /// The places of a home world, levels from the planet's centre.
     pub sites: Vec<Site>
 }
@@ -144,7 +146,7 @@ pub fn Ground.new(seed: u32, radius: f64, make: u32, home: bool) -> Ground {
     if home {
         for p in places_of(kind.to_u64()) { sites.push(Site.at(p.lat, p.lon, p.turn, stretch + p.level)) }
     }
-    Ground { kind, sort: make / 16, own: numbers, salt: (seed % 65521).to_i64(), home, number: if home { 0 } else { strange_number(seed) }, radius, scale, stretch, offset: mid_point(mut r, far, far, far), sites: move sites }
+    Ground { kind, sort: make / 16, own: numbers, salt: (seed % 65521).to_i64(), mark: if kind == STRANGE_BARE && !home { mark_of(seed, make / 16, stretch) } else { Mark {} }, home, number: if home { 0 } else { strange_number(seed) }, radius, scale, stretch, offset: mid_point(mut r, far, far, far), sites: move sites }
 }
 
 /// Its kind and its sort in one number, as `Ground.new` takes them.
