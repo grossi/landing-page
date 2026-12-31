@@ -49,7 +49,7 @@ float relief(vec3 q) {
     return max(22. * arm * smoothstep(.16, .42, r) * smoothstep(0., .16, abs(over)) + 9. * exp(-w * w) - 48. * (1. - smoothstep(.05, .21, r)) - 10., -39.);
   }
   if (form == 3) {
-    float part = 6.2831853 / signals[25], far = length(d.xz), wide = signals[24], k = mod(atan(d.x, d.z) + .004 * time, part) - .5 * part, north = step(0., d.y);
+    float part = 6.2831853 / signals[25], far = length(d.xz), wide = signals[24], k = mod(atan(d.x, far > 0. ? d.z : 1.) + .004 * time, part) - .5 * part, north = step(0., d.y);
     float side = far * mix(1., mix(cos(k) / cos(.5 * part), 1., smoothstep(.75, 1.25, far / wide)), north) / wide, w = (side - 1.03) / .035;
     float in_ = north * (1. - smoothstep(.955, 1., side)), s = fract(8.5 * side + .16 * sin(dot(q.xz, vec2(.021, .017))));
     return north * 7. * exp(-w * w) - 36. * in_ + (1. - in_) * (27. * (s - smoothstep(.68, 1., s)) - 9.);
