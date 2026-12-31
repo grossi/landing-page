@@ -142,6 +142,8 @@ pub struct Stone {
 
 /// A sun with planets, in `KINDS`.
 pub const SUN_KIND: u64 = 3
+/// Two suns, without any.
+pub const PAIR_KIND: u64 = 4
 /// The kind of place home is: the sectors are 0 to 8, as `KINDS` has them.
 pub const HOME_KIND: u64 = 9
 
@@ -538,7 +540,7 @@ pub fn build_sector(cell: (i64, i64, i64), seed: u32, origin: math.DVec3, uid: u
         1 => nebula(mut r, mut c)
         2 => rogue_planet(mut r, mut c, seed)
         3 => mini_system(mut r, mut c, mut d, seed)
-        4 => binary_stars(mut r, mut c, mut d)
+        PAIR_KIND => binary_stars(mut r, mut c, mut d)
         5 => monoliths(mut r, mut c, mut d)
         6 => pulsar(mut r, mut c, mut d)
         7 => comet_swarm(mut r, mut c, mut d)

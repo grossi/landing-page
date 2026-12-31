@@ -85,16 +85,19 @@ pub fn Game.stream(mut g: Game, now: bool) {
     g.queue = g.queue.slice(budget, g.queue.len())
 }
 
-/// Dots for the sectors past the streamed ones.
+/// Dots for the sectors past the streamed ones. That of a star stays until the star's own light
+/// is there, and counts one more than how much of it is seen.
 priv fn find_beacons(mut g: Game, here: (i64, i64, i64)) {
     g.beacons.clear()
     for dx in -2i64..3 { for dy in -2i64..3 { for dz in -2i64..3 {
         let c = (here.0 + dx, here.1 + dy, here.2 + dz)
-        if gap(c, here) < 2 || is_kept(c) { continue }
+        if is_kept(c) { continue }
         let r = cell_stream(c, g.seed)
         let head = draw_header(mut r, c)
+        let star = head.kind == SUN_KIND || head.kind == PAIR_KIND
+        if gap(c, here) < 2 && !star { continue }
         push3(mut g.beacons, head.at.sub(g.origin))
-        g.beacons.push(beacon_brightness(head.kind).to_f32())
+        g.beacons.push(if star { 2.0 } else { beacon_brightness(head.kind).to_f32() })
     } } }
 }
 

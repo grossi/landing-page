@@ -314,6 +314,11 @@ priv fn draw_pieces(mut g: Game, ring: Ring, told: [f32; 52], aspect: f64, mut r
 /// sectors stream in past 24,000 km.
 priv fn let_in(away: f64) -> f64 { 1.0 - smoothstep(away, 20000.0, 26500.0) }
 
+/// A star's light comes before the star. Half of a disc is a ghost, with the sky seen through
+/// it: so it forms in a light that is as bright, and nearly all there when it begins.
+priv fn light_in(away: f64) -> f64 { 1.0 - smoothstep(away, 22500.0, 26500.0) }
+priv fn star_in(away: f64) -> f64 { 1.0 - smoothstep(away, 20000.0, 23500.0) }
+
 priv fn draw_bodies(mut g: Game, p: u64, aspect: f64, mut rings: u32, mut out: Vec<Draw>, mut dots: Vec<f32>) {
     let c = g.places[p]
     let turned = sun_turn(g, p)
@@ -323,8 +328,10 @@ priv fn draw_bodies(mut g: Game, p: u64, aspect: f64, mut rings: u32, mut out: V
         if n.hidden { continue }
         let m = from_camera(g, n.world)
         if b.ground.is_none() { m.t = turn(turned, m.t) }
-        let seen = if p == 0 { 1.0 } else { let_in(m.t.length()) }
-        if seen <= 0.0 { continue }
+        let away = m.t.length()
+        let seen = if p == 0 { 1.0 } else if b.ground.is_none() { star_in(away) } else { let_in(away) }
+        let light = if p == 0 { 1.0 } else { light_in(away) }
+        if seen <= 0.0 && (b.ground.is_some() || light <= 0.0) { continue }
         let solid = if seen < 1.0 { ALPHA } else { OPAQUE }
         if b.level == 0 {
             push3(mut dots, m.t)
@@ -365,9 +372,12 @@ priv fn draw_bodies(mut g: Game, p: u64, aspect: f64, mut rings: u32, mut out: V
             // standing in it
             let near = 1.0 - smoothstep(m.t.length() / b.radius, 9.0, 16.0)
             // (first: a star that has only come in half covers half of it, and one that has all of it)
-            out.push(Draw { program: P_GLOW, mesh: M_QUAD, blend: ADD, model: m, color: star_color(b, p == 0), alpha: (if b.sort == STAR_GIANT && p != 0 { 0.6 } else { 0.82 }) * seen * (1.0 - 0.75 * near), size: b.radius * (if b.sort == STAR_DWARF && p != 0 { 6.5 } else { 8.0 }) })
+            let wide = if b.sort == STAR_DWARF && p != 0 { 6.5 } else { 8.0 }
+            let covered: [f32; 52] = [0.0; 52]
+            covered[0] = (size / (wide / 2.0)).to_f32()
+            out.push(Draw { program: P_GLOW, mesh: M_QUAD, blend: ADD, model: m, color: star_color(b, p == 0), alpha: (if b.sort == STAR_GIANT && p != 0 { 0.6 } else { 0.82 }) * light * (1.0 - 0.75 * near), size: b.radius * wide, extra: covered })
             // it is let in as large as it is: what grows as one comes near is seen to grow
-            if b.mesh != 0 { out.push(Draw { program: P_STAR, mesh: b.mesh, blend: solid, cull: CULL_BACK, model: m.mul(around(size)), color: star_color(b, p == 0), alpha: seen, extra: star_told(b, p == 0, near) }) }
+            if b.mesh != 0 && seen > 0.0 { out.push(Draw { program: P_STAR, mesh: b.mesh, blend: solid, cull: CULL_BACK, model: m.mul(around(size)), color: star_color(b, p == 0), alpha: seen, extra: star_told(b, p == 0, near) }) }
             if near > 0.0 {
                 let e: [f32; 52] = [0.0; 52]
                 e[0] = (b.radius * size).to_f32()
@@ -398,7 +408,7 @@ priv fn draw_nodes(g: Game, c: Content, mood: Mood, mut out: Vec<Draw>) {
     if c.kind == SUN_KIND && c.uid != 0 {
         let to = c.at(c.bodies[0].node).sub(g.cam)
         aside = turn(sun_turn(g, near), to).sub(to)
-        whole = let_in(to.length())
+        whole = star_in(to.length())
     }
     for n in c.nodes {
         let p = n.paint
@@ -637,15 +647,30 @@ priv fn under_sky(g: Game, mut list: Vec<Draw>) -> f64 {
 /// sun, a planet or a moon still shows, as ours does.
 priv fn is_deep(d: Draw) -> bool { d.out && d.program != P_GROUND && d.program != P_AIR && d.program != P_STAR && d.program != P_GLOW && d.program != P_CORONA && d.program != P_MOON && d.program != P_RINGS && d.program != P_PIECE }
 
+/// What is too far off to be more than a dot: where it is, and how bright.
+priv fn far_dots(g: Game) -> Vec<f32> {
+    let dots: Vec<f32> = []
+    for i in 0..g.beacons.len() / 4 {
+        let at = math.DVec3.new(g.beacons[i * 4].to_f64(), g.beacons[i * 4 + 1].to_f64(), g.beacons[i * 4 + 2].to_f64()).sub(g.cam)
+        let shine = g.beacons[i * 4 + 3]
+        if shine > 1.0 {
+            // a star's dot goes as its light comes
+            let left = 1.0 - light_in(at.length())
+            // (the least that shows: any fainter, and 1 + left is 1 again, a whole one)
+            if left < 0.004 { continue }
+            shine = (1.0 + left).to_f32()
+        }
+        push3(mut dots, at)
+        dots.push(shine)
+    }
+    dots
+}
+
 /// The frame's draws in the order to make them, flattened into `out`.
 /// Returns how many.
 pub fn Game.draw(mut g: Game, aspect: f64, mut out: Vec<f32>) -> u64 {
     let list: Vec<Draw> = []
-    let dots: Vec<f32> = []
-    for i in 0..g.beacons.len() / 4 {
-        push3(mut dots, math.DVec3.new(g.beacons[i * 4].to_f64(), g.beacons[i * 4 + 1].to_f64(), g.beacons[i * 4 + 2].to_f64()).sub(g.cam))
-        dots.push(g.beacons[i * 4 + 3])
-    }
+    let dots = far_dots(g)
     let mood = g.mood()
     let rings: u32 = 0
     for p in 0..g.places.len() {
@@ -750,4 +775,46 @@ pub fn Game.draw(mut g: Game, aspect: f64, mut out: Vec<f32>) -> u64 {
         write(mut out, list[o.2])
     } }
     out.len() / DRAW_FLOATS
+}
+
+test "a star's dot goes little by little as its light comes, whatever sector the ship is in" {
+    let g = Game.new(seed_of("20261127"), Vec.filled<bool>(PLACE_ROOM, false))
+    g.start(.None)
+    for kind in [SUN_KIND, PAIR_KIND] {
+        // the first of the kind that is well clear of home
+        let star = math.DVec3.ZERO
+        for x in 4i64..9 { for y in 0i64..4 {
+            let c = (x, y, 1i64)
+            let r = cell_stream(c, g.seed)
+            let head = draw_header(mut r, c)
+            if head.kind == kind && star == math.DVec3.ZERO { star = head.at }
+        } }
+        assert star != math.DVec3.ZERO
+        for way in [v3(1.0, 0.0, 0.0), unit(v3(-0.4, 0.7, 0.6)), unit(v3(0.3, -0.5, 0.8))] {
+            let was = 1.0
+            for i in 0..36u64 {
+                let away = 27000.0 - i.to_f64() * 200.0
+                g.warp(star.add(way.scale(away)), .Some(star))
+                let dots = far_dots(g)
+                let seen = 0.0
+                for k in 0..dots.len() / 4 {
+                    let at = v3(dots[k * 4].to_f64(), dots[k * 4 + 1].to_f64(), dots[k * 4 + 2].to_f64()).add(g.cam)
+                    if dist(at, star.sub(g.origin)) < 5.0 { seen = dots[k * 4 + 3].to_f64() - 1.0 }
+                }
+                if i == 0 { assert seen > 0.95 }
+                assert (seen - was).abs() < 0.1
+                was = seen
+            }
+            assert was == 0.0
+            // and in the last km there is none so faint that it is taken for a whole one
+            for i in 0..30u64 {
+                g.cam = star.sub(g.origin).add(way.scale(22500.0 + i.to_f64() * 0.05))
+                let dots = far_dots(g)
+                for k in 0..dots.len() / 4 {
+                    let at = v3(dots[k * 4].to_f64(), dots[k * 4 + 1].to_f64(), dots[k * 4 + 2].to_f64()).add(g.cam)
+                    if dist(at, star.sub(g.origin)) < 5.0 { assert dots[k * 4 + 3] > 1.0 }
+                }
+            }
+        }
+    }
 }
