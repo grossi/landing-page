@@ -12,7 +12,7 @@
 //    pairs: a thing that is there from both must be as large, and in the same place.
 // 3. On the way down on the burn: no plant is handed over when it should have been seen before.
 // 4. The shader that puts a plant where it stands, run by itself: its corners are where they
-//    belong or, all of them, nowhere.
+//    belong or, all of them, nowhere. The same for a large thing that stands (`Stand`), from afar.
 import { fileURLToPath } from 'node:url';
 import { HEAD, KIT, PLANET, PROGRAM, STRIDE } from '../web/layout.js';
 import { args, finish, flag, say } from '../tools/common.mjs';
@@ -248,12 +248,19 @@ if (!numbersOnly) {
       gl.vertexAttrib1f(6, 1e4);
       set('thins', 'uniform1f', SIGHT);
       for (let far = 5; far < SIGHT * 1.1; far += SIGHT / 30) slow.push(look(far)[1]);
+      // what stands there and is a landmark (`Stand`), in the likeness that is drawn from 200 km to 5000: whole, and as large as ever, over all of that
+      const stood = [];
+      set('thins', 'uniform1f', 0);
+      set('span', 'uniform2f', 200, 5000);
+      set('params', 'uniform1fv', new Float32Array(16).fill(0).fill(100, 1, 2));
+      for (let far = 190; far < 4600; far *= 1.15) stood.push(look(far));
       gl.disable(gl.RASTERIZER_DISCARD);
-      results.push({ kind, key, error: gl.getError(), n: sizes.length, least: Math.min(...sizes), most: Math.max(...sizes), first: comes[0], last: comes.at(-1), whole: slow[0], none: slow.at(-1), leap: Math.max(...slow.slice(1).map((v, i) => Math.abs(v - slow[i]))) });
+      results.push({ kind, key, stands: stood.every(([high, come]) => Math.abs(high - stood[0][0]) < 0.001 * stood[0][0] && high > 0 && come > 0.999), gone: stood.filter(([high, come]) => !(high > 0 && come > 0.999)).length, of: stood.length, error: gl.getError(), n: sizes.length, least: Math.min(...sizes), most: Math.max(...sizes), first: comes[0], last: comes.at(-1), whole: slow[0], none: slow.at(-1), leap: Math.max(...slow.slice(1).map((v, i) => Math.abs(v - slow[i]))) });
     }
     return results;
   }, [...kinds, ...(args.length ? [] : [7])].filter((k) => k < 8));
   for (const r of out) say(!r.error && r.n > 20 && r.most / r.least < 1.001 && r.first > 0.999 && r.last < 0.2 && r.whole > 0.999 && r.none === 0 && r.leap < 0.1 / (r.kind === 7 ? OWN : 1), `world ${r.kind}, ${r.key}: a plant is ${r.least.toFixed(3)} to ${r.most.toFixed(3)} high at ${r.n} distances, all there near by and ${(r.last * 100).toFixed(1)}% where it is last seen${r.error ? `, error ${r.error}` : ''}`);
+  for (const r of out) say(r.stands, `world ${r.kind}, ${r.key}: what stands there is whole and as large as ever from 190 to 4600 km${r.stands ? '' : `, but not at ${r.gone} of ${r.of} distances`}`);
   await browser.close();
 }
 finish();

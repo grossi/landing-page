@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { SOURCES as SPACE } from '../../public/arcade/ephemeris/shaders/space.js';
 import { SOURCES as HOLE } from '../../public/arcade/ephemeris/shaders/hole.js';
@@ -28,4 +29,20 @@ it('reads textures with high precision in every shader of EPHEMERIS', () => {
   expect(programs.length).toBeGreaterThan(150);
   const low = programs.filter(([, texts]) => texts.some((text) => /uniform sampler2D\b/.test(text) && !/precision highp sampler2D;/.test(text)));
   expect(low.map(([name]) => name)).toEqual([]);
+});
+
+// The lane between the slabs is open by the sum in src/deep.blood; where they are drawn is by the shader's. How much
+// of a slab goes to the side follows from how the shader leans it there.
+it('sets a slab as far aside as it reaches, in the rules and in its shader', () => {
+  const rules = readFileSync('games/ephemeris/src/deep.blood', 'utf8'), number = (text: string, of: RegExp) => Number(of.exec(text)?.[1]);
+  const wide = number(rules, /const SLAB_WIDE: f64 = ([\d.]+)/), deep = number(rules, /const SLAB_DEEP: f64 = ([\d.]+)/);
+  const [, side, along] = (/look = -across \* side \* ([\d.]+) - home \* ([\d.]+)/.exec(SPACE.slab[0]) ?? []).map(Number), long = Math.hypot(side, along);
+  // (rounded up, by less than a thousandth: half of it is on each side of its middle)
+  for (const [share, half] of [[wide, along / long / 2], [deep, side / long / 2]]) {
+    expect(share).toBeGreaterThanOrEqual(half);
+    expect(share - half).toBeLessThan(0.001);
+  }
+  expect(rules).toMatch(/fn slab_half\(.*max\(0\.5 \* wide, SLAB_WIDE \* wide \+ SLAB_DEEP \* deep\)/);
+  const drawn = /max\(size\.x \* \.5, ([\d.]+) \* size\.x \+ ([\d.]+) \* size\.z\)/.exec(SPACE.slab[0]);
+  expect(drawn?.slice(1).map(Number)).toEqual([wide, deep]);
 });

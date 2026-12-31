@@ -158,14 +158,13 @@ priv fn tell(mut a: [f32; 28], at: u64, color: u32, w: f64) {
 // ---- rocks ----
 
 /// What a field of rock is made of: its color, its ore and how much of it.
-const ROCKS: [(u32, u32, f64); 9] = [
-    // (the last three are only for forms that ask for them: cinders, ice and glass)
+const ROCKS: [(u32, u32, f64); 10] = [
     (0x5e5650, 0xffa35a, 0.5), (0x84503a, 0xffe0a0, 0.4), (0x626e7c, 0x8fe8ff, 0.6), (0x74685a, 0x9cffc4, 0.45), (0x968878, 0xd9a0ff, 0.5), (0x564c60, 0xff7f9a, 0.55),
-    (0x2e2624, 0xff6a24, 0.95), (0xa9c6d6, 0xe8fbff, 0.35), (0x3d6a62, 0xb8ffe0, 0.8),
+    // cinders, ice, green glass and violet glass
+    (0x2e2624, 0xff6a24, 0.95), (0xa9c6d6, 0xe8fbff, 0.35), (0x3d6a62, 0xb8ffe0, 0.8), (0x55406e, 0xff8ae0, 0.7),
 ]
 const CINDERS: u64 = 6
-const ICE: u64 = 7
-const GREENGLASS: u64 = 8
+pub const ICE: u64 = 7
 
 pub fn rock_paint(look: u64) -> Paint {
     let told: [f32; 28] = [0.0; 28]
@@ -245,7 +244,8 @@ pub fn asteroids(mut c: Content, mut d: Depot, rocks: Vec<Xf>, spread: f64) {
     let n = rocks.len().to_f64()
     let lean = anywhere(mut r)
     let out: Vec<Xf> = []
-    let look = c.salt.to_u64() % 6
+    let own = chapter_colors(c)
+    let look = own.rocks[c.salt.to_u64() % 4]
     let crumbs: u64 = 7
     match c.form {
         1 => {
@@ -274,7 +274,7 @@ pub fn asteroids(mut c: Content, mut d: Depot, rocks: Vec<Xf>, spread: f64) {
         }
         3 => {
             // splinters, each pointing away from where it happened
-            look = CINDERS
+            look = own.splinters
             for m in rocks {
                 let way = unit(v3(r.mid(), r.mid(), r.mid()))
                 let size = m.x.length()
@@ -309,7 +309,7 @@ pub fn asteroids(mut c: Content, mut d: Depot, rocks: Vec<Xf>, spread: f64) {
         }
         6 => {
             // long crystals side by side, as basalt stands, on a floor that is not there
-            look = if c.salt % 2 == 0 { ICE } else { GREENGLASS }
+            look = own.crystals
             let i: u64 = 0
             for m in rocks {
                 if i >= 36 { break }
@@ -325,7 +325,180 @@ pub fn asteroids(mut c: Content, mut d: Depot, rocks: Vec<Xf>, spread: f64) {
             }
             crumbs = 2
         }
-        _ => for m in rocks { out.push(m) }
+        0 => for m in rocks { out.push(m) }
+        _ => crumbs = own_field(mut c, mut out, rocks, spread, lean, mut r, mut look)
+    }
+    rock_field(mut c, mut d, out, crumbs, look)
+}
+
+/// A rock of another size in another place.
+priv fn grown(m: Xf, k: f64, t: math.DVec3) -> Xf { Xf { x: m.x.scale(k), y: m.y.scale(k), z: m.z.scale(k), t } }
+
+/// The same for one of a field, but none so great that it is drawn whole from however far.
+priv fn rock_grown(m: Xf, k: f64, t: math.DVec3) -> Xf { grown(m, std.f64.min(k, 0.99 * GREAT / std.f64.max(1.0, m.x.length())), t) }
+
+/// The field that only this chapter of space has. Gives how much gravel goes with each rock.
+priv fn own_field(mut c: Content, mut out: Vec<Xf>, drawn: Vec<Xf>, reach: f64, lean: math.DQuat, mut r: Rng, mut look: u64) -> u64 {
+    // half as many again as elsewhere and nearer together, or nobody would see what they make. (With little gravel:
+    // that is most of what a field costs)
+    let rocks: Vec<Xf> = []
+    for k in 0..drawn.len() {
+        rocks.push(rock_grown(drawn[k], 1.4, drawn[k].t))
+        if k % 2 == 0 { rocks.push(rock_grown(drawn[k], 0.95, drawn[k].t)) }
+    }
+    let spread = reach * 0.72
+    let n = rocks.len().to_f64()
+    let own = chapter_colors(c)
+    let i = 0.0
+    match c.form - COMMON {
+        0 => {
+            // embers: two arms of a whirl, and what glows in the middle of them
+            look = own.rocks[0]
+            for m in rocks {
+                let u = (i + 0.5) / n
+                let a = 4.6 * u.sqrt() + (if i % 2.0 < 0.5 { 0.0 } else { std.f64.PI })
+                i += 1.0
+                let far = spread * (0.16 + 1.15 * u)
+                out.push(rock_grown(m, 1.5 - 0.9 * u, turn(lean, polar(a, far, spread * 0.05 * r.gaussish()).add(v3(r.mid(), 0.0, r.mid()).scale(spread * 0.16 * u)))))
+            }
+            let _ = c.add(Node { parent: 0, paint: flare(spread * 1.1, 0xff7a34, 0.03, 0.3) })
+            3
+        }
+        1 => {
+            // moss: three wreaths, each through the other two, of what stands off from that sky
+            look = own.rocks[2]
+            for m in rocks {
+                let a = i / n * std.f64.TAU * 3.0 + 0.1 * r.mid()
+                let which = (i % 3.0).to_u64()
+                i += 1.0
+                let (s, t) = (a.sin() * spread * 0.62, a.cos() * spread * 1.02)
+                out.push(rock_grown(m, 0.75, turn(lean, [v3(s, t, 0.0), v3(0.0, s, t), v3(t, 0.0, s)][which].add(v3(r.mid(), r.mid(), r.mid()).scale(spread * 0.10)))))
+            }
+            2
+        }
+        2 => {
+            // violets: two strands wound about each other
+            for m in rocks {
+                let u = (i + 0.5) / n
+                let a = u * 11.0 + (if i % 2.0 < 0.5 { 0.0 } else { std.f64.PI })
+                i += 1.0
+                out.push(rock_grown(m, 0.8, turn(lean, v3(a.cos() * spread * 0.34, (u - 0.5) * 3.2 * spread, a.sin() * spread * 0.34))))
+            }
+            2
+        }
+        3 => {
+            // ash: a wall of them with a round gate in it
+            for m in rocks {
+                let a = i * 2.399_963
+                let far = spread * (0.42 + 0.85 * ((i + 0.5) / n).sqrt())
+                i += 1.0
+                out.push(rock_grown(m, 0.86, turn(lean, v3(a.cos() * far, a.sin() * far, spread * 0.05 * r.mid()))))
+            }
+            0
+        }
+        4 => {
+            // ice: an urchin, all spines
+            look = own.crystals
+            let core = spread * 0.17
+            out.push(Xf.of(math.DVec3.ZERO, lean, math.DVec3.splat(core)))
+            let n = drawn.len().to_f64()
+            for m in drawn {
+                let y = 1.0 - 2.0 * (i + 0.5) / n
+                let a = i * 2.399_963
+                i += 1.0
+                let flat = std.f64.max(0.0, 1.0 - y * y).sqrt()
+                let way = unit(v3(a.cos() * flat, y, a.sin() * flat).add(v3(r.mid(), r.mid(), r.mid()).scale(0.25)))
+                let long = spread * (0.16 + 0.22 * r.next())
+                let thin = 11.0 + 0.20 * m.x.length()
+                out.push(Xf.of(way.scale(core * 0.7 + long), standing(way), v3(thin, long, thin)))
+            }
+            1
+        }
+        5 => {
+            // amber: two arches, one behind the other, the largest stones at their feet
+            let n = drawn.len().to_f64()
+            for m in drawn {
+                let side = if i % 2.0 < 0.5 { -1.0 } else { 1.0 }
+                let a = (i + 0.5) / n * std.f64.PI
+                i += 1.0
+                let foot = a.cos().abs()
+                out.push(rock_grown(m, 1.0 + 1.1 * foot * foot, turn(lean, v3(a.cos() * spread * 0.95, a.sin() * spread * 1.15 - spread * 0.45, side * spread * 0.34).add(v3(r.mid(), r.mid(), r.mid()).scale(spread * 0.07)))))
+            }
+            1
+        }
+        6 => {
+            // rose: five petals, open like a bowl
+            for m in rocks {
+                let a = i / n * std.f64.TAU
+                i += 1.0
+                let open = (2.5 * a).sin().abs()
+                let far = spread * (0.18 + 1.05 * open)
+                out.push(rock_grown(m, 0.55 + 0.5 * open, turn(lean, polar(a, far, 0.38 * spread * open * open).add(v3(r.mid(), r.mid(), r.mid()).scale(spread * 0.05)))))
+            }
+            3
+        }
+        _ => {
+            // the dark: an empty shell, a way into it, and a light inside
+            let n = drawn.len().to_f64()
+            for m in drawn {
+                let y = 1.0 - 2.0 * (i + 0.5) / n
+                let a = i * 2.399_963
+                i += 1.0
+                // (the way in is at its top)
+                if y > 0.72 { continue }
+                let flat = std.f64.max(0.0, 1.0 - y * y).sqrt()
+                out.push(rock_grown(m, 1.05, turn(lean, v3(a.cos() * flat, y, a.sin() * flat).scale(spread * 0.76))))
+            }
+            let _ = c.add(Node { parent: 0, paint: flare(spread * 0.9, 0x8ab8ff, 0.03, 0.35) })
+            1
+        }
+    }
+}
+
+/// A dozen rocks beside the main thing of a sector, about `at`: a heap, a string of beads, a small ring, one large
+/// one in its own gravel, a burst, or a stand of crystals. The sector has drawn how many and how large.
+pub fn small_field(mut c: Content, mut d: Depot, rocks: Vec<Xf>, at: math.DVec3) {
+    let r = Rng.new(c.salt ^ 0x5a11)
+    let own = chapter_colors(c)
+    let look = own.rocks[(c.salt / 3).to_u64() % 4]
+    let crumbs: u64 = 5
+    let lean = anywhere(mut r)
+    let n = rocks.len().to_f64()
+    let out: Vec<Xf> = []
+    let i = 0.0
+    for m in rocks {
+        let size = m.x.length()
+        let u = (i + 0.5) / n
+        i += 1.0
+        match c.small {
+            1 => {
+                // each a little smaller than the one before
+                let k = 1.7 - 1.2 * u
+                out.push(Xf { x: m.x.scale(k), y: m.y.scale(k), z: m.z.scale(k), t: at.add(turn(lean, v3((u - 0.5) * 1500.0, 190.0 * (u * 5.0).sin(), 150.0 * (u * 4.0).cos()))) })
+                crumbs = 3
+            }
+            2 => out.push(Xf { t: at.add(turn(lean, polar(u * std.f64.TAU + 0.2 * r.mid(), 430.0 * (1.0 + 0.10 * r.mid()), 40.0 * r.mid()))), ..m })
+            3 => {
+                if i < 1.5 { out.push(Xf { x: m.x.scale(78.0 / size), y: m.y.scale(78.0 / size), z: m.z.scale(78.0 / size), t: at }) } else {
+                    out.push(Xf { x: m.x.scale(0.45), y: m.y.scale(0.45), z: m.z.scale(0.45), t: at.add(unit(v3(r.mid(), r.mid(), r.mid())).scale(120.0 + 160.0 * r.next())) })
+                }
+                crumbs = 9
+            }
+            4 => {
+                let way = unit(v3(r.mid(), r.mid(), r.mid()))
+                look = own.splinters
+                out.push(Xf.of(at.add(way.scale(90.0 + 330.0 * r.next())), standing(way), v3(size * 0.4, size * (2.0 + 1.5 * r.next()), size * 0.5)))
+                crumbs = 2
+            }
+            5 => {
+                let a = i * 2.399_963
+                let off = 34.0 * i.sqrt()
+                look = own.crystals
+                out.push(Xf.of(at.add(turn(lean, polar(a, off, 0.0))), lean.mul(standing(v3(0.004 * off * a.sin(), 1.0, 0.004 * off * a.cos()))), v3(6.0 + 0.5 * size, 60.0 + 6.0 * size - 0.3 * off, 6.0 + 0.5 * size)))
+                crumbs = 1
+            }
+            _ => out.push(m)
+        }
     }
     rock_field(mut c, mut d, out, crumbs, look)
 }
@@ -573,9 +746,43 @@ priv fn slab_set(form: u64, m: Xf, i: f64, n: f64, spread: f64) -> Xf {
             let b = (i / n - 0.5) * 2.5
             Xf.of(polar(b, 350.0, 0.0), math.DQuat.from_rotation_y(b + 0.5 * std.f64.PI), v3(430.0, 520.0 + 0.3 * h, 9.0))
         }
-        _ => m
+        0 => m
+        // embers: a row that is falling
+        7 => {
+            let u = i / n
+            Xf.of(v3((u - 0.5) * n * 130.0, 0.5 * h * (1.3 * u).cos(), 0.0), math.DQuat.from_rotation_z(-1.3 * u), v3(w * 0.8, h * 1.2, deep * 4.0))
+        }
+        // moss: a snail
+        8 => Xf.of(polar(0.72 * i, 190.0 + 66.0 * i, 0.0), math.DQuat.from_rotation_y(0.72 * i), v3(w * 3.4, 820.0 - 46.0 * i, deep * 1.4))
+        // violets: gates of three, one behind another, and before them what is left over
+        9 => {
+            let gates = (n / 3.0).floor()
+            let (gate, part) = ((i / 3.0).floor(), i % 3.0)
+            let z = (gate - (gates - 1.0) * 0.5) * 330.0
+            if gate >= gates { Xf.of(v3((part - (n % 3.0 - 1.0) * 0.5) * 230.0, -60.0, z + 120.0), math.DQuat.IDENTITY, v3(64.0, 300.0, 64.0)) }
+            else if part < 1.5 { Xf.of(v3((part - 0.5) * 360.0, 0.0, z), math.DQuat.IDENTITY, v3(64.0, 480.0, 64.0)) }
+            else { Xf.of(v3(0.0, 275.0, z), math.DQuat.IDENTITY, v3(500.0, 62.0, 78.0)) }
+        }
+        // ash: low stones in rows
+        10 => Xf.of(v3(((i % 4.0) - 1.5) * 280.0, -0.02 * h, ((i / 4.0).floor() - 1.0) * 330.0), math.DQuat.from_rotation_y(0.12 * (i * 2.3).sin()), v3(150.0, 220.0 + 0.2 * h, 40.0))
+        // ice: a star, all points outward. (Its slabs lie on their edge: one whose Z stood upright would whip
+        // round on its way into the lane)
+        11 => Xf.of(polar(a, 210.0 + 0.75 * h, 0.0), math.DQuat.from_rotation_y(a).mul(math.DQuat.from_rotation_x(0.5 * std.f64.PI)).mul(math.DQuat.from_rotation_y(0.5 * std.f64.PI)), v3(w * 1.3, h * 1.5, deep * 1.5))
+        // amber: a tower of plates, each smaller than the one under it
+        12 => Xf.of(v3(0.0, (i - n * 0.5) * 98.0, 0.0), math.DQuat.from_rotation_y(0.16 * i), v3(193.0 * (1.0 - 0.6 * i / n), 64.0, 193.0 * (1.0 - 0.6 * i / n)))
+        // rose: petals, that lean out
+        13 => Xf.of(polar(a, 300.0, 0.0), math.DQuat.from_rotation_y(a).mul(math.DQuat.from_rotation_x(0.55)), v3(230.0, h * 1.5, 22.0))
+        // the dark: one, and the small ones about its foot
+        _ => if i < 1.0 { Xf.of(math.DVec3.ZERO, math.DQuat.IDENTITY, v3(300.0, 1700.0, 130.0)) } else { Xf.of(polar(a, 470.0, -690.0), math.DQuat.from_rotation_y(a), v3(w * 0.8, 120.0, deep)) }
     }
 }
+
+/// A slab stands aslant to its lane: so much of its width and of its depth goes to the side, from its middle; and
+/// along the lane the other way round. They follow from how its shader leans it (tests/arcade/ephemerisShaders.test.ts).
+const SLAB_WIDE: f64 = 0.328
+const SLAB_DEEP: f64 = 0.378
+/// How far a slab goes to the side of the lane. The same sum is in its shader.
+priv fn slab_half(wide: f64, deep: f64) -> f64 { std.f64.max(0.5 * wide, SLAB_WIDE * wide + SLAB_DEEP * deep) }
 
 /// Slabs stand where the sector drew them until a ship comes near. Then they
 /// glide into two rows, and the lane between them points home.
@@ -584,14 +791,15 @@ pub fn monolith_field(mut c: Content, mut d: Depot, slabs: Vec<Xf>, spread: f64)
     let out: Vec<f32> = []
     for i in 0..slabs.len() {
         let m = slab_set(c.form, slabs[i], i.to_f64(), slabs.len().to_f64(), spread)
+        // (what only a chapter has is seen for what it is from afar, before it lines up)
+        if c.form >= COMMON { m = grown(m, 1.5, m.t.scale(1.5)) }
         let side = if i % 2 == 0 { -1.0 } else { 1.0 }
         list(mut out, m, side, (i / 2).to_f64(), r.next(), r.next())
-        c.stones.push(Stone { at: m.t, r: m.x.length_sq().sqrt() * 0.5, tall: m.y.length_sq().sqrt() * 0.5 })
+        c.stones.push(Stone { at: m.t, r: slab_half(m.x.length(), m.z.length()), tall: m.y.length_sq().sqrt() * 0.5 })
     }
     c.reach = spread
     let told: [f32; 28] = [0.0; 28]
-    let inks: [u32; 4] = [0xffe2b0, 0xb8f4ff, 0xffb48a, 0xd2c4ff]
-    tell(mut told, 4, inks[(c.salt % 4).to_u64()], LANE_STEP)
+    tell(mut told, 4, chapter_colors(c).inks[c.salt.to_u64() % 3], LANE_STEP)
     told[8] = LANE_WIDE.to_f32()
     told[9] = ((slabs.len() + 1) / 2).to_f32()
     listed(mut c, mut d, M_SLAB, move out, Paint { program: P_SLAB, told })
@@ -628,8 +836,6 @@ pub struct Lump { pub at: math.DVec3, pub r: f64 }
 
 /// How much flatter than wide a lump is. The gas's shader has the same.
 const LUMP_FLAT: f64 = 0.62
-const GASES: u32 = 7
-
 /// The cloud of a sector: billows, a bubble, pillars, a torn veil, a ring, two fans or a
 /// dark one. The sector has drawn its lumps and stars; those that are of one piece are
 /// about the middle, with a star in it.
@@ -639,7 +845,59 @@ pub fn cloud(mut c: Content, lumps: Vec<Lump>, stars: Vec<Lump>, reach: f64) {
     match c.form {
         1 | 4 | 5 => gas(mut c, one, lamp, 1.0, c.form)
         6 => gas(mut c, lumps, [], 1.0, 6)
-        _ => gas(mut c, lumps, stars, 1.0, c.form)
+        0 | 2 | 3 => gas(mut c, lumps, stars, 1.0, c.form)
+        _ => own_cloud(mut c, lamp, reach)
+    }
+}
+
+/// Turns the gas that was added last where it is: one that is about its own middle, with its star there.
+priv fn turn_gas(mut c: Content, rot: math.DVec3) { c.nodes[c.nodes.len() - 1].rot = rot }
+
+priv fn one_lump(r: f64) -> Vec<Lump> { [Lump { at: math.DVec3.ZERO, r }] }
+priv fn four_lumps(at: (f64) -> math.DVec3, r: (f64) -> f64) -> Vec<Lump> { [Lump { at: at(k.to_f64()), r: r(k.to_f64()) } for k in 0..4u64] }
+
+/// The cloud that only this chapter of space has, of the shapes that the gas's shader knows.
+priv fn own_cloud(mut c: Content, lamp: Vec<Lump>, reach: f64) {
+    let r = Rng.new(c.salt ^ 0x0c10)
+    let a = r.next() * std.f64.TAU
+    match c.form - COMMON {
+        // embers: an eye, in a ring of its own smoke
+        0 => {
+            gas(mut c, one_lump(reach * 1.1), [], 1.0, 4)
+            turn_gas(mut c, v3(0.35, a, 0.25))
+            gas(mut c, one_lump(reach * 0.5), lamp, 1.0, 0)
+        }
+        // moss: a crescent
+        1 => gas(mut c, four_lumps({ k => polar(a + 1.05 * k, reach * 0.95, reach * 0.12 * k) }, { k => reach * (1.05 - 0.18 * (k - 1.5).abs()) }), lamp, 1.0, 0)
+        // violets: two rings, one across the other
+        2 => {
+            gas(mut c, one_lump(reach * 0.95), lamp, 0.8, 4)
+            gas(mut c, one_lump(reach * 0.72), [], 0.8, 4)
+            turn_gas(mut c, v3(1.35, 0.0, 0.3))
+        }
+        // ash: three smoke rings that follow each other
+        3 => for k in 0..3u64 {
+            gas(mut c, [Lump { at: polar(a, (k.to_f64() - 1.0) * reach * 0.85, 0.0), r: reach * (0.72 - 0.14 * k.to_f64()) }], [], 1.0, 4)
+            // (its axis along the row)
+            turn_gas(mut c, v3(0.5 * std.f64.PI, 0.0, -a))
+        }
+        // ice: a ring that stands upright, a gate
+        4 => {
+            gas(mut c, one_lump(reach * 1.05), [], 1.0, 4)
+            turn_gas(mut c, v3(0.5 * std.f64.PI, a, 0.0))
+        }
+        // amber: an hourglass
+        5 => {
+            gas(mut c, one_lump(reach * 1.05), lamp, 1.0, 5)
+            turn_gas(mut c, v3(0.0, a, 0.5 * std.f64.PI))
+        }
+        // rose: a bubble with a bud in it
+        6 => {
+            gas(mut c, one_lump(reach), lamp, 1.0, 1)
+            gas(mut c, one_lump(reach * 0.55), [], 1.0, 0)
+        }
+        // the dark: a shoal of black ones in a row
+        _ => gas(mut c, four_lumps({ k => polar(a, (k - 1.5) * reach * 0.95, reach * 0.22 * (k * 2.1).sin()) }, { k => reach * (0.34 + 0.13 * (k * 1.7).sin().abs()) }), [], 1.0, 6)
     }
 }
 
@@ -674,7 +932,7 @@ pub fn gas(mut c: Content, lumps: Vec<Lump>, stars: Vec<Lump>, thick: f64, form:
     }
     let _ = c.add(Node {
         parent: 0, pos: mid, size: hi.sub(lo)
-        paint: Paint { program: P_NEBULA, mesh: M_BOX, size: ((c.salt % GASES).to_u64() + 8 * form).to_f64(), alpha: thick, told }
+        paint: Paint { program: P_NEBULA, mesh: M_BOX, size: (chapter_colors(c).gases[c.salt.to_u64() % 5] + 8 * form).to_f64(), alpha: thick, told }
     })
 }
 
@@ -868,11 +1126,29 @@ priv fn rgb(c: u32) -> math.DVec3 {
     v3(((c >> 16) & 255).to_f64(), ((c >> 8) & 255).to_f64(), (c & 255).to_f64()).scale(1.0 / 255.0)
 }
 
+/// Which of the skies a region has.
+pub fn sky_of(x: i64, y: i64, z: i64) -> u64 { if x == 0 && y == 0 && z == 0 { 0 } else { 1 + ((x + 3 * y + 5 * z) & 7).to_u64() } }
+
+/// One of the eight regions round an absolute place, km, each as often as its sky counts there. `u` is a draw, 0..1.
+pub fn region_near(p: math.DVec3, u: f64) -> (i64, i64, i64) {
+    let q = p.scale(1.0 / REGION)
+    let base = q.floor()
+    let f = q.sub(base)
+    let left = u
+    for i in 0..8u64 {
+        let (fx, fy, fz) = (i % 2 == 1, (i / 2) % 2 == 1, i / 4 == 1)
+        let at = (base.x.to_i64() + (if fx { 1 } else { 0 }), base.y.to_i64() + (if fy { 1 } else { 0 }), base.z.to_i64() + (if fz { 1 } else { 0 }))
+        left -= region_share(f.x, fx) * region_share(f.y, fy) * region_share(f.z, fz)
+        if left < 0.0 { return at }
+    }
+    (base.x.round().to_i64(), base.y.round().to_i64(), base.z.round().to_i64())
+}
+
 priv fn region_mood(x: i64, y: i64, z: i64) -> Mood {
     let home = x == 0 && y == 0 && z == 0
     let r = Rng.new(hash_coords(x, y, z, 0x5c1e))
     // no region has the sky of the one next to it
-    let (low, high, cool, warm, wide, strong, rift, core) = SKIES[if home { 0 } else { 1 + ((x + 3 * y + 5 * z) & 7).to_u64() }]
+    let (low, high, cool, warm, wide, strong, rift, core) = SKIES[sky_of(x, y, z)]
     // half the directions are enough: a band has no front, and mixing two of
     // these never comes to nothing
     let axis = if home { v3(-0.48, 1.0, 0.08) } else { v3(r.mid() * 3.2, 0.35 + r.next() * 0.8, r.mid() * 3.2) }
@@ -1099,7 +1375,7 @@ priv fn star_wind(c: Content, ship: math.DVec3) -> math.DVec3 {
         for i in 0..3u64 {
             let r = n.paint.told[19 + i * 4].to_f64()
             if r <= 0.0 { continue }
-            // the box is not turned in its place, only sized
+            // (a box that is turned in its place has its star in its middle)
             let star = n.world.t.add(c.nodes[0].world.dir(v3(n.paint.told[16 + i * 4].to_f64(), n.paint.told[17 + i * 4].to_f64(), n.paint.told[18 + i * 4].to_f64())))
             let off = ship.sub(star)
             let d = std.f64.max(1.0, off.length_sq().sqrt())
@@ -1229,6 +1505,17 @@ priv fn node_with(c: Content, program: u32) -> u64 {
 
 /// The nearest sector of a kind that has that form.
 priv fn one_of(kind: u64, form: u64) -> Content {
+    // (what only one chapter has is found in the middle of its region)
+    if (kind == 0 || kind == 1 || kind == 5) && form >= COMMON {
+        for x in -2i64..3 { for z in -2i64..3 {
+            if (x == 0 && z == 0) || sky_of(x, 0, z) != form - COMMON + 1 { continue }
+            for dx in -4i64..4 { for dy in -4i64..4 { for dz in -4i64..4 {
+                let cell = (10 * x + dx, dy, 10 * z + dz)
+                let r = cell_stream(cell, seed_of("20261127"))
+                if draw_header(mut r, cell).kind == kind && form_of(cell, kind, seed_of("20261127")) == form { return on_the_day(cell) }
+            } } }
+        } }
+    }
     for far in 2i64..9 { for x in -far..far + 1 { for y in -far..far + 1 { for z in [-far, far] {
         let r = cell_stream((x, y, z), seed_of("20261127"))
         if draw_header(mut r, (x, y, z)).kind == kind && form_of((x, y, z), kind, seed_of("20261127")) == form { return on_the_day((x, y, z)) }
@@ -1297,7 +1584,7 @@ test "monoliths open a lane that carries a ship through, toward home" {
     assert out.dot(c.toward) > 1000.0 && madd(out, c.toward, -out.dot(c.toward)).length() < 40.0
 }
 
-test "the lane is open however the slabs stood" {
+test "the lane is open however the slabs stood, and none stands in the next" {
     for form in 0..forms(5) {
         let c = one_of(5, form)
         assert lined_up(c, c.at(0)) == 1.0
@@ -1305,7 +1592,57 @@ test "the lane is open however the slabs stood" {
             let at = slab_stand(c, i, 1.0)
             assert madd(at, c.toward, -at.dot(c.toward)).length() >= LANE_WIDE + c.stones[i].r - 1.0e-6
         }
+        // aslant as they stand there, one after the other along the lane
+        let slabs: Vec<Xf> = [Xf.of(math.DVec3.ZERO, math.DQuat.IDENTITY, v3(34.0 + 6.0 * k.to_f64(), 240.0 + 60.0 * k.to_f64(), 20.0 + 4.0 * k.to_f64())) for k in 0..7u64]
+        for n in [6.0f64, 10.0, 14.0] {
+            let k = if form >= COMMON { 1.5 } else { 1.0 }
+            let long: Vec<f64> = []
+            for i in 0..n.to_u64() {
+                let m = slab_set(form, slabs[i % 7], i.to_f64(), n, 1300.0)
+                long.push(k * (SLAB_DEEP * m.x.length() + SLAB_WIDE * m.z.length()))
+            }
+            // (every other one is on this side)
+            for i in 2..long.len() { assert long[i] + long[i - 2] < LANE_STEP }
+        }
     }
+}
+
+test "what only a chapter has lies as it is meant to, and turns with its sector alone" {
+    for kind in [0u64, 1, 5] { for form in 0..forms(kind) {
+        let c = one_of(kind, form)
+        // a flight keeps how what spins is turned, in order
+        let spins: u64 = 0
+        for m in c.motions { if m is .Spin { node, rate: _ } { spins += 1; assert node == 0 } }
+        assert spins == 1
+        // the star's slabs point outward and the petals lean that way, all round
+        if kind == 5 && (form == COMMON + 4 || form == COMMON + 6) { for i in 0..9u64 {
+            let m = slab_set(form, Xf.of(math.DVec3.ZERO, math.DQuat.IDENTITY, v3(60.0, 500.0, 35.0)), i.to_f64(), 9.0, 1300.0)
+            let out = unit(v3(m.t.x, 0.0, m.t.z))
+            if form == COMMON + 4 { assert unit(m.y).dot(out) > 0.999 && unit(m.z).y.abs() < 0.001 } else { assert unit(m.y).dot(out) > 0.4 && unit(m.y).y > 0.8 }
+        } }
+        if kind != 1 { continue }
+        // the flock in a cloud is of the chapter's rock
+        for n in c.nodes { if n.paint.program == P_ROCK && n.parent > 0 {
+            let own = false
+            for k in chapter_colors(c).rocks { if rock_paint(k).told[0] == n.paint.told[0] && rock_paint(k).told[5] == n.paint.told[5] { own = true } }
+            assert own
+        } }
+        let gas: Vec<Node> = [n for n in c.nodes if n.paint.program == P_NEBULA]
+        // (the first is the cloud itself. What gas it is and what form are told as one number)
+        let told = gas[0].paint.size.to_u64()
+        let known = false
+        for g in chapter_colors(c).gases { if g == told % 8 { known = true } }
+        assert known && told / 8 < 7
+        if form < COMMON { assert told / 8 == form }
+        // smoke rings follow each other: the way through each is the way from one to the next
+        if form == COMMON + 3 {
+            let row = unit(gas[2].world.t.sub(gas[0].world.t))
+            for k in 0..3u64 { assert unit(gas[k].world.y).dot(row).abs() > 0.999_999_9 }
+        }
+        // a gate stands, and an hourglass
+        if form == COMMON + 4 { assert unit(gas[0].world.y).y.abs() < 0.01 }
+        if form == COMMON + 5 { assert unit(gas[0].world.x).y.abs() > 0.99 }
+    } }
 }
 
 test "whoever stops by a slow comet stays by it, however many there are" {

@@ -326,7 +326,8 @@ priv fn fan_out(mut out: Vec<KitMesh>, id: u32, m: Model, room: f64, whole: bool
     for l in 0..3u64 {
         // (a small model needs no likeness as fine as that)
         if last < 24 * 60 { return }
-        let cell = wide / KIT_CELLS[l]
+        // (a large thing has thin parts, and there are few of it)
+        let cell = wide / (KIT_CELLS[l] * (if whole && room == 0.0 { 1.8 } else { 1.0 }))
         let less = coarser(m.verts, cell)
         if less.len() * 10 > last * 7 { continue }
         last = less.len()

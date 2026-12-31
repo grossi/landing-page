@@ -149,7 +149,7 @@ pub fn flock(mut c: Content, mut d: Depot, reach: f64) {
     }
     for i in 0..3u64 {
         let before = c.nodes.len()
-        listed(mut c, mut d, M_STONE + i.to_u32(), lots[i].clone(), rock_paint(c.salt.to_u64() / 5 % 6))
+        listed(mut c, mut d, M_STONE + i.to_u32(), lots[i].clone(), rock_paint(chapter_colors(c).rocks[c.salt.to_u64() / 5 % 4]))
         c.nodes[before].parent = on.to_i64()
     }
     c.motions.push(.Orbit { node: on, r: far, speed: 34.0 / far, phase: r.next() * std.f64.TAU, tilt: r.mid() * 0.5 })

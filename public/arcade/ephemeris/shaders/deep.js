@@ -215,11 +215,14 @@ vec3 placed() {
   vec3 home = told[0].xyz, across = cross(home, vec3(0., 1., 0.));
   across = dot(across, across) < 1e-6 ? vec3(1., 0., 0.) : normalize(across);
   // the place turns; the lane does not
-  vec3 at = mix(mat3(model) * ip, home * (row - (told[2].y - 1.) * .5) * told[1].w + across * side * (told[2].x + size.x * .5), k);
+  vec3 at = mix(mat3(model) * ip, home * (row - (told[2].y - 1.) * .5) * told[1].w + across * side * (told[2].x + max(size.x * .5, .328 * size.x + .378 * size.z)), k);
   vec3 z = mat3(model) * iz / size.z, look = -across * side * .75 - home * .65;
   look = normalize(vec3(look.x, 0., look.z) + 1e-4);
   z = normalize(mix(dot(z, look) < 0. ? -z : z, look, k));
-  vec3 y = vec3(0., 1., 0.), x = cross(y, z);
+  // one that leans, or lies, stands up for the lane
+  vec3 y = normalize(mix(mat3(model) * iy / size.y, vec3(0., 1., 0.), k));
+  z = normalize(z - y * dot(y, z));
+  vec3 x = cross(y, z);
   return transpose(mat3(model)) * (at + mat3(x, y, z) * local);
 }`, 'placed()'), fragment(`${DEPTH} ${TOLD} ${NOISE} ${HASH} ${FINISH} ${SCRIPT}
 in vec3 local, place; in vec4 kind; flat in vec3 size;
@@ -467,9 +470,9 @@ void main() {
 
 // 0..3 the lumps: middle and radius; 4..6 the newborn stars; \`size\` which gas
 const nebula = [box, volume(`
-const vec3 EDGE[7] = vec3[7](vec3(.03, .20, .36), vec3(.22, .08, .38), vec3(.05, .09, .44), vec3(.30, .08, .46), vec3(.20, .03, .20), vec3(.50, .20, .06), vec3(.02, .10, .42));
-const vec3 BODY[7] = vec3[7](vec3(.86, .13, .24), vec3(.05, .56, .36), vec3(.94, .36, .06), vec3(.12, .44, .92), vec3(.92, .20, .05), vec3(.42, .16, .86), vec3(.06, .62, .70));
-const vec3 HEART[7] = vec3[7](vec3(1., .66, .42), vec3(.74, 1., .60), vec3(1., .84, .46), vec3(.74, .92, 1.), vec3(1., .62, .22), vec3(1., .72, .90), vec3(1., .90, .62));
+const vec3 EDGE[8] = vec3[8](vec3(.03, .20, .36), vec3(.22, .08, .38), vec3(.05, .09, .44), vec3(.30, .08, .46), vec3(.20, .03, .20), vec3(.50, .20, .06), vec3(.02, .10, .42), vec3(.20, .17, .15));
+const vec3 BODY[8] = vec3[8](vec3(.86, .13, .24), vec3(.05, .56, .36), vec3(.94, .36, .06), vec3(.12, .44, .92), vec3(.92, .20, .05), vec3(.42, .16, .86), vec3(.06, .62, .70), vec3(.70, .60, .46));
+const vec3 HEART[8] = vec3[8](vec3(1., .66, .42), vec3(.74, 1., .60), vec3(1., .84, .46), vec3(.74, .92, 1.), vec3(1., .62, .22), vec3(1., .72, .90), vec3(1., .90, .62), vec3(1., .94, .82));
 vec3 thin_(vec3 c, float much) { return mix(vec3(dot(c, vec3(.32, .5, .18))), c, much); }
 // what it is: 0 billows, 1 a bubble, 2 pillars, 3 a torn veil, 4 a ring, 5 two fans, 6 a dark one
 int form_ = 0;
