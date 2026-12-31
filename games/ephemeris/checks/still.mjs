@@ -24,6 +24,8 @@ const sorts = asked.filter((a) => /^(sort|pair|more)/.test(a)), kinds = asked.fi
 const LENS = 841; // pixels of 1080 that a thing as large as it is far off is high
 /** The most that a plant may be high where it begins to come in, in the middle and for one in a hundred. */
 const USUAL = 8, MOST = 20;
+/** Of fewer than so many of a crop there is nothing to say. */
+const FEWEST = 25;
 const half = (h) => { const x = (h >> 10) & 31, m = h & 1023; return x ? 2 ** (x - 15) * (1 + m / 1024) : 2 ** -14 * (m / 1024); };
 /** On a bare planet each large thing has this share of the way to itself to come in (`inSpace` in web/shaders/world.js). */
 const OWN = 0.26;
@@ -99,7 +101,8 @@ function descends(name, f, mid, radius) {
 }
 /** 1: how large what grows is where it begins to come in: all of kit `kit` that game `g` has on its lists. */
 function begins(name, g, kit) {
-  const grows = kitOf(kit, 0), pixels = [], thinned = [];
+  // (each crop by itself: of small stones there are so many that they hide what is wrong with the large)
+  const grows = kitOf(kit, 0), crops = new Map(), of = (mesh) => { const n = Math.floor(((mesh - KIT.FIRST) % KIT.ROOM) / 64); if (!crops.has(n)) crops.set(n, { pixels: [], thinned: [] }); return crops.get(n); };
   const done = new Set();
   for (const d of things(g)) {
     const list = d[HEAD.list], rows = g.lists.get(list), mesh = d[HEAD.mesh], m = grows.get(mesh - (mesh % 4));
@@ -113,10 +116,13 @@ function begins(name, g, kit) {
       const high = Math.hypot(rows[o], rows[o + 1], rows[o + 2]) / unit;
       const tall = (half(bits[o + 3] >>> 16) / unit) * m.top, size = Math.max(tall, ((2 * half(bits[o + 3] & 65535)) / unit) * m.wide);
       if (d[PLANET.stuff] && high + tall < level) continue;
-      (rows[o + 4] > d[PLANET.thins] * 0.999 ? thinned : pixels).push((size / rows[o + 4]) * LENS);
+      (rows[o + 4] > d[PLANET.thins] * 0.999 ? of(mesh).thinned : of(mesh).pixels).push((size / rows[o + 4]) * LENS);
     }
   }
-  if (pixels.length) say(at(pixels, 0.5) <= USUAL && at(pixels, 0.99) <= MOST, `${name}: a plant begins to come in ${at(pixels, 0.5).toFixed(1)} pixels high, one in a hundred at ${at(pixels, 0.99).toFixed(1)} or more (${pixels.length} plants)${thinned.length ? `; ${thinned.length} thin out by how far off they are, ${at(thinned, 0.5).toFixed(0)} pixels high in the middle where they begin` : ''}`);
+  for (const [n, { pixels, thinned }] of [...crops].sort((a, b) => a[0] - b[0])) {
+    if (pixels.length < FEWEST) continue;
+      say(at(pixels, 0.5) <= USUAL && at(pixels, 0.99) <= MOST, `${name}, crop ${n}: one begins to come in ${at(pixels, 0.5).toFixed(1)} pixels high, one in a hundred at ${at(pixels, 0.99).toFixed(1)} or more (${pixels.length} of them)${thinned.length ? `; ${thinned.length} thin out by how far off they are, ${at(thinned, 0.5).toFixed(0)} pixels high in the middle where they begin` : ''}`);
+  }
 }
 for (const kind of shaderOnly ? [] : kinds) {
   // ---- 1: what grows ----
