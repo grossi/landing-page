@@ -4,7 +4,7 @@
 //   node checks/likes.mjs [planet:model ...]     KHERHO-4:0 is the first of the models of its world, on the day below
 import { launch, openGame, serve } from '../tools/browser.mjs';
 import { args, finish, say } from '../tools/common.mjs';
-import { longOf } from '../tools/long.mjs';
+import { longTold } from '../tools/long.mjs';
 import { near } from '../tools/planets.mjs';
 import { turn } from '../tools/turn.mjs';
 
@@ -23,7 +23,8 @@ await page.addStyleTag({ content: '.eph-flight, .eph-menu, .eph-shade { display:
 for (const name of wanted) {
   const [planet, model] = name.split(':'), p = all.find((q) => q.name === planet);
   // (of a long thing it is known where each stands: in the planet's own frame, local km)
-  const stands = p.make % 16 === 7 ? longOf(p).things.filter((t) => t.model === Number(model)) : null;
+  const stands = p?.make % 16 === 7 ? (longTold(p)?.things ?? []).filter((t) => t.model === Number(model)) : null;
+  if (!p || stands?.length === 0) { say(false, `${name}: ${p ? 'nothing long there has that model' : 'no such planet near home'}`); continue; }
   const told = await page.evaluate(async ({ p, first, FAR, NEAR, WAYS, stands }) => {
     const b = window.__EPHEMERIS_BLOOD, e = b.exports, g = b.game, gl = b.renderer.gl, STRIDE = 112, SCENERY = 16, HULL = [30, 31, 32];
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), unit = (v) => { const n = Math.hypot(...v); return v.map((c) => c / n); };

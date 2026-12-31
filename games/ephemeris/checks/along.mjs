@@ -7,7 +7,7 @@
 //   node checks/along.mjs [halves | ridge | swells | arm | every | planet[:radius] ...] [--day 20270101] [--flights 14] [--lie | --lamps]     only the first, or only the fourth
 import { args, finish, flag, option, say } from '../tools/common.mjs';
 import { BODIES as SHAPES, near } from '../tools/planets.mjs';
-import { clear, frameOf, longOf, over as above, putAt } from '../tools/long.mjs';
+import { clear, frameOf, longOf, longTold, over as above, putAt } from '../tools/long.mjs';
 import { read } from '../web/state.js';
 import { e } from './core.mjs';
 
@@ -17,11 +17,11 @@ let state = 11;
 const random = () => (state = (state * 48271) % 2147483647) / 2147483647;
 
 const BODIES = [...SHAPES.slice(1), 'arm'], wanted = args.length && !BODIES.includes(args[0]) ? args.map((a) => a.split(':')) : null, picked = [];
-if (args[0] === 'every') picked.push(...all.filter((p) => p.make % 16 === 7 && longOf(p)));
-else if (wanted) for (const [name, r] of wanted) picked.push(...all.filter((p) => p.name === name && (!r || Math.round(p.radius) === Number(r)) && longOf(p)).slice(0, 1));
+if (args[0] === 'every') picked.push(...all.filter((p) => p.make % 16 === 7 && longTold(p)));
+else if (wanted) for (const [name, r] of wanted) picked.push(...all.filter((p) => p.name === name && (!r || Math.round(p.radius) === Number(r)) && longTold(p)).slice(0, 1));
 else {
   // (what there is none of on that day there is on another)
-  const days = [DAY, '20261231', '20270203', '20270420', '20270601'], its = new Map(), of = (day) => { if (!its.has(day)) its.set(day, near(day, 4).filter((p) => p.make % 16 === 7).map((p) => ({ ...p, day, l: longOf(p) })).filter((p) => p.l)); return its.get(day); };
+  const days = [DAY, '20261231', '20270203', '20270420', '20270601'], its = new Map(), of = (day) => { if (!its.has(day)) its.set(day, near(day, 4).filter((p) => p.make % 16 === 7).map((p) => ({ ...p, day, l: longTold(p) })).filter((p) => p.l)); return its.get(day); };
   const one = (what, test) => { for (const day of days) { const p = of(day).find((q) => test(q) && !picked.includes(q)); if (p) return picked.push(p); } return say(false, `${what}: none near home on ${days.length} days`); };
   for (const body of SHAPES.slice(1).filter((b) => !args.length || args.includes(b))) one(body, (p) => p.body === body);
   if (!args.length || args.includes('arm')) { const p = of(DAY).findLast((q) => q.l.runs.length > 1 && !picked.includes(q)); if (p) picked.push(p); else one('with an arm', (q) => q.l.runs.length > 1); }

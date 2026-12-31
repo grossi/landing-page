@@ -4,7 +4,7 @@ import { HEAD, PLANET, PROGRAM, SIGNALS, STRIDE } from '../web/layout.js';
 
 const sub = (a, b) => a.map((c, i) => c - b[i]), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], long = (v) => Math.hypot(...v);
 
-/** What is known of the long thing of a planet: null if it has none. `on(run, u)` is the way up there and the way on. */
+/** What is known of the long thing of a planet: null if it has none. `on(run, u)` is the way up there and the way on. It holds half a MB of the module until `free()`. */
 export function longOf(p) {
   const k = e.eph_baker(p.seed, p.dealt, 0, p.radius), scale = Math.min(1, p.radius / 620), R = p.radius / scale;
   const told = numbers([0, 0], 13, (a, c, o, m) => e.eph_long(k, a, c, o, m)); if (!told[0]) { e.eph_baker_free(k); return null; }
@@ -16,6 +16,10 @@ export function longOf(p) {
   const lamps = (t) => { const w = numbers([t], 6000, (a, c, o, m) => e.eph_along(k, a, c, o, m)), at = n * 13; return Array.from({ length: w[at] }, (_, i) => w.slice(at + 1 + i * 4, at + 5 + i * 4)); };
   return { kind: told[0], runs: [[told[2], told[3]], [told[4], told[5]]].slice(0, told[1]), joint: told[6], on, land, things, R, scale, lamps, free: () => e.eph_baker_free(k) };
 }
+/** The same without what must be asked of the module (`on`, `land`, `lamps`): only numbers, and nothing to free. */
+export function longTold(p) { const l = longOf(p); if (!l) return null; l.free(); const { kind, runs, joint, things, R, scale } = l; return { kind, runs, joint, things, R, scale }; }
+/** The first of these planets that has one, and it, to be freed: null if none has. */
+export function firstLong(planets) { for (const p of planets) { const l = longOf(p); if (l) return { p, l }; } return null; }
 /** What of a model is solid. */
 const solids = new Map();
 const solid = (kind, model) => { const key = `${kind} ${model}`; if (!solids.has(key)) { let n = 0; const v = numbers([], 7 * 400, (a, c, o, m) => { n = e.eph_along_hull(kind, model, o, m); }); solids.set(key, Array.from({ length: n }, (_, i) => v.slice(i * 7, i * 7 + 7))); } return solids.get(key); };
