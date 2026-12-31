@@ -56,6 +56,9 @@ pub struct Crop {
     /// If there are any, what of each model a ship cannot fly through: it goes round, under or
     /// between, where it would have to go over what is `solid`. In the model's own frame.
     pub hulls: Vec<Vec<Block>> = []
+    /// Where a ship is brought that is so deep in a hull that this cannot push it out: toward the middle of the
+    /// room in there, in the measure of the model, and how far that room goes on along Z.
+    pub room: Option<(math.DVec3, f64)> = .None
     /// One stands in the middle of each place the land is made round (`Seat` in 7_strange),
     /// whose cells are as wide as `spacing`.
     pub seated: bool = false
