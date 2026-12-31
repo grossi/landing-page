@@ -51,6 +51,92 @@ pub fn giant_flat(g: Ground) -> f64 {
 /// How much lower that makes it at `q`, local km. The same as in `wave` in web/worlds/8_giant.js.
 pub fn giant_low(g: Ground, q: math.DVec3) -> f64 { if g.kind != 8 { 0.0 } else { giant_flat(g) * q.y * q.y / g.stretch } }
 
+/// How the deck of a giant's clouds is shaped, local km over or under its level, by its form: what tells two of
+/// them apart for whoever comes close. The same sums as `relief` in web/worlds/8_giant.js. None goes so
+/// deep that the ground that glows under it (`giant_deep`) could stand out, swell and all.
+pub fn giant_relief(g: Ground, at: math.DVec3, age: f64) -> f64 {
+    if g.kind != 8 { return 0.0 }
+    let d = at.scale(1.0 / g.stretch)
+    // (from space the mesh has a corner every 30 km: what is sharper than that would be sawn)
+    let q = at.scale(match g.sort % 8 { 0 => 0.5, 7 => 0.75, 4 | 5 => 0.6, _ => 1.0 })
+    let s = giant_signals(g)
+    let own = s[2].to_f64()
+    match g.sort % 8 {
+        // in bands: a quilt of great billows
+        0 => {
+            let b = (0.0123 * q.x + 0.0088 * q.z + own).sin()
+            let c = (0.0094 * q.y - 0.0083 * q.x + 0.8 * b).sin()
+            let u = (0.041 * q.x - 0.027 * q.z + 0.017 * q.y + 1.5 * c).sin()
+            let v = (0.049 * q.y + 0.021 * q.z + 1.2 * b + own).sin()
+            let w = 0.5 + 0.5 * u * v
+            // (they lie in fields, with level cloud between: all round it, its edge would be a cog's)
+            20.0 * w * w * smoothstep(b + 0.7 * c, -0.1, 0.9) - 4.0
+        }
+        // spun flat: its bands are tables, with troughs between them all round it
+        1 => 25.0 * smoothstep((0.0019 * q.y * s[1].to_f64() + own + 0.9 * (d.x * 5.0 + d.z * 3.0).sin()).sin(), -0.85, 0.85) - 20.0
+        // one great storm: its arms are ridges that wind in to the eye, and that goes down to the glow
+        2 => {
+            // (the lesser eye lies right over against the great one: only that of this side is asked about)
+            let lat = s[4].to_f64()
+            let lon = s[5].to_f64() + age * s[6].to_f64()
+            let c = v3(lat.cos() * lon.sin(), lat.sin(), lat.cos() * lon.cos())
+            let far_side = c.dot(d) < 0.0
+            if far_side { c = c.neg() }
+            let size = s[if far_side { 11 } else { 7 }].to_f64()
+            let x = d.dot(unit(v3(c.z, 0.0, -c.x))) / mix(1.9, 1.15, smoothstep(size, 0.2, 0.36)) / size
+            let y = (d.y - c.y) / size
+            let r = std.f64.hypot(x, y)
+            let hand: f64 = if c.y > 0.0 { 1.0 } else { -1.0 }
+            let arm = 0.5 + 0.5 * (2.0 * hand * std.f64.atan2(y, x) + 18.0 * r).cos()
+            let w = (r - 0.27) / 0.10
+            std.f64.max(22.0 * arm * smoothstep(r, 0.16, 0.42) * smoothstep(c.dot(d), 0.0, 0.16) + 9.0 * (-w * w).exp() - 48.0 * (1.0 - smoothstep(r, 0.05, 0.21)) - 10.0, -39.0)
+        }
+        // the figure about its pole is a sunken plain with a rim, and steps climb away from it, one behind the other
+        3 => {
+            let part = std.f64.TAU / s[25].to_f64()
+            let far = std.f64.hypot(d.x, d.z)
+            let wide = s[24].to_f64()
+            let k = std.f64.rem_euclid(std.f64.atan2(d.x, d.z) + 0.004 * age, part) - 0.5 * part
+            let side = (if d.y > 0.0 { far * mix(k.cos() / (0.5 * part).cos(), 1.0, smoothstep(far / wide, 0.75, 1.25)) } else { far }) / wide
+            let n = 8.5 * side + 0.16 * (0.021 * q.x + 0.017 * q.z).sin()
+            let step = n - n.floor()
+            let in_ = if d.y > 0.0 { 1.0 - smoothstep(side, 0.955, 1.0) } else { 0.0 }
+            let rim = if d.y > 0.0 { 7.0 * (-((side - 1.03) / 0.035) * ((side - 1.03) / 0.035)).exp() } else { 0.0 }
+            rim - 36.0 * in_ + (1.0 - in_) * (27.0 * (step - smoothstep(step, 0.68, 1.0)) - 9.0)
+        }
+        // stirred: long crests, that bend
+        4 => {
+            // (rounded on top: the mesh has no corners for an edge)
+            let a = giant_bent(q)
+            let b = 1.0 - (a * a + 0.15).sqrt()
+            30.0 * b * b - 4.0
+        }
+        // dark: canyons, with the light at the bottom of them
+        5 => -34.0 * (1.0 - smoothstep(giant_bent(q).abs(), 0.0, 0.75))
+        // smooth: here and there a round hole
+        6 => {
+            let m = (0.0131 * q.x + 0.0052 * q.y + own).sin() * (0.0127 * q.y - 0.0061 * q.z + 2.0 * own).sin() * (0.0139 * q.z - 0.0047 * q.x + 3.0 * own).sin()
+            -39.0 * smoothstep(m, 0.30, 0.80)
+        }
+        // in cells: towers of cloud
+        _ => {
+            let m = (0.041 * q.x + 0.023 * q.y + own).sin() + (0.047 * q.y - 0.019 * q.z + 2.0 * own).sin() + (0.044 * q.z - 0.021 * q.x + 3.0 * own).sin()
+            let t = smoothstep(m, 0.7, 2.5)
+            // (a tower has lesser ones on its shoulders)
+            let b = 0.09 * q.x + 0.06 * q.z + 1.3 * (0.043 * q.y + own).sin()
+            let c = 0.08 * q.y - 0.07 * q.x + 1.1 * (0.039 * q.z - own).sin()
+            32.0 * t * (0.82 + 0.18 * b.sin() * c.sin()) - 2.0
+        }
+    }
+}
+/// A wave whose crests wind: where it is 0 there runs a line. (Bent more, it is so steep in places that a crest
+/// has teeth from afar.)
+priv fn giant_bent(q: math.DVec3) -> f64 {
+    let b = (0.0083 * q.x - 0.0061 * q.y + 0.0072 * q.z + 1.3).sin()
+    let c = (0.0171 * q.y + 0.0119 * q.x - 0.0143 * q.z + b).sin()
+    (0.0109 * q.z + 0.0127 * q.y - 0.0094 * q.x + 1.2 * b + 0.5 * c).sin()
+}
+
 /// What there is far under its clouds.
 pub fn giant_deep(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land { Land { height: -52.0 + 9.0 * fbm(lat, n, 0.018, 3) - giant_low(g, q), matter: 0.0, wear: 0.0 } }
 /// Its clouds hang where the ground of another world would be.
@@ -103,6 +189,8 @@ pub fn giant_signals(g: Ground) -> [f32; 32] {
     out[26] = form[11].to_f32()
     out[27] = form[12].to_f32()
     out[28] = form[13].to_f32()
+    // which it is, for what its deck is shaped like: `giant_relief`
+    out[29] = (g.sort % 8).to_f32()
     out
 }
 
@@ -120,6 +208,25 @@ test "giants next to each other differ in form and in colors, and all of both ar
         }
     } } }
     for i in 0..8u64 { assert forms[i] > 50 && sets[i] > 50 }
+}
+
+test "the deck of a giant is shaped by its form, stays over the glow, and has no steps" {
+    for form in 0..8u32 {
+        let g = Ground.new(977 + form * 13, 1400.0, 8 + 16 * form, false)
+        let (lo, hi) = (1.0e9f64, -1.0e9f64)
+        let r = Rng.new(form + 1)
+        for _ in 0..30000 {
+            let d = unit(v3(r.mid(), r.mid(), r.mid()))
+            let h = giant_relief(g, d.scale(g.stretch), 100.0)
+            lo = std.f64.min(lo, h)
+            hi = std.f64.max(hi, h)
+            // 100 m on: no wall is steeper than the mesh can follow from afar
+            let on = giant_relief(g, unit(madd(d, unit(v3(d.y, d.z, d.x)), 0.1 / g.stretch)).scale(g.stretch), 100.0)
+            assert (on - h).abs() < 0.33
+        }
+        // the ground at its highest (`fbm` keeps within 1.01), and the clouds when they heave the lowest
+        assert lo - 3.3 > -52.0 + 9.0 * 1.01 && hi < 34.0 && hi - lo > 8.0
+    }
 }
 
 test "a flattened giant is as wide as ever, and nowhere so low that it no longer hides what is behind it" {
