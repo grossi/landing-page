@@ -3,11 +3,13 @@
 /** Puts the game that `page` has open near the nearest such place of planet `p` (from planets.mjs): `far` km from it and
  *  `high` over it, by day or by `night`. Null if there is none. After that `there()` in the page goes back to it, for the
  *  planet moves on, and `turned(round, over, toward)` looks from there to one side and up, by radians.
- *  `upward()` is the way up there. */
-export async function goThere(page, p, { sort, night = false, far = 34, high = 7 }) {
+ *  `upward()` is the way up there.
+ *  With `hall`, the number of a crop, it is about the `which`th nearest thing of that crop instead: then `within(eye, to)`
+ *  puts the ship at one point of its model, looking at another. */
+export async function goThere(page, p, { sort, night = false, far = 34, high = 7, hall = null, which = 0 }) {
   await page.waitForFunction(() => window.__EPHEMERIS_BLOOD?.renderer, null, { timeout: 60000 });
   await page.addStyleTag({ content: '.eph-flight, .eph-menu, .eph-shade, .eph-loading { display: none !important; }' });
-  return page.evaluate(([p, night, far, high, sort]) => {
+  return page.evaluate(([p, night, far, high, sort, hall, which]) => {
     const b = window.__EPHEMERIS_BLOOD, e = b.exports, g = b.game, m = b.module;
     b.stop(); b.pin(1); e.eph_start(g, -1);
     const unit = (v) => { const n = Math.hypot(...v); return v.map((c) => c / n); }, cross = (a, c) => [a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]];
@@ -31,6 +33,19 @@ export async function goThere(page, p, { sort, night = false, far = 34, high = 7
     };
     const from = m.take(600), to = m.take(8000), k = e.eph_baker(p.seed, p.make, 0, p.radius);
     m.f64(from, 3).set(up.map((c) => c * (stretch + 5)));
+    if (hall !== null) {
+      m.f64(from, 3).set(up.map((c) => c * (stretch + 40)));
+      const big = m.take(60000 * 8), n = e.eph_things(k, p.make, from, 3, big, 60000), v = Array.from(m.f64(big, n * 12)), all = Array.from({ length: n }, (_, i) => v.slice(i * 12, i * 12 + 12)).filter((t) => t[0] === hall && t[9] > 2.5); e.eph_baker_free(k);
+      const off = (t) => Math.hypot(...up.map((c, i) => c * stretch - t[2 + i])), it = all.sort((a, c) => off(a) - off(c))[which];
+      if (!it) return null;
+      const [, , x, y, z, qx, qy, qz, qw, wide, tall] = it, turned = ([a, b, c]) => { const u = 2 * (qy * c - qz * b), v = 2 * (qz * a - qx * c), w = 2 * (qx * b - qy * a); return [a + qw * u + qy * w - qz * v, b + qw * v + qz * u - qx * w, c + qw * w + qx * v - qy * u]; };
+      const place = ([a, b, c]) => { const t = turned([a * wide, b * tall, c * wide]), g = [x + t[0], y + t[1], z + t[2]], r = Math.hypot(...g); return at(out_(g.map((w) => w / r)), r * scale); };
+      // from one place to another, both in the thing's own measure
+      window.within = (eye, to) => { axes(); e.eph_warp(g, ...place(eye), ...place(to)); };
+      // a point toward the sun from another, in the same measure
+      window.sunward = (eye) => { axes(); const s_ = p.star && JSON.parse(b.text(2)).find((w) => w.name === p.star), [a, b_, c] = in_(s_ ? unit([s_.x - q.x, s_.y - q.y, s_.z - q.z]) : sun), u = 2 * (-qy * c + qz * b_), v = 2 * (-qz * a + qx * c), w = 2 * (-qx * b_ + qy * a); return [a + qw * u - qy * w + qz * v, b_ + qw * v - qz * u + qx * w, c + qw * w - qx * v + qy * u].map((m_, i) => eye[i] + m_); };
+      return { n: all.length, name: p.name, radius: p.radius, wide, tall, model: it[1], off: off(it) };
+    }
     const n = e.eph_scenes(k, from, 3, to, 1000), v = Array.from(m.f64(to, n * 5)); e.eph_baker_free(k);
     const near = Array.from({ length: n }, (_, i) => v.slice(i * 5, i * 5 + 5)).sort((a, c) => Math.hypot(...a.slice(0, 3).map((x, i) => x - up[i] * stretch)) - Math.hypot(...c.slice(0, 3).map((x, i) => x - up[i] * stretch)))[0];
     if (!near) return null;
@@ -47,5 +62,5 @@ export async function goThere(page, p, { sort, night = false, far = 34, high = 7
     window.upward = () => unit(out_(way));
     window.there(); b.fly(60, [0, 0, 0, 1], { each: 10 }); window.there();
     return { n, name: p.name, radius: p.radius };
-  }, [p, night, far, high, sort]);
+  }, [p, night, far, high, sort, hall, which]);
 }

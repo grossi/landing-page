@@ -382,6 +382,6 @@ test "the second family of a sort has as many crops as the first, and comes to b
     for k in 0..SECOND.len() {
         let f = SECOND_FROM + k.to_u32()
         assert seen.contains(f) && seen.contains(SECOND[k].0)
-        assert crops_of_form(f).len() == strange_crops(SECOND[k].0).len()
+        assert crops_of_form(f).len() == crops_of_form(SECOND[k].0).len()
     }
 }

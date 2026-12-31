@@ -86,7 +86,7 @@ struct Stretch { from: f64, until: f64, far: f64, wide: i64 }
 /// `sizes` is how large each of its models usually is, local km, `girths` how far one goes
 /// to the side for its width, and `sight` how many times its size off a plant comes in.
 /// `wet`, `swap`, `tall` and `lies` are as in `Crop`.
-pub struct Sown { spacing: f64, reach: i64, cluster: u64, solid: bool, tops: Vec<f64>, girths: Vec<f64>, sizes: Vec<f64>, sight: f64, bands: Vec<Stretch>, wet: bool, swap: f64, tall: f64, lies: f64, hulls: Vec<Vec<Block>>, seated: bool, downhill: bool }
+pub struct Sown { spacing: f64, reach: i64, cluster: u64, solid: bool, tops: Vec<f64>, girths: Vec<f64>, sizes: Vec<f64>, sight: f64, bands: Vec<Stretch>, wet: bool, swap: f64, tall: f64, lies: f64, hulls: Vec<Vec<Block>>, room: Option<(math.DVec3, f64)>, seated: bool, downhill: bool }
 
 /// (`make`: see `crops_of`)
 pub fn sown_of(make: u32) -> Vec<Sown> {
@@ -113,7 +113,7 @@ pub fn sown_of(make: u32) -> Vec<Sown> {
                 bands.push(Stretch { from: if k == 0 { 0.0 } else { FEW }, until: if k == 0 { FEW } else { 1.01 }, far, wide: std.num.clamp((far / c.spacing / 10.0).to_i64(), NARROW, WIDEST) })
             }
         }
-        out.push(Sown { spacing: c.spacing, reach: c.reach, cluster: c.cluster, solid: c.solid, tops: move tops, girths: move girths, sizes: move sizes, sight, bands: move bands, wet: c.wet, swap: c.swap, tall: c.tall, lies: c.lies, hulls: c.hulls.clone(), seated: c.seated, downhill: c.downhill })
+        out.push(Sown { spacing: c.spacing, reach: c.reach, cluster: c.cluster, solid: c.solid, tops: move tops, girths: move girths, sizes: move sizes, sight, bands: move bands, wet: c.wet, swap: c.swap, tall: c.tall, lies: c.lies, room: c.room, hulls: c.hulls.clone(), seated: c.seated, downhill: c.downhill })
     }
     out
 }
@@ -279,9 +279,11 @@ pub struct Scatter {
     likes: Vec<Stand>
     solid: Vec<Vec<Block>>
     fresh: bool
+    /// Which halls stand about: asked again and again by all that has to keep out of them.
+    halls_: Halls
 }
 
-pub fn Scatter.none() -> Scatter { Scatter { beds: [], stands: [], likes: [], solid: [], fresh: true } }
+pub fn Scatter.none() -> Scatter { Scatter { beds: [], stands: [], likes: [], solid: [], fresh: true, halls_: Halls.new() } }
 
 /// `fresh`: the ship is there already, and all of it is wanted as soon as may be.
 pub fn Scatter.new(make: u32, crops: Vec<Sown>, fresh: bool, mut depot: Depot) -> Scatter {
@@ -297,7 +299,7 @@ pub fn Scatter.new(make: u32, crops: Vec<Sown>, fresh: bool, mut depot: Depot) -
         let bands = [Band { patches: [], due: [], at: v3(1.0e9, 0.0, 0.0) } for _ in 0..c.bands.len()]
         beds.push(Bed { crop: c.clone(), bands: move bands, meshes: move meshes, lists: move lists, counts: move counts, stale: false, waited: 0, looked: 0.0, listed: v3(1.0e9, 0.0, 0.0), above: false })
     }
-    Scatter { beds: move beds, stands: [], likes: [], solid: [], fresh }
+    Scatter { beds: move beds, stands: [], likes: [], solid: [], fresh, halls_: Halls.new() }
 }
 
 /// Puts up what a world has standing about.
@@ -399,7 +401,7 @@ priv fn carried(g: Ground, lat: [f32], at: math.DVec3, q: math.DQuat, feet: (f64
 }
 
 /// Makes one patch. Answers how many plants were tried.
-priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32], flood: Flood) -> u64 {
+priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32], flood: Flood, mut halls: Halls) -> u64 {
     let rr = g.stretch / c.spacing
     let its = c.bands[band]
     let seed = (7919 * (g.kind + 1)) ^ (layer.to_u32() * 0x5a66) ^ (if g.home { 0 } else { g.salt.to_u32() << 8 })
@@ -452,6 +454,10 @@ priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32]
                     let flat = turn(upright_.conjugate(), to)
                     round = std.f64.atan2(flat.x, flat.z)
                 }
+                if is_hall(g, layer) {
+                    let .Some(turned) = halls.stands(g, lat, i, j, k) else { continue }
+                    round = turned
+                } else if c.hulls.len() > 0 && in_hall(g, lat, mut halls, root, plant.wide) { continue }
                 let q = upright_.mul(math.DQuat.from_rotation_y(round)).mul(math.DQuat.from_rotation_z(plant.lean))
                 if plant.aside + plant.along > 0.0 && !carried(g, lat, root.scale(probe.height / g.scale - plant.sink), q, (plant.aside, plant.along), plant.wide) { continue }
                 if c.downhill && !spans(g, lat, root.scale(probe.height / g.scale - plant.sink), q, plant.wide) { continue }
@@ -652,7 +658,7 @@ pub fn Scatter.step(mut s: Scatter, g: Ground, lat: [f32], flood: Flood, q: math
         let its = s.beds[i].crop.bands[k]
         let next = s.beds[i].bands[k].due.pop() ?? (0.0, (0, 0, 0))
         let patch = Patch.new(next.1, its, flood.level)
-        left -= std.num.min(left, 1 + grow(mut patch, s.beds[i].crop, k, i, g, lat, flood))
+        left -= std.num.min(left, 1 + grow(mut patch, s.beds[i].crop, k, i, g, lat, flood, mut s.halls_))
         // (one that is not to be seen before the ship has gone on is in time for that)
         if -next.0 * s.beds[i].crop.spacing < patch.sight + (0.9 * its.wide.to_f64() + 1.0) * s.beds[i].crop.spacing { s.beds[i].stale = true }
         s.beds[i].bands[k].patches.push(move patch)
@@ -686,7 +692,7 @@ pub fn Scatter.step(mut s: Scatter, g: Ground, lat: [f32], flood: Flood, q: math
                 if again >= RETRIES && it.by < 1.0e9 { break }
                 let name = s.beds[i].bands[it.band].patches[it.at].name
                 let patch = Patch.new(name, s.beds[i].crop.bands[it.band], flood.level)
-                again += grow(mut patch, s.beds[i].crop, it.band, i, g, lat, flood)
+                again += grow(mut patch, s.beds[i].crop, it.band, i, g, lat, flood, mut s.halls_)
                 s.beds[i].bands[it.band].patches[it.at] = move patch
                 s.beds[i].stale = true
             }
@@ -726,6 +732,35 @@ pub fn Scatter.over(s: Scatter, q: math.DVec3, height: f64, floor: f64) -> f64 {
     out
 }
 
+/// The halls within `far` km of `q`, eight numbers each: where, how turned, how large.
+pub fn Scatter.halls(s: Scatter, g: Ground, q: math.DVec3, far: f64) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for i in 0..s.beds.len() { if is_hall(g, i) { for band in s.beds[i].bands { for p in band.patches { for h in p.hulls {
+        if h.at.sub(q).length_sq() > far * far { continue }
+        for v in [h.at.x, h.at.y, h.at.z, h.q.x, h.q.y, h.q.z, h.q.w, h.wide] { out.push(v) }
+    } } } } }
+    out
+}
+
+/// All that has a hull and has been made so far, twelve numbers each: its crop and its model, where it
+/// stands, how it is turned, how wide and how tall it is, and how far any of it is from its root.
+pub fn Scatter.hulls(s: Scatter) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for i in 0..s.beds.len() { for band in s.beds[i].bands { for p in band.patches { for h in p.hulls {
+        for v in [i.to_f64(), h.model.to_f64(), h.at.x, h.at.y, h.at.z, h.q.x, h.q.y, h.q.z, h.q.w, h.wide, h.tall, h.far] { out.push(v) }
+    } } } }
+    out
+}
+
+/// Whether a ball of radius `r` at `p` is in one of them.
+priv fn held(blocks: [Block], p: math.DVec3, r: f64) -> bool {
+    for b in blocks {
+        let q = p
+        if b.clear(mut q, r) { return true }
+    }
+    false
+}
+
 /// Moves `q`, a ball of radius `r`, local km, out of what stands there and has a hull.
 /// Answers whether it had to.
 pub fn Scatter.clear(s: Scatter, mut q: math.DVec3, r: f64) -> bool {
@@ -735,6 +770,19 @@ pub fn Scatter.clear(s: Scatter, mut q: math.DVec3, r: f64) -> bool {
         let at = turn(h.q.conjugate(), q.sub(h.at))
         let was = at
         for b in bed.crop.hulls[h.model] { if b.sized(h.wide, h.tall).clear(mut at, r) { hit = true } }
+        // Between several blocks each may push it into the next. One that is still well inside then goes toward the room
+        // that there is in there, as far as it has to: a flight that was left where a hall stands now.
+        if at != was { if bed.crop.room is .Some(room) {
+            let blocks = [b.sized(h.wide, h.tall) for b in bed.crop.hulls[h.model]]
+            if held(blocks, at, 0.4 * r) {
+                let to = v3(room.0.x * h.wide, room.0.y * h.tall, room.0.z * h.wide + std.f64.clamp(at.z, -room.1 * h.wide, room.1 * h.wide))
+                let from = at
+                for n in 1..41u64 {
+                    at = from.lerp(to, n.to_f64() / 40.0)
+                    if !held(blocks, at, r) { break }
+                }
+            }
+        } }
         if at != was { q = h.at.add(turn(h.q, at)) }
     } } } } } }
     for t in s.likes {
