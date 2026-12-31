@@ -334,14 +334,17 @@ pub fn asteroids(mut c: Content, mut d: Depot, rocks: Vec<Xf>, spread: f64) {
 /// A rock of another size in another place.
 priv fn grown(m: Xf, k: f64, t: math.DVec3) -> Xf { Xf { x: m.x.scale(k), y: m.y.scale(k), z: m.z.scale(k), t } }
 
+/// The same for one of a field, but none so great that it is drawn whole from however far.
+priv fn rock_grown(m: Xf, k: f64, t: math.DVec3) -> Xf { grown(m, std.f64.min(k, 0.99 * GREAT / std.f64.max(1.0, m.x.length())), t) }
+
 /// The field that only this chapter of space has. Gives how much gravel goes with each rock.
 priv fn own_field(mut c: Content, mut out: Vec<Xf>, drawn: Vec<Xf>, reach: f64, lean: math.DQuat, mut r: Rng, mut look: u64) -> u64 {
     // half as many again as elsewhere and nearer together, or nobody would see what they make. (With little gravel:
     // that is most of what a field costs)
     let rocks: Vec<Xf> = []
     for k in 0..drawn.len() {
-        rocks.push(grown(drawn[k], 1.4, drawn[k].t))
-        if k % 2 == 0 { rocks.push(grown(drawn[k], 0.95, drawn[k].t)) }
+        rocks.push(rock_grown(drawn[k], 1.4, drawn[k].t))
+        if k % 2 == 0 { rocks.push(rock_grown(drawn[k], 0.95, drawn[k].t)) }
     }
     let spread = reach * 0.72
     let n = rocks.len().to_f64()
@@ -356,7 +359,7 @@ priv fn own_field(mut c: Content, mut out: Vec<Xf>, drawn: Vec<Xf>, reach: f64, 
                 let a = 4.6 * u.sqrt() + (if i % 2.0 < 0.5 { 0.0 } else { std.f64.PI })
                 i += 1.0
                 let far = spread * (0.16 + 1.15 * u)
-                out.push(grown(m, 1.5 - 0.9 * u, turn(lean, polar(a, far, spread * 0.05 * r.gaussish()).add(v3(r.mid(), 0.0, r.mid()).scale(spread * 0.16 * u)))))
+                out.push(rock_grown(m, 1.5 - 0.9 * u, turn(lean, polar(a, far, spread * 0.05 * r.gaussish()).add(v3(r.mid(), 0.0, r.mid()).scale(spread * 0.16 * u)))))
             }
             let _ = c.add(Node { parent: 0, paint: flare(spread * 1.1, 0xff7a34, 0.03, 0.3) })
             3
@@ -369,7 +372,7 @@ priv fn own_field(mut c: Content, mut out: Vec<Xf>, drawn: Vec<Xf>, reach: f64, 
                 let which = (i % 3.0).to_u64()
                 i += 1.0
                 let (s, t) = (a.sin() * spread * 0.62, a.cos() * spread * 1.02)
-                out.push(grown(m, 0.75, turn(lean, [v3(s, t, 0.0), v3(0.0, s, t), v3(t, 0.0, s)][which].add(v3(r.mid(), r.mid(), r.mid()).scale(spread * 0.10)))))
+                out.push(rock_grown(m, 0.75, turn(lean, [v3(s, t, 0.0), v3(0.0, s, t), v3(t, 0.0, s)][which].add(v3(r.mid(), r.mid(), r.mid()).scale(spread * 0.10)))))
             }
             2
         }
@@ -379,7 +382,7 @@ priv fn own_field(mut c: Content, mut out: Vec<Xf>, drawn: Vec<Xf>, reach: f64, 
                 let u = (i + 0.5) / n
                 let a = u * 11.0 + (if i % 2.0 < 0.5 { 0.0 } else { std.f64.PI })
                 i += 1.0
-                out.push(grown(m, 0.8, turn(lean, v3(a.cos() * spread * 0.34, (u - 0.5) * 3.2 * spread, a.sin() * spread * 0.34))))
+                out.push(rock_grown(m, 0.8, turn(lean, v3(a.cos() * spread * 0.34, (u - 0.5) * 3.2 * spread, a.sin() * spread * 0.34))))
             }
             2
         }
@@ -389,7 +392,7 @@ priv fn own_field(mut c: Content, mut out: Vec<Xf>, drawn: Vec<Xf>, reach: f64, 
                 let a = i * 2.399_963
                 let far = spread * (0.42 + 0.85 * ((i + 0.5) / n).sqrt())
                 i += 1.0
-                out.push(grown(m, 0.95, turn(lean, v3(a.cos() * far, a.sin() * far, spread * 0.05 * r.mid()))))
+                out.push(rock_grown(m, 0.95, turn(lean, v3(a.cos() * far, a.sin() * far, spread * 0.05 * r.mid()))))
             }
             1
         }
@@ -418,7 +421,7 @@ priv fn own_field(mut c: Content, mut out: Vec<Xf>, drawn: Vec<Xf>, reach: f64, 
                 let a = (i + 0.5) / n * std.f64.PI
                 i += 1.0
                 let foot = a.cos().abs()
-                out.push(grown(m, 0.7 + 1.1 * foot * foot, turn(lean, v3(a.cos() * spread * 0.95, a.sin() * spread * 1.15 - spread * 0.45, side * spread * 0.34).add(v3(r.mid(), r.mid(), r.mid()).scale(spread * 0.07)))))
+                out.push(rock_grown(m, 0.7 + 1.1 * foot * foot, turn(lean, v3(a.cos() * spread * 0.95, a.sin() * spread * 1.15 - spread * 0.45, side * spread * 0.34).add(v3(r.mid(), r.mid(), r.mid()).scale(spread * 0.07)))))
             }
             2
         }
@@ -429,20 +432,21 @@ priv fn own_field(mut c: Content, mut out: Vec<Xf>, drawn: Vec<Xf>, reach: f64, 
                 i += 1.0
                 let open = (2.5 * a).sin().abs()
                 let far = spread * (0.18 + 1.05 * open)
-                out.push(grown(m, 0.55 + 0.5 * open, turn(lean, polar(a, far, 0.38 * spread * open * open).add(v3(r.mid(), r.mid(), r.mid()).scale(spread * 0.05)))))
+                out.push(rock_grown(m, 0.55 + 0.5 * open, turn(lean, polar(a, far, 0.38 * spread * open * open).add(v3(r.mid(), r.mid(), r.mid()).scale(spread * 0.05)))))
             }
             3
         }
         _ => {
             // the dark: an empty shell, a way into it, and a light inside
-            for m in rocks {
+            let n = drawn.len().to_f64()
+            for m in drawn {
                 let y = 1.0 - 2.0 * (i + 0.5) / n
                 let a = i * 2.399_963
                 i += 1.0
                 // (the way in is at its top)
                 if y > 0.72 { continue }
                 let flat = std.f64.max(0.0, 1.0 - y * y).sqrt()
-                out.push(grown(m, 1.0, turn(lean, v3(a.cos() * flat, y, a.sin() * flat).scale(spread * 0.82))))
+                out.push(rock_grown(m, 1.3, turn(lean, v3(a.cos() * flat, y, a.sin() * flat).scale(spread * 0.80))))
             }
             let _ = c.add(Node { parent: 0, paint: flare(spread * 0.9, 0x8ab8ff, 0.03, 0.35) })
             2
