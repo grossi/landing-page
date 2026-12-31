@@ -12,7 +12,7 @@ import { turn } from '../tools/turn.mjs';
 
 const root = option('--root'), out = option('--out'), W = 1280, H = 720;
 /** How much of them is there; so many of a hundred points may be neither (one rock is seen through another), and so far off may the share be. */
-const SHARES = [0.08, 0.5, 0.92], NEITHER = 8, OFF = 0.12;
+const SHARES = [0.08, 0.5, 0.92], NEITHER = 8, OFF = 0.07;
 if (out) mkdirSync(out, { recursive: true });
 
 async function look([W, H, SHARES, keep]) {

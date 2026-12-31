@@ -113,7 +113,8 @@ float shafts(vec3 ray, float range) {
     if (high < 0.) break;
     p += slope * high / rise;
     vec3 at = eyeAt + back * p;
-    sum += smoothstep(.4, .74, textureLod(gas, at * (i == 0 ? .25 : .15625) + shipDir * (time * .012 + float(i) * .4), 0.).r) * exp(-t * .09) * 1.15 * smoothstep(t * .7, t * 1.3, range);
+    // (a coarser likeness of the noise will do for lumps as large as these, and slantwise through the block the finest is dear)
+    sum += smoothstep(.4, .74, textureLod(gas, at * (i == 0 ? .25 : .15625) + shipDir * (time * .012 + float(i) * .4), 2.).r) * exp(-t * .09) * 1.15 * smoothstep(t * .7, t * 1.3, range);
   }
   return sum * strong;
 }
