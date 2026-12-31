@@ -656,7 +656,8 @@ priv fn far_dots(g: Game) -> Vec<f32> {
         if shine > 1.0 {
             // a star's dot goes as its light comes
             let left = 1.0 - light_in(at.length())
-            if left <= 0.0 { continue }
+            // (the least that shows: any fainter, and 1 + left is 1 again, a whole one)
+            if left < 0.004 { continue }
             shine = (1.0 + left).to_f32()
         }
         push3(mut dots, at)
@@ -805,6 +806,15 @@ test "a star's dot goes little by little as its light comes, whatever sector the
                 was = seen
             }
             assert was == 0.0
+            // and in the last km there is none so faint that it is taken for a whole one
+            for i in 0..30u64 {
+                g.cam = star.sub(g.origin).add(way.scale(22500.0 + i.to_f64() * 0.05))
+                let dots = far_dots(g)
+                for k in 0..dots.len() / 4 {
+                    let at = v3(dots[k * 4].to_f64(), dots[k * 4 + 1].to_f64(), dots[k * 4 + 2].to_f64()).add(g.cam)
+                    if dist(at, star.sub(g.origin)) < 5.0 { assert dots[k * 4 + 3] > 1.0 }
+                }
+            }
         }
     }
 }
