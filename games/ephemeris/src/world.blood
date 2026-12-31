@@ -95,6 +95,8 @@ pub enum Motion {
     Comet { node: u64, apo: f64, minor: f64, lift: f64 }
     /// A moon crossing the rings of the world it circles.
     Watch { node: u64, around: u64, radius: f64, rate: f64 }
+    /// Goes round with something else: its own angle `at` always lies toward that.
+    Beside { node: u64, of: u64, at: f64 }
 }
 
 /// A mesh being built a slice at a time.
@@ -156,6 +158,8 @@ pub struct Content {
     /// Which of the forms its kind has: dealt out, so that no sector has that of the one beside it.
     pub form: u64
     pub stones: Vec<Stone>
+    /// The node in whose frame the stones lie.
+    pub frame: u64
     /// The way home from here, and how far the place itself goes.
     pub toward: math.DVec3
     pub reach: f64
@@ -173,7 +177,7 @@ pub struct Content {
 }
 
 pub fn Content.new(uid: u32, cell: (i64, i64, i64), move name: str) -> Content {
-    Content { uid, cell, kind: HOME_KIND, salt: 0, form: 0, stones: [], toward: FORWARD, reach: 0.0, name: move name, nodes: [Node { parent: -1 }], motions: [], bodies: [], pois: [], owned: [], grand: false, age: 0.0 }
+    Content { uid, cell, kind: HOME_KIND, salt: 0, form: 0, stones: [], frame: 0, toward: FORWARD, reach: 0.0, name: move name, nodes: [Node { parent: -1 }], motions: [], bodies: [], pois: [], owned: [], grand: false, age: 0.0 }
 }
 
 pub fn Content.add(mut c: Content, n: Node) -> u64 {
@@ -222,6 +226,7 @@ pub fn Content.step(mut c: Content, dt: f64, t: f64, epoch: f64) {
                 let a = (t - epoch) * rate * 1.8 + 2.48
                 c.nodes[node].pos = c.nodes[around].pos.add(math.DVec3.new(1.56 * a.cos(), 1.46 * a.sin(), 0.42 * a.sin()).scale(radius))
             }
+            .Beside { node, of, at } => c.nodes[node].rot = math.DVec3.new(0.0, at - std.f64.atan2(c.nodes[of].pos.z, c.nodes[of].pos.x), 0.0)
         }
     }
     c.age += dt
@@ -555,6 +560,8 @@ pub fn build_sector(cell: (i64, i64, i64), seed: u32, origin: math.DVec3, uid: u
 // ---- the home system ----
 
 const ORBITS: [f64; 7] = [1300.0, 2100.0, 3000.0, 4200.0, 5600.0, 7300.0, 9000.0]
+/// Radians a second that a home world goes round the sun.
+pub fn home_speed(i: u64) -> f64 { 0.5 / (ORBITS[i] / ORBITS[0]).pow(1.5) * 0.003 }
 /// Sizes that fit the gaps between the orbits, the sun first.
 const HOME_RADII: [f64; 8] = [800.0, 395.0, 440.0, 524.0, 660.0, 830.0, 1280.0, 1950.0]
 /// How far the home orbits stretch: the outermost, with its deepest moon,
@@ -586,13 +593,13 @@ pub fn build_home(seed: u32, mut d: Depot) -> Content {
     place(mut c, "THE SUN", sun, HOME_RADII[0], true, true, .Some(b))
     let days: Vec<Motion> = [.Day { node: sun, rate: 0.002 + (sun_seed % 5).to_f64() * 0.0012 }]
 
-    let outer: u64 = 0
+    let (outer, fourth): (u64, u64) = (0, 0)
     for i in 0..7u64 {
         let _ = r.next()
         let planet_seed = r.seed()
         let planet = c.add(Node { parent: 0 })
         let name = "${make_name(mut r)}-${i + 1}"
-        let speed = 0.5 / (ORBITS[i] / ORBITS[0]).pow(1.5) * 0.003
+        let speed = home_speed(i)
         let phase = r.next() * std.f64.TAU
         c.motions.push(.Orbit { node: planet, r: ORBITS[i] * STRETCH, speed, phase, tilt: 0.0 })
         let _ = r.next()
@@ -607,6 +614,7 @@ pub fn build_home(seed: u32, mut d: Depot) -> Content {
         let ground: Option<Ground> = .Some(Ground.new(planet_seed, radius, i.to_u32(), true))
         let p = body(mut c, planet, planet_seed, radius, move ground, ring)
         place(mut c, move name, planet, radius, true, true, .Some(p))
+        if i == 3 { fourth = planet }
         if i == 5 { c.motions.push(.Outer { node: planet, r: -8400.0, y: -250.0, from: 0.39, rate: -0.00009 }) }
         if i == 6 {
             c.motions.push(.Outer { node: planet, r: 10400.0, y: 0.0, from: 0.302, rate: 0.00009 })
@@ -621,8 +629,10 @@ pub fn build_home(seed: u32, mut d: Depot) -> Content {
         let out = (4450.0 + r.next() * 500.0) * STRETCH
         rocks.push(math.DVec3.new(a.cos() * out, r.mid() * 120.0 * STRETCH, a.sin() * out))
     }
-    let belt_node = belt(mut c, mut d, rocks)
-    c.motions.push(.Spin { node: belt_node, rate: math.DVec3.new(0.0, 0.012, 0.0) })
+    let (belt_node, shepherd) = belt(mut c, mut d, rocks)
+    c.motions.push(.Beside { node: belt_node, of: fourth, at: BELT_SWEPT })
+    // (the belt once had a turn of its own, and flights that were left have it among theirs)
+    c.motions.push(.Spin { node: c.add(Node { parent: 0 }), rate: math.DVec3.new(0.0, 0.012, 0.0) })
 
     let comet = c.add(Node { parent: 0, size: math.DVec3.splat(44.0) })
     tails(mut c, comet, 6500.0, 1.0)
@@ -636,6 +646,8 @@ pub fn build_home(seed: u32, mut d: Depot) -> Content {
     // the Eyelet: a name and a place; what it does is in hole.blood
     let hole = c.add(Node { parent: 0, pos: HOLE_HOME })
     place(mut c, "THE EYELET", hole, MOUTH_HOME, false, false, .None)
+    // (last: a flight that was left knows the others by their number)
+    place(mut c, "THE SHEPHERD", shepherd, SHEPHERD, true, false, .None)
     c.age = 100.0
     c
 }

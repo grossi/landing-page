@@ -8,7 +8,7 @@
 //   10 11 the light the sky gives from above and from below
 // Lengths are planet km. The volumes are boxes drawn by their far sides, so
 // that they still show with the camera inside.
-import { DEPTH, HEAD, NOISE, fragment, vertex } from './common.js';
+import { DEPTH, HEAD, NOISE, ROLL, fragment, vertex } from './common.js';
 
 export const TOLD = 'uniform vec4 told[13];';
 
@@ -94,8 +94,10 @@ float script(float u, float v, float size, float seed) {
 }`;
 
 // 0 color, how much ore; 1 the ore's color; 2 the width of a stretch of the
-// belt and how far it shows, or 0; how brightly its own breath lights it
-const rock = [vertex('place = world;', `${LISTED}
+// belt and how far it shows, or 0; how brightly its own breath lights it; in which stretches
+// there are any, a bit for each; 3 the middle of the gap in the belt, half its width, where
+// the belt ends, and the stretch that a world has swept
+const rock = [vertex('place = world;', `${LISTED} ${ROLL}
 out vec3 local, slope, place; out vec4 kind; out float pit, faint, size, come;
 vec3 placed() {
   local = position; pit = more.x; kind = own; faint = 1.; come = 1.; size = length(model[0].xyz);
@@ -107,8 +109,19 @@ vec3 placed() {
   if (told[2].x > 0.) {
     // the belt repeats: show the stretch the camera is in
     vec3 eye = -(model[3].xyz * mat3(model));
-    float a = ip.x + round((atan(eye.z, eye.x) - ip.x) / told[2].x) * told[2].x;
-    at = vec3(cos(a) * ip.z, ip.y, sin(a) * ip.z);
+    float turns = round((atan(eye.z, eye.x) - ip.x) / told[2].x), a = ip.x + turns * told[2].x;
+    int many = int(round(6.2831853 / told[2].x)), part = (int(turns) + many) % many;
+    if (((int(told[2].w) >> part) & 1) == 0) return vec3(0.);
+    // each stretch has its own share of them, at heights and distances of its own. (Never
+    // farther along: there the next stretch begins, and it would come and go at once)
+    uint one = floatBitsToUint(own.x) + uint(part) * 7919u;
+    if (roll(one) > .6 + .4 * roll(uint(part) * 31u + 5u)) return vec3(0.);
+    // (of the swept one only the ends are left)
+    if (part == int(told[3].w) && abs(ip.x / told[2].x - .5) * 2. < .72 + .28 * roll(one + 5u)) return vec3(0.);
+    float side = ip.z < told[3].x ? -1. : 1., off = side * (ip.z - told[3].x) + (roll(one + 1u) - .5) * 240.;
+    float far = told[3].x + side * max(off, told[3].y * (1. + .4 * roll(one + 2u)));
+    far = min(far, told[3].z - 60. * roll(one + 6u));
+    at = vec3(cos(a) * far, ip.y * (roll(one + 3u) < .5 ? -1. : 1.) * (.7 + .6 * roll(one + 4u)), sin(a) * far);
     // (it is let in as large as it is: what grows as one comes near is seen to grow)
     come = 1. - smoothstep(.6, 1., distance(at, eye) / told[2].y);
     if (come <= 0.) return vec3(0.);
@@ -773,7 +786,8 @@ void main() {
   pixel = vec4(c, alpha);
 }`)];
 
-// 0 color; 1 where the belt begins and ends
+// 0 color; 1 where the belt begins and ends, the middle of its gap and half the width of
+// that; 2 the color beyond the gap, and the middle of what a world has swept
 const haze = [vertex('local = position.xy * length(model[0].xyz); place = world;', 'out vec2 local; out vec3 place;'), fragment(`${DEPTH} ${TOLD} ${NOISE}
 in vec2 local; in vec3 place; uniform float alpha, time; uniform mat4 model;
 void main() {
@@ -787,8 +801,13 @@ void main() {
   // seen along itself there is more of it, and none of it is near
   // (but the sheet has no thickness: edge on it would be a hard line, and is left to the rocks)
   body *= min(3., .35 / (tilt + .06)) * smoothstep(.004, .07, tilt) * smoothstep(60., 1600., length(place));
+  // (what the shepherd keeps clear is not quite empty, and has no hard edge)
+  body *= mix(.12, 1., smoothstep(.5, 1.25, abs(r - told[1].z) / told[1].w + (a - .5) * .3));
+  float swept = abs(mod(atan(local.y, local.x) - told[2].w + 3.1415927, 6.2831853) - 3.1415927) * 14. / 3.1415927;
+  body *= smoothstep(.55, 1.15, swept);
+  vec3 dust = mix(told[0].rgb, told[2].rgb, smoothstep(-1., 1., (r - told[1].z) / told[1].w));
   float grit = pow(grain(vec3(local * .05, 1.)), 9.) * 2. * (1. - smoothstep(3., 12., max(fwidth(local.x), fwidth(local.y))));
-  pixel = vec4(told[0].rgb * body * (.16 + .26 * smoothstep(1500., 9000., length(place)) + grit), alpha);
+  pixel = vec4(dust * body * (.16 + .26 * smoothstep(1500., 9000., length(place)) + grit), alpha);
 }`)];
 
 // 0 color; 1 how far apart the stars are, and the first one's angle
