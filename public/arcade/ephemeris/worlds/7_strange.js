@@ -14,12 +14,30 @@ export default {
   air: [0.6, 0.6, 0.6], night: [0.17, 0.18, 0.23], thick: 0.8, steep: true, tinted: true, thins: 'thinned()', fuller: 18, meets: 7,
 
   // The body of a planet that has one, by three axes of its own: the same sums as `Ground.lie` in
-  // src/worlds/7_body.blood. (It has no landmark, whose signals these are else.)
+  // src/worlds/7_body.blood.
   lies: /* glsl */ `
-bool bodied() { return signals[18] < .5 && signals[22] > .5; }
+// what tells of a landmark tells of the body under it as well, in one number: its kind + 16 x that of the body
+// + 256 x how this lies to it, and how it is turned, a share of a circle (\`body_under\`)
+bool bodied() { return signals[18] < .5 ? signals[22] > .5 : signals[18] > 15.5; }
+int body_() { return signals[18] < .5 ? int(signals[22] + .5) : int(signals[18]) >> 4 & 15; }
+float deep_() {
+  if (signals[18] < .5) return signals[23];
+  int k = body_();
+  return k == 1 ? .15 : k == 2 ? .17 : k == 3 ? .16 : k == 5 ? .2401643 : k == 6 ? .23 : k == 8 ? .28 : .27;
+}
+// its first axis
+vec3 axis_() {
+  vec3 at = vec3(signals[19], signals[20], signals[21]);
+  if (signals[18] < .5) return at;
+  int how = int(signals[18]) >> 8;
+  if (how < 2) return how == 0 ? at : -at;
+  float w = 6.283185307 * fract(signals[18]), leans = how == 3 ? .57735027 : how == 4 ? -.57735027 : 0.;
+  vec3 side = normalize(cross(at, abs(at.y) < .8 ? vec3(0., 1., 0.) : vec3(1., 0., 0.)));
+  return normalize(at * leans + (cross(at, side) * sin(w) + side * cos(w)) * sqrt(1. - leans * leans));
+}
 // where on it a way up is, along its axes
 vec3 upon(vec3 d) {
-  vec3 a = vec3(signals[19], signals[20], signals[21]);
+  vec3 a = axis_();
   float side = a.z < 0. ? -1. : 1., k = -1. / (side + a.z), m = a.x * a.y * k;
   return vec3(dot(d, a), dot(d, vec3(1. + side * a.x * a.x * k, side * m, -side * a.x)), dot(d, vec3(m, side + a.y * a.y * k, -a.y)));
 }
@@ -27,7 +45,7 @@ float halved(vec3 p) { return p.x + .10 * sin(3. * p.y + 1.) + .06 * sin(7. * p.
 // 0 where it is highest and 1 where it is lowest
 float low_(vec3 p) {
   float x = p.x, y = p.y, z = p.z;
-  int kind = int(signals[22] + .5);
+  int kind = body_();
   if (kind == 1) return smoothstep(-.22, .26, halved(p));
   if (kind == 2) return sqrt(x * x + .0004);
   if (kind == 4) return .30 * (1. - x * x) + .70 * (1. - smoothstep(0., .75, abs(x)));
@@ -39,7 +57,17 @@ float low_(vec3 p) {
   near_ *= near_;
   return 1. - min(1., dot(near_ * near_, vec4(1., .8, .9, .7)));
 }
-float lie(vec3 d) { return bodied() ? -stretch * signals[23] * low_(upon(d)) : 0.; }`,
+float lie(vec3 d) {
+  if (!bodied()) return 0.;
+  float low = low_(upon(d));
+  // (a tower stands level: under it the body is all as it is in the middle)
+  if ((int(signals[18]) & 15) == 6) {
+    vec3 at = vec3(signals[19], signals[20], signals[21]);
+    float far_ = distance(d, at) / signals[22];
+    if (far_ < 3.2) low = mix(low_(upon(at)), low, smoothstep(1.2, 3.2, far_));
+  }
+  return -stretch * deep_() * low;
+}`,
 
   begins: /* glsl */ `
 ${Object.entries(SORTS).map(([name, n]) => `const int ${name} = ${n};`).join(' ')}
@@ -59,7 +87,7 @@ uniform float whose;
 uniform vec2 across;
 #endif
 // its landmark, and its weather: src/worlds/7_marks.blood
-int mark_() { return int(signals[18] + .5); }
+int mark_() { return int(signals[18]) & 15; }
 vec3 markAt() { return vec3(signals[19], signals[20], signals[21]); }
 // where the eye is in the planet's frame, for whoever is at it (\`eyeAt\` counts from \`anchor\`)
 vec3 eyeHere() { return anchor + eyeAt; }
@@ -72,8 +100,9 @@ void begins() {
   CLOUD = mix(CLOUD, vec3(dot(CLOUD, vec3(.36))), .28) * vec3(.86, .84, .82);
   AIRS = signals[1];
 }
-// on a mountain that stands out of the air there is less of it
-float thinned() { return 1. - .8 * smoothstep(14., 40., eyeHigh() - altitude / unit) * (1. - smoothstep(30., 90., altitude / unit)); }
+// on a mountain that stands out of the air there is less of it: by how high that is over the body (\`lies\` comes after this)
+bool bodied(); float lie(vec3 d);
+float thinned() { return 1. - .8 * smoothstep(14., 40., eyeHigh() - (mark_() > 0 && bodied() ? lie(normalize(eyeHere())) : 0.) - altitude / unit) * (1. - smoothstep(30., 90., altitude / unit)); }
 // three numbers for a whole place, the same on every chip
 vec3 three(vec3 g) {
   uvec3 v = uvec3(ivec3(g) & 255) * 1664525u + 1013904223u;
@@ -303,9 +332,11 @@ vec3 bold() {
   if (abs(c) > abs(most) + .01) { far_ = ELSE_; most = c; }
   return most > 0. ? mix(far_, vec3(1.), .25) * 1.15 : far_ * .55;
 }
-void landmark(in Site s, int sort, inout Skin k) {
+void landmark(Site s, int sort, inout Skin k) {
   int mark = mark_();
   vec3 at = markAt();
+  // (counted from the body, where the planet has one)
+  if (bodied()) s.height -= lie(s.up);
   float tall = signals[23], x = mark == RIFT ? 1. : distance(s.up, at) / signals[22];
   // (most of the planet is not it)
   // Its colors go by how high the ground is, and other ground is as high: they end before it does
@@ -405,7 +436,7 @@ void surface(in Site s, inout Skin k) {
 #ifdef FULLER
   landmark(s, sort, k);
 #else
-  if (bodied()) faced(s, sort, k);
+  if (bodied() && mark_() == 0) faced(s, sort, k);
 #endif
 }`,
 

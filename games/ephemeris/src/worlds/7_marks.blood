@@ -225,8 +225,9 @@ pub fn tell_marks(g: Ground, dust: u32, marks: u32, mut out: [f32; 32]) {
     let turned = std.f64.atan2(m.ahead.dot(m.at.cross(side)), m.ahead.dot(side))
     let told: [f64; 14] = [m.kind.to_f64(), m.at.x, m.at.y, m.at.z, if m.kind == RIFT { turned } else { m.wide }, m.tall, w[0], w[1] + more, tint.to_f64(), w[3], w[4], wind.x, wind.y, wind.z]
     for i in 0..14u64 { out[18 + i] = told[i].to_f32() }
-    // (one that has a body has no landmark, and tells of that instead: its first axis, its kind, and how deep it goes)
-    if g.body.kind != 0 {
+    // (of the body under a landmark the landmark's own number tells: `body_under`. One without a landmark tells of its
+    // body in the place of that: its first axis, its kind, and how deep it goes)
+    if m.kind != 0 { out[18] = (m.kind.to_f64() + g.body.told).to_f32() } else if g.body.kind != 0 {
         put3(mut out, 19, g.body.a)
         out[22] = g.body.kind.to_f32()
         out[23] = g.body.deep.to_f32()

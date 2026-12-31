@@ -29,7 +29,7 @@ export function planetsOf(day, x, y, z) {
   const seed = seedOf(day), { pois } = JSON.parse(string((p, n) => e.eph_cell(seed, x, y, z, p, n)));
   const planets = pois.filter((p) => p.seed && /-\d+$/.test(p.name)), star = pois.find((p) => p.seed && !/-\d+$/.test(p.name))?.name ?? null;
   // (a planet that is alone is number 0, and those of a star count from 1)
-  return planets.map((p, i) => { const dealt = e.eph_make(seed, x, y, z, star ? i + 1 : 0, p.radius), make = dealt % 1024, its = markOf({ ...p, make: dealt }); return { ...p, ...its, body: BODIES[make % 16 === 7 && its.mark === 'none' && make !== 7 + 16 * 10 ? dealt >> 16 : 0], hue: make % 16 === 7 ? HUES[(dealt >> 10) % 8] : null, dealt, star, cell: [x, y, z], make, sort: madeAs(make), far: Math.hypot(p.x, p.y, p.z) }; });
+  return planets.map((p, i) => { const dealt = e.eph_make(seed, x, y, z, star ? i + 1 : 0, p.radius), make = dealt % 1024, its = markOf({ ...p, make: dealt }); return { ...p, ...its, body: BODIES[make % 16 === 7 && ![10, 21, 25].includes(make >> 4) ? dealt >> 16 : 0], hue: make % 16 === 7 ? HUES[(dealt >> 10) % 8] : null, dealt, star, cell: [x, y, z], make, sort: madeAs(make), far: Math.hypot(p.x, p.y, p.z) }; });
 }
 /** All those up to `reach` cells from home, the nearest first. */
 export function near(day, reach = 3) {

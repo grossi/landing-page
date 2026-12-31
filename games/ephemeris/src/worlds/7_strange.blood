@@ -278,10 +278,34 @@ pub fn tell_second(g: Ground, mut e: [f32; 52]) {
 // ---- its land ----
 
 pub fn strange_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land {
-    if g.other != ALONE { return meeting(g, lat, q, n) }
-    let land = sort_land(g.sort, g, lat, q, n)
-    // (what steps down it, or has water in it that must lie level, has the body in its own sums)
-    if g.mark.kind == 0 { if g.body.kind == 0 || lies_level(g.sort) { land } else { Land { height: land.height + g.lie(q.scale(1.0 / g.stretch)), ..land } } } else { marked(g, lat, q.scale(1.0 / g.stretch), n, land) }
+    let d = q.scale(1.0 / g.stretch)
+    if g.mark.kind == 0 {
+        let (land, _) = sort_land(g.sort, g, lat, q, n)
+        // (what steps down it, or has water in it that must lie level, has the body in its own sums)
+        return if g.body.kind == 0 || lies_level(g.sort) { land } else { Land { height: land.height + g.lie(d), ..land } }
+    }
+    if g.other != ALONE {
+        let (land, low) = meeting(g, lat, q, n)
+        return if g.body.kind == 0 { land } else { Land { height: land.height + low, ..land } }
+    }
+    if g.body.kind == 0 { return marked(g, lat, d, n, sort_land(g.sort, g, lat, q, n).0) }
+    if g.sort == SPRINGS {
+        // (its pools go down the landmark as they do down the slope round it: it is stepped after it has its form, but
+        // not where a landmark leaves nothing of the land it is in: a set sea is smooth, and so is the bed of a rift)
+        let its = marked(g, lat, d, n, Land { height: springs_raw(g, lat, q, n), matter: 1.0, wear: 1.0 })
+        let high = its.height + g.lie(d)
+        let land = springs_steps(g, high)
+        return Land { height: mix(high, land.height, smoothstep(its.wear, 0.0, 0.3)), matter: land.matter * its.matter, wear: land.wear * its.wear }
+    }
+    let (its, low) = over_body(g.sort, g, lat, q, n)
+    let land = marked(g, lat, d, n, its)
+    Land { height: land.height + low, ..land }
+}
+/// A land with its height counted from the body, and how high the body is there: for water, all over a pool as in the middle of it.
+pub fn over_body(sort: u32, g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> (Land, f64) {
+    let (land, low) = sort_land(sort, g, lat, q, n)
+    if g.body.kind == 0 { return (land, 0.0) }
+    if lies_level(sort) { (Land { height: land.height - low, ..land }, low) } else { (land, g.lie(q.scale(1.0 / g.stretch))) }
 }
 priv fn lies_level(sort: u32) -> bool { sort == SPRINGS || sort == COLUMNS || sort == SINKS || sort == BURNING || sort == SALT }
 /// How the body lies at `q`; and where `within` is 1 all as it does at the way up `mid`, so that what is there is level.
@@ -290,24 +314,25 @@ priv fn level_at(g: Ground, q: math.DVec3, mid: math.DVec3, within: f64) -> f64 
     let here = g.lie(q.scale(1.0 / g.stretch))
     if within <= 0.0 { here } else { mix(here, g.lie(unit(mid)), within) }
 }
-pub fn sort_land(sort: u32, g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land {
+/// The land of a sort; and, for one that has the body in its own sums (`lies_level`), how high it took that to be.
+priv fn sort_land(sort: u32, g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> (Land, f64) {
     match sort {
-        0 => strange_struck(g, lat, q, n)
-        1 => strange_frozen(g, lat, n)
+        0 => (strange_struck(g, lat, q, n), 0.0)
+        1 => (strange_frozen(g, lat, n), 0.0)
         2 => strange_burning(g, lat, q, n)
-        3 => strange_layered(g, lat, n)
+        3 => (strange_layered(g, lat, n), 0.0)
         4 => strange_salt(g, lat, n)
-        5 => strange_needles(g, lat, n)
-        6 => strange_arches(g, lat, n)
-        7 => strange_maze(g, lat, n)
-        8 => strange_dunes(g, lat, n)
-        9 => strange_springs(g, lat, q, n)
-        10 => strange_splashed(g, lat, q, n)
-        11 => strange_slabs(g, lat, n)
+        5 => (strange_needles(g, lat, n), 0.0)
+        6 => (strange_arches(g, lat, n), 0.0)
+        7 => (strange_maze(g, lat, n), 0.0)
+        8 => (strange_dunes(g, lat, n), 0.0)
+        9 => (springs_steps(g, springs_raw(g, lat, q, n) + g.lie(q.scale(1.0 / g.stretch))), g.lie(q.scale(1.0 / g.stretch)))
+        10 => (strange_splashed(g, lat, q, n), 0.0)
+        11 => (strange_slabs(g, lat, n), 0.0)
         12 => strange_sinks(g, lat, q, n)
         13 => strange_columns(g, lat, n)
-        14 => strange_round(g, lat, q, n)
-        _ => strange_glaciers(g, lat, n)
+        14 => (strange_round(g, lat, q, n), 0.0)
+        _ => (strange_glaciers(g, lat, n), 0.0)
     }
 }
 
@@ -424,7 +449,7 @@ priv fn strange_frozen(g: Ground, lat: [f32], n: math.DVec3) -> Land {
 /// Never still: great cones with fire in them that runs down their sides, and lakes of
 /// it in flat pits. `wear` is how hot it is, `matter` how thick lies what was thrown out.
 pub const CONE_CELL: f64 = 92.0
-priv fn strange_burning(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land {
+priv fn strange_burning(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> (Land, f64) {
     let h = 3.2 * fbm(lat, n, 0.007, 3)
     let low = g.lie(q.scale(1.0 / g.stretch))
     let heat = 0.0
@@ -466,7 +491,7 @@ priv fn strange_burning(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> 
             ash = std.f64.max(ash, edge * (1.0 - smoothstep(x + 1.1 * ragged, 1.4, 5.0)))
         }
     }
-    Land { height: h + low, matter: clamp01(ash), wear: clamp01(heat) }
+    (Land { height: h + low, matter: clamp01(ash), wear: clamp01(heat) }, low)
 }
 
 /// Laid down one bed on another and worn back to tables with steps up to them. The
@@ -482,7 +507,7 @@ const STRANGE_BED: f64 = 1.7
 
 /// The floor of a sea that has gone: flat to the edge of the world, and drawn all over
 /// with low walls of salt. `wear` is a wall, `matter` where there is brine yet.
-priv fn strange_salt(g: Ground, lat: [f32], n: math.DVec3) -> Land {
+priv fn strange_salt(g: Ground, lat: [f32], n: math.DVec3) -> (Land, f64) {
     let size = mix(9.0, 26.0, g.own[1])
     let c = cell(lat, warp(lat, n, 0.05, 2.0), 1.0 / size)
     let w = (c.next - c.near) * size * 0.5
@@ -496,7 +521,7 @@ priv fn strange_salt(g: Ground, lat: [f32], n: math.DVec3) -> Land {
         low = mix(g.lie(d), if wet > 0.0 { g.lie(unit(c.at.sub(g.offset))) } else { 0.0 }, wet)
     }
     // each pan is a dish, a little higher or lower than the next
-    Land { height: low + 0.5 * fbm(lat, n, 0.006, 2) + (0.25 + 0.4 * g.own[0]) * wall * (0.7 + 0.6 * c.id) - 0.12 * wet, matter: wet * (1.0 - wall), wear: wall }
+    (Land { height: low + 0.5 * fbm(lat, n, 0.006, 2) + (0.25 + 0.4 * g.own[0]) * wall * (0.7 + 0.6 * c.id) - 0.12 * wet, matter: wet * (1.0 - wall), wear: wall }, low)
 }
 
 /// Lime cut by rain into blades: the forests of them stand on beds of their own.
@@ -578,13 +603,16 @@ priv fn strange_dunes(g: Ground, lat: [f32], n: math.DVec3) -> Land {
 /// with a rim. `wear` is how deep a pool is, `matter` its colored edge.
 pub const SPRING_CELL: f64 = 64.0
 pub fn spring_tall(g: Ground, id: f64) -> f64 { mix(7.0, 13.0, g.own[0]) * mix(0.55, 1.15, id * 5.3 % 1.0) }
-priv fn strange_springs(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land {
+priv fn springs_raw(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> f64 {
     let s = seat_at(g, lat, q, SPRING_CELL)
     let raw = 9.5 * fbm(lat, n, 0.0155, 3) + 0.8 * noise(lat, n, 0.085)
     if s.there > 0.0 { raw += s.there * spring_tall(g, s.id) * (-std.f64.max(0.0, s.off - 4.5) / 8.5).exp() * (1.0 + 0.2 * noise(lat, n, 0.06)) }
+    raw
+}
+/// (On the slope of a body it goes down in as many steps as that takes.)
+priv fn springs_steps(g: Ground, high: f64) -> Land {
     let step = mix(0.7, 1.4, g.own[1])
-    // (on the slope of a body it goes down in as many steps as that takes)
-    let x = (raw + g.lie(q.scale(1.0 / g.stretch))) / step
+    let x = high / step
     let k = x.floor()
     let f = x - k
     let riser = smoothstep(f, 0.70, 1.0)
@@ -636,7 +664,7 @@ priv fn strange_slabs(g: Ground, lat: [f32], n: math.DVec3) -> Land {
 pub const SINK_CELL: f64 = 38.0
 pub fn sink_wide(g: Ground, id: f64) -> f64 { mix(5.0, 10.5, id * 4.7 % 1.0) * mix(0.8, 1.2, g.own[1]) }
 pub fn sink_deep(g: Ground, id: f64) -> f64 { mix(8.0, 15.0, g.own[0]) * mix(0.7, 1.1, id * 9.1 % 1.0) }
-priv fn strange_sinks(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land {
+priv fn strange_sinks(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> (Land, f64) {
     let h = 2.6 * fbm(lat, n, 0.0085, 2)
     let s = seat_at(g, lat, q, SINK_CELL)
     let ragged = noise(lat, n, 0.19)
@@ -655,7 +683,7 @@ priv fn strange_sinks(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> La
     // small ones between
     let low = if s.there > 0.0 { level_at(g, q, q.sub(s.way), smoothstep(s.there, 0.0, 0.6) * (1.0 - smoothstep(s.off, sink_wide(g, s.id) - 2.0, sink_wide(g, s.id) + 5.0))) } else { g.lie(q.scale(1.0 / g.stretch)) }
     h += low
-    if wall + lake > 0.0 { return Land { height: h, matter: clamp01(wall), wear: clamp01(lake) } }
+    if wall + lake > 0.0 { return (Land { height: h, matter: clamp01(wall), wear: clamp01(lake) }, low) }
     let c = cell(lat, n, 1.0 / 21.0)
     if c.id > 0.55 {
         let r = 1.4 + 2.6 * (c.id * 13.0 % 1.0)
@@ -664,20 +692,21 @@ priv fn strange_sinks(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> La
         h -= hole * (2.0 + 2.2 * r)
         wall = smoothstep(hole, 0.05, 0.3)
     }
-    Land { height: h, matter: clamp01(wall), wear: clamp01(lake) }
+    (Land { height: h, matter: clamp01(wall), wear: clamp01(lake) }, low)
 }
 
 /// Lava that shrank as it cooled, into columns: the ground is their heads, in steps.
 /// `matter` is growth on them, `wear` the joints.
-priv fn strange_columns(g: Ground, lat: [f32], n: math.DVec3) -> Land {
+priv fn strange_columns(g: Ground, lat: [f32], n: math.DVec3) -> (Land, f64) {
     let size = mix(2.6, 4.4, g.own[1])
     let c = cell(lat, n, 1.0 / size)
     let hill = fbm(lat, c.at, 0.0088, 3)
     let step = 0.8
-    let raw = mix(9.0, 19.0, g.own[0]) * hill + (if g.body.kind == 0 { 0.0 } else { g.lie(unit(c.at.sub(g.offset))) })
+    let low = if g.body.kind == 0 { 0.0 } else { g.lie(unit(c.at.sub(g.offset))) }
+    let raw = mix(9.0, 19.0, g.own[0]) * hill + low
     let h = (raw / step + 0.9 * c.id).floor() * step
     let joint = 1.0 - smoothstep((c.next - c.near) * size, 0.10, 0.55)
-    Land { height: h - 0.35 * joint, matter: smoothstep(c.id + 0.6 * noise(lat, n, 0.02), 0.62, 0.7), wear: joint }
+    (Land { height: h - 0.35 * joint, matter: smoothstep(c.id + 0.6 * noise(lat, n, 0.02), 0.62, 0.7), wear: joint }, low)
 }
 
 /// Balls of stone, lying where the ground they grew in has worn away from round them.

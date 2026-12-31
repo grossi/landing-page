@@ -3,7 +3,7 @@
 /// over it too, is never under the ground. The same sums are in `lie` in web/worlds/7_strange.js, for all that
 /// is not ground and has to follow it: clouds, mist, the rim of the air.
 ///
-/// A planet that has a landmark, or two lands, has none; nor has one that is a sea (`SPLASHED`).
+/// It is turned so that a landmark, or the border of two lands, has its place on it. A planet that is a sea has none (`SPLASHED`).
 namespace eph
 
 pub const HALVES: u32 = 1
@@ -26,7 +26,17 @@ pub const BODY_FROM: u32 = 65536
 
 /// Three axes of its own, and how deep it goes, as a share of the radius.
 @derive(Copy)
-pub struct Bulk { pub kind: u32 = 0, pub a: math.DVec3 = UP, pub b: math.DVec3 = UP, pub c: math.DVec3 = UP, pub deep: f64 = 0.0 }
+pub struct Bulk {
+    pub kind: u32 = 0
+    pub a: math.DVec3 = UP
+    pub b: math.DVec3 = UP
+    pub c: math.DVec3 = UP
+    pub deep: f64 = 0.0
+    /// What the shader is told of one that has a landmark on it, beside the landmark's kind: `body_under`.
+    pub told: f64 = 0.0
+    /// How far down it goes in the middle of that.
+    pub mid: f64 = 0.0
+}
 
 /// Where the four swells lie, by the three axes, and how high each is.
 const SWELLS_AT: [[f64; 4]; 4] = [[1.0, 0.1, 0.0, 1.0], [-0.45, 0.9, 0.15, 0.8], [-0.35, -0.5, 0.85, 0.9], [-0.3, -0.45, -0.8, 0.7]]
@@ -42,15 +52,100 @@ pub fn body_dealt(cell: (i64, i64, i64), i: u64) -> u32 {
     BODY_SEATS[(((x + 8 * y + 2 * z + 2 * i.to_i64()) % 9 + 9) % 9).to_u64()]
 }
 
-/// Its axes. The other two follow from the first, by sums without a root: the shader does them for each pixel.
+/// The body of a planet that was dealt one.
 pub fn body_of(g: Ground, kind: u32) -> Bulk {
-    if kind == 0 || g.kind != STRANGE_BARE || g.home || g.other != ALONE || g.mark.kind != 0 || g.sort == SPLASHED { return Bulk {} }
+    if kind == 0 || g.kind != STRANGE_BARE || g.home || g.sort == SPLASHED { return Bulk {} }
+    if g.mark.kind != 0 { return body_under(g.mark, kind) }
     let r = Rng.new(g.number ^ 0x626f6479)
     let a = unit(v3(r.mid(), r.mid(), r.mid()))
+    bulk(kind, a, BULKS[kind.to_u64()][0] + BULKS[kind.to_u64()][1] * r.mid())
+}
+/// One with that first axis. The other two follow from it, by sums without a root: the shader does them for each pixel.
+priv fn bulk(kind: u32, a: math.DVec3, deep: f64) -> Bulk {
     let side = if a.z < 0.0 { -1.0 } else { 1.0 }
     let k = -1.0 / (side + a.z)
     let m = a.x * a.y * k
-    Bulk { kind, a, b: v3(1.0 + side * a.x * a.x * k, side * m, -side * a.x), c: v3(m, side + a.y * a.y * k, -a.y), deep: BULKS[kind.to_u64()][0] + BULKS[kind.to_u64()][1] * r.mid() }
+    Bulk { kind, a, b: v3(1.0 + side * a.x * a.x * k, side * m, -side * a.x), c: v3(m, side + a.y * a.y * k, -a.y), deep }
+}
+
+/// How the first axis of a body lies to the landmark on it, to `Mark.at`: along it, against it, across it (and across
+/// `Mark.ahead`), or so that a corner is at it, or the side over against a corner.
+const ALONG: u32 = 0
+const AGAINST: u32 = 1
+const ACROSS: u32 = 2
+const CORNER: u32 = 3
+const FACING: u32 = 4
+/// By landmark, from `BASIN` on, and by body, from `HALVES` on: a basin where it is low, a peak and a tower where it is
+/// high or has an edge, a rift over what divides it, and a border or a shore along that.
+const LIES: [[u32; 8]; 7] = [
+    [ALONG, ALONG, ACROSS, ALONG, ALONG, FACING, ALONG, ALONG]
+    [ACROSS, ACROSS, ACROSS, ACROSS, ACROSS, ACROSS, ACROSS, ACROSS]
+    [AGAINST, ACROSS, ALONG, ALONG, CORNER, CORNER, ALONG, ALONG]
+    [AGAINST, ALONG, ALONG, ALONG, ALONG, ALONG, ALONG, AGAINST]
+    [AGAINST, ALONG, ALONG, ALONG, ALONG, CORNER, ALONG, AGAINST]
+    [AGAINST, ACROSS, ALONG, ALONG, CORNER, CORNER, ALONG, AGAINST]
+    [AGAINST, ALONG, ALONG, ALONG, ALONG, ALONG, ALONG, AGAINST]
+]
+/// How far from `at` the first axis is, by its cosine: a corner is as far from all three.
+const LEANS: [f64; 5] = [1.0, -1.0, 0.0, 0.5773502691896257, -0.5773502691896257]
+/// So many turns about `at` are told apart: one number has room for no more, beside what else it tells.
+const TURNS: u64 = 4096
+
+/// The body that lies so to `m`, turned about it by `turn`.
+priv fn turned(m: Mark, kind: u32, how: u32, turn: u64) -> Bulk {
+    let leans = LEANS[how.to_u64()]
+    let (side, over) = about(m)
+    let w = turn.to_f64() / TURNS.to_f64() * std.f64.TAU
+    let out = over.scale(w.sin()).add(side.scale(w.cos())).scale((1.0 - leans * leans).sqrt())
+    bulk(kind, unit(m.at.scale(leans).add(out)), BULKS[kind.to_u64()][0])
+}
+/// Two ways across `Mark.at`, that turns are counted from.
+priv fn about(m: Mark) -> (math.DVec3, math.DVec3) {
+    let side = unit(m.at.cross(if m.at.y.abs() < 0.8 { UP } else { math.DVec3.X }))
+    (side, m.at.cross(side))
+}
+/// How near `at` is to a corner of the body (`CORNER`), or to the side over against one (`FACING`), with the first axis
+/// `leans` either way: most, a third, where the other two are as far from it as that. All eight corners of a die are
+/// alike; of the other body those are high where an even number of the three point away.
+priv fn nears(m: Mark, kind: u32, how: u32, leans: u32, turn: u64) -> f64 {
+    let s = turned(m, kind, leans, turn)
+    let x = m.at.dot(s.b) * m.at.dot(s.c)
+    if kind == DIE { x.abs() } else if leans == how { x } else { -x }
+}
+
+/// The body of a planet that has a landmark or two lands, turned so that these have their place on it. They stay where
+/// they are. `told` is its kind, how it lies and how it is turned: `axis_` in web/worlds/7_strange.js has the same sums.
+priv fn body_under(m: Mark, kind: u32) -> Bulk {
+    let how = LIES[(m.kind - 1).to_u64()][(kind - 1).to_u64()]
+    let (leans, turn) = (how, 0u64)
+    if how == ACROSS {
+        let to = m.at.cross(m.ahead)
+        let (side, over) = about(m)
+        turn = (std.f64.rem_euclid(std.f64.atan2(to.dot(over), to.dot(side)) / std.f64.TAU, 1.0) * TURNS.to_f64()).round().to_u64() % TURNS
+    } else if how > ACROSS {
+        // (the best of 64 turns, leaning either way, and then of those about it)
+        let most = -9.0f64
+        for either in CORNER..FACING + 1 { for k in 0..64u64 {
+            let x = nears(m, kind, how, either, k * 64)
+            if x > most {
+                most = x
+                leans = either
+                turn = k * 64
+            }
+        } }
+        let from = turn + TURNS - 64
+        for k in 0..129u64 {
+            let x = nears(m, kind, how, leans, (from + k) % TURNS)
+            if x > most {
+                most = x
+                turn = (from + k) % TURNS
+            }
+        }
+    }
+    let s = turned(m, kind, leans, turn)
+    s.told = (16 * kind + 256 * leans).to_f64() + turn.to_f64() / TURNS.to_f64()
+    s.mid = body_low(s, m.at)
+    s
 }
 
 /// By what its two halves are told apart at `d`: under 0 high, over it low.
@@ -89,7 +184,16 @@ priv fn body_patch(s: Bulk, d: math.DVec3) -> f64 {
 }
 
 /// How high the body lies at the way up `d`, local km over the level of the planet: never over it.
-pub fn Ground.lie(g: Ground, d: math.DVec3) -> f64 { if g.body.kind == 0 { 0.0 } else { -g.stretch * g.body.deep * body_low(g.body, d) } }
+pub fn Ground.lie(g: Ground, d: math.DVec3) -> f64 {
+    if g.body.kind == 0 { return 0.0 }
+    let low = body_low(g.body, d)
+    // (a tower stands level: under it the body is all as it is in the middle)
+    if g.mark.kind == TOWER {
+        let far = dist(d, g.mark.at) / g.mark.wide
+        if far < 3.2 { low = mix(g.body.mid, low, smoothstep(far, 1.2, 3.2)) }
+    }
+    -g.stretch * g.body.deep * low
+}
 
 /// How long on it is what is a km long on the ball: less where it lies low.
 pub fn Ground.drawn(g: Ground, d: math.DVec3) -> f64 { 1.0 + g.lie(d) / g.stretch }
@@ -166,10 +270,14 @@ test "a body only goes down, is as deep as it is meant to be, and nowhere steepe
     let seen: [u64; 9] = [0; 9]
     for seed in 0u32..400 {
         for kind in 1u32..9 {
-            let g = Ground.new(seed * 131 + 7, 200.0 + 3.0 * seed.to_f64(), STRANGE_BARE + 16 * (seed % 16) + BODY_FROM * kind, false)
+            // (all sorts, and all pairs of them)
+            let make = STRANGE_BARE + 16 * (seed % 28) + BODY_FROM * kind
+            let g = Ground.new(seed * 131 + 7, 200.0 + 3.0 * seed.to_f64(), make, false)
             seen[g.body.kind.to_u64()] += 1
+            // only a sea is a ball: so what is dealt to the next planet, always another, is what it has
+            assert g.body.kind == (if g.sort == SPLASHED { 0 } else { kind })
             if g.body.kind == 0 { continue }
-            assert g.body.kind == kind && g.mark.kind == 0 && g.sort != SPLASHED && g.dealt() == STRANGE_BARE + 16 * (seed % 16) + BODY_FROM * kind
+            assert g.dealt() == make
             let (least, most, steep) = (1.0e9f64, -1.0e9f64, 0.0f64)
             for k in 0..300u64 {
                 let y = 1.0 - 2.0 * (k.to_f64() + 0.5) / 300.0
@@ -182,19 +290,63 @@ test "a body only goes down, is as deep as it is meant to be, and nowhere steepe
                 assert (g.evened(d.scale(g.stretch + h + 7.0)).length() - g.stretch - 7.0).abs() < 1.0e-6
             }
             let deep = g.stretch * BULKS[kind.to_u64()][0]
-            assert most <= 0.0 && most > -0.04 * g.stretch && least < -0.75 * deep && least > -1.12 * deep
-            assert steep < 0.62
+            assert most < 0.001 && most > -0.04 * g.stretch && least < -0.75 * deep && least > -1.12 * deep
+            // (round the level foot of a tower it makes up for what that left out)
+            assert steep < (if g.mark.kind == TOWER { 0.85 } else { 0.62 })
         }
     }
-    // two in three may have one, and those next to each other mostly not the same
-    for k in 1..9u64 { assert seen[k] > 180 && seen[k] < 300 }
+    for k in 1..9u64 { assert seen[k] == seen[1] && seen[k] > 340 }
+}
+
+test "a landmark stays where it was, has its place on the body, and the shader is told how that is turned" {
+    let of: [u64; 5] = [0; 5]
+    let (off, beside) = (0.0f64, 0u64)
+    for seed in 0u32..700 {
+        let make = STRANGE_BARE + 16 * (seed % 28)
+        let bare = Ground.new(seed * 57 + 3, 240.0 + seed.to_f64(), make, false)
+        let g = Ground.new(seed * 57 + 3, 240.0 + seed.to_f64(), make + BODY_FROM * (1 + seed / 28 % 8), false)
+        let m = g.mark
+        assert m.at == bare.mark.at && m.ahead == bare.mark.ahead && m.wide == bare.mark.wide && m.tall == bare.mark.tall && m.kind == bare.mark.kind
+        if m.kind == 0 || g.body.kind == 0 { continue }
+        let how = LIES[(m.kind - 1).to_u64()][(g.body.kind - 1).to_u64()]
+        of[how.to_u64()] += 1
+        let far = v3(m.at.dot(g.body.a), m.at.dot(g.body.b), m.at.dot(g.body.c))
+        let near = std.f64.TAU / TURNS.to_f64()
+        if how == ALONG { assert far.x > 0.999999 }
+        if how == AGAINST { assert far.x < -0.999999 }
+        // (across what runs round the planet as well, so that it goes from one end of the body to the other)
+        if how == ACROSS { assert far.x.abs() < 1.0e-9 && g.body.a.dot(m.ahead).abs() < near }
+        if how > ACROSS {
+            // (as many of the three away from it as such a corner, or such a side, has)
+            assert (far.x.abs() - 0.5773502691896257).abs() < 1.0e-9 && (g.body.kind == DIE || (far.x * far.y * far.z > 0.0) == (how == CORNER))
+            let x = (far.y.abs() - 0.5773502691896257).abs()
+            off = std.f64.max(off, x)
+            if x > 0.01 { beside += 1 }
+        }
+        // what is told comes through the 24 bits of such a number as it was
+        let told = (m.kind.to_f64() + g.body.told).to_f32().to_f64()
+        let whole = told.floor().to_u32()
+        assert whole % 16 == m.kind && whole / 16 % 16 == g.body.kind && (whole / 256 == how || how > ACROSS && whole / 256 > ACROSS)
+        assert turned(m, g.body.kind, whole / 256, ((told - told.floor()) * TURNS.to_f64()).round().to_u64()).a == g.body.a
+        if m.kind == TOWER {
+            let (side, over) = about(m)
+            for k in 0..12u64 {
+                let w = k.to_f64() * 0.5236
+                assert (g.lie(unit(m.at.add(side.scale(w.cos()).add(over.scale(w.sin())).scale(1.15 * m.wide)))) - g.lie(m.at)).abs() < 1.0e-9
+            }
+        }
+    }
+    for n in of { assert n > 1 }
+    // (from a few ways no turn of such axes puts a corner quite there: then it is some degrees beside it)
+    assert off < 0.12 && beside * 8 < of[3] + of[4]
 }
 
 test "from no side more than half of a planet has the color of what lies low" {
     let whole = 0.0f64
     for kind in 1u32..9 { for seed in 0u32..12 {
         let g = Ground.new(seed * 977 + 11, 300.0, STRANGE_BARE + 16 * 11 + BODY_FROM * kind, false)
-        if g.body.kind == 0 { continue }
+        // (a landmark has colors of its own, and the planet not this one)
+        if g.mark.kind != 0 { continue }
         for e in 0..40u64 {
             let y = 1.0 - 2.0 * (e.to_f64() + 0.5) / 40.0
             let eye = v3((1.0 - y * y).sqrt() * (2.39996 * e.to_f64()).cos(), y, (1.0 - y * y).sqrt() * (2.39996 * e.to_f64()).sin())
