@@ -148,6 +148,11 @@ const STRANGE_SKIN: [[f64; 10]; 16] = [
 /// The color of its dust under the way up `d`.
 pub fn strange_dust(g: Ground, d: math.DVec3) -> u32 { colors_of(g, g.other != ALONE && border(g.mark, d) > 0.0)[0] }
 
+/// The color of what glows on it, on the first of two lands or the second.
+pub fn fire_of(g: Ground, second: bool) -> u32 { colors_of(g, second)[4] }
+
+pub fn land_dust(g: Ground, second: bool) -> u32 { colors_of(g, second)[0] }
+
 /// Which set of colors it has. The second of two lands has the one that is least like the first's.
 priv fn colors_of(g: Ground, second: bool) -> [u32; 6] {
     let set = (g.own[5] * 4.0).to_u64() % 4
@@ -343,7 +348,7 @@ priv fn strange_frozen(g: Ground, lat: [f32], n: math.DVec3) -> Land {
 
 /// Never still: great cones with fire in them that runs down their sides, and lakes of
 /// it in flat pits. `wear` is how hot it is, `matter` how thick lies what was thrown out.
-const CONE_CELL: f64 = 92.0
+pub const CONE_CELL: f64 = 92.0
 priv fn strange_burning(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land {
     let h = 3.2 * fbm(lat, n, 0.007, 3)
     let heat = 0.0
@@ -481,7 +486,7 @@ priv fn strange_dunes(g: Ground, lat: [f32], n: math.DVec3) -> Land {
 
 /// Water from below that leaves its lime behind: hills of pools, one under another, each
 /// with a rim. `wear` is how deep a pool is, `matter` its colored edge.
-const SPRING_CELL: f64 = 64.0
+pub const SPRING_CELL: f64 = 64.0
 pub fn spring_tall(g: Ground, id: f64) -> f64 { mix(7.0, 13.0, g.own[0]) * mix(0.55, 1.15, id * 5.3 % 1.0) }
 priv fn strange_springs(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land {
     let s = seat_at(g, lat, q, SPRING_CELL)

@@ -19,7 +19,7 @@ export const EYELET = told({ radius: 0, reach: 1, within: 6, sky: 8, across: 32,
 /** A tile of ground: its points, the seams to its neighbours, and how many there may be. */
 export const TILE_FLOATS = 1859, TILE_INDEX = 864, TILE_SLOTS = 900;
 /** Meshes the page has to know: the ship's hull, the ground's tiles, and those that come afresh every frame. */
-export const MESH = { HULL: 19, TERRAIN: 28, DUST: 23, DOTS: 24, WAKE: 41, FIRE: 42, MIST: 43, PIECES: 1900000 };
+export const MESH = { HULL: 19, TERRAIN: 28, DUST: 23, DOTS: 24, WAKE: 41, FIRE: 42, MIST: 43, STEAM: 45, ASH: 46, SPARKS: 47, LINES: 48, ASH_TWO: 49, PIECES: 1900000 };
 /** From PIECES on there may be so many lists, of what the rings near by are made of: these come afresh as well. */
 export const PIECE_ROOM = 1000;
 /** Models of the worlds have ids from FIRST on, ROOM of them to a kind of world. */

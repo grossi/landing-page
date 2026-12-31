@@ -412,9 +412,15 @@ export const SOURCES = {
   // a mote right before the eye is not a disc: it is gone
   points: [vertex('gl_PointSize = size * screen / gl_Position.w; small_ = 1. - smoothstep(5., 13., gl_PointSize * 360. / screen);', 'uniform float size, screen; out float small_;'),
     plain('pixel = vec4(color.rgb * clearAir(), color.a * small_ * soft(gl_PointCoord - .5));', `in float small_; ${SOFT}`)],
-  // spray and dust: color.a is how light it is
-  puffs: [vertex('solid_ = extra.x; gl_PointSize = clamp(extra.y * 2. * screen * lens.y / max(gl_Position.w, 1e-4), 1., 160.);', 'uniform float screen; out float solid_;'),
-    plain('pixel = vec4(color.rgb * color.a, solid_ * soft(gl_PointCoord - .5));', `in float solid_; ${SOFT}`)],
+  // Spray and dust: color.a is how light it is. The wake's are points. A cloud of a planet's own may be
+  // larger, and comes as a square: some drivers drop a point whole while part of it is in the picture yet.
+  // Such a one has twice the number of its corner, 1 to 4, added to its solidity.
+  puffs: [vertex(`float corner = floor(extra.x * .5), own = step(.5, corner);
+  solid_ = extra.x - 2. * corner;
+  gl_PointSize = clamp(extra.y * 2. * screen * lens.y / max(gl_Position.w, 1e-4), 1., 160. + 360. * own);
+  spot_ = vec3(corner > 1.5 && corner < 3.5 ? .5 : -.5, corner > 2.5 ? .5 : -.5, own);
+  gl_Position.xy += own * spot_.xy * gl_PointSize / screen * vec2(lens.x / lens.y, 1.) * gl_Position.w;`, 'uniform float screen; out float solid_; out vec3 spot_;'),
+    plain('pixel = vec4(color.rgb * color.a, solid_ * soft(spot_.z > .5 ? spot_.xy : gl_PointCoord - .5));', `in float solid_; in vec3 spot_; ${SOFT}`)],
   dots: [vertex('gl_PointSize = size; shine = extra.x;', 'uniform float size; out float shine;'),
     plain('pixel = vec4(vec3(min(shine, 1.)), color.a * (shine > 1. ? shine - 1. : 1.));', 'in float shine;')],
   sky: [vertex(`ray = position; ${AT_END}`, 'out vec3 ray;'), fragment(`

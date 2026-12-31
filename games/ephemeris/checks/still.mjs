@@ -121,7 +121,7 @@ function begins(name, g, kit) {
   }
   for (const [n, { pixels, thinned }] of [...crops].sort((a, b) => a[0] - b[0])) {
     if (pixels.length < FEWEST) continue;
-      say(at(pixels, 0.5) <= USUAL && at(pixels, 0.99) <= MOST, `${name}, crop ${n}: one begins to come in ${at(pixels, 0.5).toFixed(1)} pixels high, one in a hundred at ${at(pixels, 0.99).toFixed(1)} or more (${pixels.length} of them)${thinned.length ? `; ${thinned.length} thin out by how far off they are, ${at(thinned, 0.5).toFixed(0)} pixels high in the middle where they begin` : ''}`);
+    say(at(pixels, 0.5) <= USUAL && at(pixels, 0.99) <= MOST, `${name}, crop ${n}: one begins to come in ${at(pixels, 0.5).toFixed(1)} pixels high, one in a hundred at ${at(pixels, 0.99).toFixed(1)} or more (${pixels.length} of them)${thinned.length ? `; ${thinned.length} thin out by how far off they are, ${at(thinned, 0.5).toFixed(0)} pixels high in the middle where they begin` : ''}`);
   }
 }
 for (const kind of shaderOnly ? [] : kinds) {

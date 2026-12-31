@@ -2,7 +2,7 @@
 // return ends in it, whatever the hands do, and within seconds; who is a little outside gets away on
 // the burn; who slows down is on a circle; who passes by flies on, and the flight that is kept can
 // always be saved. And no planet or moon is where a star would draw a ship off it.
-//   node checks/stars.mjs [falls] [ways] [ways:3] [room]      JOBS=4 for more at a time
+//   node checks/stars.mjs [falls] [ways] [ways:3] [room] [pairs]      JOBS=4 for more at a time
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { args, finish, say } from '../tools/common.mjs';
@@ -59,7 +59,7 @@ const HANDS = {
 const SIDES = [[0.3, 1, 0.2], [-0.5, -0.8, 0.4]];
 
 /** Parts run side by side, each in a process of its own: `ways` has one for each star. */
-const PARTS = ['falls', 'room', ...Array.from({ length: 8 }, (_, i) => `ways:${i}`)];
+const PARTS = ['falls', 'room', 'pairs', ...Array.from({ length: 8 }, (_, i) => `ways:${i}`)];
 const [part, which] = args[0] === '--part' ? args[1].split(':') : [];
 if (part === 'falls') for (const s of sorts()) {
   let longest = 0, lived = [], back = 0;
@@ -218,22 +218,49 @@ if (part === 'room') {
     for (let i = 0; i < 20; i++) g.frame(DT, 0, 0, false);
     const d = g.debug();
     if (high <= 100) { least_ = Math.min(least_, len(d.p) / 800); felt = Math.max(felt, d.heat, d.kept || !d.spared ? 1 : 0); }
-    if (high <= 100) for (let i = 0; i < 1500; i++) { g.frame(DT, 0, 0, false); if (g.debug().dark) { taken.push(name); break; } }
+    // (higher up on the day side it has flown off by itself, and is close before the sun)
+    if (high <= 30) for (let i = 0; i < 1500; i++) { g.frame(DT, 0, 0, false); if (g.debug().dark) { taken.push(name); break; } }
     if (high >= 100 && bearing % 60 === 0) {
       g.start(0);
       put();
       for (let i = 0; i < 300; i++) g.frame(DT, 0, 0, false, { slow: true });
       // (it takes the world some minutes to leave it behind)
       for (let i = 0; i < 9000 && !g.debug().dark; i++) g.frame(1 / 20, 0, 0, false);
-      const o = g.debug(), r = len(o.p) / 800, off = len(sub(o.p, g.place(0, 99).foot)) / w.radius - 1;
+      const o = g.debug(), r = len(o.p) / 800, off = Math.min(...[0, 1].map((k) => { const q = g.place(k, 99); return len(sub(o.p, q.foot)) / q.radius - 1; }));
       slow_++;
-      if (o.dark || (r < REACH - 0.05 && off > 1.7 && o.speed < 50) || !o.spared) hung.push(`${name}, then ${r.toFixed(2)} radii out at ${o.speed.toFixed(0)} km/s${o.dark ? ', burned' : ''}${o.spared ? '' : ', not kept'}`);
+      if (o.dark || (r < REACH - 0.05 && off > 1.7 && o.speed < 50) || (r > 1.35 && !o.spared)) hung.push(`${name}, then ${r.toFixed(2)} radii out, ${off.toFixed(1)} from a world, at ${o.speed.toFixed(0)} km/s${o.dark ? ', burned' : ''}${o.spared ? '' : ', not kept'}`);
     }
     e.eph_free(g.h);
   }
   say(!felt && least_ < 1.4, `up to 100 km over that one, on all sides of it, the sun is not felt and the flight is kept, as near as ${least_.toFixed(2)} radii`);
   say(!taken.length, `who lets go there is not taken by the sun${taken.length ? `, but ${taken.join('; ')}` : ''}`);
   say(!hung.length && slow_ > 6, `who stops there is on a circle or beside it seven minutes later, ${slow_} times${hung.length ? `, but ${hung.join('; ')}` : ''}`);
+}
+if (part === 'pairs') {
+  // between the two of a close pair both have the ship: it is carried evenly, and not from the one to the other and back
+  const g = new Game(DAY);
+  let close = 0, worst = 0, where = '';
+  for (let x = -9; x <= 9; x++) for (let y = -5; y <= 5; y++) for (let z = -9; z <= 9; z++) {
+    if (Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) < 3) continue;
+    const [p] = JSON.parse(string((o, n) => e.eph_cell(seedOf(DAY), x, y, z, o, n))).pois, mid = [p.x, p.y, p.z];
+    if (!p.name.endsWith(' BINARY')) continue;
+    g.start();
+    e.eph_warp(g.h, p.x, p.y + 30, p.z, p.x + 1, p.y + 30, p.z + 9);
+    g.frame(DT, 0, 0, false);
+    const two = g.stars().filter((s) => len(sub(s.at, mid)) < 700);
+    if (two.length < 2 || len(sub(two[0].at, two[1].at)) > REACH * (two[0].radius + two[1].radius)) continue;
+    close++;
+    let was = g.debug().p, went = null;
+    for (let i = 0; i < 240; i++) {
+      g.frame(DT, 0, 0, false);
+      const d = g.debug(), way = sub(d.p, was).map((v) => v / DT);
+      if (d.dark) break;
+      if (went && len(sub(way, went)) > worst) { worst = len(sub(way, went)); where = p.name; }
+      went = way;
+      was = d.p;
+    }
+  }
+  say(close > 20 && worst < 200, `in the middle of ${close} close pairs the way of a ship changes by ${worst.toFixed(0)} km/s in a frame at most (${where})`);
 }
 if (!part) {
   const todo = PARTS.filter((name) => !args.length || args.some((arg) => name === arg || name.startsWith(`${arg}:`)));

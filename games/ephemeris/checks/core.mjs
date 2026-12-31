@@ -5,7 +5,7 @@ import { openModule } from '../web/module.js';
 // EPHEMERIS_WASM flies another build
 const bytes = readFileSync(process.env.EPHEMERIS_WASM ?? new URL('../web/ephemeris.wasm', import.meta.url));
 const { instance } = await WebAssembly.instantiate(bytes, {});
-const module = openModule(instance.exports), { f64 } = module, args = module.take(1 << 16), out = module.take(1 << 16);
+const module = openModule(instance.exports), { f64 } = module, args = module.take(1 << 16), out = module.take(1 << 19);
 export const { e, seedOf } = module;
 
 /** Calls `fn(argPtr, argLen, outPtr, outLen)` with numbers in and out. */

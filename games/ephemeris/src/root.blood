@@ -277,11 +277,11 @@ priv fn gazetteer(g: Game) -> Vec<Spotted> {
 
 // ---- skins: for a worker with this module to itself ----
 
-struct Baker { ground: Ground, lat: Vec<f32> }
+struct Baker { ground: Ground, lat: Vec<f32>, lore: Lore }
 
 @export("eph_baker")
 pub fn eph_baker(seed: u32, make: u32, home: u32, radius: f64) -> u64 {
-    std.hot.box_new(Baker { ground: Ground.new(seed, radius, make, home != 0), lat: make_lattice() })
+    std.hot.box_new(Baker { ground: Ground.new(seed, radius, make, home != 0), lat: make_lattice(), lore: Lore.new() })
 }
 @export("eph_baker_free")
 pub fn eph_baker_free(h: u64) { std.hot.box_drop<Baker>(h) }
@@ -484,6 +484,48 @@ pub fn eph_land(h: u64, x: [f64], mut out: [f64]) {
             out[i * 3 + 2] = l.wear
         }
     }
+}
+
+/// What happens by itself on the planet of a baker about `x`, at `x[3]` seconds: five numbers a puff, as in
+/// `Airs`, and which list it is of; a line of light is its bright end. Answers how many.
+@export("eph_airs")
+pub fn eph_airs(h: u64, x: [f64], mut out: [f64]) -> u32 {
+    let k = std.hot.box_take<Baker>(h)
+    let q = math.DVec3.new(x[0], x[1], x[2])
+    if k.lore.sites.len() == 0 { let _ = happen(k.ground, k.lat, mut k.lore, q, -100.0, 10000) }
+    let a = happen(k.ground, k.lat, mut k.lore, q, x[3], 10000)
+    std.hot.box_put(h, move k)
+    let n: u64 = 0
+    for (list, l, each) in [(a.steam, 0u64, 5u64), (a.dust, 1, 5), (a.other, 1, 5), (a.sparks, 2, 5), (a.lines, 3, 8)] {
+        for i in 0..list.len() / each {
+            if n * 6 + 6 > out.len() { break }
+            for c in 0..3u64 { out[n * 6 + c] = list[i * each + c].to_f64() }
+            out[n * 6 + 3] = list[i * each + each - 2].to_f64()
+            out[n * 6 + 4] = list[i * each + each - 1].to_f64()
+            out[n * 6 + 5] = l.to_f64()
+            n += 1
+        }
+    }
+    n.to_u32()
+}
+
+/// Where something happens by itself on the planet of a baker, about `x`, a point in local km from its
+/// middle: for each its place, its number and its sort. Answers how many.
+@export("eph_scenes")
+pub fn eph_scenes(h: u64, x: [f64], mut out: [f64]) -> u32 {
+    let k = std.hot.box_take<Baker>(h)
+    let lore = Lore.new()
+    let _ = happen(k.ground, k.lat, mut lore, math.DVec3.new(x[0], x[1], x[2]), 0.0, 10000)
+    let n: u64 = 0
+    for key in lore.sites.keys() { if lore.sites.get_view(key) is .Some(s) {
+        if !s.there || n * 5 + 5 > out.len() { continue }
+        put_at(mut out, n * 5, s.at)
+        out[n * 5 + 3] = s.id
+        out[n * 5 + 4] = (if key >= 1i64 << 50 { k.ground.other } else { k.ground.sort }).to_f64()
+        n += 1
+    } }
+    std.hot.box_put(h, move k)
+    n.to_u32()
 }
 
 /// What a planet beyond home is made as: planet `i` of a cell, on the day of `seed`.

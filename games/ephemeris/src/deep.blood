@@ -1113,7 +1113,8 @@ priv fn carry_round(c: Content, ship: math.DVec3) -> math.DVec3 {
     let flat = madd(to, up, -high)
     let r = flat.length_sq().sqrt()
     if r < 1.0 || r > c.reach { return math.DVec3.ZERO }
-    let run = (1.0 - smoothstep(high.abs(), 120.0, 420.0)) * (1.0 - smoothstep(r, c.reach * 0.7, c.reach))
+    // (within the way of the two it slackens, to nothing in the middle)
+    let run = (1.0 - smoothstep(high.abs(), 120.0, 420.0)) * (1.0 - smoothstep(r, c.reach * 0.7, c.reach)) * smoothstep(r, 0.0, c.reach / WHIRL_REACH)
     // an orbit's angle grows from X toward Z
     flat.scale(1.0 / r).cross(up).scale(900.0 * run)
 }
