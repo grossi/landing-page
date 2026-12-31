@@ -799,15 +799,20 @@ pub fn Scatter.clear(s: Scatter, mut q: math.DVec3, r: f64) -> bool {
     hit
 }
 
+/// What the draw of a large thing says of itself, and then where on the planet it stands, for the shader (`pierces` in web/shaders/world.js).
+pub fn stands_where(at: Xf, glow: f64, own: f64) -> [f32; 16] {
+    let (x, y, z) = (unit(at.x), unit(at.y), unit(at.z))
+    params([glow, own, 1.0, 0.0, x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z, at.t.x, at.t.y, at.t.z])
+}
+
 /// Draws what a like of a home world has of its own, nearer than the rest of its list is drawn: see `Stand`.
 pub fn Scatter.show_likes(s: Scatter, g: Ground, q: math.DVec3, mut show: Show) {
     for t in s.likes {
         let far = dist(t.at.t, q)
         let there = stands_near(far)
         if there <= 0.0 || far > past_edge(g, q, OVER_EDGE + LIKE_REACH) { continue }
-        // where on the planet it stands, for the shader (`pierces` in web/shaders/world.js)
-        let (x, y, z, o) = (unit(t.at.x), unit(t.at.y), unit(t.at.z), t.at.t)
-        show.mover(t.model, t.at, params([0.0, 0.0, 1.0, 0.0, x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z, o.x, o.y, o.z]))
+        // (the second number is its world's affair: in a Library the season, on a Sea it would have it swim)
+        show.mover(t.model, t.at, stands_where(t.at, 0.0, if g.kind == 2 { 1.0 + t.own } else { 0.0 }))
         show.let_in(there)
     }
 }

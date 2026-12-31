@@ -14,23 +14,25 @@ const LIKE_MOST: u64 = 220
 const LIKE_SIZE: f64 = 66.0
 
 /// The kinds that have any.
-pub fn like_has(kind: u32) -> bool { kind == 1 || kind == 6 }
+pub fn like_has(kind: u32) -> bool { kind == 1 || kind == 2 || kind == 6 }
 
 pub fn like_models(kind: u32) -> Vec<Model> {
     match kind {
         1 => [works_wheel(), works_hand(), works_gate(), works_spring()]
+        2 => [wood_trunk(), wood_stump(), wood_arbor(), wood_bells()]
         6 => [tall_ribs(), tall_arches(), tall_masts(), tall_ring()]
         _ => []
     }
 }
 /// The limbs of model `i`, as the tubes that both the model and its hull are made of: a path, and how thick it is at each point.
-priv fn like_limbs(kind: u32, i: u64) -> Vec<(Vec<math.DVec3>, Vec<f64>)> { if kind == 1 { works_limbs(i) } else { tall_limbs(i) } }
+priv fn like_limbs(kind: u32, i: u64) -> Vec<(Vec<math.DVec3>, Vec<f64>)> { match kind { 1 => works_limbs(i), 2 => wood_limbs(i), _ => tall_limbs(i) } }
 
 /// What of model `i` the ship cannot fly through, and how far any of that is from its foot.
 pub fn like_hull(kind: u32, i: u64) -> Vec<Block> {
     if !like_has(kind) { return [] }
     let out: Vec<Block> = []
-    for (path, r) in (if kind == 1 { works_solid(i) } else { like_limbs(kind, i) }) { for k in 1..path.len() {
+    if kind == 2 && i == 0 { return wood_hollow() }
+    for (path, r) in (match kind { 1 => works_solid(i), 2 => wood_solid(i), _ => like_limbs(kind, i) }) { for k in 1..path.len() {
         // (a rod is as thick all along: one that grows thinner is of several)
         let n = 1 + ((r[k] - r[k - 1]).abs() * 5.0).to_u64()
         for j in 0..n {
@@ -64,7 +66,12 @@ pub fn like_stands(g: Ground, lat: [f32]) -> Vec<Stand> {
         let turned = std.f64.TAU * r.next()
         let size = 0.8 + 0.5 * r.next()
         let at = upright(d, d.scale(g.stretch + like_floor(g, lat, d))).mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(turned), math.DVec3.splat(size)))
-        if r.next() < 0.15 || !like_holds(g, lat, at, feet[model]) { continue }
+        if r.next() < 0.15 { continue }
+        if !like_holds(g, lat, at, feet[model], model) {
+            // (in a Library what cannot stand there gives way to the other)
+            model = if model == one { two } else { one }
+            if g.kind != 2 || !like_holds(g, lat, at, feet[model], model) { continue }
+        }
         out.push(Stand { model: LIKE_FROM + model, at, size: LIKE_SIZE * size, own: r.next() })
     }
     out
@@ -77,7 +84,8 @@ priv fn like_feet(kind: u32, i: u64) -> Vec<math.DVec3> {
     out
 }
 
-/// How high the ground is that they stand on there: on a Sea the water, on a Dial the sand, or the rock where that is higher.
+/// How high the ground is that they stand on there: on a Sea the water, on a Dial the sand, or the rock where that is higher;
+/// in a Library the water too, for its land is low and flat, and nothing there moves.
 priv fn like_floor(g: Ground, lat: [f32], d: math.DVec3) -> f64 {
     if g.kind != 1 { return 0.0 }
     std.f64.max(g.probe(lat, d).land.height, dial_flood(0.0).level + dial_wave_of(d.scale(g.stretch), g.form))
@@ -91,7 +99,7 @@ priv fn works_over(g: Ground, lat: [f32], q: math.DVec3) -> f64 {
 
 /// Whether one may stand at `at`, on `feet`: on a Sea all of them in open water, clear of reefs and land at low tide; on a
 /// Dial where the ground under it is nearly level, and each foot under the sand at the ebb as well.
-priv fn like_holds(g: Ground, lat: [f32], at: Xf, feet: [math.DVec3]) -> bool {
+priv fn like_holds(g: Ground, lat: [f32], at: Xf, feet: [math.DVec3], model: u64) -> bool {
     if g.kind == 1 {
         let here = at.t.length() - g.stretch
         for (x, z) in [(26.0f64, 0.0f64), (-26.0, 0.0), (0.0, 14.0), (0.0, -14.0)] { if (like_floor(g, lat, unit(at.at(v3(x, 0.0, z)))) - here).abs() > 6.0 { return false } }
@@ -100,6 +108,13 @@ priv fn like_holds(g: Ground, lat: [f32], at: Xf, feet: [math.DVec3]) -> bool {
             if works_over(g, lat, at.at(f)) > -3.0 { return false }
             for k in 0..6u64 { if works_over(g, lat, at.at(madd(madd(f, math.DVec3.X, 3.6 * ring_at(k, 6).cos()), math.DVec3.Z, 3.6 * ring_at(k, 6).sin()))) > -1.0 { return false } }
         }
+        return true
+    }
+    if g.kind == 2 {
+        // (not where a great tree is)
+        for t in library_stands(g) { if dist(t.at.t, at.t) < 95.0 { return false } }
+        // the trunk lies in open water: or a wood would stand in the way through it
+        if model == 0 { for k in 0..13u64 { for z in [-6.0f64, 6.0] { if g.probe(lat, unit(at.at(madd(wood_along(k.to_f64() / 12.0), math.DVec3.Z, z)))).land.height > -0.6 { return false } } } }
         return true
     }
     if g.probe(lat, unit(at.t)).land.height > -7.0 { return false }
@@ -347,6 +362,308 @@ priv fn works_spring() -> Model {
     m.prism(12, 0.8)
     m.whole()
     m
+}
+
+// ---- the Libraries ----
+
+/// Their water is some ten km deep, and all that stands there goes under its bed.
+const WOOD_DEEP: f64 = -22.0
+
+/// Where the middle of the fallen trunk is, `u` of the way along it, and how thick it is there. It lies on the
+/// ground of a round world, so its ends are lower than its middle, and the root end is the thicker.
+priv fn wood_along(u: f64) -> math.DVec3 { let x = 108.0 * (u - 0.5)
+    v3(x, 7.4 - x * x / 1240.0, 4.0 * (u * 4.0).sin()) }
+priv fn wood_round(u: f64) -> f64 { mix(12.2, 8.6, u) + 0.5 * (u * 23.0).sin() + 3.0 * (1.0 - smoothstep(u, 0.0, 0.10)) }
+
+/// How far splinter `k` of 18 stands out at its mouths: they are long on one side, where it gave way last.
+priv fn wood_splinter(k: u64) -> f64 { 0.5 + 2.6 * (0.5 + 0.5 * (ring_at(k, 18) - 0.8).sin()) + 2.2 * (k.to_f64() * 12.9898).sin().abs().pow(2.0) }
+
+/// The trunk is a wall round a way through. What the ship may not pass is that wall, in lengths.
+priv fn wood_hollow() -> Vec<Block> {
+    let out: Vec<Block> = []
+    for k in 0..18u64 {
+        let (u, v) = (k.to_f64() / 18.0, (k + 1).to_f64() / 18.0)
+        // (each goes a little into the next, for it bends)
+        let (a, b) = (wood_along(u), wood_along(v))
+        out.push(Block.Pipe { a: a.lerp(b, -0.04), b: a.lerp(b, 1.04), r: 0.5 * (wood_round(u) + wood_round(v)), wall: 1.7, door: math.DVec3.ZERO })
+    }
+    for (u, way) in [(0.0f64, -1.0f64), (1.0, 1.0)] {
+        let ring = wood_ring(u, 0.85, 36)
+        for k in 0..18u64 {
+            let at = ring[k * 2 + 1]
+            out.push(Block.Rod { a: at, b: madd(at, math.DVec3.X, way * std.f64.max(0.0, wood_splinter(k) - 1.0)), r: 0.75 })
+        }
+    }
+    // (`lib_limb` ends in a point, three times as long as it is thick)
+    for (path, r) in wood_limbs(0) {
+        let n = path.len() - 1
+        out.push(Block.Rod { a: path[n], b: madd(path[n], unit(path[n].sub(path[n - 1])), 1.8 * r[n]), r: 0.5 * r[n] })
+    }
+    for (path, r) in wood_limbs(0) { for k in 1..path.len() { out.push(Block.Rod { a: path[k - 1], b: path[k], r: 0.92 * std.f64.max(r[k - 1], r[k]) }) } }
+    out
+}
+
+/// What of the others is solid: the wood as it is bent where it is drawn, the pool, and the bells.
+priv fn wood_solid(i: u64) -> Vec<(Vec<math.DVec3>, Vec<f64>)> {
+    if i == 1 {
+        let out = wood_limbs(1)
+        for k in 0..9u64 {
+            let z = -10.8 + 2.7 * k.to_f64()
+            let x = (184.0 - z * z).sqrt() - 1.5
+            out.push(([v3(-x, 4.0, z), v3(x, 4.0, z)], [2.6, 2.6]))
+        }
+        return out
+    }
+    let out: Vec<(Vec<math.DVec3>, Vec<f64>)> = []
+    for (p, r) in wood_limbs(i) { out.push(tall_finer(p, r, if i == 2 { 4 } else { 5 })) }
+    if i == 3 { for (at, size, _) in wood_hangs() { out.push(([madd(at, UP, -0.5 * size), madd(at, UP, -1.0 * size), madd(at, UP, -1.2 * size)], [0.68 * size, 0.86 * size, 1.05 * size])) } }
+    out
+}
+
+/// Where the bells hang from, how large they are, and how each is turned: along the part of a stalk that bows, larger toward its end.
+priv fn wood_hangs() -> Vec<(math.DVec3, f64, u64)> {
+    let out: Vec<(math.DVec3, f64, u64)> = []
+    let s: u64 = 0
+    for (p, r) in wood_limbs(3) {
+        let (q, _) = tall_finer(p, r, 5)
+        for k in 0..6u64 { out.push((madd(q[q.len() - 1 - k * 3], UP, -1.6 - 0.5 * (k.to_f64() * 2.0 + s.to_f64()).sin()), 3.1 - 0.30 * k.to_f64() - 0.35 * s.to_f64(), k + s)) }
+        s += 1
+    }
+    out
+}
+
+priv fn wood_limbs(i: u64) -> Vec<(Vec<math.DVec3>, Vec<f64>)> {
+    let out: Vec<(Vec<math.DVec3>, Vec<f64>)> = []
+    match i {
+        // stubs of boughs, and roots in the air at its thick end
+        0 => {
+            for (u, a, long) in [(0.34f64, 1.1f64, 17.0f64), (0.55, 2.2, 23.0), (0.72, 0.7, 15.0), (0.86, 1.9, 12.0)] {
+                let way = v3(0.35, a.sin(), a.cos())
+                let from = madd(wood_along(u), way, wood_round(u) - 1.2)
+                let mid = madd(madd(from, way, long * 0.45), math.DVec3.X, 2.0)
+                out.push(([from, mid, madd(madd(mid, way, long * 0.3), math.DVec3.X, 5.5)], [2.9, 2.3, 1.9]))
+                // (it forks, and one of the two is still whole)
+                out.push(([mid, madd(madd(mid, way, long * 0.35), math.DVec3.X, -4.0), madd(madd(mid, way, long * 0.62), math.DVec3.X, -6.0)], [1.7, 1.1, 0.5]))
+            }
+            for k in 0..9u64 {
+                let a = ring_at(k, 9) + 0.2
+                let way = v3(0.0, a.sin(), a.cos())
+                let from = madd(wood_along(0.02), way, wood_round(0.02) - 1.4)
+                let long = 9.0 + 5.0 * (k.to_f64() * 2.3).sin().abs()
+                out.push(([from, madd(madd(from, way, long * 0.55), math.DVec3.X, -long * 0.35), madd(madd(from, way, long), math.DVec3.X, -long * 0.9)], [2.3, 1.4, 0.3]))
+            }
+        }
+        // a stump: its wall in posts, and roots that run out from it
+        1 => {
+            for k in 0..20u64 {
+                let a = ring_at(k, 20)
+                let top = wood_rim(a)
+                out.push(([v3(a.cos() * 21.5, WOOD_DEEP, a.sin() * 21.5), v3(a.cos() * 20.3, -1.0, a.sin() * 20.3), v3(a.cos() * 18.3, 4.0, a.sin() * 18.3), v3(a.cos() * 17.5, top - 1.2, a.sin() * 17.5)], [3.7, 3.6, 3.3, 3.0]))
+            }
+            for k in 0..7u64 {
+                let a = ring_at(k, 7) + 0.3
+                let long = 36.0 + 7.0 * (k.to_f64() * 3.7).sin()
+                out.push(([v3(a.cos() * 17.0, 7.5, a.sin() * 17.0), v3(a.cos() * 25.0, 3.6, a.sin() * 25.0), v3((a + 0.12).cos() * 31.0, 1.0, (a + 0.12).sin() * 31.0), v3((a + 0.25).cos() * long, -9.0, (a + 0.25).sin() * long)], [4.0, 3.0, 2.2, 1.0]))
+            }
+            // and one young tree on its edge
+            out.push(([v3(14.5, 10.0, 6.0), v3(14.0, 18.0, 5.6), v3(12.5, 26.0, 6.4), v3(13.0, 32.0, 6.0)], [1.7, 1.2, 0.9, 0.5]))
+        }
+        // arches of root that carry a crown: what they grew over is gone
+        2 => for k in 0..8u64 {
+            let a = ring_at(k, 8) + 0.16 * (k.to_f64() * 2.9).sin()
+            let far = 31.0 + 4.0 * (k.to_f64() * 1.9).sin()
+            out.push(([v3(a.cos() * (far + 2.0), WOOD_DEEP, a.sin() * (far + 2.0)), v3(a.cos() * far, 0.0, a.sin() * far), v3(a.cos() * far * 0.86, 12.0, a.sin() * far * 0.86), v3((a + 0.12).cos() * far * 0.52, 23.0, (a + 0.12).sin() * far * 0.52), v3((a + 0.30).cos() * 5.5, 29.5, (a + 0.30).sin() * 5.5), v3((a + 0.7).cos() * 2.2, 37.0, (a + 0.7).sin() * 2.2)], [3.0, 2.6, 2.0, 1.8, 1.9, 1.3]))
+        }
+        // three stalks that bow under their bells
+        _ => for k in 0..3u64 {
+            let a = ring_at(k, 3) + 0.4
+            let high: f64 = [47.0f64, 36.0, 27.0][k]
+            let out_ = v3(a.cos(), 0.0, a.sin())
+            let foot = out_.scale(4.0)
+            out.push(([madd(foot, UP, WOOD_DEEP), foot, madd(madd(foot, UP, high * 0.45), out_, 1.0), madd(madd(foot, UP, high * 0.82), out_, 5.0), madd(madd(foot, UP, high), out_, 13.0), madd(madd(foot, UP, high * 0.96), out_, 22.0), madd(madd(foot, UP, high * 0.82), out_, 28.0)], [2.6, 2.2, 1.7, 1.3, 1.0, 0.8, 0.5]))
+        }
+    }
+    out
+}
+/// How high the stump's edge is all round, as it broke.
+priv fn wood_rim(a: f64) -> f64 { 13.0 + 2.4 * (2.0 * a + 0.6).sin() + 1.3 * (5.0 * a).sin() + 0.8 * (9.0 * a + 1.0).sin() }
+
+/// A sheet of wood between two rings of points: the inside of what is hollow, and rims.
+priv fn wood_sheet(mut m: Model, a: [math.DVec3], b: [math.DVec3], colors: [u32], seed: u64) {
+    for k in 0..a.len() {
+        let j = (k + 1) % a.len()
+        m.paint(colors[(k * 5 + seed * 3) % colors.len()])
+        m.quad(a[k], a[j], b[j], b[k])
+    }
+}
+const WOOD_INSIDE: [u32; 4] = [0x8a6a48, 0x7d5f40, 0x94744f, 0x71553a]
+
+priv fn wood_ring(u: f64, less: f64, n: u64) -> Vec<math.DVec3> {
+    let c = wood_along(u)
+    let along = unit(wood_along(u + 0.01).sub(wood_along(u - 0.01)))
+    let side = unit(along.cross(UP))
+    let up = side.cross(along)
+    let r = wood_round(u) - less
+    [madd(madd(c, side, ring_at(k, n).cos() * r), up, ring_at(k, n).sin() * r) for k in 0..n]
+}
+
+priv fn wood_trunk() -> Model {
+    let m = Model.new(981)
+    m.whole()
+    let path = [wood_along(k.to_f64() / 26.0) for k in 0..27u64]
+    lib_wood(mut m, path, [wood_round(k.to_f64() / 26.0) for k in 0..27u64], 18)
+    // the way through, and its two mouths, torn
+    // (dark: shadows are thrown near the ship only, and farther in the sun would seem to shine through the wood)
+    for k in 0..26u64 { wood_sheet(mut m, wood_ring(k.to_f64() / 26.0, 1.7, 18), wood_ring((k + 1).to_f64() / 26.0, 1.7, 18), [0x40311f, 0x392b1c, 0x463623, 0x332719], k) }
+    for (u, way) in [(0.0f64, -1.0f64), (1.0, 1.0)] {
+        let (outer, inner) = (wood_ring(u, 0.0, 18), wood_ring(u, 1.7, 18))
+        for k in 0..18u64 {
+            let j = (k + 1) % 18
+            let tip = madd(outer[k].lerp(inner[j], 0.5), math.DVec3.X, way * wood_splinter(k))
+            m.paint(WOOD_INSIDE[k % 4])
+            m.tri(outer[k], outer[j], tip)
+            m.tri(inner[j], inner[k], tip)
+            m.tri(outer[k], tip, inner[k])
+            m.tri(outer[j], inner[j], tip)
+        }
+    }
+    for (p, r) in wood_limbs(0) { lib_limb(mut m, p, r, 8, 3) }
+    // it has been long there: small crowns stand on its back, and lamps hang within
+    m.sways(0.015)
+    let limbs = wood_limbs(0)
+    for k in 0..4u64 {
+        m.rng = Rng.new(98150 + k.to_u32())
+        lib_pad(mut m, LibDress { share: m.span(0.4, 0.8) }, madd(limbs[k * 2 + 1].0[2], UP, 0.3), m.span(4.0, 5.6), m.span(1.8, 2.5), 9)
+    }
+    for k in 0..11u64 {
+        let u = 0.10 + 0.078 * k.to_f64()
+        m.rng = Rng.new(98100 + k.to_u32())
+        let side = m.span(-0.7, 0.7)
+        let at = madd(madd(wood_along(u), UP, wood_round(u) * side.cos() + 1.4), math.DVec3.Z, wood_round(u) * side.sin())
+        lib_pad(mut m, LibDress { share: m.span(0.35, 0.8) }, at, m.span(3.4, 6.0), m.span(1.6, 2.6), 8)
+    }
+    m.sways(0.0)
+    for k in 0..12u64 {
+        let u = 0.06 + 0.08 * k.to_f64()
+        lib_bulb(mut m, XF_ID, madd(madd(wood_along(u), UP, wood_round(u) - 3.4), math.DVec3.Z, 2.4 * (k.to_f64() * 2.1).sin()), 0.55, LIB_LIVE, 1.35)
+    }
+    m.whole()
+    m
+}
+
+priv fn wood_stump() -> Model {
+    let m = Model.new(982)
+    m.whole()
+    let limbs = wood_limbs(1)
+    let n = 40u64
+    // its wall, outside and in, and the edge where it broke
+    let rows: [(f64, f64); 5] = [(25.0, WOOD_DEEP), (23.4, -1.0), (21.4, 4.0), (20.6, 0.62), (20.3, 1.0)]
+    let lines: Vec<Vec<math.DVec3>> = []
+    for j in 0..5u64 { lines.push([wood_wall(ring_at(k, n), rows[j].0, if j < 3 { rows[j].1 } else { wood_rim(ring_at(k, n)) * rows[j].1 }) for k in 0..n]) }
+    for j in 1..5u64 { for k in 0..n {
+        let i = (k + 1) % n
+        m.paint([LIB_BARK, 0x5c4231, 0x49342a][(k * 5 + j) % 3])
+        m.quad(lines[j - 1][i], lines[j - 1][k], lines[j][k], lines[j][i])
+    } }
+    let edge = [wood_wall(ring_at(k, n), 14.6, wood_rim(ring_at(k, n)) - 0.9) for k in 0..n]
+    let shore = [wood_wall(ring_at(k, n), 13.6, 6.4) for k in 0..n]
+    wood_sheet(mut m, lines[4], edge, WOOD_INSIDE, 1)
+    wood_sheet(mut m, edge, shore, [0x71553a, 0x634a33, 0x7d5f40], 2)
+    // a pool in it, that has the light of the season
+    for k in 0..n { m.light(LIB_LIVE, 0.32)
+        m.tri(shore[k], shore[(k + 1) % n], v3(0.0, 6.4, 0.0)) }
+    for k in 20..27u64 { lib_limb(mut m, limbs[k].0, limbs[k].1, 9, 3) }
+    lib_limb(mut m, limbs[27].0, limbs[27].1, 8, 3)
+    m.sways(0.015)
+    m.rng = Rng.new(98201)
+    lib_pad(mut m, LibDress { share: 0.7 }, v3(13.0, 32.0, 6.0), 9.0, 3.6, 12)
+    lib_pad(mut m, LibDress { share: 0.5 }, v3(9.0, 28.0, 9.0), 5.6, 2.2, 9)
+    lib_pad(mut m, LibDress { share: 0.6 }, v3(17.0, 26.5, 2.0), 5.2, 2.0, 9)
+    for k in 0..9u64 {
+        let a = k.to_f64() * 2.4 + 2.2
+        lib_pad(mut m, LibDress { share: m.span(0.35, 0.7) }, wood_wall(a, 17.6, wood_rim(a) + 0.9), m.span(2.0, 3.8), m.span(1.0, 1.7), 7)
+    }
+    m.sways(0.0)
+    for k in 0..7u64 { lib_bulb(mut m, XF_ID, v3(9.0 * (k.to_f64() * 2.4).cos() * (0.35 + 0.09 * k.to_f64()), 7.3, 9.0 * (k.to_f64() * 2.4).sin() * (0.35 + 0.09 * k.to_f64())), 0.5, LIB_LIVE, 1.35) }
+    m.whole()
+    m
+}
+priv fn wood_wall(a: f64, r: f64, y: f64) -> math.DVec3 {
+    // (in folds, as a trunk has them where its roots begin)
+    let fold = 1.0 + 0.055 * (7.0 * a + 0.3).sin() * (1.0 - smoothstep(y, 2.0, 12.0))
+    v3(a.cos() * r * fold, y, a.sin() * r * fold)
+}
+
+priv fn wood_arbor() -> Model {
+    let m = Model.new(983)
+    m.whole()
+    for (p, r) in wood_limbs(2) {
+        let (q, thick) = tall_finer(p, r, 4)
+        lib_wood(mut m, q, thick, 9)
+    }
+    m.sways(0.015)
+    for k in 0..16u64 {
+        let a = k.to_f64() * 2.399963
+        let r = 3.0 + 4.6 * k.to_f64().sqrt()
+        m.rng = Rng.new(98300 + k.to_u32())
+        lib_pad(mut m, LibDress { share: m.span(0.35, 0.85) }, v3(a.cos() * r, 38.5 - 0.030 * r * r, a.sin() * r), m.span(5.4, 8.2), m.span(2.2, 3.4), 11)
+    }
+    m.sways(0.0)
+    // lamps on threads in the empty middle
+    for k in 0..14u64 {
+        let a = k.to_f64() * 2.4
+        let r = 1.6 * (k.to_f64() + 1.0).sqrt()
+        let drop = 7.0 + 9.0 * (k.to_f64() * 1.7).sin().abs()
+        m.paint(LIB_BARK)
+        m.tube([v3(a.cos() * r, 31.0, a.sin() * r), v3(a.cos() * r, 31.0 - drop, a.sin() * r)], [0.09, 0.06], 3)
+        lib_bulb(mut m, XF_ID, v3(a.cos() * r, 30.4 - drop, a.sin() * r), 0.62, LIB_LIVE, 1.35)
+        m.whole()
+    }
+    m
+}
+
+priv fn wood_bells() -> Model {
+    let m = Model.new(984)
+    m.whole()
+    let hangs = wood_hangs()
+    let s: u64 = 0
+    for (p, r) in wood_limbs(3) {
+        let (q, thick) = tall_finer(p, r, 5)
+        lib_wood(mut m, q, thick, 8)
+        for k in 0..6u64 {
+            let (at, size, turned) = hangs[s * 6 + k]
+            m.paint(LIB_BARK)
+            m.tube([q[q.len() - 1 - k * 3], at], [0.18, 0.13], 4)
+            wood_bell(mut m, at, size, turned)
+        }
+        // leaves about its foot
+        m.sways(0.015)
+        for k in 0..4u64 {
+            let a = ring_at(k, 4) + s.to_f64()
+            m.rng = Rng.new(98400 + (s * 7 + k).to_u32())
+            lib_pad(mut m, LibDress { share: m.span(0.3, 0.6) }, madd(q[6], v3(a.cos(), 0.0, a.sin()), 3.4), m.span(3.4, 5.0), 1.8, 8)
+        }
+        m.sways(0.0)
+        s += 1
+    }
+    m.whole()
+    m
+}
+/// A bell that hangs from `at`: its skin in eight folds that turn out at the hem, and a lamp for a clapper.
+priv fn wood_bell(mut m: Model, at: math.DVec3, size: f64, turn_: u64) {
+    let rows: [(f64, f64); 6] = [(0.05, 0.0), (0.42, 0.16), (0.60, 0.55), (0.66, 1.0), (0.80, 1.38), (1.10, 1.60)]
+    let n = 16u64
+    let before: Vec<math.DVec3> = []
+    for j in 0..6u64 {
+        let now = [madd(madd(madd(at, math.DVec3.X, ring_at(k, n).cos() * size * rows[j].0 * (1.0 + 0.05 * j.to_f64() * (if k % 2 == 0 { 1.0 } else { -1.0 }))), math.DVec3.Z, ring_at(k, n).sin() * size * rows[j].0 * (1.0 + 0.05 * j.to_f64() * (if k % 2 == 0 { 1.0 } else { -1.0 }))), UP, -size * rows[j].1) for k in 0..n]
+        if j > 0 { for k in 0..n {
+            m.light(LIB_LIVE, 0.30 + 0.07 * j.to_f64())
+            m.quad(before[k], before[(k + 1) % n], now[(k + 1) % n], now[k])
+        } }
+        before = move now
+    }
+    lib_bulb(mut m, XF_ID, madd(at, UP, -size * 1.25), size * 0.24, LIB_LAMP, 1.6)
+    m.whole()
 }
 
 // ---- the Seas ----
@@ -692,4 +1009,44 @@ test "what one sees of the Dial's works is solid, and all large things are landm
     }
     let lat = make_lattice()
     for kind in [1u32, 6] { for t in like_stands(Ground.new(977, 620.0, kind, false), lat) { assert t.size >= LANDMARK } }
+}
+
+test "one can fly through the fallen trunk, and its wood is solid" {
+    // down the middle of it, from mouth to mouth
+    let walls = like_hull(2, 0)
+    for k in 0..200u64 {
+        let p = wood_along(k.to_f64() / 199.0)
+        for b in walls { assert !b.clear(mut p, 0.25) }
+    }
+    // and nowhere through its side
+    let (met, tried) = (0u64, 0u64)
+    for k in 2..34u64 { for j in 0..12u64 {
+        let u = k.to_f64() / 36.0
+        let ring = wood_ring(u, 0.8, 12)
+        tried += 1
+        let p = ring[j]
+        let hit = false
+        for b in walls { if b.clear(mut p, 0.25) { hit = true } }
+        if hit { met += 1 }
+    } }
+    assert met == tried
+}
+
+test "what one sees of the Library's wood, pool and bells is solid" {
+    for i in 0..LIKE_MODELS {
+        let m = like_models(2)[i].verts.clone()
+        let walls = like_hull(2, i)
+        let (seen, open_) = (0u64, 0u64)
+        for k in 0..m.len() / 8 {
+            let p = v3(m[k * 8].to_f64(), m[k * 8 + 1].to_f64(), m[k * 8 + 2].to_f64())
+            // (leaves give way, and so do lamps on their threads)
+            if p.y < -3.0 || m[k * 8 + 7] > 0.0 || m[k * 8 + 6] > 1.0 { continue }
+            if i == 2 && p.x * p.x + p.z * p.z < 40.0 && p.y < 31.1 { continue }
+            seen += 1
+            let hit = false
+            for b in walls { if b.clear(mut p, 2.4) { hit = true; break } }
+            if !hit { open_ += 1 }
+        }
+        assert seen > 1000 && open_ == 0
+    }
 }
