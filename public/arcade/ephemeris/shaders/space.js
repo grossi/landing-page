@@ -404,10 +404,11 @@ export const SOURCES = {
     float rays = size > 60. ? .62 + .9 * grain(vec3(cos(a) * 3.1, sin(a) * 3.1, time * .05)) * grain(vec3(cos(a) * 8., sin(a) * 8., time * .08 + r * 2.)) * 1.6 : 1.;
     // where its disc will be, a star that has only its light yet has a heart: brightest in the
     // middle, and even all round. (The streamers met there in dark spokes, on gray.)
-    float ball = size > 60. ? 1. - smoothstep(.1, .235, r) : 0., heart = ball * exp(-90. * r * r);
+    // own[0]: where the disc has its edge.
+    float to = r / max(own[0], .01), ball = 1. - smoothstep(.4, .94, to), heart = ball * exp(-5.6 * to * to);
     float b = near_ * near_ * (.72 * mix(rays, 1., ball)) * pow(1. - r, 1.4);
     float white = mix(clamp(b * .5 - .12, 0., .7), .24 + .3 * heart, ball);
-    pixel = vec4(mix(color.rgb, vec3(1., .96, .88), white), color.a * (1. - exp(-b * 1.5)) * (1. + .4 * heart));`, `in vec2 spot; in float away; uniform float size, time; ${NOISE}`)],
+    pixel = vec4(mix(color.rgb, vec3(1., .96, .88), white), color.a * (1. - exp(-b * 1.5)) * (1. + .4 * heart));`, `in vec2 spot; in float away; uniform float size, time, own[8]; ${NOISE}`)],
   // a mote right before the eye is not a disc: it is gone
   points: [vertex('gl_PointSize = size * screen / gl_Position.w; small_ = 1. - smoothstep(5., 13., gl_PointSize * 360. / screen);', 'uniform float size, screen; out float small_;'),
     plain('pixel = vec4(color.rgb * clearAir(), color.a * small_ * soft(gl_PointCoord - .5));', `in float small_; ${SOFT}`)],
@@ -415,7 +416,7 @@ export const SOURCES = {
   puffs: [vertex('solid_ = extra.x; gl_PointSize = clamp(extra.y * 2. * screen * lens.y / max(gl_Position.w, 1e-4), 1., 160.);', 'uniform float screen; out float solid_;'),
     plain('pixel = vec4(color.rgb * color.a, solid_ * soft(gl_PointCoord - .5));', `in float solid_; ${SOFT}`)],
   dots: [vertex('gl_PointSize = size; shine = extra.x;', 'uniform float size; out float shine;'),
-    plain('pixel = vec4(vec3(shine), color.a);', 'in float shine;')],
+    plain('pixel = vec4(vec3(min(shine, 1.)), color.a * (shine > 1. ? shine - 1. : 1.));', 'in float shine;')],
   sky: [vertex(`ray = position; ${AT_END}`, 'out vec3 ray;'), fragment(`
 in vec3 ray; ${NOISE} ${SKY}
 void main() {
