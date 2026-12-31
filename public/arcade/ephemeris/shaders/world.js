@@ -22,6 +22,8 @@
 //            cover of the sea, sand, lava or cloud, `deep` local km of it over the
 //            ground; `n` is its slope, turned into space, as `ray` is
 //   slopes   true if `flood` works out its own slope: `n` is then straight up, which is cheaper
+//   eases    true if its flood has a shape of its own that is as fine as the tiles are: each takes it up from its
+//            parent's bit by bit, at the price of two more `wave` for most corners
 //   small    true if the flood is soft enough to be painted at half size and laid in
 //   deepens  true if `flood` writes gl_FragDepth, with depthAt(planet km): only farther off
 //   roofed   true if no sun falls on the ground under its flood
@@ -507,7 +509,24 @@ ${w.last ? '  color = last(color);\n  up = turn * normalize(local);\n' : ''}${w.
     flood: [vertex(groundMain, `${groundDecl(w)}
 vec3 lifted() {
   vec3 at = settled(), d = normalize(at);
-  return d * (stretch + level + wave(d * stretch)) * unit;
+  float high = level + wave(d * stretch);${w.eases ? `
+  // as the parent tile has it, where that takes over: it has every other corner of this one, and
+  // between two of them the middle of an edge. (Where they lie is as in src/tiles.blood: the cube,
+  // the two ways along its face, and twelve steps to a tile. The border holds still there too)
+  if (eased > 0.) {
+    vec3 far = abs(d), p = d / max(far.x, max(far.y, far.z));
+    bool z = far.z > max(far.x, far.y), x = far.x > far.y;
+    vec3 a = z ? vec3(sign(p.z), 0., 0.) : x ? vec3(0., sign(p.x), 0.) : vec3(0., 0., sign(p.y)), b = z ? vec3(0., 1., 0.) : x ? vec3(0., 0., 1.) : vec3(1., 0., 0.);
+    float pace = aux.y / 12.;
+    vec2 i = floor((vec2(dot(p, a), dot(p, b)) + 1.) / pace + .5), odd = mod(i, 2.), edge = mod(i, 12.);
+    vec3 to = (a * odd.x - b * odd.y) * pace;
+    if (odd.x + odd.y > 0. && edge.x * edge.y > 0.) {
+      vec3 one = normalize(p + to), two = normalize(p - to);
+      float its = .5 * length(one * (stretch + level + wave(one * stretch)) + two * (stretch + level + wave(two * stretch))) - stretch;
+      high = mix(high, its, eased);
+    }
+  }` : ''}
+  return d * (stretch + high) * unit;
 }`, 'lifted()'), fragment(`${w.deepens ? DEPTH_FARTHER : DEPTH} ${kit} ${SHADOW} ${LIGHT(w)} ${siteOf(w)}
 ${flood}
 ${AIRED}

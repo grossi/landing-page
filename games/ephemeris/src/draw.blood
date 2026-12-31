@@ -648,8 +648,9 @@ priv fn under_sky(g: Game, mut list: Vec<Draw>) -> f64 {
     // the same day as in web/shaders/world.js
     let day = smoothstep(g.surface.up.dot(g.sun_over(at.0, center)), -0.22, 0.32) * (1.0 - smoothstep(low, 9.0, 152.0))
     // where there is no air the sky is black at noon
-    // and nearly so on a mountain that stands out of most of it (`thinned` in 7_strange.js)
-    if body.ground is .Some(gr) { day *= strange_air(gr) * (1.0 - 0.8 * smoothstep(g.surface.q.length() - gr.stretch - low, 14.0, 40.0)) }
+    // and nearly so on a mountain that stands out of most of it (`thinned` in 7_strange.js; a
+    // tower of cloud on a giant does not)
+    if body.ground is .Some(gr) { day *= strange_air(gr) * (if gr.kind == 8 { 1.0 } else { 1.0 - 0.8 * smoothstep(g.surface.q.length() - gr.stretch - low, 14.0, 40.0) }) }
     1.0 - smoothstep(day, 0.55, 0.9)
 }
 

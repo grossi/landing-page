@@ -52,8 +52,8 @@ pub fn giant_flat(g: Ground) -> f64 {
 pub fn giant_low(g: Ground, q: math.DVec3) -> f64 { if g.kind != 8 { 0.0 } else { giant_flat(g) * q.y * q.y / g.stretch } }
 
 /// How the deck of a giant's clouds is shaped, local km over or under its level, by its form: what tells two of
-/// them apart for whoever comes close. The same sums as `relief` in web/worlds/8_giant.js. None goes deeper
-/// than the ground that glows under it.
+/// them apart for whoever comes close. The same sums as `relief` in web/worlds/8_giant.js. None goes so
+/// deep that the ground that glows under it (`giant_deep`) could stand out, swell and all.
 pub fn giant_relief(g: Ground, q: math.DVec3, age: f64) -> f64 {
     if g.kind != 8 { return 0.0 }
     let d = q.scale(1.0 / g.stretch)
@@ -71,7 +71,7 @@ pub fn giant_relief(g: Ground, q: math.DVec3, age: f64) -> f64 {
             24.0 * w * w * smoothstep(b + 0.7 * c, -0.7, 0.5) - 6.0
         }
         // spun flat: its bands are tables, with troughs between them all round it
-        1 => 25.0 * smoothstep((d.y * s[1].to_f64() * 3.7 + own + 0.9 * (d.x * 5.0 + d.z * 3.0).sin()).sin(), -0.85, 0.35) - 20.0
+        1 => 25.0 * smoothstep((0.0019 * q.y * s[1].to_f64() + own + 0.9 * (d.x * 5.0 + d.z * 3.0).sin()).sin(), -0.85, 0.85) - 20.0
         // one great storm: its arms are ridges that wind in to the eye, and that goes down to the glow
         2 => {
             // (the lesser eye lies right over against the great one: only that of this side is asked about)
@@ -87,7 +87,7 @@ pub fn giant_relief(g: Ground, q: math.DVec3, age: f64) -> f64 {
             let hand: f64 = if c.y > 0.0 { 1.0 } else { -1.0 }
             let arm = 0.5 + 0.5 * (2.0 * hand * std.f64.atan2(y, x) + 30.0 * r).cos()
             let w = (r - 0.27) / 0.10
-            std.f64.max(22.0 * arm * smoothstep(r, 0.16, 0.42) * smoothstep(c.dot(d), 0.0, 0.16) + 9.0 * (-w * w).exp() - 48.0 * (1.0 - smoothstep(r, 0.05, 0.21)) - 10.0, -44.0)
+            std.f64.max(22.0 * arm * smoothstep(r, 0.16, 0.42) * smoothstep(c.dot(d), 0.0, 0.16) + 9.0 * (-w * w).exp() - 48.0 * (1.0 - smoothstep(r, 0.05, 0.21)) - 10.0, -39.0)
         }
         // the figure about its pole is a sunken plain with a rim, and steps climb away from it, one behind the other
         3 => {
@@ -110,11 +110,11 @@ pub fn giant_relief(g: Ground, q: math.DVec3, age: f64) -> f64 {
             24.0 * b * b - 5.0
         }
         // dark: canyons, with the light at the bottom of them
-        5 => -34.0 * (1.0 - smoothstep(giant_bent(q).abs(), 0.0, 0.52))
+        5 => -34.0 * (1.0 - smoothstep(giant_bent(q.scale(0.7)).abs(), 0.0, 0.75))
         // smooth: here and there a round hole
         6 => {
             let m = (0.0131 * q.x + 0.0052 * q.y + own).sin() * (0.0127 * q.y - 0.0061 * q.z + 2.0 * own).sin() * (0.0139 * q.z - 0.0047 * q.x + 3.0 * own).sin()
-            -43.0 * smoothstep(m, 0.30, 0.80)
+            -39.0 * smoothstep(m, 0.30, 0.80)
         }
         // in cells: towers of cloud
         _ => {
@@ -217,11 +217,12 @@ test "the deck of a giant is shaped by its form, stays over the glow, and has no
             let h = giant_relief(g, d.scale(g.stretch), 100.0)
             lo = std.f64.min(lo, h)
             hi = std.f64.max(hi, h)
-            // 100 m on
+            // 100 m on: no wall is steeper than the mesh can follow from afar
             let on = giant_relief(g, unit(madd(d, unit(v3(d.y, d.z, d.x)), 0.1 / g.stretch)).scale(g.stretch), 100.0)
-            assert (on - h).abs() < 0.8
+            assert (on - h).abs() < 0.33
         }
-        assert lo >= -44.0 && hi < 34.0 && hi - lo > 8.0
+        // the ground at its highest (`fbm` keeps within 1.01), and the clouds when they heave the lowest
+        assert lo - 3.3 > -52.0 + 9.0 * 1.01 && hi < 34.0 && hi - lo > 8.0
     }
 }
 

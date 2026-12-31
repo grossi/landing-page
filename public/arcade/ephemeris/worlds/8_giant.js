@@ -18,6 +18,8 @@ export default {
 
   // the same sums as giant_swell and giant_low in the Blood
   slopes: true,
+  // its deck is shaped, and a tile takes that shape up from its parent's bit by bit
+  eases: true,
   wave: /* glsl */ `
 #ifndef RELIEF
 #define RELIEF
@@ -34,7 +36,7 @@ float relief(vec3 q) {
     float b = sin(dot(q, vec3(.0123, 0., .0088)) + own), c = sin(dot(q, vec3(-.0083, .0094, 0.)) + .8 * b), w = .5 + .5 * sin(dot(q, vec3(.041, .017, -.027)) + 1.5 * c) * sin(dot(q, vec3(0., .049, .021)) + 1.2 * b + own);
     return 24. * w * w * smoothstep(-.7, .5, b + .7 * c) - 6.;
   }
-  if (form == 1) return 25. * smoothstep(-.85, .35, sin(d.y * signals[1] * 3.7 + own + .9 * sin(d.x * 5. + d.z * 3.))) - 20.;
+  if (form == 1) return 25. * smoothstep(-.85, .85, sin(.0019 * q.y * signals[1] + own + .9 * sin(d.x * 5. + d.z * 3.))) - 20.;
   if (form == 2) {
     // (the lesser eye lies right over against the great one: only that of this side is asked about)
     float lat = signals[4], lon = signals[5] + time * signals[6];
@@ -43,7 +45,7 @@ float relief(vec3 q) {
     if (over < 0.) c = -c;
     vec2 o = vec2(dot(d, normalize(vec3(c.z, 0., -c.x))) / mix(1.9, 1.15, smoothstep(.2, .36, size)), d.y - c.y) / size;
     float r = length(o), w = (r - .27) / .10, arm = .5 + .5 * cos((c.y > 0. ? 2. : -2.) * atan(o.y, o.x) + 30. * r);
-    return max(22. * arm * smoothstep(.16, .42, r) * smoothstep(0., .16, abs(over)) + 9. * exp(-w * w) - 48. * (1. - smoothstep(.05, .21, r)) - 10., -44.);
+    return max(22. * arm * smoothstep(.16, .42, r) * smoothstep(0., .16, abs(over)) + 9. * exp(-w * w) - 48. * (1. - smoothstep(.05, .21, r)) - 10., -39.);
   }
   if (form == 3) {
     float part = 6.2831853 / signals[25], far = length(d.xz), wide = signals[24], k = mod(atan(d.x, d.z) + .004 * time, part) - .5 * part, north = step(0., d.y);
@@ -52,8 +54,8 @@ float relief(vec3 q) {
     return north * 7. * exp(-w * w) - 36. * in_ + (1. - in_) * (27. * (s - smoothstep(.68, 1., s)) - 9.);
   }
   if (form == 4) { float a = bent_(q), b = 1. - sqrt(a * a + .05); return 24. * b * b - 5.; }
-  if (form == 5) return -34. * (1. - smoothstep(0., .52, abs(bent_(q))));
-  if (form == 6) return -43. * smoothstep(.30, .80, sin(dot(q, vec3(.0131, .0052, 0.)) + own) * sin(dot(q, vec3(0., .0127, -.0061)) + 2. * own) * sin(dot(q, vec3(-.0047, 0., .0139)) + 3. * own));
+  if (form == 5) return -34. * (1. - smoothstep(0., .75, abs(bent_(q * .7))));
+  if (form == 6) return -39. * smoothstep(.30, .80, sin(dot(q, vec3(.0131, .0052, 0.)) + own) * sin(dot(q, vec3(0., .0127, -.0061)) + 2. * own) * sin(dot(q, vec3(-.0047, 0., .0139)) + 3. * own));
   float t = smoothstep(.7, 2.5, sin(dot(q, vec3(.041, .023, 0.)) + own) + sin(dot(q, vec3(0., .047, -.019)) + 2. * own) + sin(dot(q, vec3(-.021, 0., .044)) + 3. * own));
   return 32. * t * (.82 + .18 * sin(.09 * q.x + .06 * q.z + 1.3 * sin(.043 * q.y + own)) * sin(.08 * q.y - .07 * q.x + 1.1 * sin(.039 * q.z - own))) - 2.;
 }
