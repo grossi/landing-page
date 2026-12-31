@@ -95,8 +95,11 @@ if (!numbers) {
     if (wrong === text) throw new Error('there is nothing to turn the wrong way');
     await route.fulfill({ response: res, body: wrong });
   });
+  // Every shader, too: a picture that lacks one is held back, and the flight with it. Here the ship is
+  // flown by hand and would fall on behind it, which looks like the dark.
+  const made = async (page) => { await settled(page, []); await page.waitForFunction(() => window.__EPHEMERIS_BLOOD.renderer.has(), null, { timeout: 90000, polling: 100 }); };
   await turn(1);
-  const browser = await launch(), page = await openGame(browser, await serve(), { size: [640, 360], before: proof ? turned : undefined, ready: (page) => settled(page, []) });
+  const browser = await launch(), page = await openGame(browser, await serve(), { size: [640, 360], before: proof ? turned : undefined, ready: made });
   for (const [name, way] of chosen) {
     const got = await page.evaluate(async (way) => {
       const b = window.__EPHEMERIS_BLOOD, { exports: e, game } = b, gl = b.renderer.gl;
