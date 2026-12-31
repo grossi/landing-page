@@ -467,9 +467,9 @@ void main() {
 
 // 0..3 the lumps: middle and radius; 4..6 the newborn stars; \`size\` which gas
 const nebula = [box, volume(`
-const vec3 EDGE[7] = vec3[7](vec3(.03, .20, .36), vec3(.22, .08, .38), vec3(.05, .09, .44), vec3(.30, .08, .46), vec3(.20, .03, .20), vec3(.50, .20, .06), vec3(.02, .10, .42));
-const vec3 BODY[7] = vec3[7](vec3(.86, .13, .24), vec3(.05, .56, .36), vec3(.94, .36, .06), vec3(.12, .44, .92), vec3(.92, .20, .05), vec3(.42, .16, .86), vec3(.06, .62, .70));
-const vec3 HEART[7] = vec3[7](vec3(1., .66, .42), vec3(.74, 1., .60), vec3(1., .84, .46), vec3(.74, .92, 1.), vec3(1., .62, .22), vec3(1., .72, .90), vec3(1., .90, .62));
+const vec3 EDGE[8] = vec3[8](vec3(.03, .20, .36), vec3(.22, .08, .38), vec3(.05, .09, .44), vec3(.30, .08, .46), vec3(.20, .03, .20), vec3(.50, .20, .06), vec3(.02, .10, .42), vec3(.20, .17, .15));
+const vec3 BODY[8] = vec3[8](vec3(.86, .13, .24), vec3(.05, .56, .36), vec3(.94, .36, .06), vec3(.12, .44, .92), vec3(.92, .20, .05), vec3(.42, .16, .86), vec3(.06, .62, .70), vec3(.70, .60, .46));
+const vec3 HEART[8] = vec3[8](vec3(1., .66, .42), vec3(.74, 1., .60), vec3(1., .84, .46), vec3(.74, .92, 1.), vec3(1., .62, .22), vec3(1., .72, .90), vec3(1., .90, .62), vec3(1., .94, .82));
 vec3 thin_(vec3 c, float much) { return mix(vec3(dot(c, vec3(.32, .5, .18))), c, much); }
 // what it is: 0 billows, 1 a bubble, 2 pillars, 3 a torn veil, 4 a ring, 5 two fans, 6 a dark one
 int form_ = 0;

@@ -504,7 +504,7 @@ pub fn Game.take_up(mut g: Game, kept: [u8]) -> bool {
     true
 }
 
-/// A flight that was kept before the moons beyond home were as they are now may lie where one is: then ship and camera
+/// A flight that was kept before the moons beyond home or the fields of rock were as they are now may lie where one is: then ship and camera
 /// are put beside it, together, before anybody sees them. One that this version kept is left where it was, to the last
 /// bit: it is no deeper in one than their speeds can have brought it, since a stone gives way at once.
 priv fn stand_clear(mut g: Game) {
@@ -513,7 +513,7 @@ priv fn stand_clear(mut g: Game) {
     for _ in 0..4 {
         let moved = false
         for p in 1..g.places.len() {
-            if g.places[p].kind != 2 && g.places[p].kind != SUN_KIND { continue }
+            if g.places[p].kind != 0 && g.places[p].kind != 2 && g.places[p].kind != SUN_KIND { continue }
             let m = g.places[p].nodes[g.places[p].frame].world
             // where each was a tenth of a second ago, for how fast it goes
             g.places[p].step(0.0, g.time - 0.1, epoch)

@@ -176,6 +176,8 @@ pub struct Content {
     pub salt: u32
     /// Which of the forms its kind has: dealt out, so that no sector has that of the one beside it.
     pub form: u64
+    /// The chapter of space it is in: see `Chapter`.
+    pub chapter: u64
     pub stones: Vec<Stone>
     /// The node in whose frame the stones lie.
     pub frame: u64
@@ -198,7 +200,7 @@ pub struct Content {
 }
 
 pub fn Content.new(uid: u32, cell: (i64, i64, i64), move name: str) -> Content {
-    Content { uid, cell, kind: HOME_KIND, salt: 0, form: 0, stones: [], frame: 0, toward: FORWARD, reach: 0.0, name: move name, nodes: [Node { parent: -1 }], motions: [], bodies: [], moon_ring: .None, pois: [], owned: [], grand: false, age: 0.0 }
+    Content { uid, cell, kind: HOME_KIND, salt: 0, form: 0, chapter: 0, stones: [], frame: 0, toward: FORWARD, reach: 0.0, name: move name, nodes: [Node { parent: -1 }], motions: [], bodies: [], moon_ring: .None, pois: [], owned: [], grand: false, age: 0.0 }
 }
 
 pub fn Content.add(mut c: Content, n: Node) -> u64 {
@@ -728,11 +730,11 @@ priv fn garnish(mut r: Rng, mut c: Content, mut d: Depot) {
             let size = 5.0 + r.next() * 19.0
             rocks.push(Xf.of(pos, euler(tumble(mut r)), math.DVec3.splat(size)))
         }
-        rock_field(mut c, mut d, rocks, 5, c.salt.to_u64() % 6)
+        small_field(mut c, mut d, rocks, at)
     } else {
         let count = 70 + (r.next() * 60.0).to_u64()
         skip(mut r, count)
-        gas(mut c, [Lump { at, r: 520.0 }], [], 0.6, [0u64, 2, 3][(c.salt % 3).to_u64()])
+        gas(mut c, [Lump { at, r: 520.0 }], [], 0.6, [0u64, 2, 3, 4, 5, 6][small_form(c)])
     }
 }
 
@@ -766,11 +768,62 @@ pub fn cell_stream(cell: (i64, i64, i64), seed: u32) -> Rng { Rng.new(hash_coord
 /// How many forms each kind of place has, in the order of KINDS: no two of them alike.
 const FORMS: [u64; 9] = [7, 7, RING_FORMS, 5, 3, 7, 5, 3, 6]
 pub fn forms(kind: u64) -> u64 { FORMS[kind] }
+
+/// What seeds all that is not drawn from a sector's own stream.
+pub fn salt_of(cell: (i64, i64, i64), seed: u32) -> u32 { hash_coords(cell.0, cell.1, cell.2, seed ^ 0xdee9) }
+
+/// A long flight has chapters: under each of the eight skies (`SKIES`) rock and gas have colors of their own,
+/// and fields, clouds and slabs only four of their seven forms.
+@derive(Copy)
+pub struct Chapter {
+    /// What the rock is (`ROCKS`): as it lies, splintered, and in crystals.
+    pub rocks: [u64; 3]
+    pub splinters: u64
+    pub crystals: u64
+    /// The colors of its gas, and the light in its slabs.
+    pub gases: [u64; 3]
+    pub ink: u32
+    /// Which of the forms: a form has its place in the deal, `form % 4`, and at most one other has the same.
+    /// A bit for each of the first three places says which of the two it is here.
+    pub picks: u64
+}
+pub const CHAPTERS: [Chapter; 8] = [
+    // embers: rust and cinders under a red sky
+    Chapter { rocks: [1, 5, 6], splinters: 6, crystals: 9, gases: [0, 4, 2], ink: 0xffb48a, picks: 1 }
+    // moss: green glass
+    Chapter { rocks: [3, 8, 2], splinters: 8, crystals: 8, gases: [1, 6, 1], ink: 0xc4ffd8, picks: 4 }
+    // violets
+    Chapter { rocks: [5, 9, 4], splinters: 9, crystals: 9, gases: [5, 3, 5], ink: 0xd2c4ff, picks: 6 }
+    // ash and bone
+    Chapter { rocks: [4, 0, 3], splinters: 0, crystals: 7, gases: [7, 2, 7], ink: 0xfff4e0, picks: 0 }
+    // ice
+    Chapter { rocks: [7, 2, 7], splinters: 7, crystals: 7, gases: [3, 6, 3], ink: 0xb8f4ff, picks: 5 }
+    // amber
+    Chapter { rocks: [0, 1, 3], splinters: 6, crystals: 8, gases: [2, 7, 2], ink: 0xffe2b0, picks: 2 }
+    // rose and steel
+    Chapter { rocks: [2, 5, 10], splinters: 10, crystals: 9, gases: [4, 5, 0], ink: 0xffb8dc, picks: 3 }
+    // the dark
+    Chapter { rocks: [10, 6, 10], splinters: 6, crystals: 7, gases: [6, 3, 4], ink: 0x9ab4ff, picks: 7 }
+]
+
+/// The chapter a cell is in: that of the sky over it. Between two skies some are of the one and some of the
+/// other, as much as the sky is; and home's own sky has a little of all.
+pub fn chapter_of(cell: (i64, i64, i64), seed: u32) -> u64 {
+    let r = Rng.new(salt_of(cell, seed) ^ 0xc4a9)
+    let (x, y, z) = region_near(v3(cell.0.to_f64() + 0.5, cell.1.to_f64() + 0.5, cell.2.to_f64() + 0.5).scale(SECTOR), r.next())
+    if x == 0 && y == 0 && z == 0 { r.below(8) } else { sky_of(x, y, z) - 1 }
+}
 /// Which of them a cell gets. Along each axis the next cell of the kind has another,
 /// whatever the day.
 priv fn form_of(cell: (i64, i64, i64), kind: u64, seed: u32) -> u64 {
     let r = Rng.new(seed ^ 0xf04)
     let many = forms(kind)
+    if many == 7 {
+        // four places in the deal, and the chapter says which form has each: so the next one differs in any chapter
+        let i = cell.0 + 2 * cell.1 + 3 * cell.2 + r.below(4).to_i64() + kind.to_i64()
+        let place = (((i % 4) + 4) % 4).to_u64()
+        return place + (if place < 3 && (CHAPTERS[chapter_of(cell, seed)].picks >> place) % 2 == 1 { 4u64 } else { 0 })
+    }
     let n = many.to_i64()
     let i = (cell.0 + 2 * cell.1 + (if n == 3 { 1i64 } else { 3 }) * cell.2) % n
     ((i + n + r.below(many).to_i64()) % n).to_u64()
@@ -784,7 +837,8 @@ pub fn build_sector(cell: (i64, i64, i64), seed: u32, origin: math.DVec3, uid: u
     let c = Content.new(uid, cell, head.name.clone())
     c.grand = is_grand(head.kind)
     c.kind = head.kind
-    c.salt = hash_coords(cell.0, cell.1, cell.2, seed ^ 0xdee9)
+    c.salt = salt_of(cell, seed)
+    c.chapter = chapter_of(cell, seed)
     c.form = form_of(cell, head.kind, seed)
     c.toward = unit(head.at.neg())
     match head.kind {
@@ -907,14 +961,34 @@ test "the home budget is the original's" {
     assert HOME_EXTENT < 11600.0
 }
 
-test "no sector has the form of the one beside it" {
-    for x in -3i64..4 { for y in -3i64..4 { for z in -3i64..4 {
+test "no sector has the form of the one beside it, in one chapter or between two" {
+    // (all about home, and across the border of the next region)
+    for x in -14i64..15 { for y in -3i64..4 { for z in -3i64..14 {
+        if x > 3 && x < 7 && z > 3 { continue }
         for kind in 0..9u64 {
             if forms(kind) == 1 { continue }
             let f = form_of((x, y, z), kind, 42)
             assert f < forms(kind) && f != form_of((x + 1, y, z), kind, 42) && f != form_of((x, y + 1, z), kind, 42) && f != form_of((x, y, z + 1), kind, 42)
         }
     } } }
+}
+
+test "each chapter of space has its own forms, and in the middle of a region there is no other" {
+    let known = 0u64
+    for c in CHAPTERS {
+        assert (known >> c.picks) % 2 == 0
+        known += 1 << c.picks
+    }
+    // ten sectors on is the middle of the next region, whatever the day
+    for (x, z) in [(10i64, 0i64), (0, 10), (-10, 10), (20, -10)] {
+        let own = chapter_of((x, 0, z), 42)
+        assert own == sky_of(x / 10, 0, z / 10) - 1
+        for dx in -1i64..1 { for dy in -1i64..1 { for dz in -1i64..1 { assert chapter_of((x + dx, dy, z + dz), 7) == own } } }
+    }
+    // and about home all of them
+    let seen = 0u64
+    for x in -3i64..3 { for y in -3i64..3 { for z in -3i64..3 { seen = seen | (1 << chapter_of((x, y, z), 42)) } } }
+    assert seen == 255
 }
 
 test "a sector is the same every time it is built" {

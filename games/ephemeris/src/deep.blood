@@ -158,14 +158,13 @@ priv fn tell(mut a: [f32; 28], at: u64, color: u32, w: f64) {
 // ---- rocks ----
 
 /// What a field of rock is made of: its color, its ore and how much of it.
-const ROCKS: [(u32, u32, f64); 9] = [
-    // (the last three are only for forms that ask for them: cinders, ice and glass)
+const ROCKS: [(u32, u32, f64); 11] = [
     (0x5e5650, 0xffa35a, 0.5), (0x84503a, 0xffe0a0, 0.4), (0x626e7c, 0x8fe8ff, 0.6), (0x74685a, 0x9cffc4, 0.45), (0x968878, 0xd9a0ff, 0.5), (0x564c60, 0xff7f9a, 0.55),
-    (0x2e2624, 0xff6a24, 0.95), (0xa9c6d6, 0xe8fbff, 0.35), (0x3d6a62, 0xb8ffe0, 0.8),
+    // cinders, ice, green glass, violet glass, and one all but black
+    (0x2e2624, 0xff6a24, 0.95), (0xa9c6d6, 0xe8fbff, 0.35), (0x3d6a62, 0xb8ffe0, 0.8), (0x55406e, 0xff8ae0, 0.7), (0x262a34, 0x6ab4ff, 0.8),
 ]
 const CINDERS: u64 = 6
-const ICE: u64 = 7
-const GREENGLASS: u64 = 8
+pub const ICE: u64 = 7
 
 pub fn rock_paint(look: u64) -> Paint {
     let told: [f32; 28] = [0.0; 28]
@@ -245,7 +244,8 @@ pub fn asteroids(mut c: Content, mut d: Depot, rocks: Vec<Xf>, spread: f64) {
     let n = rocks.len().to_f64()
     let lean = anywhere(mut r)
     let out: Vec<Xf> = []
-    let look = c.salt.to_u64() % 6
+    let own = CHAPTERS[c.chapter]
+    let look = own.rocks[c.salt.to_u64() % 3]
     let crumbs: u64 = 7
     match c.form {
         1 => {
@@ -274,7 +274,7 @@ pub fn asteroids(mut c: Content, mut d: Depot, rocks: Vec<Xf>, spread: f64) {
         }
         3 => {
             // splinters, each pointing away from where it happened
-            look = CINDERS
+            look = own.splinters
             for m in rocks {
                 let way = unit(v3(r.mid(), r.mid(), r.mid()))
                 let size = m.x.length()
@@ -309,7 +309,7 @@ pub fn asteroids(mut c: Content, mut d: Depot, rocks: Vec<Xf>, spread: f64) {
         }
         6 => {
             // long crystals side by side, as basalt stands, on a floor that is not there
-            look = if c.salt % 2 == 0 { ICE } else { GREENGLASS }
+            look = own.crystals
             let i: u64 = 0
             for m in rocks {
                 if i >= 36 { break }
@@ -326,6 +326,60 @@ pub fn asteroids(mut c: Content, mut d: Depot, rocks: Vec<Xf>, spread: f64) {
             crumbs = 2
         }
         _ => for m in rocks { out.push(m) }
+    }
+    rock_field(mut c, mut d, out, crumbs, look)
+}
+
+/// Which of six forms the small thing has that lies beside the main one of a sector: the next sector's has another.
+pub fn small_form(c: Content) -> u64 {
+    let i = c.cell.0 + 2 * c.cell.1 + 3 * c.cell.2
+    (((i % 6) + 6) % 6).to_u64()
+}
+
+/// A dozen rocks beside the main thing of a sector, about `at`: a heap, a string of beads, a small ring, one large
+/// one in its own gravel, a burst, or a stand of crystals. The sector has drawn how many and how large.
+pub fn small_field(mut c: Content, mut d: Depot, rocks: Vec<Xf>, at: math.DVec3) {
+    let r = Rng.new(c.salt ^ 0x5a11)
+    let own = CHAPTERS[c.chapter]
+    let look = own.rocks[(c.salt / 3).to_u64() % 3]
+    let crumbs: u64 = 5
+    let lean = anywhere(mut r)
+    let n = rocks.len().to_f64()
+    let out: Vec<Xf> = []
+    let i = 0.0
+    for m in rocks {
+        let size = m.x.length()
+        let u = (i + 0.5) / n
+        i += 1.0
+        match small_form(c) {
+            1 => {
+                // each a little smaller than the one before
+                let k = 1.7 - 1.2 * u
+                out.push(Xf { x: m.x.scale(k), y: m.y.scale(k), z: m.z.scale(k), t: at.add(turn(lean, v3((u - 0.5) * 1500.0, 190.0 * (u * 5.0).sin(), 150.0 * (u * 4.0).cos()))) })
+                crumbs = 3
+            }
+            2 => out.push(Xf { t: at.add(turn(lean, polar(u * std.f64.TAU + 0.2 * r.mid(), 430.0 * (1.0 + 0.10 * r.mid()), 40.0 * r.mid()))), ..m })
+            3 => {
+                if i < 1.5 { out.push(Xf { x: m.x.scale(78.0 / size), y: m.y.scale(78.0 / size), z: m.z.scale(78.0 / size), t: at }) } else {
+                    out.push(Xf { x: m.x.scale(0.45), y: m.y.scale(0.45), z: m.z.scale(0.45), t: at.add(unit(v3(r.mid(), r.mid(), r.mid())).scale(120.0 + 160.0 * r.next())) })
+                }
+                crumbs = 9
+            }
+            4 => {
+                let way = unit(v3(r.mid(), r.mid(), r.mid()))
+                look = own.splinters
+                out.push(Xf.of(at.add(way.scale(90.0 + 330.0 * r.next())), standing(way), v3(size * 0.4, size * (2.0 + 1.5 * r.next()), size * 0.5)))
+                crumbs = 2
+            }
+            5 => {
+                let a = i * 2.399_963
+                let off = 34.0 * i.sqrt()
+                look = own.crystals
+                out.push(Xf.of(at.add(turn(lean, polar(a, off, 0.0))), lean.mul(standing(v3(0.004 * off * a.sin(), 1.0, 0.004 * off * a.cos()))), v3(6.0 + 0.5 * size, 60.0 + 6.0 * size - 0.3 * off, 6.0 + 0.5 * size)))
+                crumbs = 1
+            }
+            _ => out.push(m)
+        }
     }
     rock_field(mut c, mut d, out, crumbs, look)
 }
@@ -590,8 +644,7 @@ pub fn monolith_field(mut c: Content, mut d: Depot, slabs: Vec<Xf>, spread: f64)
     }
     c.reach = spread
     let told: [f32; 28] = [0.0; 28]
-    let inks: [u32; 4] = [0xffe2b0, 0xb8f4ff, 0xffb48a, 0xd2c4ff]
-    tell(mut told, 4, inks[(c.salt % 4).to_u64()], LANE_STEP)
+    tell(mut told, 4, CHAPTERS[c.chapter].ink, LANE_STEP)
     told[8] = LANE_WIDE.to_f32()
     told[9] = ((slabs.len() + 1) / 2).to_f32()
     listed(mut c, mut d, M_SLAB, move out, Paint { program: P_SLAB, told })
@@ -628,8 +681,6 @@ pub struct Lump { pub at: math.DVec3, pub r: f64 }
 
 /// How much flatter than wide a lump is. The gas's shader has the same.
 const LUMP_FLAT: f64 = 0.62
-const GASES: u32 = 7
-
 /// The cloud of a sector: billows, a bubble, pillars, a torn veil, a ring, two fans or a
 /// dark one. The sector has drawn its lumps and stars; those that are of one piece are
 /// about the middle, with a star in it.
@@ -674,7 +725,7 @@ pub fn gas(mut c: Content, lumps: Vec<Lump>, stars: Vec<Lump>, thick: f64, form:
     }
     let _ = c.add(Node {
         parent: 0, pos: mid, size: hi.sub(lo)
-        paint: Paint { program: P_NEBULA, mesh: M_BOX, size: ((c.salt % GASES).to_u64() + 8 * form).to_f64(), alpha: thick, told }
+        paint: Paint { program: P_NEBULA, mesh: M_BOX, size: (CHAPTERS[c.chapter].gases[c.salt.to_u64() % 3] + 8 * form).to_f64(), alpha: thick, told }
     })
 }
 
@@ -868,11 +919,29 @@ priv fn rgb(c: u32) -> math.DVec3 {
     v3(((c >> 16) & 255).to_f64(), ((c >> 8) & 255).to_f64(), (c & 255).to_f64()).scale(1.0 / 255.0)
 }
 
+/// Which of the skies a region has.
+pub fn sky_of(x: i64, y: i64, z: i64) -> u64 { if x == 0 && y == 0 && z == 0 { 0 } else { 1 + ((x + 3 * y + 5 * z) & 7).to_u64() } }
+
+/// One of the eight regions round an absolute place, km, each as often as its sky counts there. `u` is a draw, 0..1.
+pub fn region_near(p: math.DVec3, u: f64) -> (i64, i64, i64) {
+    let q = p.scale(1.0 / REGION)
+    let base = q.floor()
+    let f = q.sub(base)
+    let left = u
+    for i in 0..8u64 {
+        let (fx, fy, fz) = (i % 2 == 1, (i / 2) % 2 == 1, i / 4 == 1)
+        let at = (base.x.to_i64() + (if fx { 1 } else { 0 }), base.y.to_i64() + (if fy { 1 } else { 0 }), base.z.to_i64() + (if fz { 1 } else { 0 }))
+        left -= region_share(f.x, fx) * region_share(f.y, fy) * region_share(f.z, fz)
+        if left < 0.0 { return at }
+    }
+    (base.x.round().to_i64(), base.y.round().to_i64(), base.z.round().to_i64())
+}
+
 priv fn region_mood(x: i64, y: i64, z: i64) -> Mood {
     let home = x == 0 && y == 0 && z == 0
     let r = Rng.new(hash_coords(x, y, z, 0x5c1e))
     // no region has the sky of the one next to it
-    let (low, high, cool, warm, wide, strong, rift, core) = SKIES[if home { 0 } else { 1 + ((x + 3 * y + 5 * z) & 7).to_u64() }]
+    let (low, high, cool, warm, wide, strong, rift, core) = SKIES[sky_of(x, y, z)]
     // half the directions are enough: a band has no front, and mixing two of
     // these never comes to nothing
     let axis = if home { v3(-0.48, 1.0, 0.08) } else { v3(r.mid() * 3.2, 0.35 + r.next() * 0.8, r.mid() * 3.2) }
