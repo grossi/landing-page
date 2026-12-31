@@ -93,6 +93,11 @@ float script(float u, float v, float size, float seed) {
   return max(ink * min(1., size * .3 / px + .25), there * stroke * (1. - smoothstep(size * .4, size * 1.2, px)));
 }`;
 
+/** Lets a solid thing in a grain at a time: so `much` of its points are there, in their own light, and through the
+ *  others one sees what is behind it. (A new sector once came up out of black, all at once: before a bright sky those
+ *  were holes in it.) */
+const letIn = (much) => `if (${much} < 1. && fract(52.9829 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711, .00584)))) >= ${much}) discard;`;
+
 // 0 color, how much ore; 1 the ore's color; 2 the width of a stretch of the
 // belt and how far it shows, or 0; how brightly its own breath lights it; in which stretches
 // there are any, a bit for each; 3 the middle of the gap in the belt, half its width, where
@@ -158,7 +163,7 @@ vec3 rough(vec3 p) {
   return vec3(texture(gas, p + vec3(e, 0., 0.)).a, texture(gas, p + vec3(0., e, 0.)).a, texture(gas, p + vec3(0., 0., e)).a) - a;
 }
 void main() {
-  if (come < 1. && fract(52.9829 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711, .00584)))) >= come) discard;
+  ${letIn('come * alpha')}
   writeDepth();
   vec3 q = local + kind.x * 17., eye = normalize(-place), n0 = normalize(slope);
   float px = length(fwidth(local)) + 1e-5;
@@ -199,7 +204,7 @@ void main() {
   float rim = pow(1. - max(0., dot(n, eye)), 3.);
   lit += told[11].rgb * rim * .1 + ink(told[0].rgb) * rim * max(0., dot(n0, sun) + .4) * .5;
   // (one that is less than a pixel pales into the sky, not into black: dark ones would stand out)
-  pixel = vec4(mix(told[10].rgb * .5, finish(lit), faint) * alpha, 1.);
+  pixel = vec4(mix(told[10].rgb * .5, finish(lit), faint), 1.);
 }`)];
 
 // 0 the way home, how far into line; 1 the writing's color, km between rows;
@@ -233,6 +238,7 @@ vec3 glimpse(vec3 d) {
   return told[10].rgb * .5 + mix(told[10].rgb, told[11].rgb, w) * smoothstep(.42, .75, w) * 1.1 + pow(smoothstep(.8, 1., s), 3.) * .35;
 }
 void main() {
+  ${letIn('alpha')}
   writeDepth();
   vec3 eye = normalize(-place), n = normalize(cross(dFdx(place), dFdy(place)));
   if (dot(n, eye) < 0.) n = -n;
@@ -258,7 +264,7 @@ void main() {
     float pulse = .45 + told[0].w * .55 + 2.2 * exp(-read * 14.) * (.35 + .65 * told[0].w);
     lit += ink(told[1].rgb) * smoothstep(.45, .43, lies ? a.x : a.y) * pulse * (mark * 2.2 + .06 * exp(-abs(u) / 5.));
   }
-  pixel = vec4(finish(lit) * alpha, 1.);
+  pixel = vec4(finish(lit), 1.);
 }`)];
 
 // 0 km between seams, how lit its lamps are; 1 how far a listed one drifts,
@@ -301,7 +307,7 @@ vec3 molten(float heat) {
   return mix(c, vec3(.95, .36, .055), smoothstep(.45, 1.1, heat));
 }
 void main() {
-  if (come < 1. && fract(52.9829 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711, .00584)))) >= come) discard;
+  ${letIn('come * alpha')}
   writeDepth();
   vec3 eye = normalize(-place), n = normalize(cross(dFdx(place), dFdy(place)));
   if (dot(n, eye) < 0.) n = -n;
@@ -415,7 +421,7 @@ void main() {
   lit = mix(lit, ink(tint) * lamp * 1.6 + vec3(.5) * max(0., lamp - 1.2) * max(0., dot(n, eye)), step(.01, made.x));
   lit += glow;
   if (told[2].y > 0. && local.y < told[2].x) lit = sunk(lit);
-  pixel = vec4(finish(lit) * alpha, 1.);
+  pixel = vec4(finish(lit), 1.);
 }`)];
 
 // how far off a volume is goes in two bytes of the sheet, as a logarithm
