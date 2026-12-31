@@ -80,6 +80,10 @@ pub struct Plant {
     pub legs: f64 = 0.0
     /// Turned so that its +Z is as near as can be to this, in the planet's frame. Else it is turned at random.
     pub faces: Option<math.DVec3> = .None
+    /// How far from its middle it has feet, to either side and before and behind, local km: it
+    /// stands only where the ground carries them all.
+    pub aside: f64 = 0.0
+    pub along: f64 = 0.0
 }
 
 /// How the ship stands to the world it is over. Local km, the planet's frame.

@@ -8,7 +8,7 @@ import { Game, e, numbers } from './core.mjs';
 
 const off = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 // one of each sort, and IMBKHE-1 of 2027-02-05, which stands inside the Eyelet's reach
-const PLANETS = [...Array.from({ length: 16 }, (_, k) => ['20261231', `sort${String(k).padStart(2, '0')}`]), ...Array.from({ length: 12 }, (_, k) => ['20261231', `pair${String(k).padStart(2, '0')}`]), ['20270205', 'IMBKHE-1']].filter(([, name]) => !args.length || args.includes(name));
+const PLANETS = [...Array.from({ length: 16 }, (_, k) => ['20261231', `sort${String(k).padStart(2, '0')}`]), ...Array.from({ length: 12 }, (_, k) => ['20261231', `pair${String(k).padStart(2, '0')}`]), ...Array.from({ length: 11 }, (_, k) => ['20261231', `more${String(k).padStart(2, '0')}`]), ['20270205', 'IMBKHE-1']].filter(([, name]) => !args.length || args.includes(name));
 const seen = (g, p, scale) => {
   const v = numbers([], 12 * 64, (a, n, o, m) => e.eph_planets(g.h, o, m));
   for (let i = 0; i < 64; i++) if (v[i * 12 + 1] === p.seed) return [6, 7, 8].map((k) => v[i * 12 + k] * (v[i * 12 + 9] + p.radius / scale));

@@ -376,6 +376,18 @@ priv fn spans(g: Ground, lat: [f32], at: math.DVec3, q: math.DQuat, wide: f64) -
     over[0] < -0.04 * wide && over[2] < -0.04 * wide && over[1] > 0.22 * wide
 }
 
+/// Whether the ground carries the feet of what stands at `at`, turned by `q`: none of them hangs in
+/// the air, nor is one so far down that the rest leans out of a hill. `wide` is its size, local km.
+priv fn carried(g: Ground, lat: [f32], at: math.DVec3, q: math.DQuat, feet: (f64, f64), wide: f64) -> bool {
+    for foot in [v3(feet.0, 0.0, 0.0), v3(-feet.0, 0.0, 0.0), v3(0.0, 0.0, feet.1), v3(0.0, 0.0, -feet.1)] {
+        if foot.length() <= 0.0 { continue }
+        let p = at.add(turn(q, foot))
+        let over = p.length() - g.probe(lat, unit(p)).height / g.scale
+        if over > 0.06 * wide || over < -0.30 * wide { return false }
+    }
+    true
+}
+
 /// Makes one patch. Answers how many plants were tried.
 priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32], flood: Flood) -> u64 {
     let rr = g.stretch / c.spacing
@@ -431,6 +443,7 @@ priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32]
                     round = std.f64.atan2(flat.x, flat.z)
                 }
                 let q = upright_.mul(math.DQuat.from_rotation_y(round)).mul(math.DQuat.from_rotation_z(plant.lean))
+                if plant.aside + plant.along > 0.0 && !carried(g, lat, root.scale(probe.height / g.scale - plant.sink), q, (plant.aside, plant.along), plant.wide) { continue }
                 if c.downhill && !spans(g, lat, root.scale(probe.height / g.scale - plant.sink), q, plant.wide) { continue }
                 if c.hulls.len() > 0 {
                     let far = std.f64.max(plant.wide * 1.6, plant.tall * std.f64.max(1.6, c.tops[plant.model]))

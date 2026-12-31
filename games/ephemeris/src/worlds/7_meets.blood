@@ -9,7 +9,7 @@ namespace eph
 /// No second land.
 pub const ALONE: u32 = 99
 /// The first form that is a pair. (A form is `make / 16`. Those below are one sort each.)
-const PAIRS_FROM: u32 = STRANGE_SORTS
+pub const PAIRS_FROM: u32 = STRANGE_SORTS
 /// The lower land and the higher. Each sort is in one at least.
 const PAIRS: [(u32, u32); 12] = [
     (BURNING, FROZEN), (DUNES, SLABS), (SPRINGS, GLACIERS), (NEEDLES, CANYONS)
@@ -22,6 +22,7 @@ const CROPS_OF: [u64; 16] = [2, 2, 2, 2, 2, 2, 2, 3, 1, 2, 2, 2, 2, 2, 2, 4]
 /// The lands of a form.
 pub fn lands_of(form: u32) -> (u32, u32) {
     if form < PAIRS_FROM { return (form, ALONE) }
+    if second_of(form) is .Some(it) { return (it.0, ALONE) }
     PAIRS[(form - PAIRS_FROM).to_u64() % PAIRS.len()]
 }
 
@@ -29,6 +30,7 @@ pub fn lands_of(form: u32) -> (u32, u32) {
 pub fn strange_forms() -> Vec<u32> {
     let out = [s for s in 0..STRANGE_SORTS]
     for k in 0..PAIRS.len() { out.push(PAIRS_FROM + k.to_u32()) }
+    for k in 0..second_forms() { out.push(SECOND_FROM + k.to_u32()) }
     out
 }
 
@@ -37,7 +39,7 @@ pub fn strange_forms() -> Vec<u32> {
 /// of the planets of a star one at most.
 pub fn paired(sort: u32, day: u32, cell: (i64, i64, i64), i: u64) -> u32 {
     let (x, y, z) = cell
-    if (x + 2 * y + 3 * z + i.to_i64() + (day % 6).to_i64() + 60000).to_u64() % 6 != 0 { return sort }
+    if (x + 2 * y + 3 * z + i.to_i64() + (day % 6).to_i64() + 60000).to_u64() % 6 != 0 { return seconded(sort, day, cell, i) }
     let r = Rng.new(hash_coords(x, y, z, day ^ 0x6d656574))
     let with: Vec<u32> = []
     for k in 0..PAIRS.len() { if PAIRS[k].0 == sort || PAIRS[k].1 == sort { with.push(PAIRS_FROM + k.to_u32()) } }
@@ -95,6 +97,7 @@ pub fn side_of(g: Ground, c: u64) -> f64 { if g.other != ALONE && c >= CROPS_OF[
 pub fn crops_of_form(form: u32) -> Vec<Crop> {
     let (low, up) = lands_of(form)
     let out = strange_crops(low)
+    if second_of(form) is .Some(it) { out[it.1] = second_crop(it.0) }
     if up == ALONE { return out }
     let more = strange_crops(up)
     for c in move more { out.push(move c) }
@@ -103,6 +106,7 @@ pub fn crops_of_form(form: u32) -> Vec<Crop> {
 
 /// What stands at a spot, if anything does: a thing of the land that it is in.
 pub fn form_plant(g: Ground, c: u64, id: f64, land: Land, mut r: Rng) -> Option<Plant> {
+    if second_of(g.form) is .Some(it) { if it.1 == c { return second_plant(it.0, g, land, mut r) } }
     if g.other == ALONE { return strange_plant(g.sort, g, c, id, land, mut r) }
     let side = side_of(g, c)
     if land.side != side { return .None }
@@ -126,7 +130,7 @@ test "each sort meets another somewhere, and its crops are as many as is said" {
 test "two lands meet without a step, and one stands over the other" {
     let lat = make_lattice()
     for f in strange_forms() {
-        if f < PAIRS_FROM { continue }
+        if f < PAIRS_FROM || f >= SECOND_FROM { continue }
         let g = Ground.new(f * 31 + 5, 900.0, STRANGE_BARE + 16 * f, false)
         assert g.other != ALONE && g.mark.kind == MEET && g.make() == STRANGE_BARE + 16 * f
         let (low, high, lows, highs) = (0u64, 0u64, 0.0f64, 0.0f64)

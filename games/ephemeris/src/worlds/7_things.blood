@@ -5,21 +5,21 @@
 namespace eph
 
 /// What a model is made of: stone, the other stuff, and what glows.
-const STONE: u32 = 0xffffff
-const DIM: u32 = 0xa8a8a8
-const OTHER: u32 = 0x6060ff
+pub const STONE: u32 = 0xffffff
+pub const DIM: u32 = 0xa8a8a8
+pub const OTHER: u32 = 0x6060ff
 
 /// A thing being made: how it looks, and what of it a ship cannot fly through.
-struct Thing { m: Model, hull: Vec<Block> }
+pub struct Thing { m: Model, hull: Vec<Block> }
 
-priv fn Thing.new(seed: u32) -> Thing {
+pub fn Thing.new(seed: u32) -> Thing {
     let t = Thing { m: Model.new(seed), hull: [] }
     t.m.paint(STONE)
     t
 }
 
 /// A limb of stone along a path, `r` thick at each point, out of true by `rough`. Closed at both ends.
-priv fn Thing.limb(mut t: Thing, path: [math.DVec3], r: [f64], n: u64, rough: f64) {
+pub fn Thing.limb(mut t: Thing, path: [math.DVec3], r: [f64], n: u64, rough: f64) {
     t.m.whole()
     let side = math.DVec3.X
     let before: Vec<math.DVec3> = []
@@ -42,14 +42,14 @@ priv fn Thing.limb(mut t: Thing, path: [math.DVec3], r: [f64], n: u64, rough: f6
 }
 
 /// An upright limb of `n` sides through rings of (height, radius), about `at`.
-priv fn Thing.stack(mut t: Thing, at: math.DVec3, rings: [(f64, f64)], n: u64, rough: f64) {
+pub fn Thing.stack(mut t: Thing, at: math.DVec3, rings: [(f64, f64)], n: u64, rough: f64) {
     let path = [at.add(v3(0.0, p.0, 0.0)) for p in rings]
     let r = [p.1 for p in rings]
     t.limb(path, r, n, rough)
 }
 
 /// A boulder.
-priv fn Thing.lump(mut t: Thing, at: math.DVec3, size: math.DVec3, turned: math.DVec3, rough: f64) {
+pub fn Thing.lump(mut t: Thing, at: math.DVec3, size: math.DVec3, turned: math.DVec3, rough: f64) {
     t.m.put(at, turned, size)
     t.m.rock(rough)
     t.m.whole()
@@ -61,7 +61,7 @@ priv fn Thing.lump(mut t: Thing, at: math.DVec3, size: math.DVec3, turned: math.
 }
 
 /// A flat stone: an outline of `n` corners in its own XY, `thick` through.
-priv fn Thing.plate(mut t: Thing, at: math.DVec3, turned: math.DVec3, wide: f64, tall: f64, thick: f64, n: u64) {
+pub fn Thing.plate(mut t: Thing, at: math.DVec3, turned: math.DVec3, wide: f64, tall: f64, thick: f64, n: u64) {
     t.m.put(at, turned, math.DVec3.ONE)
     let front: Vec<math.DVec3> = []
     for k in 0..n {
@@ -94,7 +94,7 @@ priv fn Thing.plate(mut t: Thing, at: math.DVec3, turned: math.DVec3, wide: f64,
     }
 }
 
-priv fn crop(move things: Vec<Thing>, spacing: f64, reach: i64, cluster: u64, seated: bool, downhill: bool) -> Crop {
+pub fn crop(move things: Vec<Thing>, spacing: f64, reach: i64, cluster: u64, seated: bool, downhill: bool) -> Crop {
     let models: Vec<Model> = []
     let hulls: Vec<Vec<Block>> = []
     for t in move things {
@@ -807,7 +807,7 @@ priv fn glacier_crops() -> Vec<Crop> {
 // ---- which of them stands where, and how large ----
 
 /// Some size between two, few of them large.
-priv fn sized(t: f64, lo: f64, hi: f64) -> f64 { lo + (hi - lo) * t * t }
+pub fn sized(t: f64, lo: f64, hi: f64) -> f64 { lo + (hi - lo) * t * t }
 
 /// What was drawn for one thing.
 @derive(Copy)

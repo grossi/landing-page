@@ -26,10 +26,11 @@ it('has the sizes of the game', () => {
   expect([constant('DRAW_FLOATS'), constant('TILE_SLOTS'), constant('M_KIT'), constant('KIT_ROOM')]).toEqual([STRIDE, TILE_SLOTS, KIT.FIRST, KIT.ROOM]);
 });
 
-it('has room for the models of every kind, sort and pair of sorts', () => {
+it('has room for the models of every kind, sort, pair of sorts and second family', () => {
   const read = (file: string) => readFileSync(new URL(`worlds/${file}`, src), 'utf8');
   const sorts = Number(/^pub const STRANGE_SORTS: u32 = (\d+)$/m.exec(read('7_strange.blood'))?.[1]), pairs = Number(/^const PAIRS: \[\(u32, u32\); (\d+)\]/m.exec(read('7_meets.blood'))?.[1]);
-  expect(KINDS).toBe(9 + sorts + pairs);
+  const second = Number(/^const SECOND: \[\(u32, u64\); (\d+)\]/m.exec(read('7_second.blood'))?.[1]);
+  expect(KINDS).toBe(9 + sorts + pairs + second);
 });
 
 it('finds in a draw what the game puts there', () => {

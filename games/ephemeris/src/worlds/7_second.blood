@@ -1,0 +1,387 @@
+/// A second family of large things for some of the sorts of bare planet: half of the planets
+/// of such a sort have these where the others have those of 7_things.blood, so that two of
+/// one sort differ in what stands there too. The land is the same, and so is all that lies about.
+/// Such a planet is a form of its own (`lands_of`), for its kit is another.
+namespace eph
+
+/// The sorts that have one, and which of their crops it takes the place of.
+const SECOND: [(u32, u64); 11] = [
+    (FROZEN, 0), (BURNING, 0), (LAYERED, 0), (NEEDLES, 1), (ARCHES, 0), (DUNES, 0)
+    (SLABS, 0), (COLUMNS, 0), (SALT, 0), (CANYONS, 1), (GLACIERS, 0)
+]
+/// The first form that is one of these.
+pub const SECOND_FROM: u32 = PAIRS_FROM + 12
+pub fn second_forms() -> u64 { SECOND.len() }
+
+/// Which of `SECOND` a form is, if it is one.
+pub fn second_of(form: u32) -> Option<(u32, u64)> { if form < SECOND_FROM { .None } else { .Some(SECOND[(form - SECOND_FROM).to_u64() % SECOND.len()]) } }
+
+/// What is made of a planet of one land that was dealt `sort`.
+pub fn seconded(sort: u32, day: u32, cell: (i64, i64, i64), i: u64) -> u32 {
+    let r = Rng.new(hash_coords(cell.0, cell.1, cell.2, day ^ 0x7365636f ^ (i.to_u32() * 7919)))
+    if r.next() < 0.5 { return sort }
+    for k in 0..SECOND.len() { if SECOND[k].0 == sort { return SECOND_FROM + k.to_u32() } }
+    sort
+}
+
+/// The crop that takes the place of the first family's.
+pub fn second_crop(sort: u32) -> Crop {
+    match sort {
+        1 => crop(fountains(), 24.0, 6, 1, false, false)
+        2 => crop(horns(), 22.0, 6, 1, false, false)
+        3 => crop(windows(), 25.0, 6, 1, false, false)
+        4 => crop(beams(), 30.0, 5, 1, false, false)
+        5 => crop(screws(), 30.0, 5, 1, false, false)
+        6 => crop(stacks(), 24.0, 6, 1, false, false)
+        7 => crop(gates(), 20.0, 6, 1, false, false)
+        8 => crop(ribs(), 36.0, 5, 1, false, false)
+        11 => crop(tents(), 21.0, 6, 1, false, false)
+        13 => crop(fans(), 25.0, 6, 1, false, false)
+        _ => crop(waves(), 30.0, 5, 1, false, false)
+    }
+}
+
+/// How large one is, and whether it stands here at all.
+pub fn second_plant(sort: u32, g: Ground, land: Land, mut r: Rng) -> Option<Plant> {
+    let (size, which, luck) = (r.next(), r.next(), r.next())
+    let tall = mix(0.8, 1.35, g.own[0])
+    let thick = g.own[2]
+    let (many, s, sink): (f64, f64, f64) = match sort {
+        1 => (0.30 + 0.35 * thick, sized(size, 4.0, 13.0), 0.03)
+        2 => (if land.wear > 0.25 || land.matter > 0.5 { 0.0 } else { 0.28 + 0.4 * thick }, sized(size, 4.0, 14.0), 0.03)
+        3 => (0.32 + 0.5 * thick, sized(size, 5.0, 14.0), 0.03)
+        4 => (0.24 + 0.4 * thick, sized(size, 5.0, 17.0), 0.03)
+        5 => (if land.matter < 0.2 { 0.0 } else { 0.5 }, sized(size, 11.0, 24.0), 0.03)
+        6 => (0.25 + 0.4 * thick, sized(size, 4.0, 14.0), 0.02)
+        7 => (if land.wear > 0.05 { 0.0 } else { 0.32 + 0.45 * thick }, sized(size, 3.5, 11.0), 0.03)
+        8 => (0.45 + 0.5 * thick, sized(size, 6.0, 15.0), 0.06)
+        11 => (if land.wear > 0.6 { 0.0 } else { 0.24 + 0.4 * thick }, sized(size, 4.0, 13.0), 0.08)
+        13 => (0.2 + 0.35 * thick, sized(size, 5.0, 16.0), 0.04)
+        _ => (if land.wear < 0.85 { 0.0 } else { 0.35 + 0.4 * thick }, sized(size, 4.0, 11.0), 0.04)
+    }
+    if luck > many { return .None }
+    let size_ = s * tall
+    let model = (which * 3.0).to_u64() % 3
+    // (where the feet of each are: of a window and a gate to either side, of ribs along the back as well)
+    let feet: (f64, f64) = match sort {
+        3 => ([0.55f64, 0.92, 0.62][model], 0.0)
+        7 => ([0.42f64, 0.80, 0.42][model], 0.0)
+        8 => (0.45, [0.55f64, 0.80, 1.10][model])
+        15 => (0.0, 0.50)
+        _ => (0.0, 0.0)
+    }
+    .Some(Plant { model, wide: size_, tall: size_, sink: sink * size_, aside: feet.0 * size_, along: feet.1 * size_, faces: if sort == SLABS { .Some(strange_axis(g)) } else { .None } })
+}
+
+// ---- frozen: water that was thrown up, and froze before it fell ----
+
+priv fn fountains() -> Vec<Thing> {
+    let out: Vec<Thing> = []
+    for i in 0..3u32 {
+        let t = Thing.new(9100 + i)
+        t.stack(math.DVec3.ZERO, [(-0.1, 0.15), (0.10, 0.10), (0.35, 0.07), (0.62, 0.075), (0.74, 0.03)], 7, 0.12)
+        let many = (6 + i).to_u64()
+        for k in 0..many {
+            let a = ring_at(k, many) + 0.25 * (t.m.rand() - 0.5)
+            let far = t.m.span(0.42, 0.78)
+            let high = t.m.span(0.80, 1.0)
+            // (some reached the ground, and some hang)
+            let end = if t.m.rand() < 0.65 { -0.08 } else { t.m.span(0.2, 0.42) }
+            let w = t.m.span(0.032, 0.050)
+            if k % 3 == 2 { t.m.paint(OTHER) }
+            t.limb([v3(0.0, 0.58, 0.0), polar(a, far * 0.16, high * 0.88), polar(a, far * 0.40, high), polar(a, far * 0.68, high * 0.88), polar(a, far * 0.88, high * 0.58), polar(a, far, std.f64.max(end, 0.16)), polar(a, far * 1.03, end)], [w, w * 1.1, w, w * 0.95, w * 0.9, w * 0.8, if end < 0.0 { w * 1.7 } else { w * 0.05 }], 6, 0.14)
+            t.m.paint(STONE)
+        }
+        out.push(move t)
+    }
+    move out
+}
+
+// ---- burning: horns of slag, bent by what blew while they grew, with fire at their tips ----
+
+priv fn horns() -> Vec<Thing> {
+    let out: Vec<Thing> = []
+    for i in 0..3u32 {
+        let t = Thing.new(9200 + i)
+        for k in 0..2 + i {
+            let a = k.to_f64() * 2.1 + i.to_f64() * 0.9
+            let far = if k == 0 { 0.0 } else { 0.30 + 0.04 * k.to_f64() }
+            let tall = if k == 0 { 1.0 } else { t.m.span(0.45, 0.8) }
+            let foot = polar(a, far, 0.0)
+            // all of them lean one way
+            let bend = tall * t.m.span(0.42, 0.62)
+            let path: Vec<math.DVec3> = []
+            let r: Vec<f64> = []
+            for j in 0..8u64 {
+                let u = j.to_f64() / 7.0
+                path.push(foot.add(v3(bend * u * u * u.sqrt(), tall * (-0.1 + 1.1 * (u * 1.62).sin()), 0.06 * tall * (u * 5.0).sin())))
+                r.push(tall * (0.025 + 0.135 * (1.0 - u) * (1.0 - 0.35 * u)))
+            }
+            let tip = path[7]
+            t.limb(path, r, 8, 0.13)
+            t.m.light(OTHER, 1.8)
+            t.m.put(tip, v3(0.4, 0.3, 0.0), v3(0.034, 0.05, 0.034).scale(tall))
+            t.m.gem()
+            t.m.whole()
+            t.m.paint(STONE)
+        }
+        out.push(move t)
+    }
+    move out
+}
+
+// ---- layered: what is left of a wall, with a window in it ----
+
+priv fn windows() -> Vec<Thing> {
+    let out: Vec<Thing> = []
+    for i in 0..3u32 {
+        let t = Thing.new(9300 + i)
+        for k in 0..1 + i % 2 {
+            let x = if i % 2 == 0 { 0.0 } else { k.to_f64() * 0.98 - 0.46 }
+            let high = if k == 0 { 0.52 } else { 0.36 }
+            let wide = if i == 2 { 0.62 } else { high * 0.86 }
+            // round the window, thick below and flat on top
+            let path: Vec<math.DVec3> = []
+            let r: Vec<f64> = []
+            for j in 0..15u64 {
+                let a = j.to_f64() / 14.0 * std.f64.TAU - 0.5 * std.f64.PI
+                let low = 0.5 - 0.5 * a.sin()
+                path.push(v3(x + wide * a.cos(), high + high * 0.80 * a.sin(), 0.03 * (3.0 * a).sin()))
+                r.push(high * (0.24 + 0.20 * low * low))
+            }
+            t.limb(path, r, 8, 0.12)
+            // its feet, and a hard bed that lies on top
+            for side in [-1.0f64, 1.0] { t.stack(v3(x + side * wide * 0.86, 0.0, 0.0), [(-0.1, high * 0.56), (high * 0.34, high * 0.42), (high * 0.8, high * 0.30)], 7, 0.12) }
+            t.m.paint(DIM)
+            t.limb([v3(x - wide * 0.98, high * 1.80, 0.0), v3(x - wide * 0.45, high * 1.90, 0.0), v3(x + wide * 0.45, high * 1.91, 0.0), v3(x + wide * 1.02, high * 1.78, 0.0)], [high * 0.17, high * 0.27, high * 0.26, high * 0.15], 6, 0.10)
+            t.m.paint(STONE)
+        }
+        out.push(move t)
+    }
+    move out
+}
+
+// ---- needles: towers that the rain cut round and round ----
+
+priv fn screws() -> Vec<Thing> {
+    let out: Vec<Thing> = []
+    for i in 0..3u32 {
+        let t = Thing.new(9500 + i)
+        let strands = (1 + i).to_u64()
+        let turns = 2.6 - 0.45 * i.to_f64()
+        for k in 0..strands {
+            let path: Vec<math.DVec3> = []
+            let r: Vec<f64> = []
+            for j in 0..25u64 {
+                let u = j.to_f64() / 24.0
+                let a = u * turns * std.f64.TAU + ring_at(k, strands)
+                path.push(polar(a, (0.13 + 0.035 * i.to_f64()) * (1.0 - 0.8 * u), -0.08 + 1.08 * u))
+                r.push(0.012 + 0.088 * (1.0 - u) * (1.0 - 0.3 * u))
+            }
+            t.limb(path, r, 7, 0.12)
+        }
+        // what broke off, round its foot
+        for k in 0..3u64 { t.lump(polar(k.to_f64() * 2.2 + i.to_f64(), 0.36, 0.02), v3(0.07, 0.05, 0.06), v3(0.3, k.to_f64(), 0.5), 0.2) }
+        out.push(move t)
+    }
+    move out
+}
+
+// ---- arches: boulders that stand one on another, and have for a long time ----
+
+priv fn stacks() -> Vec<Thing> {
+    let out: Vec<Thing> = []
+    let sizes: [[f64; 5]; 3] = [[0.17, 0.11, 0.21, 0.09, 0.0], [0.13, 0.20, 0.08, 0.12, 0.06], [0.22, 0.10, 0.07, 0.0, 0.0]]
+    for i in 0..3u32 {
+        let t = Thing.new(9600 + i)
+        let y = -0.05
+        for k in 0..5u64 {
+            let s = sizes[i.to_u64()][k]
+            if s == 0.0 { continue }
+            let flat = t.m.span(0.62, 0.9)
+            let aside = if k == 0 { math.DVec3.ZERO } else { polar(k.to_f64() * 2.4, 0.035, 0.0) }
+            let (at, wide, turned) = (aside.add(v3(0.0, y + s * flat * 0.84, 0.0)), v3(s * 1.25, s * flat, s * 1.1), v3(0.08 * (t.m.rand() - 0.5), k.to_f64() * 1.3, 0.10 * (t.m.rand() - 0.5)))
+            t.lump(at, wide, turned, 0.10)
+            // (solid the other way across too, and it is flat)
+            let r = 0.85 * wide.y
+            let to = turn(euler(turned), v3(0.0, 0.0, std.f64.max(0.0, wide.z * 0.92 - r)))
+            t.hull.push(Block.Rod { a: at.sub(to), b: at.add(to), r })
+            // (they are worn where they lie on each other: a boulder's top is a corner, and would touch nothing)
+            y += 2.0 * s * flat * 0.70
+        }
+        if i == 2 {
+            // one long stone across the top
+            t.lump(v3(0.06, y + 0.045, 0.0), v3(0.52, 0.08, 0.13), v3(0.0, 0.3, 0.05), 0.10)
+            t.lump(v3(-0.26, y + 0.125, 0.02), v3(0.09, 0.07, 0.08), v3(0.1, 0.3, 0.05), 0.12)
+        }
+        out.push(move t)
+    }
+    move out
+}
+
+// ---- dunes: ribs of something that lay down here ----
+
+priv fn ribs() -> Vec<Thing> {
+    let out: Vec<Thing> = []
+    for i in 0..3u32 {
+        let t = Thing.new(9800 + i)
+        let many = (5 + 2 * i).to_u64()
+        let long = 0.30 * (many - 1).to_f64()
+        for k in 0..many {
+            let u = k.to_f64() / (many - 1).to_f64()
+            let z = (u - 0.45) * long
+            let high = 0.42 + 0.58 * (std.f64.PI * (0.16 + 0.74 * u)).sin()
+            for side in [-1.0f64, 1.0] {
+                // (some broke)
+                let whole = t.m.rand() > 0.16
+                let wide = 0.50 * high
+                let w = 0.050 * (0.6 + 0.4 * high)
+                let sway = 0.07 * (t.m.rand() - 0.5)
+                let path = [v3(side * wide * 0.72, -0.12, z), v3(side * wide * 1.02, high * 0.26, z + sway), v3(side * wide * 1.04, high * 0.56, z + sway * 1.6), v3(side * wide * 0.74, high * 0.86, z + sway * 2.0), v3(side * wide * 0.24, high * 1.02, z + sway * 2.2)]
+                let r = [w * 1.25, w * 1.1, w, w * 0.8, w * 0.22]
+                if whole { t.limb(path, r, 7, 0.08) } else { t.limb([path[0], path[1], path[2].lerp(path[1], 0.4)], [r[0], r[1], w * 0.6], 7, 0.12) }
+            }
+        }
+        // the back, half in the sand
+        for k in 0..many + 1 { t.lump(v3(0.0, -0.02, (k.to_f64() / many.to_f64() - 0.45) * long * 1.12), v3(0.085, 0.075, 0.075), v3(0.0, 0.2 * k.to_f64(), 0.0), 0.14) }
+        out.push(move t)
+    }
+    move out
+}
+
+// ---- slabs: some that fell against each other ----
+
+priv fn tents() -> Vec<Thing> {
+    let out: Vec<Thing> = []
+    for i in 0..3u32 {
+        let t = Thing.new(9900 + i)
+        for k in 0..1 + i {
+            let x = (k.to_f64() - 0.5 * i.to_f64()) * 0.74
+            let tall = if k == 1 || i == 0 { 1.0 } else { t.m.span(0.55, 0.8) }
+            let lean = t.m.span(0.50, 0.66)
+            for side in [-1.0f64, 1.0] { t.plate(v3(x + 0.06 * side, 0.47 * tall * lean.cos(), side * 0.50 * tall * lean.sin()), v3(-side * lean, 0.10 * (t.m.rand() - 0.5), 0.08 * side), 0.30, 0.56 * tall, 0.10, 6) }
+        }
+        // one that lies across the highest
+        if i == 2 { t.plate(v3(0.0, 0.83, 0.02), v3(1.5, 0.25, 0.04), 0.60, 0.20, 0.09, 6) }
+        out.push(move t)
+    }
+    move out
+}
+
+// ---- columns: they grew out from one place, like a fan ----
+
+priv fn fans() -> Vec<Thing> {
+    let out: Vec<Thing> = []
+    for i in 0..3u32 {
+        let t = Thing.new(9950 + i)
+        let leaves = (1 + i).to_u64()
+        for l in 0..leaves {
+            let round = l.to_f64() * std.f64.PI / leaves.to_f64() + 0.2 * i.to_f64()
+            let many = 11u64 - 2 * i.to_u64()
+            for k in 0..many {
+                if l > 0 && k == many / 2 { continue }
+                let a = (k.to_f64() / (many - 1).to_f64() - 0.5) * 2.5
+                let long = t.m.span(0.82, 1.0)
+                let way = v3(a.sin() * round.cos(), a.cos(), a.sin() * round.sin())
+                let w = t.m.span(0.062, 0.078)
+                t.m.paint(if k % 3 == 1 { DIM } else { STONE })
+                t.limb([way.scale(0.02).add(v3(0.0, -0.1, 0.0)), way.scale(0.42), way.scale(long * 0.97), way.scale(long)], [w * 0.7, w * 0.92, w, w * 0.86], 6, 0.04)
+            }
+        }
+        t.m.paint(STONE)
+        out.push(move t)
+    }
+    move out
+}
+
+// ---- salt: beams of it, that grew across each other ----
+
+priv fn beams() -> Vec<Thing> {
+    let out: Vec<Thing> = []
+    for i in 0..3u32 {
+        let t = Thing.new(9400 + i)
+        for k in 0..4 + 2 * i {
+            let a = k.to_f64() * 2.4 + 0.5 * i.to_f64()
+            let far = if k == 0 { 0.10 } else { t.m.span(0.24, 0.46) }
+            let foot = polar(a, far, -0.12)
+            // some stand, most lean far over
+            let lean = if k == 0 { 0.18 } else { t.m.span(0.55, 1.05) }
+            let long = if k == 0 { 1.12 } else { t.m.span(0.62, 1.05) }
+            // over the middle, past the others
+            let inward = unit(v3(-foot.x + 0.16 * (t.m.rand() - 0.5), 0.0, -foot.z + 0.16 * (t.m.rand() - 0.5)))
+            let way = v3(lean.sin() * inward.x, lean.cos(), lean.sin() * inward.z)
+            let w = t.m.span(0.045, 0.085)
+            if k % 3 == 1 { t.m.paint(OTHER) }
+            t.limb([foot, foot.add(way.scale(long * 0.5)), foot.add(way.scale(long * 0.95)), foot.add(way.scale(long))], [w, w, w * 0.96, w * 0.42], 4, 0.0)
+            t.m.paint(STONE)
+        }
+        out.push(move t)
+    }
+    move out
+}
+
+// ---- canyons: gates that stand on the high plain ----
+
+priv fn gates() -> Vec<Thing> {
+    let out: Vec<Thing> = []
+    for i in 0..3u32 {
+        let t = Thing.new(9700 + i)
+        // two legs, or three in a row, and a bed across them
+        let legs = (2 + i % 2).to_u64()
+        let half = 0.40 * (legs - 1).to_f64()
+        for k in 0..legs {
+            let x = k.to_f64() * 0.80 - half
+            let w = t.m.span(0.10, 0.14)
+            t.stack(v3(x, 0.0, 0.02 * (t.m.rand() - 0.5)), [(-0.1, w * 1.7), (0.10, w * 1.25), (0.28, w * 0.95), (0.40, w * 1.10), (0.56, w * 0.82), (0.70, w * 1.05), (0.80, w * 1.3)], 7, 0.12)
+        }
+        t.m.paint(DIM)
+        t.limb([v3(-half - 0.30, 0.84, 0.0), v3(-half, 0.86, 0.0), v3(0.0, 0.90, 0.01), v3(half, 0.87, 0.0), v3(half + 0.26, 0.84, 0.0)], [0.055, 0.12, 0.125, 0.12, 0.06], 7, 0.10)
+        t.m.paint(STONE)
+        if i == 2 { t.stack(v3(0.10, 0.0, 0.0), [(0.92, 0.10), (1.06, 0.07), (1.20, 0.10), (1.28, 0.05)], 7, 0.12) }
+        out.push(move t)
+    }
+    move out
+}
+
+// ---- glaciers: waves that froze as they broke ----
+
+priv fn waves() -> Vec<Thing> {
+    let out: Vec<Thing> = []
+    for i in 0..3u32 {
+        let t = Thing.new(9850 + i)
+        let many = 9u64 + 2 * i.to_u64()
+        for k in 0..many {
+            let u = k.to_f64() / (many - 1).to_f64()
+            // highest a third of the way along, and curled over the most there
+            let high = 0.34 + 0.66 * (std.f64.PI * u.pow(0.7)).sin()
+            let z = (u - 0.45) * (1.15 + 0.15 * i.to_f64())
+            let path: Vec<math.DVec3> = []
+            let r: Vec<f64> = []
+            for j in 0..7u64 {
+                let s = j.to_f64() / 6.0
+                let a = s * 2.5
+                path.push(v3(high * (0.36 * (1.0 - a.cos()) - 0.10), high * (-0.10 + 1.08 * (a * 0.72).sin() - 0.20 * s * s * s), z + 0.10 * s))
+                r.push(high * (0.030 + 0.150 * (1.0 - s) + 0.02 * t.m.rand()))
+            }
+            if k % 4 == 1 { t.m.paint(OTHER) }
+            t.limb(path, r, 6, 0.10)
+            t.m.paint(STONE)
+        }
+        out.push(move t)
+    }
+    move out
+}
+
+test "the second family of a sort has as many crops as the first, and comes to be" {
+    let seen: Set<u32> = []
+    for x in 0..40i64 { for s in 0..STRANGE_SORTS {
+        let f = seconded(s, 5, (x, 3, -x), 0)
+        let _ = seen.insert(f)
+        assert lands_of(f).0 == s && lands_of(f).1 == ALONE
+    } }
+    for k in 0..SECOND.len() {
+        let f = SECOND_FROM + k.to_u32()
+        assert seen.contains(f) && seen.contains(SECOND[k].0)
+        assert crops_of_form(f).len() == strange_crops(SECOND[k].0).len()
+    }
+}
