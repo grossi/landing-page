@@ -97,6 +97,13 @@ pub enum Motion {
     Watch { node: u64, around: u64, radius: f64, rate: f64 }
     /// Goes round with something else: its own angle `at` always lies toward that.
     Beside { node: u64, of: u64, at: f64 }
+    /// A piece that a comet lets go, over and over: see `shed_at`.
+    Shed { node: u64, of: u64, size: f64, phase: f64, tail: u64 }
+    /// Flung out from a place and back, over and over, and there each time at the same moment: see
+    /// `knock_at`.
+    Knock { node: u64, from: math.DVec3, way: math.DVec3, high: f64, phase: f64 }
+    /// The light of the dust that flies as they meet.
+    Flash { node: u64, phase: f64 }
 }
 
 /// A mesh being built a slice at a time.
@@ -226,6 +233,16 @@ pub fn Content.step(mut c: Content, dt: f64, t: f64, epoch: f64) {
                 let a = (t - epoch) * rate * 1.8 + 2.48
                 c.nodes[node].pos = c.nodes[around].pos.add(math.DVec3.new(1.56 * a.cos(), 1.46 * a.sin(), 0.42 * a.sin()).scale(radius))
             }
+            .Shed { node, of, size, phase, tail } => {
+                let (off, left) = shed_at(going(c, of, t), if c.kind == HOME_KIND { c.nodes[of].pos } else { FIXED_SUN.neg() }, t, phase)
+                c.nodes[node].pos = c.nodes[of].pos.add(off)
+                c.nodes[node].size = math.DVec3.splat(size * left)
+                c.nodes[tail].paint.alpha = shed_shines(t, phase)
+                // (behind the title there is no comet)
+                c.nodes[node].hidden = c.nodes[of].hidden
+            }
+            .Knock { node, from, way, high, phase } => c.nodes[node].pos = madd(from, way, high * knock_at(t + phase))
+            .Flash { node, phase } => c.nodes[node].paint.alpha = flash_at(t + phase)
             .Beside { node, of, at } => c.nodes[node].rot = math.DVec3.new(0.0, at - std.f64.atan2(c.nodes[of].pos.z, c.nodes[of].pos.x), 0.0)
         }
     }
@@ -279,7 +296,7 @@ priv fn asteroid_cluster(mut r: Rng, mut c: Content, mut d: Depot) {
 /// The original's gas was points; their draws still count.
 priv fn skip(mut r: Rng, points: u64) { for _ in 0..points * 9 { let _ = r.next() } }
 
-priv fn nebula(mut r: Rng, mut c: Content) {
+priv fn nebula(mut r: Rng, mut c: Content, mut d: Depot) {
     let blobs = 2 + (r.next() * 3.0).to_u64()
     let total = 380 + (r.next() * 280.0).to_u64()
     let reach = (1200.0 + r.next() * 900.0) * 1.4
@@ -298,6 +315,7 @@ priv fn nebula(mut r: Rng, mut c: Content) {
         stars.push(Lump { at, r: (16.0 + r.next() * 26.0) * 1.4 })
     }
     cloud(mut c, lumps, stars, reach)
+    flock(mut c, mut d, reach)
     c.motions.push(.Spin { node: 0, rate: math.DVec3.new(0.0, r.mid() * 0.014, 0.0) })
     place(mut c, "${make_name(mut r)} NEBULA", 0, reach, false, false, .None)
 }
@@ -452,6 +470,8 @@ priv fn comet_swarm(mut r: Rng, mut c: Content, mut d: Depot) {
                 let node = c.add(Node { parent: 0, size: math.DVec3.splat(74.0) })
                 tails(mut c, node, 6200.0, 1.0)
                 c.motions.push(.Orbit { node, r: orbit * 0.6 + 300.0, speed: speed * 0.12, phase, tilt: tilt * 0.4 })
+                // (after its own way: they go by where it is now)
+                sheds(mut c, node)
                 comet_rider(mut c, mut d, node, 74.0)
             }
             2 => {
@@ -542,7 +562,7 @@ pub fn build_sector(cell: (i64, i64, i64), seed: u32, origin: math.DVec3, uid: u
     c.toward = unit(head.at.neg())
     match head.kind {
         0 => asteroid_cluster(mut r, mut c, mut d)
-        1 => nebula(mut r, mut c)
+        1 => nebula(mut r, mut c, mut d)
         2 => rogue_planet(mut r, mut c, seed)
         3 => mini_system(mut r, mut c, mut d, seed)
         PAIR_KIND => binary_stars(mut r, mut c, mut d)
@@ -637,6 +657,7 @@ pub fn build_home(seed: u32, mut d: Depot) -> Content {
     let comet = c.add(Node { parent: 0, size: math.DVec3.splat(44.0) })
     tails(mut c, comet, 6500.0, 1.0)
     c.motions.push(.Comet { node: comet, apo: 8500.0 * STRETCH, minor: 3600.0 * STRETCH, lift: 250.0 * STRETCH })
+    sheds(mut c, comet)
     place(mut c, "THE COMET", comet, 54.0, true, false, .None)
 
     // a high moon cuts across the outer world's rings
@@ -648,6 +669,8 @@ pub fn build_home(seed: u32, mut d: Depot) -> Content {
     place(mut c, "THE EYELET", hole, MOUTH_HOME, false, false, .None)
     // (last: a flight that was left knows the others by their number)
     place(mut c, "THE SHEPHERD", shepherd, SHEPHERD, true, false, .None)
+    // (after the comet: how its tail bends hangs on its number among the nodes)
+    knocking(mut c, mut d, belt_node)
     c.age = 100.0
     c
 }

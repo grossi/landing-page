@@ -1,0 +1,284 @@
+/// What happens by itself in space, whoever looks. All of it follows from the time: nothing of
+/// it is kept, and a flight that is taken up finds it where it was.
+namespace eph
+
+// ---- a comet lets go a piece ----
+
+/// Seconds from one piece of a comet to the next, and how long each lasts.
+const SHED_EVERY: f64 = 50.0
+const SHED_LASTS: f64 = 150.0
+/// A tail holds a ship from a comet of this size on, km: those of its pieces do not.
+pub const HOLDS: f32 = 14.0
+
+/// Gives the comet at `node` the pieces it loses.
+pub fn sheds(mut c: Content, node: u64) {
+    for k in 0..3u64 {
+        let size = 13.0 - 2.0 * k.to_f64()
+        let piece = c.add(Node { parent: 0, size: math.DVec3.splat(size) })
+        tails(mut c, piece, 620.0 - 90.0 * k.to_f64(), 0.7)
+        c.motions.push(.Shed { node: piece, of: node, size, phase: k.to_f64() / 3.0, tail: c.nodes.len() - 1 })
+    }
+}
+
+/// Where a piece is, from the middle of its comet, and how much of it is left. It begins inside
+/// the comet, where nobody sees it, falls back down the tail, faster and faster, and is gone,
+/// melted, before the next is let go in its place.
+pub fn shed_at(goes: math.DVec3, down: math.DVec3, t: f64, phase: f64) -> (math.DVec3, f64) {
+    let u = std.f64.rem_euclid(t / SHED_LASTS + phase, 1.0)
+    let age = u * SHED_LASTS
+    let away = unit(down)
+    let back = goes.neg()
+    let lag = madd(back, away, -back.dot(away))
+    let side = if lag.length_sq() > 1.0e-6 { unit(lag) } else { unit(away.cross(UP)) }
+    let out = 6.0 + 0.9 * age + 0.085 * age * age
+    (away.scale(out).add(side.scale(0.55 * age + 0.012 * age * age)), std.f64.max(1.0e-3, (1.0 - u * u * u).cbrt()))
+}
+
+/// How much of a piece's own tail there is: none while it is still inside the comet, and none
+/// again before the piece itself is gone.
+pub fn shed_shines(t: f64, phase: f64) -> f64 {
+    let u = std.f64.rem_euclid(t / SHED_LASTS + phase, 1.0)
+    smoothstep(u, 0.08, 0.17) * (1.0 - smoothstep(u, 0.55, 0.96))
+}
+
+// ---- two that knock together ----
+
+/// Seconds from one knock to the next.
+const KNOCK_EVERY: f64 = 44.0
+const KNOCKING_PAIRS: u64 = 6
+/// How far each shape of rock reaches along its own X axis, of its size: there two of them touch.
+const REACHES: [f64; 5] = [0.850, 1.176, 0.930, 1.199, 0.919]
+
+/// The Euler angles that lay a node's own X axis along `d`.
+priv fn pointing(d: math.DVec3) -> math.DVec3 { v3(std.f64.atan2(d.y, -d.z), std.f64.clamp(d.x, -1.0, 1.0).acos(), 0.0) }
+
+/// How far out what a knock flings is, 0 as they meet to 1 half way to the next: thrown up, and
+/// fallen back.
+pub fn knock_at(t: f64) -> f64 {
+    let x = std.f64.rem_euclid(t / KNOCK_EVERY, 1.0)
+    4.0 * x * (1.0 - x)
+}
+
+/// How bright the dust is: it flies up within a third of a second, and settles.
+pub fn flash_at(t: f64) -> f64 {
+    let s = std.f64.rem_euclid(t, KNOCK_EVERY)
+    0.9 * smoothstep(s, 0.0, 0.35) * (-s / 5.0).exp() * (1.0 - smoothstep(s, 20.0, 30.0))
+}
+
+/// Pairs of rocks all round the belt, a little above it, that fall toward each other, meet and are
+/// thrown apart again, each pair in its own time: so that it flashes now here, now there, for
+/// whoever flies by. They are no larger than the others that let a ship by: a mountain that moves
+/// would push whoever has stopped there.
+pub fn knocking(mut c: Content, mut d: Depot, ring: u64) {
+    let r = Rng.new(0x6b6e)
+    for k in 0..KNOCKING_PAIRS {
+        // (all but where the fourth world has swept; `polar` counts from the other axis)
+        let round = 0.75 + (std.f64.TAU - 1.5) * k.to_f64() / (KNOCKING_PAIRS - 1).to_f64()
+        let mid = polar(std.f64.HALF_PI - BELT_SWEPT - round, 4990.0 + 90.0 * r.mid(), 400.0 + 60.0 * r.next())
+        let phase = KNOCK_EVERY * ((k * 5 % KNOCKING_PAIRS).to_f64() + 0.4 * r.next()) / KNOCKING_PAIRS.to_f64()
+        let way = unit(v3(r.mid(), r.mid() * 0.6, r.mid()).add(v3(0.1, 0.05, 0.0)))
+        let one = across(way)
+        let two = way.cross(one)
+        let paint = stone_paint(k)
+        for (size, side) in [(33.0f64, 1.0f64), (26.0, -1.0)] {
+            // the side that it turns to the other is the one whose reach is known
+            let shape = r.below(5)
+            let from = madd(mid, way, side * size * REACHES[shape])
+            let node = c.add(Node { parent: ring.to_i64(), pos: from, rot: pointing(way.scale(-side)), size: math.DVec3.splat(size), paint: Paint { mesh: M_STONE_MID + shape.to_u32(), ..paint } })
+            c.motions.push(.Knock { node, from, way: way.scale(side), high: 90.0 + 40.0 * r.next(), phase })
+        }
+        // chips, out from where they meet and back to it, as long as they are a pixel wide on a fine screen; some carry the dust, and that shines
+        for i in 0..7u64 {
+            let a = i.to_f64() * 2.4
+            let out = unit(one.scale(a.cos()).add(two.scale(a.sin())).add(way.scale(r.mid() * 0.8)))
+            let size = 2.5 + 4.5 * r.next()
+            let high = 90.0 + 170.0 * r.next()
+            let node = c.add(Node { parent: ring.to_i64(), pos: mid, rot: v3(r.next() * 6.0, r.next() * 6.0, 0.0), size: math.DVec3.splat(size), paint: Paint { mesh: M_STONE + (i % 5).to_u32(), near: size * 2800.0, ..paint } })
+            c.motions.push(.Knock { node, from: mid, way: out, high, phase })
+            if i % 2 == 0 {
+                let dust = c.add(Node { parent: ring.to_i64(), pos: mid, paint: flare(520.0, 0xffa860, 0.0, 0.0) })
+                c.motions.push(.Knock { node: dust, from: mid, way: out, high: high * 0.8, phase })
+                c.motions.push(.Flash { node: dust, phase })
+            }
+        }
+        let glow = c.add(Node { parent: ring.to_i64(), pos: mid, paint: flare(2600.0, 0xffb878, 0.0, 0.25) })
+        c.motions.push(.Flash { node: glow, phase })
+    }
+}
+
+// ---- a lamp that answers ----
+
+/// The light with which a derelict answers, large enough to be seen from where a ship stops: out,
+/// until one does.
+pub fn answers(mut c: Content, at: math.DVec3, color: u32) {
+    let paint = flare(420.0, color, 0.0, 0.35)
+    paint.told[6] = 1.0
+    let _ = c.add(Node { parent: 0, pos: at, paint })
+}
+
+/// How brightly a flare burns, of what it does by itself. A derelict's answer is out until a ship
+/// has stopped near by: then three short ones, and a rest.
+pub fn lamp_answers(g: Game, n: Node) -> f64 {
+    if n.paint.told[6] <= 0.0 { return 1.0 }
+    let hears = g.calm * (1.0 - smoothstep(dist(g.rig.pos, n.world.t), 900.0, 1500.0))
+    if hears <= 0.0 { 0.0 } else { lamp_beat(g.time) * hears }
+}
+
+pub fn lamp_beat(t: f64) -> f64 {
+    let s = std.f64.rem_euclid(t, 4.2)
+    let lit = 0.0
+    for k in 0..3u64 {
+        let from = 0.3 + 0.75 * k.to_f64()
+        lit += smoothstep(s, from, from + 0.12) * (1.0 - smoothstep(s, from + 0.22, from + 0.5))
+    }
+    lit
+}
+
+// ---- a flock that passes through a cloud ----
+
+/// Small rocks on a way round, through the cloud or about it.
+pub fn flock(mut c: Content, mut d: Depot, reach: f64) {
+    let r = Rng.new(c.salt ^ 0xf10c)
+    let far = reach * (0.7 + 0.4 * r.next())
+    let on = c.add(Node { parent: 0 })
+    let lots = [Vec.new<f32>() for _ in 0..3]
+    for i in 0..75u64 {
+        let u = r.next()
+        let at = v3(r.gaussish() * 330.0, r.gaussish() * 120.0, r.gaussish() * 330.0)
+        list(mut lots[i % 3], Xf.of(at, anywhere(mut r), math.DVec3.splat(7.0 + 38.0 * u * u * u)), r.next(), r.mid() * 0.5, r.next(), r.next())
+    }
+    for i in 0..3u64 {
+        let before = c.nodes.len()
+        listed(mut c, mut d, M_STONE + i.to_u32(), lots[i].clone(), rock_paint(c.salt.to_u64() / 5 % 6))
+        c.nodes[before].parent = on.to_i64()
+    }
+    c.motions.push(.Orbit { node: on, r: far, speed: 34.0 / far, phase: r.next() * std.f64.TAU, tilt: r.mid() * 0.5 })
+}
+
+/// The paint of a rock that is not of a list.
+priv fn stone_paint(k: u64) -> Paint { rock_paint([1u64, 4, 1, 4, 1, 4][k % 6]) }
+
+test "a piece of a comet begins inside it, never grows, and is gone with its tail when the next is let go" {
+    let goes = v3(60.0, 0.0, 20.0)
+    let down = v3(0.0, 0.2, 1.0)
+    let (first, whole) = shed_at(goes, down, 0.0, 0.0)
+    // (13 km of it within 44 of ice)
+    assert first.length() + 13.0 * 0.8 < 44.0 * 0.6 && whole == 1.0 && shed_shines(0.0, 0.0) == 0.0
+    let (was, left, shone) = (first, whole, 0.0f64)
+    for i in 1..1500 {
+        let t = i.to_f64() * 0.1
+        let (off, now) = shed_at(goes, down, t, 0.0)
+        let shines = shed_shines(t, 0.0)
+        assert now <= left && dist(off, was) < 4.0 && off.dot(unit(down)) > was.dot(unit(down))
+        assert (shines - shone).abs() < 0.03
+        // no light of its own while it is in the ice
+        if off.length() < 26.0 { assert shines == 0.0 }
+        was = off
+        left = now
+        shone = shines
+    }
+    assert left < 0.15 && was.length() > 1500.0 && shone == 0.0
+}
+
+test "the comet at home keeps its tail, and its pieces go with it and push nobody" {
+    let d = Depot.new()
+    let home = build_home(77, mut d)
+    // (what its tail is like comes from this number: flights lie in that tail)
+    let comet = home.pois[HOME_COMET].node
+    assert comet == 65
+    let pieces: Vec<u64> = []
+    for m in home.motions { if m is .Shed { node, of, size: _, phase: _, tail: _ } { if of == comet { pieces.push(node) } } }
+    assert pieces.len() == 3
+    for i in 0..60 {
+        let t = 40.0 + i.to_f64() * 2.5
+        home.step(1.0 / 60.0, t, 0.0)
+        for k in 0..pieces.len() {
+            let node = pieces[k]
+            // where it belongs beside the comet as that is now, not as it was a frame ago
+            let (off, _left) = shed_at(going(home, comet, t), home.nodes[comet].pos, t, k.to_f64() / 3.0)
+            assert dist(home.nodes[node].pos, home.nodes[comet].pos.add(off)) < 1.0e-6
+            let ship = home.at(node).add(v3(0.0, 20.0, 0.0))
+            let with = sector_push(home, ship, t, 1.0 / 60.0, 1.0)
+            for n in pieces { home.nodes[n].hidden = true }
+            for n in 0..home.nodes.len() { if home.nodes[n].parent == node.to_i64() { home.nodes[n].hidden = true } }
+            assert sector_push(home, ship, t, 1.0 / 60.0, 1.0) == with
+            for n in 0..home.nodes.len() { if home.nodes[n].parent == node.to_i64() { home.nodes[n].hidden = false } }
+        }
+    }
+}
+
+test "each shape of rock reaches as far as is told, on the side that is turned to the other" {
+    let (lat, levels) = (make_lattice(), make_levels())
+    for i in 0..5u64 {
+        let v = stone(lat, levels[3], QUARRIES[i], 700 + i.to_u32())
+        let far = 0.0
+        for k in 0..v.len() / MODEL_STRIDE.to_u64() { far = std.f64.max(far, v[k * MODEL_STRIDE.to_u64()].to_f64()) }
+        assert (far - REACHES[i]).abs() < 0.002
+    }
+    for d in [v3(0.3, -0.8, 0.5), v3(-0.6, 0.1, -0.7), v3(0.99, 0.05, 0.1), v3(-0.2, 0.9, 0.0)] {
+        let way = unit(d)
+        assert dist(euler(pointing(way)).mul_vec3(v3(1.0, 0.0, 0.0)), way) < 1.0e-9
+    }
+}
+
+test "two rocks of the belt meet without going into each other, push nobody, and are there again at the same time" {
+    let d = Depot.new()
+    let home = build_home(77, mut d)
+    let stones = home.stones.len()
+    let pair: Vec<u64> = []
+    let times: Vec<f64> = []
+    for m in home.motions { if m is .Knock { node, from: _, way: _, high: _, phase } { if home.nodes[node].size.x > 20.0 { pair.push(node); times.push(phase) } } }
+    assert pair.len() == 2 * KNOCKING_PAIRS
+    let met: u64 = 0
+    for i in 0..880 { for k in 0..KNOCKING_PAIRS {
+        let t = 50.0 + i.to_f64() * 0.1
+        if k == 0 { home.step(0.0, t, 0.0) }
+        let (a, b) = (home.nodes[pair[2 * k]], home.nodes[pair[2 * k + 1]])
+        assert times[2 * k] == times[2 * k + 1]
+        let gap = dist(a.pos, b.pos) - reach(a) - reach(b)
+        assert gap > -0.1 && gap < 300.0
+        if gap < 1.0 { met += 1 }
+        // each turns to the other the side whose reach is known
+        for (one, two) in [(a, b), (b, a)] { assert euler(one.rot).mul_vec3(v3(1.0, 0.0, 0.0)).dot(unit(two.pos.sub(one.pos))) > 0.999 }
+        // the dust flies when they meet, and at no other time
+        if flash_at(t + times[2 * k]) > 0.5 { assert gap < 130.0 }
+        // a ship that flies there is left alone
+        assert sector_push(home, home.at(pair[2 * k]), t, 1.0 / 60.0, 0.0).length() == 0.0
+    } }
+    assert met >= KNOCKING_PAIRS && home.stones.len() == stones
+    // the same time, the same place: whatever came between
+    let other = build_home(77, mut d)
+    other.step(3.0, 138.0, 0.0)
+    home.step(0.0, 138.0, 0.0)
+    assert other.nodes[pair[0]].pos == home.nodes[pair[0]].pos
+}
+
+test "a lamp answers with three short ones, and nothing of it comes at once" {
+    let was = lamp_beat(0.0)
+    let (rises, up): (u64, bool) = (0, false)
+    for i in 1..420 {
+        let now = lamp_beat(i.to_f64() * 0.01)
+        assert (now - was).abs() < 0.25 && now >= 0.0 && now <= 1.0
+        if now > 0.8 && !up { rises += 1 }
+        up = now > 0.8
+        was = now
+    }
+    assert rises == 3
+}
+
+/// How far a rock of a pair reaches toward the other.
+priv fn reach(n: Node) -> f64 { n.size.x * REACHES[(n.paint.mesh - M_STONE_MID).to_u64()] }
+
+test "behind the title nothing flashes, and in flight it does" {
+    let g = Game.new(seed_of("20261127"), Vec.filled<bool>(PLACE_ROOM, false))
+    let lit = (0u64, 0u64)
+    for i in 0..2400 {
+        if i == 1200 { g.start(.None) }
+        g.frame(1.0 / 30.0, Hands {}, 1280.0, 720.0)
+        for m in g.places[0].motions { if m is .Flash { node, phase: _ } {
+            let n = g.places[0].nodes[node]
+            if !n.hidden && n.paint.alpha > 0.5 { if i < 1200 { lit.0 += 1 } else { lit.1 += 1 } }
+        } }
+    }
+    assert lit.0 == 0 && lit.1 > 0
+}
