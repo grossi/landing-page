@@ -119,9 +119,9 @@ pub fn happen(g: Ground, lat: [f32], mut lore: Lore, q: math.DVec3, t: f64, find
         for key in lore.sites.keys() { if lore.sites.get_view(key) is .Some(s) { if dist(s.at, q) > 700.0 { gone.push(key) } } }
         for key in gone { let _ = lore.sites.remove(key) }
     }
-    // (they are sought by their place on the ball)
-    let q = g.evened(q)
+    // (they are sought by their place on the ball; how much higher the ground is round about is told from where the ship is)
     let more = past(g, g.rises(q))
+    let q = g.evened(q)
     let up = q.length() - g.stretch
     let due: Vec<(f64, i64, u32, f64, math.DVec3, f64)> = []
     for (sort, side) in [(g.sort, 0.0f64), (g.other, 1.0)] {
@@ -444,4 +444,27 @@ test "what happens by itself is the same at the same time, comes from somewhere 
         }
         assert most > 100 && most < PUFFS_MOST * 5
     }
+}
+
+test "from a hollow in a body what happens past its rim is found, as far as one sees from there" {
+    let lat = make_lattice()
+    let (beyond, all) = (0u64, 0u64)
+    for seed in 0u32..6 {
+        let g = Ground.new(seed * 977 + 5, 500.0, STRANGE_BARE + 16 * 1 + BODY_FROM * HALVES, false)
+        if g.body.kind == 0 { continue }
+        // some way down the low half, and twelve km under the body there
+        let d = unit(g.body.a.add(g.body.b.scale(0.4)))
+        let q = d.scale(g.stretch + g.lie(d) - 12.0)
+        assert g.lie(d) < -40.0
+        let lore = Lore.new()
+        for _ in 0..80u64 { let _ = happen(g, lat, mut lore, q, 50.0, 4) }
+        // (past here nothing would be sought if it were not for how deep that is)
+        let edge = past(g, 3.0) + past(g, event_high(1))
+        let from = g.evened(q)
+        for key in lore.sites.keys() { if lore.sites.get_view(key) is .Some(s) {
+            all += 1
+            if dist(unit(s.up).scale(g.stretch), from) > edge + 4.0 { beyond += 1 }
+        } }
+    }
+    assert all > 20 && beyond > 5
 }

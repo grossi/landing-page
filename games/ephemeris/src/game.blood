@@ -1211,7 +1211,7 @@ priv fn close_by(gap: f64) -> (Game, u32, u64, u64) {
 priv fn strays(mut g: Game, uid: u32, body: u64, out: math.DVec3, high: f64, frames: u64) -> f64 {
     let p = g.index_of(uid) ?? 0
     let b = g.places[p].bodies[body]
-    let (node, radius) = (b.node, radius_at(g.places[p], body, out))
+    let (node, radius) = (b.node, b.radius)
     g.warp(g.places[p].at(node).add(g.origin).add(out.scale(radius + high)), .None)
     // (it comes with some way on it)
     test_hands(mut g, 90, Hands { slow: true })
@@ -1226,14 +1226,17 @@ test "a ring that comes by does not take along who has stopped low over another 
     let (g, uid, i, j) = close_by(30.0)
     let p = g.index_of(uid) ?? 0
     let out = unit(g.places[p].at(g.places[p].bodies[j].node).sub(g.places[p].at(g.places[p].bodies[0].node)))
-    let off = strays(mut g, uid, j, out, 5.0, 120)
+    // (its ground may lie lower than its radius tells)
+    let low = radius_at(g.places[p], j, out) - g.places[p].bodies[j].radius
+    let off = strays(mut g, uid, j, out, low + 5.0, 120)
     assert g.landed().is_some() && g.surface.proximity > 0.99
     assert off < 0.5
     // nor does a planet's own ring move whoever the ground moves already. (Where there are no pieces to part the way)
     p = g.index_of(uid) ?? 0
     let .Some(ring) = ring_of(g.places[p], false, i, false) else { assert false; return }
     let up = unit(ring.frame.x)
-    let own = strays(mut g, uid, i, up, 2.0, 120)
+    let under = radius_at(g.places[p], i, up) - g.places[p].bodies[i].radius
+    let own = strays(mut g, uid, i, up, under + 2.0, 120)
     let .Some(now) = ring_of(g.places[g.index_of(uid) ?? 0], false, i, false) else { assert false; return }
     assert ring_hold(now, g.rig.pos) > 0.5 && g.surface.proximity > 0.9
     assert own < 0.5

@@ -19,11 +19,15 @@ pub struct Bulk { pub kind: u32 = 0, pub a: math.DVec3 = UP, pub b: math.DVec3 =
 /// Where the four swells lie, by the three axes, and how high each is.
 const SWELLS_AT: [[f64; 4]; 4] = [[1.0, 0.1, 0.0, 1.0], [-0.45, 0.9, 0.15, 0.8], [-0.35, -0.5, 0.85, 0.9], [-0.3, -0.45, -0.8, 0.7]]
 
-/// Which shape a planet would have, dealt by its place: halves for one in two, and for each step to the nearest
-/// planet mostly another. 0 is none.
+/// The shapes, each as many times as it has a share, in the order they are dealt in. There may be more or fewer kinds:
+/// the steps of `body_dealt` go through all nine seats in every direction.
+const BODY_SEATS: [u32; 9] = [HALVES, SWELLS, RIDGE, HALVES, SWELLS, RIDGE, HALVES, HALVES, RIDGE]
+
+/// Which shape a planet would have, dealt by its place. To the next cell in any direction, and to the next planet of
+/// a star, it is another in eight cases of nine. 0 is none.
 pub fn body_dealt(cell: (i64, i64, i64), i: u64) -> u32 {
-    let (_, y, z) = cell
-    [HALVES, RIDGE, SWELLS, HALVES, HALVES, RIDGE, SWELLS, HALVES][(((3 * y + 4 * z + i.to_i64()) % 8 + 8) % 8).to_u64()]
+    let (x, y, z) = cell
+    BODY_SEATS[(((x + 8 * y + 2 * z + 2 * i.to_i64()) % 9 + 9) % 9).to_u64()]
 }
 
 /// Its axes. The other two follow from the first, by sums without a root: the shader does them for each pixel.
@@ -92,6 +96,39 @@ pub fn Ground.rises(g: Ground, q: math.DVec3) -> f64 {
         most = std.f64.max(most, g.lie(unit(d.add(u.scale(off * w.cos())).add(v.scale(off * w.sin())))) - here)
     }
     most + sunk
+}
+
+test "the next planet mostly has another body, whichever way one goes, and no layer has one only" {
+    for step in [(1i64, 0i64, 0i64, 0u64), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)] {
+        let (alike, all) = (0u64, 0u64)
+        for x in -5..5i64 { for y in -5..5i64 { for z in -5..5i64 { for i in 0..4u64 {
+            all += 1
+            if body_dealt((x, y, z), i) == body_dealt((x + step.0, y + step.1, z + step.2), i + step.3) { alike += 1 }
+        } } } }
+        assert alike * 5 < all
+    }
+    // (lone planets are the first of their cell: a layer of them, across each of the three ways)
+    for across in 0..3u64 { for at in -4..5i64 {
+        let seen: [u64; 4] = [0; 4]
+        for u in -5..6i64 { for v in -5..6i64 { seen[body_dealt(if across == 0 { (at, u, v) } else if across == 1 { (u, at, v) } else { (u, v, at) }, 0).to_u64()] += 1 } }
+        assert seen[0] == 0
+        for k in 1..4u64 { assert seen[k] * 8 > 121 }
+    } }
+}
+
+test "one sees farther from a hollow in a body, by how deep it is" {
+    let g = Ground.new(977, 300.0, STRANGE_BARE + 16 * 11 + BODY_FROM * HALVES, false)
+    assert g.body.kind == HALVES
+    for k in 0..40u64 {
+        let y = 1.0 - 2.0 * (k.to_f64() + 0.5) / 40.0
+        let r = (1.0 - y * y).sqrt()
+        let d = v3(r * (2.39996 * k.to_f64()).cos(), y, r * (2.39996 * k.to_f64()).sin())
+        let level = g.stretch + g.lie(d)
+        assert (g.rises(d.scale(level - 10.0)) - g.rises(d.scale(level + 5.0)) - 10.0).abs() < 1.0e-6
+        // (it is asked from where the ship is: from a place that was evened before, what it is sunk is lost)
+        let twice = g.rises(g.evened(d.scale(level - 10.0)))
+        assert (twice - g.rises(d.scale(level - 10.0))).abs() > 1.0 || g.lie(d) > -10.0
+    }
 }
 
 test "a body only goes down, is as deep as it is meant to be, and nowhere steeper than one can stand on" {

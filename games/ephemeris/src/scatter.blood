@@ -263,7 +263,8 @@ priv fn hidden(g: Ground, cell: f64, eye: math.DVec3, mid: math.DVec3, wide: f64
 
 /// How far off what grows is still drawn from high up: see `ASLANT`.
 priv fn seen_edge(g: Ground, q: math.DVec3) -> f64 {
-    let up = std.f64.max(0.0, g.evened(q).length() - g.stretch)
+    // (the ground of a body lies some km lower than that here and there, and a ship in a dip sees out of it)
+    let up = std.f64.max(if g.body.kind == 0 { 0.0 } else { 4.0 }, g.evened(q).length() - g.stretch)
     let lean = g.stretch * ASLANT * smoothstep(up / g.stretch, ASLANT_FROM[0], ASLANT_FROM[1])
     let more = g.rises(q) * (1.0 - smoothstep(up / g.stretch, ASLANT_FROM[0], ASLANT_FROM[1]))
     (lean * lean + up * (up + 2.0 * g.stretch)).sqrt() - lean + (more * (more + 2.0 * g.stretch)).sqrt()

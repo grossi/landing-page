@@ -58,7 +58,8 @@ vec3 swum(vec3 p, vec3 n, float own) {
     const float BOX = 26.;
     bool bell = t > 0.;
     vec3 h = lot(own), home = h * BOX + 1.4 * sin(time * vec3(.11, .13, .1) * (.6 + h.x) + h.yzx * 40.);
-    vec3 rel = fract((home - eyeAt) / BOX) * BOX - BOX * .5;
+    // (all of the way to the eye counts: 512 km of it, by which eyeAt hops, are no whole number of boxes)
+    vec3 rel = fract((home - eyeAt - mod(anchor, BOX)) / BOX) * BOX - BOX * .5;
     float deep = under - dot(rel, shipDir), night = 1. - smoothstep(-.22, .32, dot(skyUp, sun)), size = 1.;
     come = 1. - smoothstep(.34 * BOX, .47 * BOX, length(rel));
     if (bell) {

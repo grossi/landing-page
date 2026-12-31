@@ -201,8 +201,9 @@ float veil(float range, vec3 ray) { return veil(range) * (1. - .85 * smoothstep(
 // The ship's lamp, for when it is dark: \`from\` is the point as seen from the eye, in planet km.
 vec3 lamp(vec3 from, vec3 n, float shaded) {
   // on at night, under the flood, and wherever the sun does not reach
-  float amount = max(max(1. - dayAt(skyUp), smoothstep(0., .6, under)), shaded * .85);
-  if (amount <= 0. || altitude > 7. * unit) return vec3(0.);
+  // (and it comes up on the way down: put on at one height, all that stands near by was lit at a stroke)
+  float amount = max(max(1. - dayAt(skyUp), smoothstep(0., .6, under)), shaded * .85) * (1. - smoothstep(7., 14., altitude / unit));
+  if (amount <= 0.) return vec3(0.);
   vec3 path = (from - lampPosition) / unit;
   float r = length(path);
   vec3 ray = path / max(r, .001);
@@ -432,7 +433,7 @@ ${w.tinted ? `  if (thins < 0.) return much;
   float near_ = -log(max(d, 1e-3) / thins) / log(5.);
   return much * smoothstep(own.w * .74, own.w * .74 + .26, near_);
 ` : '  return thins < 0. ? much : much * (1. - smoothstep(0., 1., 1. + log(max(d, 1e-3) * (1. + .4 * own.w) / thins) / log(5.)));\n'}}
-${w.grown ? `${NOISE} uniform float radius, stretch, under, params[16]; uniform vec3 skyUp, eyeAt, shipDir;
+${w.grown ? `${NOISE} uniform float radius, stretch, under, params[16]; uniform vec3 skyUp, eyeAt, shipDir, anchor;
 out vec4 leaf, mine; float light_;
 ${w.grown.vertex}
 #define placed() grown()

@@ -102,9 +102,9 @@ float shafts(vec3 ray, float range) {
   if (strong < .05) return 0.;
   vec3 slope = normalize(sun + skyUp * .9);
   float rise = dot(slope, skyUp), sum = 0.;
-  // the ground's own east and north, for the light must not slide over it
-  vec3 east = normalize(cross(vec3(0., 1., 0.), skyUp)), north = cross(skyUp, east), own = normalize(cross(vec3(0., 1., 0.), shipDir));
-  vec2 shaftFrom = vec2(dot(eyeAt, own), dot(eyeAt, cross(shipDir, own)));
+  // where it came in, as the world has it, for the light must not slide over the ground; and in steps that come
+  // round in 512 km, by which eyeAt hops (checks/hops.mjs)
+  mat3 back = transpose(mat3(model));
   for (int i = 0; i < 2; i++) {
     float t = i == 0 ? 2.6 : 8.;
     if (t * .7 > range) break;
@@ -112,8 +112,8 @@ float shafts(vec3 ray, float range) {
     float high = under - dot(p, skyUp);
     if (high < 0.) break;
     p += slope * high / rise;
-    vec2 at = vec2(dot(p, east), dot(p, north)) + shaftFrom;
-    sum += smoothstep(.4, .74, textureLod(gas, vec3(at * (i == 0 ? .24 : .15), time * .012 + float(i) * .4), 0.).r) * exp(-t * .09) * 1.15 * smoothstep(t * .7, t * 1.3, range);
+    vec3 at = eyeAt + back * p;
+    sum += smoothstep(.4, .74, textureLod(gas, at * (i == 0 ? .25 : .15625) + shipDir * (time * .012 + float(i) * .4), 0.).r) * exp(-t * .09) * 1.15 * smoothstep(t * .7, t * 1.3, range);
   }
   return sum * strong;
 }
@@ -194,7 +194,7 @@ void surface(in Site s, inout Skin k) {
   // sand, in ripples the swell has drawn, broken where they meet; and dark with what has
   // fallen, where kelp and weed take hold
   float ripple = seen(.38, s.grainy) * smoothstep(-19., -14., s.height) * s.flat_;
-  if (ripple > 0.) ripple *= .5 + .5 * sin(2.6 * (s.p.x * 5. + s.p.z * 3.3 + s.p.y * 2.4 + 9. * wide.r));
+  if (ripple > 0.) ripple *= .5 + .5 * sin(2.6 * dot(s.p, vec3(5., 2.4, 3.3)) + mod(2.6 * dot(anchor, vec3(5., 2.4, 3.3)), 6.2831853) + 23.4 * wide.r);
   if (bare < 1.) {
     vec3 loose = mix(vec3(.27, .3, .31), vec3(.54, .5, .42), wide.r * .5 + rough * .5);
     if (s.height > -34.) {

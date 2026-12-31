@@ -93,8 +93,7 @@ vec4 bladeAt(vec3 d) {
   }
   return vec4(d, 0.);
 }
-// Squeezes noise into streaks along the wind. The parts are whole 64ths, so
-// that the streaks do not jump when Site.p moves on by 64 km.
+// Squeezes noise into streaks along the wind. (Near by: STREAKS)
 vec3 streak(vec3 p) { return mat3(.09375, 0., .125, 0., 1., 0., .125, 0., .984375) * p; }
 float crackAt(vec3 d) {
   return 5. * smoothstep(-.5, 1.4, sin(dot(d, vec3(7.1, 3.7, -5.3))) + sin(dot(d, vec3(-6.1, 11.3, 2.9))));
@@ -259,6 +258,10 @@ vec3 ${name}(vec3 d) {
   return mix(vec3(.1, 1., .5), vec3(1., .2, .55), smoothstep(.0, .13, off)) * curtain * (1. - .92 * dayAt(mat3(model) * d)) * (1. - pressure()) * .8;
 }`;
 
+/** `streak` near by, from Site.p. That hops by 512 km, which is no whole round of noise so squeezed: what is missing
+ *  is put back, and for whole numbers of these streaks as well. (checks/hops.mjs) */
+const STREAKS = 'streak(s.p) + mod(streak(anchor), 256.)';
+
 const wave = /* glsl */ `
 ${gem}
 bool calm = false; // nothing but the flat of one facet round the last point asked for
@@ -409,7 +412,7 @@ void surface_(in Site s, inout Skin k) {
   if (near_ > 0.) grit = speck(s.p * 16., .0625, s.grainy) * .6 + speck(s.p * 64., .0156, s.grainy) * .4;
   float white = smoothstep(.52, .73, s.matter), wall = 1. - smoothstep(.72, .93, s.flat_);
   if (near_ > 0. && wall < 1.) {
-    vec3 along = streak(s.p);
+    vec3 along = ${STREAKS};
     // rime: ribs that the wind cut, steep on one side
     // (what the light falls across near by is blended to the last bit, or it is terraced)
     float a = 1. - abs(2. * (s.range < 6. ? even(along * 2. + .4 * grit) : speck(along * 2. + .4 * grit, .5, s.grainy)) - 1.), b = 1. - abs(2. * speck(along * 5., .2, s.grainy) - 1.);
@@ -463,11 +466,13 @@ void surface_(in Site s, inout Skin k) {
     if (dot(s.up, up) > .99) {
       vec3 in_ = vec3(dot(s.q, vec3(signals[19], signals[20], signals[21])), dot(s.q, up) - signals[25], dot(s.q, vec3(signals[22], signals[23], signals[24])));
       vec3 w = s.p * .5 + vec3(time * .05, 0., time * .03);
-      float net = abs(grain(w * 1.3) - .5) + abs(grain(w * 2.9 - vec3(time * .07)) - .5);
+      // (what 512 km lack to whole rounds of noise, put back for each)
+      vec3 far = anchor * .5;
+      float net = abs(grain(w * 1.3 + mod(far * 1.3, 256.)) - .5) + abs(grain(w * 2.9 + mod(far * 2.9, 256.) - vec3(time * .07)) - .5);
       bool hall = in_.y < -4. && abs(in_.x) < 9. && in_.z > -5. && in_.z < 40.;
       float pane_ = hall ? smoothstep(.0, .06, abs(fract(in_.z / 3.7) - .5) - .012) : 1.;
-      lit_ = .3 + .8 * pow(1. - clamp(net * 1.5, 0., 1.), 3.) + .35 * smoothstep(.4, .7, grain(w * .6));
-      tone = mix(vec3(.03, .42, .6), vec3(.45, 1., .78), smoothstep(.35, .7, grain(w * .8 + 5.))) * pane_;
+      lit_ = .3 + .8 * pow(1. - clamp(net * 1.5, 0., 1.), 3.) + .35 * smoothstep(.4, .7, grain(w * .6 + mod(far * .6, 256.)));
+      tone = mix(vec3(.03, .42, .6), vec3(.45, 1., .78), smoothstep(.35, .7, grain(w * .8 + mod(far * .8, 256.) + 5.))) * pane_;
       if (hall) {
         // the lamps of the choir warm the ice beside them
         k.glow += vec3(1., .5, .14) * (.75 * exp(-abs(abs(in_.x) - 4.) * 2.2) + .12 * smoothstep(4., 8., abs(in_.x)));
@@ -542,7 +547,7 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
     return vec4(light_ * (.3 + .8 * day), 1.);
   }
   // rime dusted over it by the wind: it lies in streams, and their edges are needles
-  vec3 along = streak(s.p);
+  vec3 along = ${STREAKS};
   float fray = .5, dust = 0., close = 1. - smoothstep(1.5, 6., s.range);
   // from higher up it is a paler ice, not a scatter of dots
   float far_ = smoothstep(.1, .27, s.grainy);
@@ -613,7 +618,7 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
     if (dot(s.up, up_) > .99 && s.range < 130.) {
       vec3 low_ = refract(r, m, .763);
       vec3 q = s.q + low_ * 14. / max(.35, -dot(low_, s.up));
-      q += (vec3(fine(s, 1.), fine(s, 2.), grain(s.p * 1.6 + 9.)) - .5) * 2.2;
+      q += (vec3(fine(s, 1.), fine(s, 2.), grain(s.p * 1.6 + mod(anchor * 1.6, 256.) + 9.)) - .5) * 2.2;
       float x = abs(dot(q, vec3(signals[19], signals[20], signals[21]))), z = dot(q, vec3(signals[22], signals[23], signals[24]));
       float rib = .55 + .45 * smoothstep(.2, 1.2, abs(fract((z + 5.6) / 7.4 + .5) - .5) * 7.4);
       float beads = mix(.6, smoothstep(.36, .0, abs(fract((z + 1.4) / .79) - .5)), seen(.8, s.grainy * 1.5));
