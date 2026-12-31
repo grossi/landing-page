@@ -1636,6 +1636,9 @@ test "the moons beyond home keep clear of rings and of other planets, and nothin
                 if m is .Round { node, of, r, speed: _, phase: _, tilt: _, stone: _ } { if of == b.node {
                     let s = c.nodes[node].size
                     assert r - std.f64.max(reach_of(c, node), std.f64.max(s.x, s.y)) > clear
+                } else {
+                    // (and what goes round a moon is off that)
+                    assert r - c.nodes[node].size.x > c.nodes[of].size.x * 1.05
                 } }
                 if m is .Orbit { node, r, speed: _, phase: _, tilt: _ } { if kind == 2 { assert r - std.f64.max(reach_of(c, node), c.nodes[node].size.x) > clear } }
             }

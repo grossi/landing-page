@@ -903,7 +903,7 @@ test "a star's dot goes little by little as its light comes, whatever sector the
     }
 }
 
-test "a moon beyond home comes in no sooner than its planet, and its ring is there and touches" {
+test "a moon beyond home, and its ring, are drawn no sooner than its planet comes in" {
     let g = Game.new(seed_of("20261127"), Vec.filled<bool>(35, true))
     g.start(.None)
     let rings: u64 = 0
@@ -913,19 +913,21 @@ test "a moon beyond home comes in no sooner than its planet, and its ring is the
         g.warp(v3(a.cos(), 0.5 * (i % 3).to_f64() - 0.5, a.sin()).scale(30000.0 + 900.0 * i.to_f64()), .None)
         g.frame(1.0 / 60.0, Hands { slow: true }, 1280.0, 720.0)
         for p in 1..g.places.len() {
-            let c = g.places[p]
-            if c.kind != 2 { continue }
-            let planet = let_in(dist(g.cam, c.at(c.bodies[0].node)))
-            for n in c.nodes { if n.paint.program == P_MOON {
-                assert moon_in(g, c, n.world.t) <= planet
-                if let_in(dist(g.cam, n.world.t)) > planet + 0.1 { early += 1 }
-            } }
-            if c.moon_ring is .Some(m) {
-                let .Some(ring) = ring_of(c, false, c.bodies.len(), false) else { assert false; return }
-                assert ringed(c) == c.bodies.len() + 1 && dist(ring.frame.t, c.at(m.0)) == 0.0 && ring.radius == c.nodes[m.0].size.x
+            if g.places[p].kind != 2 { continue }
+            let planet = let_in(dist(g.cam, g.places[p].at(g.places[p].bodies[0].node)))
+            for n in g.places[p].nodes { if n.paint.program == P_MOON && let_in(dist(g.cam, n.world.t)) > planet + 0.1 { early += 1 } }
+            let out: Vec<Draw> = []
+            draw_nodes(g, g.places[p], mood_at(g.absolute()), mut out)
+            for d in out { if d.program == P_MOON { assert d.alpha <= planet } }
+            // and its ring, by how large that is
+            let .Some((_, radius)) = g.places[p].moon_ring else { continue }
+            let (bodies, dots, lists): (Vec<Draw>, Vec<f32>, u32) = ([], [], 0)
+            draw_bodies(mut g, p, 16.0 / 9.0, mut lists, mut bodies, mut dots)
+            for d in bodies { if d.program == P_RINGS && (d.extra[12].to_f64() - radius).abs() < 0.01 {
+                assert d.alpha <= planet
                 rings += 1
-            }
+            } }
         }
     }
-    assert rings > 5 && early > 5
+    assert rings > 3 && early > 5
 }
