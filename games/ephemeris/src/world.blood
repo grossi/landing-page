@@ -796,7 +796,7 @@ pub const CHAPTERS: [Chapter; 8] = [
     // ash and bone, and one red
     Chapter { rocks: [4, 0, 3], splinters: 4, crystals: 7, gases: [7, 2, 0], ink: 0xfff4e0 }
     // ice, and rust
-    Chapter { rocks: [7, 2, 1], splinters: 7, crystals: 7, gases: [7, 5, 4], ink: 0xb8f4ff }
+    Chapter { rocks: [7, 2, 1], splinters: 7, crystals: 7, gases: [7, 5, 2], ink: 0xb8f4ff }
     // amber, and sea green
     Chapter { rocks: [0, 1, 3], splinters: 6, crystals: 8, gases: [2, 7, 6], ink: 0xffe2b0 }
     // rose and steel, and green

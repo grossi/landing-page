@@ -359,7 +359,8 @@ priv fn own_field(mut c: Content, mut out: Vec<Xf>, drawn: Vec<Xf>, reach: f64, 
             8
         }
         1 => {
-            // moss: three wreaths, each through the other two
+            // moss: three wreaths, each through the other two, of what stands off from that sky
+            look = own.rocks[2]
             for m in rocks {
                 let a = i / n * std.f64.TAU * 3.0 + 0.1 * r.mid()
                 let which = (i % 3.0).to_u64()
