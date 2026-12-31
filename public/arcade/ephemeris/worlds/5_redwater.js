@@ -545,7 +545,8 @@ vec3 heaven(vec3 ray, vec3 up, float day) {
 ${height}
 ${strata}
 uniform float params[16];
-void scenery(vec3 q, inout vec3 color, inout float glow) {
+void scenery(vec3 from, inout vec3 color, inout float glow) {
+  vec3 q = spot;
   float h = heightAt(from), grainy = max(length(dFdx(from)), length(dFdy(from))) / unit;
   // paint without green is stone, in the beds of its height
   if (color.g < .004) {
@@ -559,9 +560,10 @@ void scenery(vec3 q, inout vec3 color, inout float glow) {
   if (glow < .01 && color.g < color.r * 1.05) color = mix(color, vec3(.88, .83, .76), ring);
   // lights that wait for the flood: which place's, in tens
   if (glow > 9.5) {
+    // (each at a moment of its own: by noise that is smooth, for the borders of cells would cut windows in two)
     // one after another along the track of the boat with wheels, toward it
     if (glow > 89.) glow = 10. * 9. + (glow - 90.) * (.4 + 1.6 * smoothstep(.75, 1., sin(q.z * .16 + time * 2.1) * .5 + .5));
-    float place = floor(glow / 10.), own = hash(floor(q.x * 1.3) + 7. * floor(q.z * 1.3) + 3. * floor(q.y * 2.));
+    float place = floor(glow / 10.), own = smoothstep(.2, .8, grain(vec3(q.x, q.y * .4, q.z) * .8));
     float lit_ = place > 8.5 ? 1. : place > 7.5 ? params[1] : smoothstep(0., 1.2, tide - signals[int(place)] - 1. - 7. * own);
     glow = (glow - place * 10.) * lit_;
     // a dry bowl is clay, a dark window is dark
