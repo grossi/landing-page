@@ -777,6 +777,8 @@ pub fn monolith_field(mut c: Content, mut d: Depot, slabs: Vec<Xf>, spread: f64)
     let out: Vec<f32> = []
     for i in 0..slabs.len() {
         let m = slab_set(c.form, slabs[i], i.to_f64(), slabs.len().to_f64(), spread)
+        // (what only a chapter has is seen for what it is from afar, before it lines up)
+        if c.form >= COMMON { m = grown(m, 1.5, m.t.scale(1.5)) }
         let side = if i % 2 == 0 { -1.0 } else { 1.0 }
         list(mut out, m, side, (i / 2).to_f64(), r.next(), r.next())
         c.stones.push(Stone { at: m.t, r: m.x.length_sq().sqrt() * 0.5, tall: m.y.length_sq().sqrt() * 0.5 })
@@ -845,10 +847,14 @@ priv fn own_cloud(mut c: Content, lamp: Vec<Lump>, reach: f64) {
     let r = Rng.new(c.salt ^ 0x0c10)
     let a = r.next() * std.f64.TAU
     match c.form - COMMON {
-        // embers: smoke that goes up and spreads
-        0 => gas(mut c, four_lumps({ k => v3(a.cos() * k * k * 0.12, 0.50 * k - 0.8, a.sin() * k * k * 0.12).scale(reach) }, { k => reach * (0.46 + 0.17 * k) }), lamp, 1.0, 0)
+        // embers: an eye, in a ring of its own smoke
+        0 => {
+            gas(mut c, one_lump(reach * 1.1), [], 1.0, 4)
+            turn_gas(mut c, v3(0.35, a, 0.25))
+            gas(mut c, one_lump(reach * 0.5), lamp, 1.0, 0)
+        }
         // moss: a crescent
-        1 => gas(mut c, four_lumps({ k => polar(a + 1.05 * k, reach * 0.95, reach * 0.12 * k) }, { k => reach * (0.92 - 0.16 * (k - 1.5).abs()) }), lamp, 1.0, 0)
+        1 => gas(mut c, four_lumps({ k => polar(a + 1.05 * k, reach * 0.95, reach * 0.12 * k) }, { k => reach * (1.05 - 0.18 * (k - 1.5).abs()) }), lamp, 1.0, 0)
         // violets: two rings, one across the other
         2 => {
             gas(mut c, one_lump(reach * 0.95), lamp, 0.8, 4)
