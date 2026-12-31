@@ -386,10 +386,18 @@ void surface(inout Site s, inout Skin k) {
   known = 0.;
   // (close by the mesh is finer than any band, and in the haze nothing is)
   float haze = smoothstep(.97, .9, veil(s.range) * tiled);
-  if (s.range > 5. && haze > 0. && (wall < 1. || far_ > 0.)) {
+  // (but the lines that shine by night go by the sum there too: the mesh takes on its shape bit by bit as one comes near, and on
+  // level ground a little of that sent them sweeping over it, or had one open under the ship and spread as a ring. The sum is
+  // without the small steps of bare rock: on one of those a line is somewhat beside its place, but it stays there)
+  float day_ = dayAt(tiled > .5 ? skyUp : mat3(model) * s.up), still_ = mesh;
+  if ((s.range > 5. || day_ < 1.) && haze > 0. && (wall < 1. || far_ > 0.)) {
+    vec4 near_by = vec4(lands_, fins_, hole_);
     float fine_ = laidAt(s.up, r, px, known);
-    known *= max(1. - wall, far_) * smoothstep(5., 11., s.range) * haze;
+    known *= max(1. - wall, far_) * haze;
+    still_ = mix(mesh, fine_, known); // (on a wall by what is drawn there too, or they would run up and down it)
+    known *= smoothstep(5., 11., s.range);
     h = mix(mesh, fine_, known);
+    if (s.range <= 5.) { lands_ = near_by.xy; fins_ = near_by.z; hole_ = near_by.w; climbs_ = -1.; }
   }
   // and its slope, where the mesh is coarser than what the sum shows
   // (taken in space, from the eye: so far from the middle of the world a float is too coarse for it)
@@ -461,14 +469,13 @@ void surface(inout Site s, inout Skin k) {
     c = mix(c, mix(sand, vec3(.27, .11, .10), smoothstep(w * 2.1, w * .8, r.off) * .94), near_ * above);
   }
   k.color = c * (.8 + .4 * grit);
-  float day_ = dayAt(tiled > .5 ? skyUp : mat3(model) * s.up);
   k.glow = k.color * vec3(.0, .02, .05) * day_ + far_glow; // the shade is cool
   k.bump = .05 * rough + .01 * stone_(s.p, 16., px) + .003 * stone_(s.p, 64., px);
   // at night the shells of old shorelines shine: thin level lines, right round the world
   // (as wide on a flat as on a wall: so much along the ground, not so much of height)
-  float thick = max(.03, span * 1.1), x = h / 1.8 + .42, line = abs(fract(x) - .5) * 1.8 / max(.035, sqrt(1. - s.flat_ * s.flat_)), wide = max(.07, px * 1.3);
+  float thick = max(.03, span * 1.1), x = still_ / 1.8 + .42, line = abs(fract(x) - .5) * 1.8 / max(.035, sqrt(1. - s.flat_ * s.flat_)), wide = max(.07, px * 1.3);
   float shore = smoothstep(wide, wide * .4, line) * min(1., .5 / span) * seen(.7, span) * step(.45, hash(floor(x) + 11.)) * smoothstep(4., 1.5, px);
-  float tide_ = smoothstep(thick * 1.4, 0., abs(h - HIGH - .02)) * s.wear * min(1., .3 / thick);
+  float tide_ = smoothstep(thick * 1.4, 0., abs(still_ - HIGH - .02)) * s.wear * min(1., .3 / thick);
   k.glow += (vec3(.16, .85, .78) * shore * .9 + vec3(.35, 1., .85) * tide_) * (1. - day_) * (.55 + .45 * sin(time * .7 + s.q.x * .13 + s.q.z * .17));
 }`,
 
