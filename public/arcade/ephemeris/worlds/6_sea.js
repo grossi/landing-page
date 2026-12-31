@@ -137,6 +137,7 @@ export default {
   murk: [0.012, 0.2, 0.27], murky: 0.085, water, grown, slopes: true,
   // (what is at home keeps clear of them)
   pierces: '!home_()',
+  legs: { where: '!home_()', lies: 'float lies(vec3 q, float range) { return wave(q); }' },
 
   wave: /* glsl */ `
 ${slow}

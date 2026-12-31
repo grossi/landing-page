@@ -25,6 +25,9 @@
 //   eases    true if its flood has a shape of its own that is as fine as the tiles are: each takes it up from its
 //            parent's bit by bit, at the price of two more `wave` for most corners
 //   pierces  GLSL, a condition: where it holds, what stands up through the clouds meets them softly
+//   legs     { where, lies, flood }, if what its likes have that is large stands down in its flood. GLSL, a condition:
+//            where it holds; `float lies(vec3 q, float range)`: `wave`, as coarse as it is drawn from `range` local km; and how
+//            high the flood was, and a little, where they were stood in it: what stands higher stands on rock (none: none does)
 //   small    true if the flood is soft enough to be painted at half size and laid in
 //   deepens  true if `flood` writes gl_FragDepth, with depthAt(planet km): only farther off
 //   roofed   true if no sun falls on the ground under its flood
@@ -566,7 +569,7 @@ void main() {
   pixel = vec4(${drowned(w, 'f.rgb', 's.range', 'ray')}, f.a);${w.small ? '\n  pixel.rgb *= pixel.a; // so that an edge can be averaged with nothing' : ''}
 }`)],
     scenery: [`${SCENERY_VERTEX(w).replace(/^/, '#version 300 es\nprecision highp float; precision highp sampler2D;\n')}
-out float reach; out vec3 from, color, own_; out float glow, come_, lot_, foot;
+out float reach; out vec3 from, color, own_; out float glow, come_, lot_, foot;${w.legs ? ' out vec3 root_;' : ''}
 void main() {
   vec3 world = placed();
   vec3 v = view * world;
@@ -577,9 +580,9 @@ void main() {
   color = listed > .5 ? tint.rgb * own_ : tint.rgb;
   come_ = come;
   lot_ = own.w;
-  foot = listed > .5 ? length(mat3(model) * root) : 0.;
+  foot = listed > .5 ? length(mat3(model) * root) : 0.;${w.legs ? '\n  root_ = root;' : ''}
 }`, fragment(`${DEPTH} ${kit} ${SHADOW} ${LIGHT(w)}
-in vec3 from, color, own_; in float glow, come_, lot_, foot; uniform float addGlow, samples, foots; uniform vec3 shipAt, stands;${w.grown ? '\nin vec4 leaf, mine; uniform float params[16];' : ''}${w.pierces ? `
+in vec3 from, color, own_; in float glow, come_, lot_, foot; uniform float addGlow, samples, foots; uniform vec3 shipAt, stands;${w.grown ? '\nin vec4 leaf, mine;' : ''}${w.grown || w.legs ? '\nuniform float params[16];' : ''}${w.legs ? ' in vec3 root_;' : ''}${w.pierces ? `
 ${waves(w)}
 ${CLOUDS(w)}` : ''}
 // How much of it is there: it comes in over the last of the way down (\`alpha\`),
@@ -611,7 +614,7 @@ float shareOut(float a) {
 vec3 upThere, spot;
 #define skyUp upThere
 ${w.scenery ?? 'void scenery(vec3 q, inout vec3 color, inout float glow) {}'}
-${w.grown?.fragment ?? ''}
+${w.grown?.fragment ?? ''}${w.legs ? `\n${w.legs.lies}` : ''}
 #undef skyUp
 void main() {
   writeDepth();
@@ -623,8 +626,18 @@ void main() {
     float high = foot > 0. ? length(off) : abs(foots) * unit + dot(off, stands), sand = max(foot - .3 * unit, (stretch + level + 1.) * unit);
     // the vault: 14 km wide either way at its foot, and 23 high in the middle. What stands round it is not cut
     if (foots < 0.) sand = max(sand, (25. - foots) * unit - .5 * length(off - stands * dot(off, stands)));
-${w.pierces ? `    // (the water stands higher in some places than in others)
-    if (foot > 0.) sand = max(sand, (stretch + level + .2 + wave(normalize(transpose(mat3(model)) * off) * stretch)) * unit);
+${w.legs ? `    // What a like of a home world has that is large stands far down in the flood, which falls with the tide:
+    // it is seen down to where that lies now. What stands on rock over it is seen from there on, as all else
+    bool deep_ = foot <= 0. && params[2] > .5;
+    if (${w.legs.where} && (deep_ || (foot > 0. && params[1] > 99.))) {
+      vec3 at = transpose(mat3(model)) * off / unit, base = root_ / unit;
+      if (deep_) { base = vec3(params[13], params[14], params[15]); at /= length(model[0].xyz); at = base + vec3(params[4], params[5], params[6]) * at.x + vec3(params[7], params[8], params[9]) * at.y + vec3(params[10], params[11], params[12]) * at.z; }
+      high = length(at) * unit;
+      sand = stretch + level + lies(normalize(at) * stretch, length(from) / unit) + .2;
+${w.legs.flood ? `      float stood = length(base);
+      if (stood > stretch + ${w.legs.flood} + lies(base * stretch / stood, 0.)) sand = max(sand, stood - .3);
+` : ''}      sand *= unit;
+    }
 ` : ''}    if (high < sand) discard;
   }
 ${w.grown ? `  // a round thing has the slope it was given, on whichever side is seen

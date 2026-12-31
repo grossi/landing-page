@@ -218,6 +218,9 @@ export default {
   air: [0.6, 0.83, 0.84], night: [0.085, 0.115, 0.215], thick: 0.2,
   murk: [0.29, 0.24, 0.19], murky: 0.022, slopes: true, gapless: true,
 
+  // (as `like_floor` in src/worlds/9_likes.blood founds them: on the highest sand, 3 km up, or on what stands out of it)
+  legs: { where: 'seed != 0.', flood: '3.1', lies: 'float lies(vec3 q, float range) { float e; vec3 g; return sand(q, range / 20., e, g); }' },
+
   wave: `${DIAL}
 float wave(vec3 q) {
 #ifndef MURK
