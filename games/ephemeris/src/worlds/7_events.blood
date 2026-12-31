@@ -24,10 +24,10 @@ priv fn Airs.line(mut o: Airs, a: math.DVec3, b: math.DVec3, bright: f64, wide: 
 }
 
 /// The color of what is thrown up on one of its lands: ash where it burns, the shade of snow where that
-/// comes down, and else what the ground is made of, darker, or it would not be seen against that.
+/// comes down, fresh and pale where it was struck, and else what the ground is made of, darker, or it would not be seen against that.
 pub fn event_dust(g: Ground, second: bool) -> u32 {
     let sort = if second { g.other } else { g.sort }
-    if sort == BURNING { 0x3e3835 } else if sort == GLACIERS { 0xa4b4c6 } else { mixed(land_dust(g, second), 0x2a2420, 0.42) }
+    if sort == BURNING { 0x3e3835 } else if sort == GLACIERS { 0xa4b4c6 } else if sort == STRUCK { mixed(land_dust(g, second), 0xffffff, 0.30) } else { mixed(land_dust(g, second), 0x2a2420, 0.42) }
 }
 /// And of what glows: the planet's own fire, or that of a stone that fell.
 pub fn event_glow(g: Ground) -> u32 { if g.sort == BURNING { fire_of(g, false) } else if g.other == BURNING { fire_of(g, true) } else { 0xffc890 } }
@@ -55,10 +55,7 @@ priv fn air_puff(mut list: Vec<f32>, at: math.DVec3, solid: f64, wide: f64) {
 }
 
 /// A number, 0..1, of its own for the `k`th of something at a place.
-priv fn lot(id: f64, k: u64, n: u64) -> f64 {
-    let x = (id * 91.7 + k.to_f64() * 0.754877666 + n.to_f64() * 0.569840291 + (id * 13.1 + 1.0) * (k * 7 + n * 3 + 1).to_f64() * 0.137)
-    x - x.floor()
-}
+priv fn lot(id: f64, k: u64, n: u64) -> f64 { hash_coords(k.to_i64(), n.to_i64(), (id * 1048576.0).to_i64(), 0x6c6f74).to_f64() / 4294967296.0 }
 
 /// Where in its round something is: seconds since it began, `every` seconds from one to the next.
 pub fn since(t: f64, every: f64, phase: f64) -> f64 { std.f64.rem_euclid(t + phase * every, every) }
@@ -277,15 +274,15 @@ priv fn strike(s: Scene, t: f64, seen: f64, mut out: Airs) {
     out.line(madd(s.at, s.up, 0.1), madd(s.at, from, 14.0), seen * 4.0 * left, 0.45)
     air_puff(mut out.sparks, madd(s.at, s.up, 0.4), seen * (1.0 - smoothstep(since_, 0.0, 1.1)), 2.2 + 3.0 * smoothstep(since_, 0.0, 0.5))
     let size = 0.75 + 0.6 * lot(s.id, 2, 9)
-    for k in 0..44u64 {
+    for k in 0..90u64 {
         // thrown up in a cone, and it all comes down again, a ring of it
         let takes = 11.0 + 7.0 * lot(s.id, k, 3)
         let (up, x) = thrown(since_, takes, size * (3.5 + 10.0 * lot(s.id, k, 4)))
         if x > 1.15 { continue }
-        let w = ring_at(k * 5 % 44, 44) + 0.3 * lot(s.id, k, 5)
+        let w = ring_at(k * 7 % 90, 90) + 0.3 * lot(s.id, k, 5)
         let out_ = x * size * (7.0 + 9.0 * lot(s.id, k, 6))
         let at = s.at.add(s.up.scale(up)).add(a.scale(w.cos() * out_)).add(b.scale(w.sin() * out_))
-        air_puff(mut out.dust, at, seen * 0.62 * (1.0 - 0.7 * smoothstep(x, 0.2, 1.0)) * (1.0 - smoothstep(x, 0.86, 1.14)), size * (0.5 + 1.9 * x))
+        air_puff(mut out.dust, at, seen * 0.66 * (1.0 - 0.7 * smoothstep(x, 0.2, 1.0)) * (1.0 - smoothstep(x, 0.86, 1.14)), size * (0.5 + 1.9 * x))
         if k % 3 == 0 && x > 0.01 { out.line(at, s.at.lerp(at, 0.72), seen * 2.6 * (1.0 - smoothstep(since_, 0.8, 4.0)), 0.36) }
     }
 }

@@ -93,7 +93,9 @@ pub fn glow_line(mut out: Vec<f32>, a: math.DVec3, b: math.DVec3, bright: f64, w
     if across_.length_sq() < 1.0e-12 { return }
     let side = unit(across_)
     let (u, w) = (side.scale(std.f64.max(wide, a.length() * 0.0011)), side.scale(std.f64.max(wide * 0.5, b.length() * 0.0011)))
-    for (p, lit, edge) in [(a.sub(u), 1.0f64, -1.0f64), (a.add(u), 1.0, 1.0), (b.add(w), 0.0, 1.0), (a.sub(u), 1.0, -1.0), (b.add(w), 0.0, 1.0), (b.sub(w), 0.0, -1.0)] {
+    // (with a point before its head: cut off there, it would be a wedge)
+    let tip = madd(a, unit(a.sub(b)), std.f64.min(2.4 * u.length(), 0.6 * dist(a, b)))
+    for (p, lit, edge) in [(a.sub(u), 1.0f64, -1.0f64), (a.add(u), 1.0, 1.0), (b.add(w), 0.0, 1.0), (a.sub(u), 1.0, -1.0), (b.add(w), 0.0, 1.0), (b.sub(w), 0.0, -1.0), (a.sub(u), 1.0, -1.0), (tip, 0.0, 0.0), (a.add(u), 1.0, 1.0)] {
         push3(mut out, p)
         out.push((lit * bright).to_f32())
         out.push(edge.to_f32())
