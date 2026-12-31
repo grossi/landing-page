@@ -839,6 +839,7 @@ pub fn sector_push(c: Content, ship: math.DVec3, t: f64, dt: f64, calm: f64) -> 
     match c.kind {
         0 => sum = turn_aside(c, ship, dt)
         1 => sum = star_wind(c, ship)
+        3 => sum = companion_push(c, ship, dt)
         4 => sum = carry_round(c, ship)
         5 => sum = lane_draw(c, ship)
         7 => return swarm_push(c, ship, t, calm)
@@ -981,9 +982,90 @@ priv fn carry_round(c: Content, ship: math.DVec3) -> math.DVec3 {
 }
 
 /// The color of a star: the sun's is known, others burn from red to blue.
-pub fn star_color(seed: u32, home: bool) -> u32 {
+pub fn star_color(b: Body, home: bool) -> u32 {
     let burns: [u32; 7] = [0xff8232, 0xff5a2a, 0xffa850, 0xffd9a0, 0xcfe0ff, 0x8fb8ff, 0xff8232]
-    burns[if home { 0 } else { (seed % 7).to_u64() }]
+    let reds: [u32; 3] = [0xff4a20, 0xff6428, 0xf03818]
+    let whites: [u32; 3] = [0xc4d8ff, 0xe4ecff, 0xa4c4ff]
+    if home { return burns[0] }
+    match b.sort {
+        STAR_GIANT | STAR_EATEN => reds[(b.seed % 3).to_u64()]
+        STAR_DWARF => whites[(b.seed % 3).to_u64()]
+        _ => burns[(b.seed % 7).to_u64()]
+    }
+}
+
+/// The sorts of star. A great red one has a loose edge and is about to lose more of it; a
+/// small white one is what is left when that is done; one is drawn out toward a neighbour
+/// that eats it; and one has a dark companion that passes before it. What a star is to a
+/// ship, its radius and its heat, is the same for all of them.
+pub const STAR_USUAL: u64 = 0
+pub const STAR_GIANT: u64 = 1
+pub const STAR_DWARF: u64 = 2
+pub const STAR_EATEN: u64 = 3
+pub const STAR_COMPANION: u64 = 4
+
+/// How large a star is drawn, in its own radii. A ship is thrown off at 1.3 of them
+/// (`step_heat`), and no star may stand out that far, with what its shader adds.
+pub fn Body.drawn(b: Body) -> f64 { match b.sort { STAR_GIANT => 1.18, STAR_DWARF => 0.44, STAR_EATEN => 0.94, _ => 1.0 } }
+
+/// What a star's shader is told: 0 its sort, 1 a number of its own, 2 its radius, 3 how far
+/// it is drawn out along its own X, 4 how much of its air is drawn round it.
+pub fn star_told(b: Body, home: bool, air: f64) -> [f32; 52] {
+    let e: [f32; 52] = [0.0; 52]
+    e[0] = (if home { STAR_USUAL } else { b.sort }).to_f32()
+    e[1] = ((b.seed % 97).to_f64()).to_f32()
+    e[2] = (b.radius * b.drawn()).to_f32()
+    e[3] = if b.sort == STAR_EATEN { 0.30 } else { 0.0 }
+    e[4] = air.to_f32()
+    e
+}
+
+/// What goes round a sun with planets, by its sort. Nothing here may turn by a `Spin`: those
+/// are what a flight keeps of a sector, in their order.
+pub fn star_company(mut c: Content, mut d: Depot, b: u64, radius: f64) {
+    c.bodies[b].sort = c.form
+    let star = c.bodies[b].node
+    let r = Rng.new(c.salt ^ 0x57a2)
+    let from = c.nodes.len()
+    match c.form {
+        STAR_DWARF => ash_ring(mut c, mut d, radius * 1.65, radius * 0.055)
+        STAR_EATEN => {
+            // it turns with the star, as near to it as that is wide, in a disc of what it took
+            let far = v3(radius * 2.15, 0.0, 0.0)
+            let told: [f32; 28] = [0.0; 28]
+            tell(mut told, 0, 0xffa060, 0.0)
+            told[4] = (radius * 0.20).to_f32()
+            let _ = c.add(Node { parent: star.to_i64(), pos: far, rot: v3(std.f64.HALF_PI, 0.0, 0.0), size: math.DVec3.splat(radius * 1.9), paint: Paint { program: P_WHIRL, mesh: M_QUAD, additive: true, told } })
+            let _ = c.add(Node { parent: star.to_i64(), pos: far, paint: flare(radius * 1.5, 0xbcd4ff, 0.035, 0.7) })
+        }
+        STAR_COMPANION => {
+            let told: [f32; 28] = [0.0; 28]
+            told[0] = 6.0
+            told[1] = (c.salt % 97).to_f32()
+            let node = c.add(Node { parent: 0, size: math.DVec3.splat(radius * 0.30), paint: Paint { program: P_MOON, mesh: M_ROCK, told } })
+            c.motions.push(.Orbit { node, r: radius * 1.85, speed: 0.045, phase: r.next() * std.f64.TAU, tilt: 0.12 })
+        }
+        _ => {}
+    }
+    for i in from..c.nodes.len() { c.nodes[i].by_star = true }
+}
+
+/// The companions of a star keep a ship off themselves.
+priv fn companion_push(c: Content, ship: math.DVec3, dt: f64) -> math.DVec3 {
+    let sum = math.DVec3.ZERO
+    for n in c.nodes {
+        let r = if n.paint.program == P_MOON { n.world.x.length() } else if n.paint.program == P_FLARE { 45.0 } else { 0.0 }
+        if r <= 0.0 { continue }
+        let off = ship.sub(n.world.t)
+        let d = std.f64.max(off.length(), 1.0e-6)
+        let edge = r * 1.08 + 4.0
+        let soft = r * 1.5 + 12.0
+        if d > soft { continue }
+        let give = 260.0 * (1.0 - smoothstep(d, edge, soft))
+        if d < edge && dt > 0.0 { give += (edge - d) * std.f64.min(12.0, 1.0 / dt) }
+        sum = madd(sum, off, give / d)
+    }
+    sum
 }
 
 // ---- checks ----
@@ -1164,6 +1246,45 @@ test "newborn stars push out, and two stars carry round the way they go" {
     // but not where there is no gas to go round
     let bare = one_of(4, 1)
     assert sector_push(bare, madd(bare.at(0), v3(1.0, 0.0, 0.0), 400.0), 30.0, 0.016, 1.0).length() == 0.0
+}
+
+test "five sorts of sun, and a dark companion lets nothing stay inside it" {
+    assert forms(3) == 5
+    for form in 0..forms(3) {
+        let c = one_of(3, form)
+        assert c.bodies[0].sort == form
+        // a flight keeps how what spins is turned, in order: beside the sun there must be nothing that does
+        let spins: u64 = 0
+        for m in c.motions { if m is .Spin { node, rate: _ } { spins += 1; assert node == c.bodies[0].node } }
+        assert spins == 1
+        let program = if form == STAR_EATEN { P_FLARE } else { P_MOON }
+        let i = node_with(c, program)
+        assert (i < c.nodes.len()) == (form == STAR_EATEN || form == STAR_COMPANION)
+        if i == c.nodes.len() { continue }
+        let n = c.nodes[i].world
+        // clear of its star, that one's point too (1.22), with all its own width
+        let wide = if form == STAR_EATEN { 45.0 } else { n.x.length() }
+        assert dist(n.t, c.at(c.bodies[0].node)) - wide > c.bodies[0].radius * 1.3
+        let ship = madd(n.t, math.DVec3.X, 5.0)
+        for _ in 0..90 { ship = madd(ship, sector_push(c, ship, 30.0, 0.016, 1.0), 0.016) }
+        assert dist(ship, n.t) > wide
+        // the gas or the rocks that lie elsewhere in its sector are none of its company
+        for m in c.nodes { if m.paint.program == P_NEBULA || m.paint.program == P_HAZE { assert !m.by_star } }
+        // nor does it when it comes by where a ship lies: here, eight seconds from now
+        let later = one_of(3, form)
+        later.step(8.0, 38.0, 0.0)
+        ship = later.nodes[i].world.t
+        let lay = ship
+        assert dist(lay, c.nodes[i].world.t) > wide * 1.5
+        let t: f64 = 30.0
+        for _ in 0..600 {
+            t += 1.0 / 60.0
+            c.step(1.0 / 60.0, t, 0.0)
+            ship = madd(ship, sector_push(c, ship, t, 1.0 / 60.0, 1.0), 1.0 / 60.0)
+            assert dist(ship, c.nodes[i].world.t) > wide
+        }
+        assert dist(ship, lay) > wide * 0.5
+    }
 }
 
 test "home keeps its sky, and each region has one of its own" {

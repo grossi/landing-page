@@ -77,6 +77,8 @@ pub struct Node {
     pub size: math.DVec3 = math.DVec3.ONE
     pub paint: Paint = Paint {}
     pub hidden: bool = false
+    /// It goes round the star of its sector, and is drawn where that is: see `star_company`.
+    pub by_star: bool = false
     pub world: Xf = XF_ID
 }
 
@@ -106,6 +108,8 @@ pub struct Body {
     /// None for a star.
     pub ground: Option<Ground>
     pub ring: Option<f64>
+    /// Of a star, what sort it is: see `star_told` in deep.blood.
+    pub sort: u64 = 0
     pub level: u64 = 0
     pub dwell: f64 = 0.0
     pub mesh: u32 = 0
@@ -136,6 +140,8 @@ pub struct Stone {
     pub long: math.DVec3 = math.DVec3.ZERO
 }
 
+/// A sun with planets, in `KINDS`.
+pub const SUN_KIND: u64 = 3
 /// The kind of place home is: the sectors are 0 to 8, as `KINDS` has them.
 pub const HOME_KIND: u64 = 9
 
@@ -325,7 +331,7 @@ priv fn rogue_planet(mut r: Rng, mut c: Content, day: u32) {
     for moon in moons { place(mut c, "$name · ${c.pois.len()}", moon, radius * 0.2, true, false, .None) }
 }
 
-priv fn mini_system(mut r: Rng, mut c: Content, day: u32) {
+priv fn mini_system(mut r: Rng, mut c: Content, mut d: Depot, day: u32) {
     let name = make_name(mut r)
     let star_radius = (100.0 + r.next() * 80.0) * 3.0
     let star_seed = r.seed()
@@ -350,6 +356,7 @@ priv fn mini_system(mut r: Rng, mut c: Content, day: u32) {
     let y = r.next() * std.f64.PI
     let z = r.mid() * 0.5
     c.nodes[0].rot = math.DVec3.new(x, y, z)
+    star_company(mut c, mut d, b, star_radius)
 }
 
 priv fn binary_stars(mut r: Rng, mut c: Content, mut d: Depot) {
@@ -362,7 +369,9 @@ priv fn binary_stars(mut r: Rng, mut c: Content, mut d: Depot) {
         let _ = r.next()
         let star = c.add(Node { parent: 0 })
         c.motions.push(.Orbit { node: star, r: separation, speed, phase: i.to_f64() * std.f64.PI, tilt: 0.0 })
-        let _ = body(mut c, star, seed, radius, .None, .None)
+        let b = body(mut c, star, seed, radius, .None, .None)
+        // one that is fed by the other; a pair of a kind; or a great one and a small
+        c.bodies[b].sort = [[STAR_GIANT, STAR_DWARF], [STAR_USUAL, STAR_USUAL], [STAR_DWARF, STAR_USUAL]][c.form][i]
     }
     match c.form {
         // nothing left between them but a belt of cinders
@@ -501,7 +510,7 @@ pub fn draw_header(mut r: Rng, cell: (i64, i64, i64)) -> Header {
 pub fn cell_stream(cell: (i64, i64, i64), seed: u32) -> Rng { Rng.new(hash_coords(cell.0, cell.1, cell.2, seed)) }
 
 /// How many forms each kind of place has, in the order of KINDS: no two of them alike.
-const FORMS: [u64; 9] = [7, 7, 1, 1, 3, 7, 5, 3, 6]
+const FORMS: [u64; 9] = [7, 7, 1, 5, 3, 7, 5, 3, 6]
 pub fn forms(kind: u64) -> u64 { FORMS[kind] }
 /// Which of them a cell gets. Along each axis the next cell of the kind has another,
 /// whatever the day.
@@ -528,7 +537,7 @@ pub fn build_sector(cell: (i64, i64, i64), seed: u32, origin: math.DVec3, uid: u
         0 => asteroid_cluster(mut r, mut c, mut d)
         1 => nebula(mut r, mut c)
         2 => rogue_planet(mut r, mut c, seed)
-        3 => mini_system(mut r, mut c, seed)
+        3 => mini_system(mut r, mut c, mut d, seed)
         4 => binary_stars(mut r, mut c, mut d)
         5 => monoliths(mut r, mut c, mut d)
         6 => pulsar(mut r, mut c, mut d)

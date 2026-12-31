@@ -193,25 +193,42 @@ void main() {
   mat3 turn = mat3(model[0].xyz, model[1].xyz, model[2].xyz) / length(model[0].xyz);
   vec3 from = -model[3].xyz * turn / R, dir = normalize(place) * turn;
   float mid = -dot(from, dir), b2 = dot(from, from) - mid * mid, b = sqrt(max(0., b2)), far = length(from);
-  float front = b < 1. ? mid - sqrt(1. - b2) : 1e9;
+  float front = b < 1. ? mid - sqrt(1. - b2) : 1e9, before = front;
   // the light above the limb, thin and even, with streamers in it further out
   float above = max(0., (mid > 0. ? b : far) - 1.);
   vec3 at = normalize(from + dir * max(mid, 0.));
-  float rays = grain(at * 3.2 + vec3(0., time * .02, own[2])) * .65 + grain(at * 9. + own[2]) * .35;
-  float air = b < 1. ? 0. : exp(-above * 8.) * .30 + exp(-above * 60.) * .5 + .13 * smoothstep(.32, .75, rays) * exp(-above * 2.4);
-  air *= 1. - smoothstep(own[1] * .62, own[1] * .97, b);
+  int sort = int(own[3] + .5);
+  float air = 0.;
+  // a great one has an air as deep as itself, and shreds of it that go; a small one has next to none
+  if (sort == 1) {
+    float torn = mist(at * 2.3 + vec3(own[2] * 9., time * .012 - above * .7, 0.));
+    // (it lies over the limb too, thinner toward the middle: where the star ends cannot be told.
+    // It is never quite round, so its air begins where it stands out the farthest)
+    air = exp(-above * 2.6) * (.20 + .75 * smoothstep(.34, .70, torn)) + exp(-above * 9.) * .40;
+    if (b < 1.) { air *= exp((b - 1.) * 7.) * smoothstep(.45, .95, b); }
+    if (b2 < 1.2) before = mid - sqrt(1.2 - b2);
+  } else if (b >= 1.) {
+    if (sort == 2) air = exp(-above * 26.) * .7 + exp(-above * 3.) * .16;
+    else {
+      float rays = grain(at * 3.2 + vec3(0., time * .02, own[2])) * .65 + grain(at * 9. + own[2]) * .35;
+      air = exp(-above * 8.) * .30 + exp(-above * 60.) * .5 + .13 * smoothstep(.32, .75, rays) * exp(-above * 2.4);
+    }
+  }
+  // where one is drawn out, on its X, it has no limb: the air of a ball would lie across its neck
+  float neck = sort == 3 ? smoothstep(.25, .70, at.x) : 0.;
+  air *= (1. - neck) * (1. - smoothstep(own[1] * .62, own[1] * .97, b));
   // (and none of it is on the side away from the star: the ball is about the eye there)
   air *= smoothstep(0., .6, mid / far);
   // tongues all along the edge
-  if (b >= 1. && above < .16) {
+  if (b >= 1. && above < .16 && sort != 2 && sort != 1) {
     float px = length(fwidth(at));
     float t = grain(at * 26. + vec3(0., above * -9., time * .16)) * .6 + mix(.5, grain(at * 74. + vec3(above * -30., 0., time * .3)), 1. - smoothstep(.2, .8, px * 74.)) * .4;
-    air += smoothstep(.012 + .11 * t * t * t, 0., above) * .55;
+    air += smoothstep(.012 + .11 * t * t * t, 0., above) * .55 * (1. - neck);
   }
   float fire = 0.;
   // they are worth looking for only about the limb
-  float limb = smoothstep(.80, .90, b);
-  for (int i = 0; i < (limb > 0. && above < .40 ? 12 : 0); i++) {
+  float limb = smoothstep(.80, .90, b) * (1. - neck);
+  for (int i = 0; i < (limb > 0. && above < .40 && sort != 2 ? 12 : 0); i++) {
     uint k = uint(own[2] * 97. + .5) * 12u + uint(i);
     // one stands for a minute or so, then another somewhere else
     float turnOf = time * .013 + roll(k), age = fract(turnOf), own_ = float(i) * 7. + floor(turnOf);
@@ -240,9 +257,9 @@ void main() {
     fire += (cord * beads + .10 * exp(-off * off * 12.)) * grown * exp(-w * w / (size * size * .05)) * smoothstep(-.02, .015, length(p + c) - 1.) * 2.6;
   }
   float dim = color.a;
-  vec3 hot = mix(color.rgb, vec3(1., .93, .8), .30), red = color.rgb * vec3(1., .55, .4);
+  vec3 hot = mix(color.rgb, vec3(1., .93, .8), sort == 1 ? .10 : .30), red = color.rgb * vec3(1., .55, .4);
   vec3 sum = hot * air + (red * .62 + hot * fire * .10) * fire * limb;
-  gl_FragDepth = depthAt(max(.02, min(front, max(mid, .02)) * R));
+  gl_FragDepth = depthAt(max(.02, min(before, max(mid, .02)) * R));
   pixel = vec4(1. - exp(-sum * 1.3), dim);
 }`)];
 
@@ -479,14 +496,28 @@ void main() {
   pixel = vec4(finish(lit), a);
 }`)],
   // `color` is a star's own
-  star: [ball, fragment(`${BALL} ${NOISE} ${WELLING} uniform vec4 color;
+  // own: 0 its sort: usual, a great red one, a small white one, one that is drawn out toward its
+  // neighbour, or one with a companion; 1 a number of its own; 2 its radius; 3 how far it is drawn out;
+  // 4 how much of its air there is round it
+  star: [vertex('local = position; radial = mat3(model) * position; eye = -world;', `out vec3 local, radial, eye; uniform float own[8], time; ${NOISE}
+vec3 placed() {
+  // (the mesh is as large as the star)
+  float R = length(position), out_ = 1., to;
+  vec3 u = position / R;
+  // a great one is never quite round, nor for long
+  if (own[0] > .5 && own[0] < 1.5) out_ += .10 * (grain(u * 1.7 + vec3(own[1], time * .02, 0.)) - .5) + .035 * (grain(u * 4.1 + vec3(0., own[1], time * .03)) - .5);
+  // one that is drawn away comes to a point on that side
+  to = own[3] > 0. ? smoothstep(.45, 1., u.x) : 0.;
+  return R * (u * out_ + vec3(own[3] * to * to, -u.yz * .30 * to));
+}`, 'placed()'), fragment(`${BALL} ${NOISE} ${WELLING} uniform vec4 color; uniform float own[8];
 void main() {
   writeDepth();
   vec3 n = normalize(local);
   float face = max(0., dot(normalize(radial), normalize(eye)));
+  int sort = int(own[0] + .5);
   float px = length(fwidth(n)), near_ = 1. - smoothstep(.1, .6, px * 40.), mid_ = 1. - smoothstep(.1, .6, px * 9.);
   // cells that boil, bright threads between them, and a few small spots
-  vec3 q = n * 7. + (vec3(grain(n * 4. + time * .012), grain(n * 4. + 7.), grain(n * 4. - time * .01)) * .7 + vec3(grain(n * 9. + 3.), grain(n * 9. + 17.), grain(n * 9. + 31.)) * .3 - .5) * 2.2;
+  vec3 wide = vec3(grain(n * 4. + time * .012), grain(n * 4. + 7.), grain(n * 4. - time * .01)), q = n * 7. + (wide * .7 + vec3(grain(n * 9. + 3.), grain(n * 9. + 17.), grain(n * 9. + 31.)) * .3 - .5) * 2.2;
   float cell = mist(q + time * .03);
   float thread = pow(1. - abs(2. * grain(n * 13. + cell * 3. - time * .03) - 1.), 6.);
   float field = grain(n * 7.4 + 11.), belt = smoothstep(.55, .3, abs(n.y)) * smoothstep(.04, .14, abs(n.y));
@@ -512,6 +543,26 @@ void main() {
   vec3 low = color.rgb * color.rgb * vec3(.8, .55, .5), high = mix(color.rgb, vec3(1., .96, .82), mix(.72, .52, near_));
   vec3 plasma = mix(mix(low, color.rgb, smoothstep(.06, .36, heat)), high, smoothstep(.3, .74, heat));
   plasma += color.rgb * pow(1. - face, 5.) * .5;
+  if (sort == 1) {
+    // a few great cells, each as wide as a world, and an edge one can nearly see through
+    // (they bend by what bends the small ones, which is paid for)
+    vec3 g = n * 2.1 + own[1] + (wide - .5) * 1.3;
+    float big = mist(g + time * .010), seam = pow(1. - abs(2. * grain(g * 1.9 + 5. - time * .012) - 1.), 5.);
+    float h = .16 + .95 * smoothstep(.30, .74, big) - .20 * seam + .22 * (heat - .4);
+    h *= .52 + .55 * pow(face, .85);
+    plasma = mix(mix(low * .55, color.rgb * .95, smoothstep(.04, .42, h)), mix(color.rgb, vec3(1., .88, .62), .62), smoothstep(.42, .95, h));
+    // it has no edge: it goes dark there, unevenly, and the air before it takes over
+    float fray = wide.y * .6 + cell * .4;
+    plasma *= mix(mix(1., .10, own[4]), 1., smoothstep(0., .30 + .45 * smoothstep(.25, .75, fray), face));
+  } else if (sort == 2) {
+    // smooth, and too bright to have a face: only its limb and a slow shimmer tell that it is a ball
+    float sheen = grain(n * vec3(3., 11., 3.) + own[1] + time * .05) * .6 + grain(n * 26. - time * .1) * .4;
+    plasma = mix(color.rgb * .78, vec3(1.), smoothstep(.12, .75, face * (.86 + .28 * sheen)));
+  } else if (sort == 3) {
+    // hottest where it is drawn away
+    float to = smoothstep(.55, 1., n.x);
+    plasma = mix(plasma, mix(color.rgb, vec3(1., .93, .78), .7) * (.75 + .5 * cell), to * .85);
+  }
   pixel = vec4(plasma, alpha);
 }`)],
   moon: [ball, fragment(`${BALL} ${NOISE} ${HASH} uniform mat4 model; uniform vec4 told[13];
@@ -585,7 +636,7 @@ void main() {
   }
   vec3 lean = pit.xyz - l * dot(pit.xyz, l), m = normalize(n - mat3(model) * lean / length(model[0].xyz) * .33);
   float day = smoothstep(-.08, .13, dot(n, sun) + .26 * (b - .5));
-  pixel = vec4(rock * (.075 + day * (.22 + .76 * max(0., dot(m, sun)))) + vec3(.01, .012, .04) + glow, 1.);
+  pixel = vec4(rock * (.075 + day * (.22 + .76 * max(0., dot(m, sun)))) + vec3(.01, .012, .04) + glow, alpha);
 }`)],
   // lays in a flood that was painted small, over the sky that is behind it. Its color
   // is multiplied by its cover, so an edge is as soft as a texel is wide. Depth that
