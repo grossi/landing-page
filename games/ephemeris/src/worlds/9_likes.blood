@@ -95,8 +95,11 @@ priv fn like_holds(g: Ground, lat: [f32], at: Xf, feet: [math.DVec3]) -> bool {
     if g.kind == 1 {
         let here = at.t.length() - g.stretch
         for (x, z) in [(26.0f64, 0.0f64), (-26.0, 0.0), (0.0, 14.0), (0.0, -14.0)] { if (like_floor(g, lat, unit(at.at(v3(x, 0.0, z)))) - here).abs() > 6.0 { return false } }
-        // (the middle of an end, and its corners are to be under it too)
-        for f in feet { if works_over(g, lat, at.at(f)) > -3.0 { return false } }
+        // (the middle of an end, and all round it: it may be in a rock, and that have an edge)
+        for f in feet {
+            if works_over(g, lat, at.at(f)) > -3.0 { return false }
+            for k in 0..6u64 { if works_over(g, lat, at.at(madd(madd(f, math.DVec3.X, 3.6 * ring_at(k, 6).cos()), math.DVec3.Z, 3.6 * ring_at(k, 6).sin()))) > -1.0 { return false } }
+        }
         return true
     }
     if g.probe(lat, unit(at.t)).land.height > -7.0 { return false }
@@ -637,12 +640,30 @@ test "nothing of a large thing is farther from its foot than is looked for" {
 
 test "nothing on a Dial hangs over the sand, not even at the ebb" {
     let lat = make_lattice()
+    // of what is drawn, not of what it was placed by: each corner of an end that goes into the ground
+    let ends: Vec<Vec<math.DVec3>> = []
+    for i in 0..LIKE_MODELS {
+        let m = like_models(1)[i].verts.clone()
+        let mine: Vec<math.DVec3> = []
+        for k in 0..m.len() / 8 {
+            let p = v3(m[k * 8].to_f64(), m[k * 8 + 1].to_f64(), m[k * 8 + 2].to_f64())
+            let at_end = false
+            for f in like_feet(1, i) { if dist(f, p) < 5.5 { at_end = true } }
+            if at_end { mine.push(p) }
+        }
+        assert mine.len() >= 8
+        ends.push(move mine)
+    }
     let stood: [u64; 4] = [0; 4]
     for seed in 0..24u32 {
         let g = Ground.new(seed * 131 + 7, [250.0f64, 620.0, 1100.0][(seed % 3).to_u64()], 1 + 16 * (seed / 3 % 4), false)
         for t in like_stands(g, lat) {
-            stood[t.model - LIKE_FROM] += 1
-            for f in like_feet(1, t.model - LIKE_FROM) { assert works_over(g, lat, t.at.at(f)) < -2.0 }
+            let model = t.model - LIKE_FROM
+            stood[model] += 1
+            // the lowest of them: where the thing goes on from there it comes out of the sand by itself
+            for f in like_feet(1, model) {
+                for p in ends[model] { if dist(f, p) < 5.5 && p.y <= f.y + 1.0 { assert works_over(g, lat, t.at.at(p)) < 0.0 } }
+            }
         }
     }
     for n in stood { assert n > 60 }
