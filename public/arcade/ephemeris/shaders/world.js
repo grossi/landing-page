@@ -623,7 +623,9 @@ void main() {
     float high = foot > 0. ? length(off) : abs(foots) * unit + dot(off, stands), sand = max(foot - .3 * unit, (stretch + level + 1.) * unit);
     // the vault: 14 km wide either way at its foot, and 23 high in the middle. What stands round it is not cut
     if (foots < 0.) sand = max(sand, (25. - foots) * unit - .5 * length(off - stands * dot(off, stands)));
-    if (high < sand) discard;
+${w.pierces ? `    // (the water stands higher in some places than in others)
+    if (foot > 0.) sand = max(sand, (stretch + level + .2 + wave(normalize(transpose(mat3(model)) * off) * stretch)) * unit);
+` : ''}    if (high < sand) discard;
   }
 ${w.grown ? `  // a round thing has the slope it was given, on whichever side is seen
   if (leaf.w > -.5) { vec3 m = normalize(leaf.xyz); n = dot(m, n) < 0. ? -m : m; }
