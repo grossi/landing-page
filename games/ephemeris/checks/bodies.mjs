@@ -1,18 +1,28 @@
-// The planets whose ground lies on a body as large as they are (src/worlds/7_body.blood), on all three shapes:
+// The planets whose ground lies on a body as large as they are (src/worlds/7_body.blood), on all eight shapes:
 // 1. Lakes lie level, however steep the ground is about them.
 // 2. What stands there and has a hull has its feet in the ground, on the steepest slopes too. (No more of them hang free
 //    than on a ball: there the towers of the shafts stand over their rims, and columns on steps, too.)
 // 3. A ship comes down to the lowest place there is as it does to any, and finds small things beside it.
 // 4. It stops on the slope and stays, looks all round, and skims up it, and is never in the ground.
 // 5. Nothing that stands in plain sight, over the horizon that a ball would have, is still to be made.
-//   node checks/bodies.mjs [sort ...]
-import { args, finish, say } from '../tools/common.mjs';
+//   node checks/bodies.mjs [sort ...]      each sort in a process of its own, three at a time (JOBS=n: so many)
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { args, finish, option, say } from '../tools/common.mjs';
 import { near } from '../tools/planets.mjs';
 import { Game, e, numbers } from './core.mjs';
 
-// what share of them has a foot in the air on a planet that is a ball, somewhat rounded up (ice: shards that lean count, and stand)
-const HANG = { 0: 0.04, 1: 0.22, 2: 0.02, 3: 0.15, 4: 0.02, 5: 0.02, 6: 0.02, 7: 0.22, 8: 0.02, 9: 0.02, 11: 0.02, 12: 0.3, 13: 0.48, 14: 0.02, 15: 0.03 };
-const DAY = '20270101', all = near(DAY, 5), sorts = args.length ? args.map(Number) : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15];
+// what share of them has a foot in the air on a planet that is a ball, somewhat rounded up (ice: shards that lean count, and stand; shafts: their towers stand over the rims)
+const HANG = { 0: 0.04, 1: 0.22, 2: 0.02, 3: 0.15, 4: 0.02, 5: 0.02, 6: 0.02, 7: 0.22, 8: 0.02, 9: 0.02, 11: 0.02, 12: 0.58, 13: 0.48, 14: 0.02, 15: 0.03 };
+const DAY = '20270101', all = near(DAY, 5), part = option('--part', null), sorts = args.length ? args.map(Number) : [5, 3, 0, 1, 2, 4, 6, 7, 8, 9, 11, 12, 13, 14, 15];
+if (part === null) {
+  const self = fileURLToPath(import.meta.url), run = (sort) => new Promise((done) => {
+    const child = spawn(process.execPath, [self, '--part', sort], { stdio: ['ignore', 'pipe', 'inherit'] }); let out = '';
+    child.stdout.on('data', (d) => { out += d; }); child.on('close', (code) => { process.stdout.write(out); if (code !== 0) say(false, `bodies ${sort}`); done(); });
+  });
+  await Promise.all(Array.from({ length: Number(process.env.JOBS ?? 3) }, async () => { while (sorts.length) await run(sorts.shift()); }));
+  finish();
+}
 const unit = (v) => { const n = Math.hypot(...v); return v.map((c) => c / n); }, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const turn = ([x, y, z, w], [a, b, c]) => { const u = 2 * (y * c - z * b), v = 2 * (z * a - x * c), t = 2 * (x * b - y * a); return [a + w * u + y * t - z * v, b + w * v + z * u - x * t, c + w * t + x * v - y * u]; };
 const round = (n) => Array.from({ length: n }, (_, i) => { const y = 1 - (2 * (i + 0.5)) / n, r = Math.sqrt(1 - y * y), a = i * 2.39996; return [r * Math.cos(a), y, r * Math.sin(a)]; }), at = (list, q) => [...list].sort((a, b) => a - b)[Math.floor(q * (list.length - 1))];
@@ -20,8 +30,11 @@ const sides = (d) => { const u = unit(cross(d, Math.abs(d[1]) < 0.9 ? [0, 1, 0] 
 const planets = (g) => { let n = 0; const v = numbers([], 12 * 200, (a, c, o, m) => { n = e.eph_planets(g.h, o, m); }); return Array.from({ length: n }, (_, i) => v.slice(i * 12, i * 12 + 12)); };
 
 const IN = e.blood_alloc(64, 16) >>> 0, BIG = 12 * 30000, OUT = e.blood_alloc(BIG * 8, 16) >>> 0;
-for (const sort of sorts) for (const shape of ['halves', 'ridge', 'swells']) {
-  const p = all.find((q) => q.make === 7 + 16 * sort && q.body === shape); if (!p) { say(true, `sort ${sort}, ${shape}: none near home`); continue; }
+let met = 0;
+for (const shape of ['halves', 'ridge', 'swells', 'waist', 'die', 'corners', 'egg', 'bite']) {
+  const sort = Number(part);
+  const p = all.find((q) => q.make === 7 + 16 * sort && q.body === shape); if (!p) continue;
+  met++;
   const k = e.eph_baker(p.seed, p.dealt, 0, p.radius), scale = Math.min(1, p.radius / 620), R = p.radius / scale;
   const land = (dirs) => { const out = []; for (let i = 0; i < dirs.length; i += 2600) { const its = dirs.slice(i, i + 2600), v = numbers(its.flat(), its.length * 3, (a, c, o, m) => e.eph_land(k, a, c, o, m)); for (let j = 0; j < its.length; j++) out.push(v.slice(j * 3, j * 3 + 3)); } return out; };
   const about = (d, far, n) => { const [u, w] = sides(d); return Array.from({ length: n }, (_, i) => { const a = i * 2.39996, r = (far / R) * Math.sqrt((i + 0.5) / n); return unit(d.map((c, j) => c + r * (Math.cos(a) * u[j] + Math.sin(a) * w[j]))); }); };
@@ -53,14 +66,20 @@ for (const sort of sorts) for (const shape of ['halves', 'ridge', 'swells']) {
   const its = () => planets(g).find((q) => q[1] === p.seed), body = () => g.text(2).filter((q) => q.name === p.name).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y, a.z - p.z) - Math.hypot(b.x - p.x, b.y - p.y, b.z - p.z))[0];
   const over = () => { const q = its(), d = unit([q[6], q[7], q[8]]); return { d, up: q[9] - land([d])[0][0] }; };
   // which way it is turned
-  const put = (d, h) => { for (let i = 0; i < 2; i++) { const c = body(), own = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((w) => { e.eph_warp(g.h, c.x + w[0] * 4 * p.radius, c.y + w[1] * 4 * p.radius, c.z + w[2] * 4 * p.radius, c.x, c.y, c.z); g.frame(0, 0, 0, false); const q = its(); return unit([q[6], q[7], q[8]]); }), w = own.map((o) => dot(o, d)), r = (R + land([d])[0][0] + h) * scale, b = body(); e.eph_warp(g.h, b.x + w[0] * r, b.y + w[1] * r, b.z + w[2] * r, b.x + w[0] * r + w[1] * 1e3, b.y + w[1] * r - w[0] * 1e3, b.z + w[2] * r); g.frame(0, 0, 0, false); } };
+  const put = (d, h, to) => { for (let i = 0; i < 2; i++) { const c = body(), own = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((w) => { e.eph_warp(g.h, c.x + w[0] * 4 * p.radius, c.y + w[1] * 4 * p.radius, c.z + w[2] * 4 * p.radius, c.x, c.y, c.z); g.frame(0, 0, 0, false); const q = its(); return unit([q[6], q[7], q[8]]); }), out = (v) => own.map((o) => dot(o, v)), r = (R + land([d])[0][0] + h) * scale, [w, a] = [out(d), out(to ?? unit([d[0] + d[1] / 9, d[1] - d[0] / 9, d[2]]))], b = body(); e.eph_warp(g.h, b.x + w[0] * r, b.y + w[1] * r, b.z + w[2] * r, b.x + a[0] * r, b.y + a[1] * r, b.z + a[2] * r); g.frame(0, 0, 0, false); } };
+  const bare = e.eph_baker(p.seed, p.make, 0, p.radius);
   put(low, 6); let least = 1e9; for (let i = 0; i < 240; i++) { g.frame(1 / 60, 0, i < 60 ? -0.35 : 0, false, { slow: i > 120 }); least = Math.min(least, over().up); }
   const deep = over(); say(deep.up < 14 && least > 0.1, `${name}: at its lowest place a ship is ${deep.up.toFixed(1)} km over the ground, never less than ${least.toFixed(2)}`);
   put(mid, 5); for (let i = 0; i < 420; i++) g.frame(1 / 60, 0, 0, false, { slow: true }); const stood = over(); least = 1e9; let turned = 0;
   for (let i = 0; i < 300; i++) { g.frame(1 / 60, 0, 0, false, { slow: true, look: [9, 0] }); turned++; least = Math.min(least, over().up); }
   const still = over(), gone = Math.acos(Math.min(1, dot(stood.d, still.d))) * R; say(gone < Math.max(1, 0.4 * (g.debug().altitude / scale)) && g.debug().stands && least > 0.1, `${name}: it stops on the slope, looks about for five seconds, and the eye that swings round it is ${gone.toFixed(2)} km from where it was; ${least.toFixed(2)} km over the ground at the least`);
-  least = 1e9; let way = 0, last = still.d, from = its()[9], stuck = 0, held = 0; for (let i = 0; i < 600; i++) { g.frame(1 / 60, held > 15 ? 0.9 : 0.05 * Math.sin(i / 50), i % 120 < 40 ? 0.12 : -0.05, true); const o = over(), step = Math.acos(Math.min(1, dot(last, o.d))) * R; way += step; if (step < 0.005) stuck++, held++; else if (step > 0.03) held = 0; last = o.d; least = Math.min(least, o.up); }
-  say(least > 0.05 && way > 30 && stuck < 120, `${name}: ten seconds on the burn take it ${way.toFixed(0)} km along and ${(its()[9] - from).toFixed(0)} up; ${least.toFixed(2)} km over the ground at the least, ${stuck} frames without way on`);
-  e.eph_free(g.h); e.eph_baker_free(k);
+  // (where the planet has high cliffs of its own a ship on the burn flies off them, on a ball as well)
+  // (up the slope and over what is on top of it; and from there down to the lowest place. `over` is where the eye is)
+  for (const [what, from, to, h] of [['up over the edge', mid, steep[1], 5], ['down into the lowest place', steep[1], low, 6]]) {
+    put(from, h, to); let near = 1e9, high = 0, ship = 1e9, way = 0, last = over().d, stuck = 0, held = 0, top = -1e9, fell = 0; for (let i = 0; i < 720; i++) { g.frame(1 / 60, held > 15 ? 0.9 : 0, 0, true); const o = over(), step = Math.acos(Math.min(1, dot(last, o.d))) * R; way += step; if (step < 0.005) stuck++, held++; else if (step > 0.03) held = 0; last = o.d; near = Math.min(near, o.up); high = Math.max(high, o.up); if (i % 10 === 0) { const own = numbers(o.d, 3, (a, c, w, m) => e.eph_land(bare, a, c, w, m))[0]; top = Math.max(top, own); fell = Math.max(fell, top - own); } ship = Math.min(ship, g.debug().altitude / scale); }
+    say(near > 0.05 && ship > 0.05 && way > 30 && stuck < 120 && (high < 45 || fell > 25), `${name}: twelve seconds on the burn ${what}, stick at rest: ${way.toFixed(0)} km; the ship ${ship.toFixed(2)} and the eye ${near.toFixed(2)} km over the ground at the least, ${high.toFixed(0)} at the most (its own cliffs go down ${fell.toFixed(0)}); ${stuck} frames without way on`);
+  }
+  e.eph_free(g.h); e.eph_baker_free(k); e.eph_baker_free(bare);
 }
+say(met > 0, `sort ${part}: ${met} shapes of eight`);
 finish();
