@@ -525,8 +525,11 @@ void scenery(vec3 from, inout vec3 color, inout float glow) {
     if (foot <= 0. && glow < .3) {
       float px = length(fwidth(from)) / unit;
       float run = mix(.5, grain(vec3(spot.x * 4., spot.y * .3, spot.z * 4.)), seen(.25, px));
+      // (none of it is left where the list of them takes over, which has none)
+      vec3 plain = color;
       color *= .66 + .30 * mix(.5, grain(spot * .9 + 3.), seen(1., px)) + .24 * mix(.5, grain(spot * 5.), seen(.2, px)) + .14 * mix(.5, grain(spot * 23.), seen(.04, px));
       color *= 1. - .30 * smoothstep(.52, .78, run);
+      color = mix(color, plain, smoothstep(90., 170., length(from) / unit));
     }
     return;
   }

@@ -8,8 +8,11 @@ import { turn } from '../tools/turn.mjs';
 
 const DAY = '20261231', FROM = 28; // LIKE_FROM
 const FAR = 420, NEAR = 130; // km
-/** So much of what it takes of the picture where that is the most, each time reckoned to one distance: less, and it is not all there. */
-const LEAST = 0.4;
+/** What it takes of the picture, each time reckoned to one distance: never less than so much of the most (from afar thin parts
+ *  count for more than they are, since each pixel that one touches counts), and over four looks, a tenth of the way, it gains no more than so much. */
+const LEAST = 0.4, GAIN = 1.5;
+/** How one comes in, up and along: steeply, and so low that one is some 50 km up at 200: what goes by the angle it is seen at is gone there. */
+const WAYS = { steeply: [0.6, 0.8], low: [0.1, 0.995] };
 const wanted = args.length ? args : ['KHERHO-4:0', 'KHERHO-4:1', 'RHORHO-2:2', 'CALZEPH-1:3', 'ORADUV-3:0', 'ORADUV-3:1', 'MIRVEL-6:2', 'MIRVEL-6:3'];
 
 await turn(1);
@@ -17,7 +20,7 @@ const all = near(DAY, 4), browser = await launch(), page = await openGame(browse
 await page.addStyleTag({ content: '.eph-flight, .eph-menu, .eph-shade { display: none !important; }' });
 for (const name of wanted) {
   const [planet, model] = name.split(':'), p = all.find((q) => q.name === planet);
-  const told = await page.evaluate(async ({ p, first, FAR, NEAR }) => {
+  const told = await page.evaluate(async ({ p, first, FAR, NEAR, WAYS }) => {
     const b = window.__EPHEMERIS_BLOOD, e = b.exports, g = b.game, gl = b.renderer.gl, STRIDE = 112, SCENERY = 16, HULL = [30, 31, 32];
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), unit = (v) => { const n = Math.hypot(...v); return v.map((c) => c / n); };
     const find = () => JSON.parse(b.text(2)).find((q) => q.name === p.name) ?? p, k = Math.min(1, p.radius / 620);
@@ -44,32 +47,42 @@ for (const name of wanted) {
     let kept = null;
     const paint = ([d, n, s], without) => { const out = d.slice(); let m = 0; for (let at = 0; at < n * STRIDE; at += STRIDE) if (!HULL.includes(d[at]) && !(without && mine(d, at))) out.set(d.subarray(at, at + STRIDE), m++ * STRIDE); draw(out, m, s); };
     b.renderer.render = (d, n, s) => { kept = [d.slice(0, n * STRIDE), n, s]; paint(kept, false); };
-    const put = (far) => { const c = find(), on = (y, z) => [c.x, c.y, c.z].map((v, j) => v + it.foot[j] + k * (it.up[j] * y + it.aft[j] * z)); e.eph_warp(g, ...on(far * 0.6, far * 0.8), ...on(10, 0)); b.fly(2, [], { dt: 0, each: 1 }); b.step(0); };
+    let way = WAYS.steeply;
+    const put = (far) => { const c = find(), on = (y, z) => [c.x, c.y, c.z].map((v, j) => v + it.foot[j] + k * (it.up[j] * y + it.aft[j] * z)); e.eph_warp(g, ...on(far * way[0], far * way[1]), ...on(10, 0)); b.fly(2, [], { dt: 0, each: 1 }); b.step(0); };
     const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, box = [Math.floor(W * 0.38), Math.floor(H * 0.3), Math.floor(W * 0.24), Math.floor(H * 0.4)], size = box[2] * box[3] * 4;
     const look = () => { const px = new Uint8Array(size); gl.readPixels(...box, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };
     put(FAR);
     await wait(600);
     for (let i = 0; i < 100; i++) { b.step(0); await wait(20); }
     // how many pixels change without it, at one distance after another, as fast as one burns
-    const steps = [];
-    for (let far = FAR; far > NEAR; far *= 0.97) {
-      put(far);
-      await wait(40);
+    const all = {};
+    for (const name in WAYS) {
+      way = WAYS[name];
+      const steps = (all[name] = []);
+      put(FAR);
+      await wait(700);
       b.step(0);
-      const a = look();
-      paint(kept, true);
-      const c = look();
-      let n = 0;
-      for (let i = 0; i < size; i += 4) if (Math.abs(a[i] - c[i]) + Math.abs(a[i + 1] - c[i + 1]) + Math.abs(a[i + 2] - c[i + 2]) > 24) n++;
-      steps.push([far, n]);
+      for (let far = FAR; far > NEAR; far *= 0.97) {
+        put(far);
+        await wait(40);
+        b.step(0);
+        const a = look();
+        paint(kept, true);
+        const c = look();
+        let n = 0;
+        for (let i = 0; i < size; i += 4) if (Math.abs(a[i] - c[i]) + Math.abs(a[i + 1] - c[i + 1]) + Math.abs(a[i + 2] - c[i + 2]) > 24) n++;
+        steps.push([far, n]);
+      }
     }
     b.renderer.render = draw;
-    return steps;
-  }, { p, first: 2000000 + (p.make % 16) * 2048 + 512 + (FROM + Number(model)) * 4, FAR, NEAR });
+    return all;
+  }, { p, first: 2000000 + (p.make % 16) * 2048 + 512 + (FROM + Number(model)) * 4, FAR, NEAR, WAYS });
   if (!told) { say(false, `${name}: none found by day`); continue; }
-  // reckoned to one distance: it takes the more the nearer one is, by the square
-  const share = told.map(([far, n]) => [far, n * far * far]), most = [...share].sort((a, b) => a[1] - b[1])[Math.floor(share.length * 0.8)][1], [at, least] = share.reduce((a, c) => (c[1] < a[1] ? c : a));
-  say(most > 0 && least > LEAST * most, `${name}: ${told[0][1]} pixels of it from ${FAR} km, ${told.at(-1)[1]} from ${told.at(-1)[0].toFixed(0)}; ${told.length} looks on the way, at the least ${((100 * least) / (most || 1)).toFixed(0)}% of what it should take, at ${at.toFixed(0)} km`);
+  for (const [way, steps] of Object.entries(told)) {
+    const share = steps.map(([far, n]) => [far, n * far * far]), most = [...share].sort((a, b) => a[1] - b[1])[Math.floor(share.length * 0.8)][1], [at, least] = share.reduce((a, c) => (c[1] < a[1] ? c : a));
+    const gains = share.slice(0, -3).map(([far, v], i) => [far, Math.max(...share.slice(i + 1, i + 4).map((w) => w[1])) / Math.max(v, 1)]), [from, gain] = gains.reduce((a, c) => (c[1] > a[1] ? c : a));
+    say(most > 0 && least > LEAST * most && gain < GAIN, `${name}, ${way}: ${steps[0][1]} pixels of it from ${FAR} km, ${steps.at(-1)[1]} from ${steps.at(-1)[0].toFixed(0)}; at ${steps.length} looks on the way never less than ${((100 * least) / (most || 1)).toFixed(0)}% of what it should take (${at.toFixed(0)} km), and gains ${gain > 99 ? 'all' : `${((gain - 1) * 100).toFixed(0)}%`} at most in four (${from.toFixed(0)} km)`);
+  }
 }
 await browser.close();
 finish();
