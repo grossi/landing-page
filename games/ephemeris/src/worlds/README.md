@@ -50,6 +50,10 @@ A sort is a row in five places of `7_strange.blood` (its name, air, colors, `STR
 
 Kinds 1, 2, 3 and 6 have likes beyond home in four forms: `g.form`, which is 0 at home. Each `X_land` says what a form does to its land, and the shader has the form in `signals[31]` (on a like of the Dial that is how much more sand there is, for `dial_dunes` and `dunes` add up the same). Whatever is done for a form has to leave 0 as it is, to the pixel. Which form a planet has is how many likes of its world stand nearer home (`like_form`), so the first four that one meets differ. The forms cost most where they give more room to what grows: `X_plant` goes by `matter`.
 
+## What the likes have that home has not
+
+`9_likes.blood` has the large things of the likes, four to a kind of world, of which `like_stands` deals each planet two and says where they stand; `like_holds` says whether the ground there will do. They are made from the same limbs as what is solid of them (`tall_limbs`, `like_hull`). A kind that is to have some needs its models in `like_models`, no more than `LIKE_FROM` movers of its own, and its own shader has to bear with being told `params` 2 and 4 to 15 (`Scatter.show_likes`). The models are a part of the kit that home never asks for (`OWN` in web/kits.js). What is higher than the clouds, 16 km, is cut by them at one height, for they are a shell without thickness: `pierces` in the world's module lets it meet them softly.
+
 ## Another form of giant
 
 A form is a row of `GIANT_FORMS` in `8_giant.blood`: how flat, how many bands, how frayed, how stirred, how large its storms, and so on. All forms are painted by the one sum in `8_giant.js`, so a row alone may do. Which form a giant has goes by its cell (`giant_form`), in `make` above its kind. What makes it lower at the poles is in `giant_low`, and again in `wave`: the ship flies by the one and the eye by the other.

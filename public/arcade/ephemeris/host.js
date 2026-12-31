@@ -401,7 +401,7 @@ window.__EPHEMERIS_BLOOD = { exports: e, module, game, cost, input, step: play, 
     renderer.hurry([p.kind]);
     skins.turn();
     kits.turn(planets(), performance.now() / 1000);
-    return renderer.has([p.kind]) && kits.has([p.kit]) && skins.has(p.tag);
+    return renderer.has([p.kind]) && kits.hasAll(p) && skins.has(p.tag);
   },
   /** Lets the models come and go again as they do for a player: `settled` has them all stay. */
   release: () => kits.pin(null),

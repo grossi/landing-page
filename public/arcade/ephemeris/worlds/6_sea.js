@@ -135,6 +135,8 @@ export default {
   air: [0.42, 0.74, 0.88], night: [0.05, 0.11, 0.17], thick: 0.5,
   sunside: 'day * (vec3(.5, .13, -.22) * pow(.5 + .5 * dot(ray, sun), 3.) - vec3(.1, .07, .0) * (1. - toward))',
   murk: [0.012, 0.2, 0.27], murky: 0.085, water, grown, slopes: true,
+  // (what is at home keeps clear of them)
+  pierces: '!home_()',
 
   wave: /* glsl */ `
 ${slow}
