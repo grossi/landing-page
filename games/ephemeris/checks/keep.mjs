@@ -31,7 +31,7 @@ const to = (name) => (i, g) => { const p = at(g, name), s = toward(g.debug(), [p
 const MOMENTS = {
   'just off, on the burn': (g) => { g.start(); run(g, 200, () => [0, 0, true]); },
   'among the worlds': (g) => { g.start(); run(g, 1500); },
-  'on the burn at a world, before its air': (g) => { g.start(); run(g, 900, to('TAUALK')); },
+  'on the burn at a world, before its air': (g) => { g.start(); run(g, 900, to('MIRKHE')); },
   'low over Cinder Sound': (g) => { over(0, 7, 30, 6, 40)(g); run(g, 500, low); },
   'over the Sunken Dial, nose down at the sand': (g) => { over(1, 30, -20, 5, 60, -20)(g); run(g, 300, () => [0.1, -0.5, false]); },
   'sowing on the Seed Library': (g) => { g.start(2); run(g, 1300, low); },
@@ -60,7 +60,8 @@ const MOMENTS = {
   'far out in the open': (g) => { g.start(); e.eph_warp(g.h, 200000, 30000, -90000, 0, 0, 0); run(g, 900, () => [0.1, 0.05, true]); },
 };
 
-const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i] || (Number.isNaN(v) && Number.isNaN(b[i])));
+// (a flight that a star has is not kept: then neither is)
+const same = (a, b) => (!a || !b ? a === b : a.length === b.length && a.every((v, i) => v === b[i] || (Number.isNaN(v) && Number.isNaN(b[i]))));
 /** What must be the same in the numbers of a frame: all but how much of the ground and the models is made, and whether the page has news. */
 const seen = (v) => [...v.slice(0, 17), ...v.slice(22)];
 let most = 0, longest = 0;

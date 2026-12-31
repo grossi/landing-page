@@ -80,6 +80,7 @@ if (part === 'falls') for (const s of sorts()) {
   say(!lived.length && longest < 6 && back < 1e-6, `${s.name} (${s.radius.toFixed(0)} km): from ${KEEPS} radii all hands end in it, in ${longest.toFixed(1)} s at most${lived.length ? `; but not ${lived.join('; ')}` : ''}${back > 1e-6 ? `; it went out again by ${back.toFixed(4)}` : ''}`);
 }
 
+let still_ = 0;
 if (part === 'ways') for (const s of sorts().slice(Number(which), Number(which) + 1)) {
   const u = unit(SIDES[0]), side = unit(cross(u, [0.2, 0.1, 1])), said = [];
   let ok = true;
@@ -108,7 +109,16 @@ if (part === 'ways') for (const s of sorts().slice(Number(which), Number(which) 
   const g = put(s, 1.9, u, side);
   fly(g, 5, HANDS.slowed);
   const round = fly(g, 60, HANDS['hands off']);
-  note(!round.ended && round.high - round.low < 0.12 && round.low > KEEPS, `slowed, it circles between ${round.low.toFixed(2)} and ${round.high.toFixed(2)}`);
+  // (a pulsar's beam throws whatever it crosses, sooner or later that ship too)
+  note(s.name === 'a pulsar' || (!round.ended && round.high - round.low < 0.12 && round.low > KEEPS), `slowed, it circles between ${round.low.toFixed(2)} and ${round.high.toFixed(2)}`);
+  // the nearest circles: kept, and a burn gets away from them
+  for (const r of [1.5, 1.6, 1.8]) {
+    const g = put(s, r, u, side);
+    fly(g, 8, HANDS.slowed);
+    fly(g, 4, HANDS['hands off']);
+    const safe = !!g.putDown(), was = far(g, s), o = fly(g, 20, HANDS['on the burn, turned away'], (d, r) => r < REACH + 0.1);
+    if (!s.name.startsWith('of a pair') && s.name !== 'a pulsar') note(safe && !o.ended, `from the circle at ${was.toFixed(2)}, which is kept, a burn gets away`);
+  }
   // straight at it from outside, on the burn and off: how long the last of it is, and never slower
   for (const burn of [true, false]) {
     let v = 0, slowest = Infinity, since = 0, heat = 0, spins = 0, last = null;
@@ -120,7 +130,7 @@ if (part === 'ways') for (const s of sorts().slice(Number(which), Number(which) 
     });
     // (one of a pair goes round too fast to be caught from afar, and near the Eyelet who only drifts is drawn there)
     if (dive.low > REACH && (s.name.startsWith('of a pair') || (!burn && s.name.includes('Eyelet')))) continue;
-    note(dive.ended && heat > 0.9 && spins < 1.6, `in ${burn ? 'on the burn' : 'at a cruise'}, never under ${(slowest * s.radius).toFixed(0)} km/s, ${v.toFixed(0)} at the end, heat ${heat.toFixed(2)} at the border, the nose turns by ${(spins * 57.3).toFixed(0)}° a second at most`);
+    note(dive.ended && heat > 0.9 && spins < 1.6 && slowest * s.radius > Math.min(90, 0.2 * s.radius), `in ${burn ? 'on the burn' : 'at a cruise'}, never under ${(slowest * s.radius).toFixed(0)} km/s, ${v.toFixed(0)} at the end, heat ${heat.toFixed(2)} at the border, the nose turns by ${(spins * 57.3).toFixed(0)}° a second at most`);
   }
   // past it, aimed so many radii beside its middle: from which on one gets by with no hand on it
   const by = [];
@@ -131,6 +141,13 @@ if (part === 'ways') for (const s of sorts().slice(Number(which), Number(which) 
     if (miss === 2.6) ok &&= !o.ended;
   }
   said.push(by.join(', '));
+  // who comes in and turns away, or slows down, once the heat is half there still gets out
+  for (const burn of [true, false]) for (const how of ['on the burn, turned away', 'slowed']) {
+    let hot = false;
+    const o = fly(put(s, 5, u, u.map((c) => -c)), 60, (g) => { hot ||= g.debug().heat >= 0.5; return hot ? HANDS[how](g, s) : at(burn)(g, s); }, (d, r) => !hot || (r < REACH + 0.1 && !(d.stands && d.speed > 0 && r > 1.4 && (still_ += DT) > 6)));
+    if (hot && !(s.name.startsWith('of a pair') || s.name === 'a pulsar')) note(!o.ended, `in ${burn ? 'on the burn' : 'at a cruise'}, ${how} at half heat it lives, down to ${o.low.toFixed(2)}`);
+    still_ = 0;
+  }
   // every flight that is kept on the way in can still be saved by whoever takes it up
   const which_ = [];
   let kept = 0, lost = 0;
@@ -186,21 +203,37 @@ if (part === 'room') {
   // (a moon has no ground to be on, and one in many thousands goes by a star of the next sector)
   const bad = [...least].filter(([what, r]) => r < REACH && what !== 'home, world 1' && what !== 'a moon beyond home');
   say(!bad.length && least.get('home, world 1') > 1.3, `nothing has its ground within a star's reach but the first world of home, and that is beyond the point of no return`);
-  // that one: over its ground, on every side of it, the sun is not felt: neither its pull nor its heat
-  let least_ = Infinity, felt = 0;
-  for (let bearing = 0; bearing < 360; bearing += 15) for (const high of [2, 30, 100]) {
+  // that one: over its ground, on every side of it, the sun is not felt; who lets go there is not taken by it; and
+  // who stops there stays as long as it does, and is on a circle round the sun once it has gone its way
+  let least_ = Infinity, felt = 0, taken = [], hung = [], slow_ = 0;
+  for (let bearing = 0; bearing < 360; bearing += 30) for (const high of [2, 30, 100, 320, 600]) {
     const g = new Game(DAY);
     g.start(0);
     const w = g.place(0, 99), sun = unit(w.foot.map((v) => -v)), other = unit(cross(sun, [0, 1, 0])), a = bearing / 57.29578;
-    const way = add(sun.map((v) => v * Math.cos(a)), other, Math.sin(a)), at = add(w.foot, way, w.radius + high * w.scale);
-    e.eph_warp(g.h, ...at, ...add(at, cross(way, other), 50));
+    const way = add(sun.map((v) => v * Math.cos(a)), other, Math.sin(a)), at = add(w.foot, way, w.radius + high * w.scale), name = `${high} km up at ${bearing}°`;
+    // (what is up there on the day side is before the sun and not over the ground)
+    if (len(at) < 1.3 * 800) continue;
+    const put = () => { e.eph_warp(g.h, ...at, ...add(at, cross(way, other), 50)); };
+    put();
     for (let i = 0; i < 20; i++) g.frame(DT, 0, 0, false);
     const d = g.debug();
-    least_ = Math.min(least_, len(d.p) / 800);
-    felt = Math.max(felt, d.heat, d.kept ? 1 : 0);
+    if (high <= 100) { least_ = Math.min(least_, len(d.p) / 800); felt = Math.max(felt, d.heat, d.kept || !d.spared ? 1 : 0); }
+    if (high <= 100) for (let i = 0; i < 1500; i++) { g.frame(DT, 0, 0, false); if (g.debug().dark) { taken.push(name); break; } }
+    if (high >= 100 && bearing % 60 === 0) {
+      g.start(0);
+      put();
+      for (let i = 0; i < 300; i++) g.frame(DT, 0, 0, false, { slow: true });
+      // (it takes the world some minutes to leave it behind)
+      for (let i = 0; i < 9000 && !g.debug().dark; i++) g.frame(1 / 20, 0, 0, false);
+      const o = g.debug(), r = len(o.p) / 800, off = len(sub(o.p, g.place(0, 99).foot)) / w.radius - 1;
+      slow_++;
+      if (o.dark || (r < REACH - 0.05 && off > 1.7 && o.speed < 50) || !o.spared) hung.push(`${name}, then ${r.toFixed(2)} radii out at ${o.speed.toFixed(0)} km/s${o.dark ? ', burned' : ''}${o.spared ? '' : ', not kept'}`);
+    }
     e.eph_free(g.h);
   }
-  say(!felt && least_ < 1.4, `up to 100 km over that one, on all sides of it, the sun is not felt, as near as ${least_.toFixed(2)} radii`);
+  say(!felt && least_ < 1.4, `up to 100 km over that one, on all sides of it, the sun is not felt and the flight is kept, as near as ${least_.toFixed(2)} radii`);
+  say(!taken.length, `who lets go there is not taken by the sun${taken.length ? `, but ${taken.join('; ')}` : ''}`);
+  say(!hung.length && slow_ > 6, `who stops there is on a circle or beside it seven minutes later, ${slow_} times${hung.length ? `, but ${hung.join('; ')}` : ''}`);
 }
 if (!part) {
   const todo = PARTS.filter((name) => !args.length || args.some((arg) => name === arg || name.startsWith(`${arg}:`)));

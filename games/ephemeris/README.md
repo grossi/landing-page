@@ -138,8 +138,8 @@ Tried on an M4, and taken out again, for it gained 2% or less: leaving out the g
 
 ## The stars
 
-- `src/stars.blood` has it, in radii of the star: at 2.45 the pull begins and the speed law lets go, all of it by 1.75. At 1.25 the burn just holds a ship still, and nearer than that no hand does anything: it is two or three seconds to the fire. The pull and the burn go by the radius, so that a small star is as a large one.
-- The rim of heat begins at 2.3 and is all there at 1.25: that is the warning.
+- `src/stars.blood` has it, in radii of the star: at 2.45 the pull begins and the speed law lets go, all of it by 1.55. At 1.25 the burn just holds a ship still, and nearer than that no hand does anything: it is a second or two to the fire. The pull and the burn go by the radius, so that a small star is as a large one.
+- The rim of heat begins at 3.2 and is all there at 1.25: that is the warning. Who comes in on the burn has to turn away by about 2, for the turn takes time.
 - A ship that is slowed right down is on a circle, as at the Eyelet, and the nose follows the way as it bends.
 - The first world of home goes round inside the reach. Near a planet's ground the star lets go (`star_open`), as the Eyelet does. No other planet comes that near a star; `node checks/stars.mjs room` counts them.
 - The core of a pulsar is a star, and so are both of a pair. These go round each other, and take along what is near them.

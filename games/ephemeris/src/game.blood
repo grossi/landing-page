@@ -547,9 +547,9 @@ pub fn Game.frame(mut g: Game, real: f64, hands: Hands, width: f64, height: f64)
         }
     }
     g.stream(false)
-    let star = star_was(g)
+    let stars = stars_were(g)
     for i in 1..g.places.len() { g.places[i].step(dt, g.time, offset) }
-    if star is .Some(s) { ride_star(mut g, s) }
+    ride_stars(mut g, stars)
     step_wonder(mut g, dt)
     if g.landed() is .Some(at) {
         let anchor = g.anchor(at)
