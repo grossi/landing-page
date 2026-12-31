@@ -44,6 +44,9 @@ export function createRehearsal(gl, { depth, samples, light }) {
       gl.disable(gl.BLEND);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     },
+    /** How to blend a draw that asks for `mix`: one that is solid, with a program that is always
+     *  blended, is blended too. Its alpha is 1, and that covers all. */
+    wayOf: (p, mix) => (mix === MIX.NONE && !(p.looks.picture & (1 << MIX.NONE)) && p.looks.picture & (1 << MIX.OVER) ? MIX.OVER : mix),
     /** To be said of every draw: with what, into what kind of picture, and how blended. */
     drawnAs(p, into, mix) {
       if (p.looks[into] & (1 << mix)) return;

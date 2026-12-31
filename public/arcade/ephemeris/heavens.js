@@ -24,7 +24,7 @@ export function holeSeen(d, at, wall, s) {
 const alike = (a, b) => a.reduce((sum, v, k) => sum + (k < FROM ? Math.abs(v - b[k]) : 0), 0) < 0.2;
 
 /** `pen` is what gl.js draws with. */
-export function createHeavens(gl, { depth, samples, choice, meshes, drawnAs, begin, tell, draw }) {
+export function createHeavens(gl, { depth, samples, choice, meshes, wayOf, drawnAs, begin, tell, draw }) {
   const CUBE = gl.TEXTURE_CUBE_MAP, into = gl.createFramebuffer();
   const skies = [0, 1].map(() => ({ at: null, told: null, painted: 0, used: -1, faces: [], peopled: false, wash: 0 }));
   function skyOf(told, frame) {
@@ -92,9 +92,9 @@ export function createHeavens(gl, { depth, samples, choice, meshes, drawnAs, beg
         one[HEAD.size] *= grown;
         for (let j = 0; j < 12; j++) one[HEAD.model + j] *= grown;
       }
-      const mix = one[HEAD.blend];
-      drawnAs(p, 'picture', mix);
-      blend(gl, mix);
+      const mix = one[HEAD.blend], way = wayOf(p, mix);
+      drawnAs(p, 'picture', way);
+      blend(gl, way);
       cull(gl, one[HEAD.cull]);
       gl.depthMask(mix === MIX.NONE);
       begin(p, mine);
