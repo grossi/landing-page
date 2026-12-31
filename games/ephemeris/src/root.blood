@@ -530,8 +530,11 @@ pub fn eph_things(h: u64, make: u32, x: [f64], mut out: [f64]) -> u32 {
 @export("eph_hull")
 pub fn eph_hull(make: u32, layer: u32, model: u32, mut out: [f64]) -> u32 {
     let crops = crops_of(make)
+    hull_numbers(crops[layer.to_u64()].hulls[model.to_u64()], mut out)
+}
+priv fn hull_numbers(hull: [Block], mut out: [f64]) -> u32 {
     let n: u64 = 0
-    for b in crops[layer.to_u64()].hulls[model.to_u64()] {
+    for b in hull {
         let (a, to, r): (math.DVec3, math.DVec3, f64) = match b {
             .Ball { at, r: size } => (at, at, size)
             .Rod { a: from, b: end, r: size } => (from, end, size)
@@ -618,3 +621,54 @@ pub fn eph_cell(seed: u32, x: i32, y: i32, z: i32, mut out: [u8]) -> u32 {
 
 /// The entry that package.blood has to name. The host calls the ones above.
 pub fn root() -> u32 { 1 }
+
+/// The long thing of the planet of a baker (src/worlds/7_long.blood), for the checks and the tools: `x` has pairs of a stretch and how far
+/// along that, radians. `out` begins with its kind, how many stretches it has, where each begins and ends and where the second leaves
+/// the first; then for each pair the way up there, and the way it goes on.
+@export("eph_long")
+pub fn eph_long(h: u64, x: [f64], mut out: [f64]) {
+    std.hot.with_box<Baker, ()>(h) { k =>
+        let l = k.ground.long
+        let told = [l.kind.to_f64(), l.many.to_f64(), l.runs[0].from, l.runs[0].to, l.runs[1].from, l.runs[1].to, l.joint]
+        for i in 0..7u64 { out[i] = told[i] }
+        for i in 0..x.len() / 2 {
+            let s = l.runs[x[i * 2].to_u64()]
+            let (d, on) = (run_point(s, x[i * 2 + 1]), run_way(s, x[i * 2 + 1]))
+            let six = [d.x, d.y, d.z, on.x, on.y, on.z]
+            for c in 0..6u64 { out[7 + i * 6 + c] = six[c] }
+        }
+    }
+}
+
+/// What stands along it, thirteen numbers each: its model, its three axes and its place. Answers how many. And its lights at
+/// `x[0]` seconds follow, four numbers each, after a number that says how many those are.
+@export("eph_along")
+pub fn eph_along(h: u64, x: [f64], mut out: [f64]) -> u32 {
+    let k = std.hot.box_take<Baker>(h)
+    let all = long_stands(k.ground)
+    let n: u64 = 0
+    for t in all {
+        out[n] = (t.model - LONG_FROM).to_f64()
+        put_at(mut out, n + 1, t.at.x)
+        put_at(mut out, n + 4, t.at.y)
+        put_at(mut out, n + 7, t.at.z)
+        put_at(mut out, n + 10, t.at.t)
+        n += 13
+    }
+    let lamps = long_lamps(k.ground, x[0])
+    out[n] = lamps.len().to_f64()
+    for i in 0..lamps.len() {
+        put_at(mut out, n + 1 + i * 4, lamps[i].at)
+        out[n + 4 + i * 4] = lamps[i].bright
+    }
+    std.hot.box_put(h, move k)
+    all.len().to_u32()
+}
+
+/// The hull of one of those models, as `eph_hull` has that of a crop's.
+@export("eph_along_hull")
+pub fn eph_along_hull(kind: u32, model: u32, mut out: [f64]) -> u32 {
+    let its = long_things(kind)
+    if model.to_u64() >= its.len() { return 0 }
+    hull_numbers(its[model.to_u64()].hull, mut out)
+}

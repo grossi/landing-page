@@ -1,11 +1,21 @@
 // Where the tools that time a frame put the ship, and how: gpu.mjs, versus.mjs.
 import { WORLDS } from './common.mjs';
+import { longOf } from './long.mjs';
 import { near } from './planets.mjs';
 
 /** The nearest planet beyond home of each sort on the day that the tools use. */
 const STRANGERS = Object.fromEntries(near('20261127', 4).reverse().map((p) => [p.sort, p]));
 
+/** Places along the long thing (src/worlds/7_long.blood) of the nearest planet of that day that has one, by both its numbers of km from its beginning or, less than nothing,
+ *  from its end: from where, so high over the ground, to where. They are told in the planet's own frame, so that a build without it can be put there too. */
+const LONG = near('20261127', 4).map((p) => ({ p, l: longOf(p) })).find((x) => x.l), ALONG = {};
+if (LONG) for (const [name, at, high, to, over, aside = 0] of [['in it', 200, 3, 240, 4], ['its well', -60, 20, 0, 8, 24], ['its lake', 4, 5, 60, 0], ['its last', -52, 8, -0.01, 13, 5], ['high', 260, 60, 460, 0, 20]]) {
+  const { l, p } = LONG, [from, end] = l.runs[0], spot = (km, up, x) => { const { d, way } = l.on(0, km < 0 && name !== 'its well' ? end + km / l.R : from + km / l.R), side = [d[1] * way[2] - d[2] * way[1], d[2] * way[0] - d[0] * way[2], d[0] * way[1] - d[1] * way[0]], h = l.land([d])[0][0]; return d.map((c, i) => c * (l.R + h + up) + side[i] * x); };
+  ALONG[`vein, ${name}`] = { beyond: p, view: { from: spot(at, high, aside), to: spot(to, over, 0) } };
+}
+
 export const VIEWS = {
+  ...ALONG,
   space: { start: -1 }, 'the Eyelet': { eyelet: 5 }, 'the Eyelet, far': { eyelet: 16 }, 'the Eyelet, the edge': { eyelet: 2.6 }, 'the Eyelet, inside': { eyelet: 2.6, fly: 150 },
   ...Object.fromEntries(WORLDS.flatMap((name, k) => [[`world ${k} glide`, { start: k, fly: 60 }], [`world ${k} place`, { start: k, fly: 420, down: 1 }], [`world ${k} high`, { over: name }]])),
   'world 5 flood': { start: 5, fly: 60, at: 75 }, 'world 4 tornado': { park: [4, -10.4, -28.6, 6, 90, 0] }, 'world 4 heads': { start: 4, at: 62, park: [4, -7.02, -30.34, 13.7, -48, -14] },
@@ -18,7 +28,7 @@ export const VIEWS = {
 };
 
 /** Puts the ship over a planet beyond home (planets.mjs), on its day side: `orbit`, its edge from `edge14`, 1.4 radii, and the like, or `down`, `low` or `near` the
- *  ground with the sun ahead and to one side. Null if it is not there. */
+ *  ground with the sun ahead and to one side; or from one place to another, both in the planet's frame, local km. Null if it is not there. */
 export const stand = (page, p, view) => page.evaluate(([p, view]) => {
   const b = window.__EPHEMERIS_BLOOD, e = b.exports, g = b.game;
   const list = () => JSON.parse(b.text(2)), off = (a) => Math.hypot(a.x - p.x, a.y - p.y, a.z - p.z);
@@ -36,6 +46,15 @@ export const stand = (page, p, view) => page.evaluate(([p, view]) => {
   const m = Math.hypot(...side);
   side = side.map((v) => v / m);
   const scale = Math.min(1, q.radius / 620), at = (way, r) => [q.x, q.y, q.z].map((c, i) => c + way[i] * r);
+  if (view.from) {
+    // which way it is turned: where the eye is in its own frame, from three sides
+    const there = () => { q = find(); const own = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((w) => { e.eph_warp(g, ...at(w, 4 * q.radius), q.x, q.y, q.z); b.fly(1, [], { each: 1, dt: 0 }); return b.module.planets(g).find((r) => r.seed === p.seed).way; }), on = (d) => at(own.map((w) => w[0] * d[0] + w[1] * d[1] + w[2] * d[2]), scale); e.eph_warp(g, ...on(view.from), ...on(view.to)); };
+    there();
+    b.fly(110, [0, 0], { each: 10 });
+    there();
+    b.fly(3, [0, 0], { each: 3, dt: 0 });
+    return { scale };
+  }
   if (view === 'orbit') {
     e.eph_warp(g, ...at(sun.map((v, i) => v * 0.8 + side[i] * 0.6), 3 * q.radius), q.x, q.y, q.z);
     b.fly(20, [], { each: 10 });

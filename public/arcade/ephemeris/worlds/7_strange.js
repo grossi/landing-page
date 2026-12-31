@@ -76,6 +76,15 @@ vec3 three(vec3 g) {
   v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
   return vec3(v >> 8u) / 16777216.;
 }
+// What a lamp that goes along the long thing of a planet (src/worlds/7_long.blood) does to what is at \`q\`, local km from the middle of
+// that: how brightly it is lit. Where there is one says \`tell_lamp\`
+float lamplight(vec3 q) {
+  if (signals[12] >= 0. || signals[16] >= 0.) return 0.;
+  float c = cos(signals[13]);
+  vec3 off = q - vec3(c * sin(signals[9]), sin(signals[13]), c * cos(signals[9])) * (stretch - 4000. - signals[12]);
+  float d = dot(off, off);
+  return -signals[16] / (1. + d / 34.) * (1. - smoothstep(900., 3600., d));
+}
 // how far a point is from the edge of the plate it is on, in plates
 float brink(vec3 p) {
   vec3 c = floor(p - .5);
@@ -216,7 +225,7 @@ void common_(in Site s, int sort, inout Skin k) {
   vec3 color = mix(dry, ELSE_, other);
   color = mix(color, MARKS, marked * (sort == SINKS ? 0. : 1.) * (1. - wall * .6));
   color *= .58 + .52 * grit + .30 * (patch_ - .5);
-  float shine = signals[14], rough = signals[15];
+  float shine = signals[14], rough = signals[15], still_ = 1.;
   if (sort == SPRINGS || sort == SINKS || sort == SALT) {
     // water: clear where it is shallow, and as smooth as can be
     float pool = sort == SALT ? marked : smoothstep(.25, .6, s.wear);
@@ -227,12 +236,18 @@ void common_(in Site s, int sort, inout Skin k) {
     rough *= 1. - pool;
     float dark_ = 1. - dayAt(normalize(mat3(model) * s.up));
     k.glow += FIRE * pool * (sort == SINKS ? .10 + .20 * smoothstep(.5, 1., s.wear) : .05) * (.45 + .55 * dark_);
+    // (the brine of a vein has a light in it: there alone a place is both, wet and salt)
+    if (sort == SALT && signals[12] < 0.) {
+      float vein = smoothstep(.5, .9, min(s.matter, s.wear)), lit_ = lamplight(s.q);
+      k.glow += FIRE * vein * (.10 + .34 * dark_ + .30 * slow * dark_) + FIRE * (lit_ * (.25 + .75 * dark_) * (.8 * vein + 1.3 * color) + color * .30 * dark_ * smoothstep(.02, .16, s.matter) * s.wear);
+      still_ = 1. - vein;
+    }
     // (and by night the lake lights the walls of its shaft)
     if (sort == SINKS) k.glow += FIRE * color * (.10 + .55 * dark_) * smoothstep(.1, .8, s.matter) * (1. - pool);
   }
   if (signals[11] > 0.) {
     vec2 one = cracks(s.q, signals[10], s.grainy);
-    float where_ = sort == GLACIERS ? other : 1.;
+    float where_ = sort == GLACIERS ? other : still_;
     color *= 1. - signals[11] * where_ * one.x * .45;
     k.bump -= .10 * signals[11] * where_ * one.y / (1. + signals[10] * 4.);
     if (sort == GLACIERS) { shine *= other; color = mix(color, FIRE * .8, one.x * other * .35); }
@@ -556,9 +571,12 @@ vec4 mote(float id, float day) {
   // What stands there is of the stone it stands on. White in a model is that, and blue what
   // else it is made of: src/worlds/7_things.blood
   scenery: /* glsl */ `
+uniform float params[16];
 void scenery(vec3 from_, inout vec3 color, inout float glow) {
   int sort = sort_();
   vec3 q = transpose(mat3(model)) * (from_ - model[3].xyz) / unit;
+  // (what stands along a long thing is drawn by itself near by, and says where it is: \`stands_where\` in src/scatter.blood)
+  if (signals[12] < 0. && params[2] > .5) q = vec3(params[4], params[5], params[6]) * spot.x + vec3(params[7], params[8], params[9]) * spot.y + vec3(params[10], params[11], params[12]) * spot.z + vec3(params[13], params[14], params[15]);
   float px = max(length(dFdx(from_)), length(dFdy(from_))) / unit, other, pale;
   // (each thing has a tint of its own by now)
   vec3 made = color / max(own_, .01);
@@ -588,5 +606,6 @@ void scenery(vec3 from_, inout vec3 color, inout float glow) {
     // light goes through what is ice, or salt, or glass
     if (sort == FROZEN || sort == SALT || sort == SPLASHED || sort == GLACIERS) glow += (.10 + .35 * other) * shine * (sort == GLACIERS ? 3. * other : 1.) * (.3 + .7 * pow(max(0., dot(-eye, sun)), 2.));
   }
+  if (signals[12] < 0.) glow += lamplight(q) * (.7 + 1.1 * (1. - dayAt(skyUp)));
 }`,
 };

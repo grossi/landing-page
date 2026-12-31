@@ -28,6 +28,11 @@ run 4-sown node checks/sown.mjs
 run 4-turns node checks/turns.mjs
 run 4-away node checks/away.mjs
 run 5-bodies node checks/bodies.mjs
+run 5-along-a node checks/along.mjs halves
+run 5-along-b node checks/along.mjs ridge
+run 5-along-c node checks/along.mjs swells
+run 5-along-d node checks/along.mjs arm
+run 5-along-e node checks/along.mjs every --lie --day 20261231
 run 5-memory-space node checks/soak.mjs space
 run 6-memory-ground node checks/soak.mjs ground
 run 7-memory-holes node checks/soak.mjs holes

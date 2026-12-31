@@ -1,0 +1,612 @@
+/// The long thing of the salt planets: a crack that brine comes up in. It rises in a well on steps as square as salt is,
+/// runs down from there, and along the way salt has grown over it in open cubes, that one flies through one after
+/// another. It ends under the largest of them, several in one another. Lights go along the brine, from the well to
+/// that cube or the other way: they light what they pass, and where one arrives it flares and goes out.
+///
+/// No two are alike: `Long.own` says how far apart the cubes stand, how they are turned, how many are broken, where there are
+/// none, and how the lights go (`Lie`).
+namespace eph
+
+/// Half as wide as the brine is, km, how far the banks go up from there, and how deep it lies under the ground.
+const BRINE: f64 = 4.6
+const BANK: f64 = 5.4
+const SUNK: f64 = 2.4
+/// On a slope it lies in pools, each so much lower than the last.
+const POOL: f64 = 0.8
+/// The well: how high its lake is, half as wide as that is, and as its steps are at the foot, and how many of them.
+const WELL_HIGH: f64 = 7.5
+const WELL_LAKE: f64 = 10.0
+const WELL_FOOT: f64 = 27.0
+const WELL_STEPS: u64 = 5
+/// The last cube: half its side, and how high its middle is over the brine.
+const LAST_HALF: f64 = 16.0
+const LAST_HIGH: f64 = 13.5
+
+/// What tells one from another.
+struct Lie {
+    /// Km from one cube to the next, how many stand together and how many are left out after those (0: none).
+    step: f64
+    some: u64
+    none: u64
+    /// Between which parts of the way there are none at all.
+    bare: (f64, f64)
+    /// How they are turned: 0 nearly straight, 1 each a little farther round than the last, 2 as they happened to grow.
+    turned: u64
+    round: f64
+    /// How many are broken, of all.
+    broken: f64
+    /// The lights: km/s, seconds from one to the next, how many close together, and whether they come from the far end.
+    speed: f64
+    every: f64
+    group: u64
+    back: bool
+}
+priv fn lie_of(l: Long) -> Lie {
+    let o = l.own
+    let grouped = o[1] < 0.40
+    let bare = o[2] < 0.45
+    let from = mix(0.22, 0.58, o[3])
+    let how = o[4] * 3.0
+    Lie {
+        step: mix(21.0, 40.0, o[0]), some: if grouped { 2 + (o[1] * 10.0).to_u64() } else { 99 }, none: if grouped { 2 } else { 0 }
+        bare: if bare { (from, from + mix(0.14, 0.30, o[5])) } else { (2.0, 2.0) }
+        turned: std.num.min(2, how.to_u64()), round: mix(0.07, 0.24, how % 1.0) * (if o[6] < 0.5 { -1.0 } else { 1.0 })
+        broken: if o[7] < 0.35 { 0.06 } else { mix(0.15, 0.55, o[7]) }
+        speed: mix(8.0, 15.0, o[8]), every: mix(16.0, 34.0, o[9]), group: if o[10] < 0.5 { 1 } else if o[10] < 0.78 { 3 } else { 5 }, back: o[11] < 0.36
+    }
+}
+
+// ---- its land ----
+
+/// How high the brine lies at `u` on a stretch, local km over the datum, and how much of a fall it is there. It is level but for the
+/// falls, a couple of km long, from one pool down to the next.
+priv fn vein_level(g: Ground, i: u64, u: f64) -> (f64, f64) {
+    let s = g.long.runs[i]
+    let e = 1.0 / g.stretch
+    let here = vein_bed(g, s, i, u)
+    let slope = (vein_bed(g, s, i, u + e) - vein_bed(g, s, i, u - e)).abs() * 0.5
+    let x = here / POOL
+    let k = x.floor()
+    let w = std.f64.min(0.6, 2.4 * slope / POOL)
+    let t = if w > 0.001 { clamp01((x - k - 1.0 + w) / w) } else { 0.0 }
+    // A fall is white with salt. (It begins and ends over half a km: a sharper edge has teeth, for the ground is drawn on a grid.) Where it
+    // is too steep for pools all of it is one
+    ((k + smooth(t)) * POOL - SUNK, std.f64.max(smoothstep(t, 0.03, 0.24) * (1.0 - smoothstep(t, 0.76, 0.97)), smoothstep(slope, 0.42, 0.60)))
+}
+/// The ground that it lies in, before that is made into pools: that of the body, level about both ends, and the way down from the well.
+priv fn vein_bed(g: Ground, s: Run, i: u64, u: f64) -> f64 {
+    let on = std.f64.clamp(u, s.from, s.to)
+    let (gone, left) = (between(g, s, s.from, on), between(g, s, s.to, on))
+    let low = g.lie(run_point(s, on))
+    if left < 40.0 { low = mix(low, g.lie(run_point(s, s.to)), 1.0 - smoothstep(left, 22.0, 40.0)) }
+    if i > 0 { return low }
+    if gone < 60.0 { low = mix(low, g.lie(run_point(s, s.from)), 1.0 - smoothstep(gone, 30.0, 60.0)) }
+    low + WELL_HIGH * (1.0 - clamp01((gone - WELL_LAKE) / (WELL_FOOT - WELL_LAKE + 4.0)))
+}
+/// Km from the end `end` of a stretch to `u` on it. (A body that lies low is smaller, and all is nearer together there than on the ball: `Ground.drawn`.)
+priv fn between(g: Ground, s: Run, end: f64, u: f64) -> f64 { (u - end).abs() * g.stretch * g.drawn(run_point(s, end)) }
+/// How much wider it is toward its end, where it goes over into a round pool.
+priv fn vein_wider(g: Ground, i: u64, u: f64) -> f64 {
+    let left = between(g, g.long.runs[i], g.long.runs[i].to, u)
+    (if i == 0 { 8.0 } else { 3.5 }) * (1.0 - smoothstep(left, 4.0, 26.0))
+}
+/// Where `d` is from the well: along the way out of it and across that, km.
+priv fn well_at(g: Ground, d: math.DVec3) -> (f64, f64) {
+    let s = g.long.runs[0]
+    let from = run_point(s, s.from)
+    let off = d.sub(from).scale(g.stretch * g.drawn(from))
+    let on = run_way(s, s.from)
+    if off.length_sq() > 9000.0 { (1.0e6, 1.0e6) } else { (off.dot(on), off.dot(from.cross(on))) }
+}
+
+pub fn vein_land(g: Ground, lat: [f32], d: math.DVec3, n: math.DVec3, base: Land) -> Land {
+    // how far it is from the nearer stretch, as if that were as wide everywhere; and how high the brine lies there
+    let (p, level, fall, off) = (1.0e6f64, 0.0f64, 0.0f64, 1.0e6f64)
+    // (on a large planet the salt about it is stained farther, or nobody would see it from space)
+    let broad = std.f64.clamp(g.stretch / 620.0, 1.0, 2.2)
+    for i in 0..g.long.many {
+        let (u, far) = run_at(g.long.runs[i], d, g.stretch, 62.0 * broad)
+        if far > 9.0e5 { continue }
+        let its = far * g.drawn(d) - vein_wider(g, i, u)
+        if its > 30.0 * broad { continue }
+        let (high, falls): (f64, f64) = if its < BRINE + BANK + 5.5 { vein_level(g, i, u) } else { (0.0, 0.0) }
+        // (where an arm leaves it the two pools go over into each other)
+        let mine = if i == 0 || p > 1.0e5 { 1.0 } else { smoothstep(p - its, -3.0, 3.0) }
+        level = mix(level, high, mine)
+        fall = mix(fall, falls, mine)
+        p = std.f64.min(p, its)
+        off = p
+    }
+    let out = base
+    let (a, b) = well_at(g, d)
+    let m = std.f64.max(a.abs(), b.abs())
+    let lake = 0.0
+    if m < 66.0 {
+        // the ground of the well: level, and under its steps up to the lake
+        let low = g.lie(run_point(g.long.runs[0], g.long.runs[0].from))
+        let on = 1.0 - smoothstep(m, WELL_FOOT + 2.0, 64.0)
+        // (the lake goes in under the highest step, whose edge is its shore)
+        let up = WELL_HIGH * clamp01((WELL_FOOT - m) / (WELL_FOOT - WELL_LAKE))
+        out.height = mix(out.height, low + up - (if up > 0.0 { 1.0 } else { 0.0 }) * smoothstep(WELL_FOOT - m, 0.0, 1.5), on)
+        out.matter *= 1.0 - on
+        out.wear = std.f64.max(out.wear, 0.9 * on)
+        lake = 1.0 - smoothstep(m, WELL_LAKE + 1.4, WELL_LAKE + 2.6)
+        if lake > 0.0 {
+            out.height = mix(out.height, vein_level(g, 0, g.long.runs[0].from).0, lake)
+            out.matter = std.f64.max(out.matter, lake)
+            out.wear = std.f64.max(out.wear, lake)
+        }
+    }
+    if off > 1.0e5 { return out }
+    let ragged = off + 0.55 * noise(lat, n, 0.10)
+    // from the brine up to the banks, that were driven up in plates
+    let up = smoothstep(ragged, BRINE, BRINE + BANK)
+    let crest = (ragged - BRINE - BANK - 0.6) / 3.2
+    let bank = 2.0 * (-crest * crest).exp() * (0.8 + 0.5 * noise(lat, n, 0.07)) * smoothstep(m, WELL_FOOT, WELL_FOOT + 12.0)
+    let brine = (1.0 - smoothstep(ragged, BRINE - 0.1, BRINE + 0.7)) * (1.0 - 0.95 * fall)
+    let stain = 1.0 - smoothstep(ragged + 5.0 * noise(lat, n, 0.04), (BRINE + BANK + 5.0) * broad, (BRINE + BANK + 14.0) * broad)
+    // (the salt by the brine is damp, which its shader takes for near)
+    let damp = 0.16 * (1.0 - smoothstep(ragged, BRINE, BRINE + BANK + 2.0))
+    Land {
+        height: if up < 1.0 { mix(level, out.height + bank, up) } else { out.height + bank }
+        matter: clamp01(std.f64.max(std.f64.max(brine, damp), std.f64.max(lake, out.matter * (1.0 - stain))))
+        wear: clamp01(std.f64.max(out.wear, stain))
+        side: base.side
+    }
+}
+
+pub fn vein_clears(g: Ground, d: math.DVec3, wide: f64, large: bool) -> bool {
+    let (a, b) = well_at(g, d)
+    if std.f64.max(a.abs(), b.abs()) < WELL_FOOT + 2.0 + wide { return true }
+    let room = if large { BRINE + BANK + 1.5 + 0.8 * wide } else { BRINE + 0.5 }
+    for i in 0..g.long.many {
+        let (u, ball) = run_at(g.long.runs[i], d, g.stretch, 90.0)
+        let far = ball * g.drawn(d)
+        if far - vein_wider(g, i, u) < room { return true }
+        // (nor in the last cube)
+        if large && ball < 9.0e5 && between(g, g.long.runs[i], g.long.runs[i].to, u) < 34.0 && far < 26.0 + wide { return true }
+    }
+    false
+}
+
+// ---- what stands on it ----
+
+/// Its models: whole cubes, one with another in it, broken ones, the steps of the well, the last cube in two forms, and what stands at the end of an arm.
+const CUBE: u64 = 0
+const PAIR: u64 = 1
+const BROKE: u64 = 2
+const GATE: u64 = 3
+const HEAP: u64 = 4
+const WELL: u64 = 5
+const LAST: u64 = 6
+const BUD: u64 = 8
+
+pub fn vein_things() -> Vec<Thing> { [cube_whole(), cube_pair(), cube_broken(9602, 0b000100000110), cube_broken(9603, 0b111001010000), cube_broken(9604, 0b101010001001), well_steps(), last_cube(0), last_cube(1), salt_bud()] }
+
+const CUBE_HALF: f64 = 8.2
+const CUBE_THICK: f64 = 0.95
+const CUBE_HIGH: f64 = 5.0
+
+/// A beam of salt from `a` to `b`, square, its faces turned as `q` has them: it grew by layers, each a little shorter and standing out.
+priv fn salt_beam(mut t: Thing, a: math.DVec3, b: math.DVec3, q: math.DQuat, along: u64, r: f64) {
+    let long = dist(a, b)
+    let mid = a.lerp(b, 0.5)
+    for (over, less, color) in [(1.0f64, 0.0f64, STONE), (1.16, 0.13, OTHER), (0.62, -0.07, DIM)] {
+        let (l, w) = (long * (1.0 - less), 2.0 * r * over)
+        let size = match along { 0 => v3(l, w, w), 1 => v3(w, l, w), _ => v3(w, w, l) }
+        t.m.paint(color)
+        t.m.frame(Xf.of(mid, q, size))
+        t.m.box()
+    }
+    t.m.whole()
+    t.hull.push(Block.Rod { a, b, r: 1.22 * r })
+}
+/// The edges of a cube about `mid`: those whose bit is in `without` are gone.
+priv fn salt_edges(mut t: Thing, mid: math.DVec3, q: math.DQuat, half: f64, r: f64, without: u64) {
+    let h = half - r
+    let n: u64 = 0
+    for along in 0..3u64 { for k in 0..4u64 {
+        let (x, y) = (if k % 2 == 0 { -h } else { h }, if k < 2 { -h } else { h })
+        let ends: [math.DVec3; 2] = [math.DVec3.ZERO; 2]
+        for (j, z) in [(0u64, -half), (1, half)] { ends[j] = mid.add(turn(q, match along { 0 => v3(z, x, y), 1 => v3(x, z, y), _ => v3(x, y, z) })) }
+        if (without >> n) & 1 == 0 { salt_beam(mut t, ends[0], ends[1], q, along, r) }
+        n += 1
+    } }
+}
+priv fn cube_whole() -> Thing {
+    let t = Thing.new(9600)
+    salt_edges(mut t, v3(0.0, CUBE_HIGH, 0.0), math.DQuat.IDENTITY, CUBE_HALF, CUBE_THICK, 0)
+    // small ones that sit on it
+    for (x, y, z, s) in [(CUBE_HALF, 2.0 * CUBE_HALF, CUBE_HALF, 1.5f64), (-CUBE_HALF, 2.0 * CUBE_HALF, 0.4 * CUBE_HALF, 1.0), (CUBE_HALF, 1.1 * CUBE_HALF, -CUBE_HALF, 1.2)] {
+        t.m.paint(OTHER)
+        t.m.put(v3(x, y + CUBE_HIGH - CUBE_HALF, z), v3(0.2 * s, 0.5 * s, 0.1), math.DVec3.splat(2.0 * s))
+        t.m.box()
+        t.m.whole()
+        t.hull.push(Block.Ball { at: v3(x, y + CUBE_HIGH - CUBE_HALF, z), r: 1.25 * s })
+    }
+    t.m.paint(STONE)
+    t
+}
+/// The edge that is highest in a cube that stands on one: without it nobody is caught under that, who goes straight up.
+const TOP_EDGE: u64 = 1 << 11
+priv fn cube_pair() -> Thing {
+    let t = Thing.new(9601)
+    let mid = v3(0.0, CUBE_HIGH, 0.0)
+    salt_edges(mut t, mid, math.DQuat.IDENTITY, CUBE_HALF + 0.6, CUBE_THICK, 0)
+    salt_edges(mut t, mid.add(v3(0.0, 0.4, 0.0)), euler(v3(0.0, 0.0, 0.785)), 0.80 * CUBE_HALF, 0.56, TOP_EDGE)
+    t
+}
+/// One that lacks some of its edges, and has them lying about its feet.
+priv fn cube_broken(seed: u32, without: u64) -> Thing {
+    let t = Thing.new(seed)
+    salt_edges(mut t, v3(0.0, CUBE_HIGH, 0.0), math.DQuat.IDENTITY, CUBE_HALF, CUBE_THICK, without)
+    let n: u64 = 0
+    for k in 0..12u64 {
+        if (without >> k) & 1 == 0 { continue }
+        n += 1
+        // (on the banks, and not in the way)
+        let side = if n % 2 == 0 { 1.0 } else { -1.0 }
+        let long = t.m.span(4.0, 9.0)
+        let turned = euler(v3(0.0, t.m.span(-0.4, 0.4), 0.0)).mul(euler(v3(t.m.span(-0.35, 0.35), 0.0, t.m.span(0.0, 0.7))))
+        let at = v3(side * t.m.span(11.0, 13.0), 3.4, (n.to_f64() - 2.5) * 4.6)
+        let half = turn(turned, v3(0.0, 0.0, 0.5 * long))
+        salt_beam(mut t, at.sub(half), at.add(half), turned, 2, CUBE_THICK * 0.95)
+    }
+    t
+}
+
+/// The steps up to the well, five of them, open on the side where the brine runs out (+Z). They go on down into the ground, for that
+/// is round, and at each corner of the lake a stack of cubes stands, each turned on the one under it.
+priv fn well_steps() -> Thing {
+    let t = Thing.new(9610)
+    let wide = (WELL_FOOT - WELL_LAKE) / WELL_STEPS.to_f64()
+    let gap = BRINE + BANK * 0.55
+    for i in 0..WELL_STEPS {
+        let out = WELL_FOOT - wide * i.to_f64()
+        let top = WELL_HIGH * (i + 1).to_f64() / WELL_STEPS.to_f64()
+        let low = -3.5
+        let mid = out - 0.5 * wide
+        let slabs = [(v3(0.0, 0.0, -mid), v3(out, 0.0, 0.5 * wide)), (v3(-mid, 0.0, 0.0), v3(0.5 * wide, 0.0, out - wide)), (v3(mid, 0.0, 0.0), v3(0.5 * wide, 0.0, out - wide))
+                     (v3(-0.5 * (out + gap), 0.0, mid), v3(0.5 * (out - gap), 0.0, 0.5 * wide)), (v3(0.5 * (out + gap), 0.0, mid), v3(0.5 * (out - gap), 0.0, 0.5 * wide))]
+        for (at, half) in slabs {
+            let place = v3(at.x, 0.5 * (top + low), at.z)
+            let size = v3(half.x, 0.5 * (top - low), half.z)
+            t.m.paint(if i % 2 == 0 { STONE } else { DIM })
+            t.m.put(place, math.DVec3.ZERO, size.scale(2.0))
+            t.m.box()
+            // (a lip, that catches the light)
+            t.m.paint(OTHER)
+            t.m.put(v3(at.x, top + 0.09, at.z), math.DVec3.ZERO, v3(2.0 * half.x - 0.5, 0.18, 2.0 * half.z - 0.5))
+            t.m.box()
+            t.m.whole()
+            t.hull.push(Block.Slab { at: place.add(v3(0.0, 0.09, 0.0)), half: v3(size.x, size.y + 0.09, size.z), turn: 0.0 })
+        }
+    }
+    for c in 0..4u64 {
+        let (x, z): (f64, f64) = (if c % 2 == 0 { -1.0 } else { 1.0 }, if c < 2 { -1.0 } else { 1.0 })
+        let y = WELL_HIGH
+        let at = WELL_LAKE + 1.9
+        for k in 0..5u64 {
+            let s = 1.75 * (1.0 - 0.16 * k.to_f64()) * (if c == 3 { 0.86 } else { 1.0 })
+            let turned = 0.31 * k.to_f64() * x * z
+            if k == 4 { t.m.light(OTHER, 1.6) } else { t.m.paint(if k % 2 == 0 { STONE } else { OTHER }) }
+            t.m.put(v3(x * at, y + s, z * at), v3(0.0, turned, 0.0), math.DVec3.splat(2.0 * s))
+            t.m.box()
+            t.m.whole()
+            t.hull.push(Block.Slab { at: v3(x * at, y + s, z * at), half: math.DVec3.splat(s), turn: turned })
+            y += 2.0 * s
+        }
+    }
+    t.m.paint(STONE)
+    t
+}
+
+/// The last: cubes in one another, each turned in the one round it, and the light it all came for in the middle. The brine goes in
+/// under it, and there is room for a ship between any two.
+priv fn last_cube(form: u64) -> Thing {
+    let t = Thing.new(9620 + form.to_u32())
+    let mid = v3(0.0, LAST_HIGH, 0.0)
+    let (many, less): (u64, f64) = if form == 0 { (4, 0.70) } else { (3, 0.62) }
+    let half = LAST_HALF
+    for k in 0..many {
+        let j = k.to_f64()
+        let turned = if form == 0 { euler(v3(0.0, 0.0, 0.26 * j)).mul(euler(v3(0.0, 0.20 * j, 0.0))) } else { euler(v3(0.36 * j, 0.0, 0.0)).mul(euler(v3(0.0, 0.0, 0.785 * j))) }
+        salt_edges(mut t, mid, turned, half, 0.052 * half + 0.22, if form == 1 && k == 1 { TOP_EDGE } else { 0 })
+        half *= less
+    }
+    // its heart
+    t.m.light(OTHER, 2.4)
+    t.m.put(mid, v3(0.6, 0.4, 0.3), math.DVec3.splat(1.7))
+    t.m.box()
+    t.m.put(mid, v3(0.1, 1.1, 0.9), math.DVec3.splat(1.7))
+    t.m.box()
+    t.m.whole()
+    t.hull.push(Block.Ball { at: mid, r: 1.25 })
+    // small ones on its shoulders
+    for k in 0..4u64 {
+        let (x, z): (f64, f64) = (if k % 2 == 0 { -1.0 } else { 1.0 }, if k < 2 { -1.0 } else { 1.0 })
+        let s = [2.0f64, 1.3, 1.6, 2.4][k]
+        t.m.paint(OTHER)
+        t.m.put(v3(x * (LAST_HALF - 1.0), LAST_HIGH + LAST_HALF + 0.7 * s, z * (LAST_HALF - 1.0)), v3(0.0, 0.4 * k.to_f64() + 0.3, 0.0), math.DVec3.splat(2.0 * s))
+        t.m.box()
+        t.m.whole()
+        t.hull.push(Block.Ball { at: v3(x * (LAST_HALF - 1.0), LAST_HIGH + LAST_HALF + 0.7 * s, z * (LAST_HALF - 1.0)), r: 1.25 * s })
+    }
+    t.m.paint(STONE)
+    t
+}
+/// At the end of an arm: one that is only beginning to be hollow, its faces gone in by steps, half in the pool.
+priv fn salt_bud() -> Thing {
+    let t = Thing.new(9630)
+    salt_cube(mut t, v3(0.0, 3.2, 0.0), v3(0.55, 0.3, 0.62), 5.6, true)
+    salt_cube(mut t, v3(6.4, 1.0, 3.4), v3(0.2, 0.9, 0.1), 2.3, true)
+    t
+}
+
+pub fn vein_stands(g: Ground) -> Vec<Stand> {
+    let out: Vec<Stand> = []
+    let l = g.long
+    let how = lie_of(l)
+    let main = l.runs[0]
+    // (from the well its steps go up from the ground, and all else stands in the brine)
+    let from = run_point(main, main.from)
+    out.push(stand_at(from, run_way(main, main.from), g.stretch + g.lie(from), math.DQuat.IDENTITY, 1.0, WELL, 0.3))
+    out.push(stand_at(run_point(main, main.to), run_way(main, main.to), g.stretch + vein_level(g, 0, main.to).0, math.DQuat.IDENTITY, 1.0, LAST + (if l.own[6] < 0.55 { 0 } else { 1 }), 0.6))
+    for i in 0..l.many {
+        let s = l.runs[i]
+        let long = s.to - s.from
+        let r = Rng.new(g.number ^ (0x5a17 + i.to_u32()))
+        let u = s.from + (if i == 0 { WELL_FOOT + 20.0 } else { 30.0 }) / (g.stretch * g.drawn(run_point(s, s.from)))
+        let (k, row) = (0u64, 0u64)
+        // (`next` is where the one after this will be)
+        let next = u
+        while next < s.to && between(g, s, s.to, next) > (if i == 0 { LAST_HALF + 16.0 } else { 14.0 }) {
+            u = next
+            let part = (u - s.from) / long
+            let km = g.stretch * g.drawn(run_point(s, u))
+            let (size, a, b, c, pick, own) = (r.next(), r.mid(), r.mid(), r.mid(), r.next(), r.next())
+            let large = mix(0.86, 1.10, size) * (1.0 + 0.22 * part)
+            // (with room for a ship between it and the next, whichever way they are turned)
+            next = u + std.f64.max(how.step * (1.0 + 0.22 * r.mid()), 2.0 * CUBE_HALF * large + 8.5) / km
+            row += 1
+            if how.none > 0 && row > how.some { if row >= how.some + how.none { row = 0 } ; continue }
+            if part > how.bare.0 && part < how.bare.1 { continue }
+            // (an arm leaves between two)
+            if i == 0 && l.many > 1 && (u - l.joint).abs() * km < 34.0 { continue }
+            if i > 0 && run_at(main, run_point(s, u), g.stretch, 60.0).1 * km / g.stretch < 36.0 { continue }
+            k += 1
+            let turned = match how.turned { 0 => euler(v3(0.05 * a, 0.16 * b, 0.10 * c)), 1 => euler(v3(0.0, 0.0, how.round * k.to_f64())), _ => euler(v3(0.24 * a, 0.5 * b, 0.8 * c)) }
+            let model = if own < how.broken { BROKE + (pick * 3.0).to_u64() % 3 } else if pick < 0.16 { PAIR } else { CUBE }
+            // (one with another in it has least room)
+            if model == PAIR { turned = euler(v3(0.0, 0.12 * b, 0.10 * c)) }
+            // (it lies along the slope that the brine goes down there, and is turned about the middle of its way through, not its foot)
+            // (by where the brine is under both its ends; and as low as the lowest of that, for nothing of it is to stand in the way)
+            let e = CUBE_HALF * large / km
+            let (behind, before, here) = (vein_level(g, i, u - e).0, vein_level(g, i, u + e).0, vein_level(g, i, u).0)
+            turned = math.DQuat.from_rotation_x(-std.f64.atan2(before - behind, 2.0 * CUBE_HALF * large)).mul(turned)
+            out.push(stand_at(run_point(s, u), run_way(s, u), g.stretch + 0.5 * (behind + before) - std.f64.max(0.0, 0.5 * (behind + before) - here) - 0.2, turned, large, model, own))
+        }
+        if i > 0 { out.push(stand_at(run_point(s, s.to), run_way(s, s.to), g.stretch + vein_level(g, i, s.to).0, math.DQuat.IDENTITY, 1.0, BUD, 0.4)) }
+    }
+    out
+}
+/// One of them over `d`, `r` from the middle of the planet, its +Z along `on`, turned about the middle of its cube.
+priv fn stand_at(d: math.DVec3, on: math.DVec3, r: f64, turned: math.DQuat, size: f64, model: u64, own: f64) -> Stand {
+    let q = from_basis(d.cross(on), d, on).mul(turned)
+    let high = if model < WELL { CUBE_HIGH * size } else { 0.0 }
+    Stand { model: LONG_FROM + model, at: Xf.of(d.scale(r + high).sub(turn(q, v3(0.0, high, 0.0))), q, math.DVec3.splat(size)), size: 66.0, own }
+}
+
+// ---- the lights ----
+
+/// How high over the brine one goes, km, and how long it takes to come up in the well and to go out at the end.
+const LAMP_HIGH: f64 = 2.1
+/// Km between those that go together.
+const LAMPS_APART: f64 = 4.4
+const LAMP_RISES: f64 = 5.0
+const LAMP_ENDS: f64 = 7.0
+
+pub fn vein_lamps(g: Ground, t: f64) -> Vec<Lamp> {
+    let out: Vec<Lamp> = []
+    let l = g.long
+    let how = lie_of(l)
+    let first = (t / how.every).floor()
+    // (the way down the arm may be the longer one)
+    let long = std.f64.max(l.runs[0].to, l.joint + l.runs[1].to) - l.runs[0].from
+    let lasts = long * g.stretch / how.speed + LAMP_RISES + LAMP_ENDS
+    for j in 0..(lasts / how.every).ceil().to_u64() + 1 {
+        // each has a number, by which it goes down the arm or not
+        let number = first - j.to_f64()
+        for n in 0..how.group {
+            let on = t - number * how.every - LAMPS_APART * n.to_f64() / how.speed
+            if on < 0.0 || on > lasts { continue }
+            let aside = l.many > 1 && std.f64.rem_euclid(number, 3.0) == 1.0
+            let one = vein_lamp(g, how, on, aside)
+            if one.bright > 0.0 { out.push(one) }
+        }
+    }
+    out
+}
+/// The one that began `on` seconds ago.
+priv fn vein_lamp(g: Ground, how: Lie, on: f64, aside: bool) -> Lamp {
+    let l = g.long
+    let main = l.runs[0]
+    let arm = l.runs[1]
+    let begins = LAMP_RISES
+    let gone = std.f64.max(0.0, on - begins) * how.speed / g.stretch
+    // (from the far end it goes back by the same way; one of the arm comes from the end of that)
+    let turn_off = l.joint - main.from
+    let whole = if aside { turn_off + arm.to } else { main.to - main.from }
+    let along = std.f64.min(gone, whole)
+    let place = if how.back { whole - along } else { along }
+    let (i, u) = if aside && place > turn_off { (1u64, place - turn_off) } else { (0u64, main.from + place) }
+    let s = l.runs[i]
+    let after = std.f64.max(0.0, on - begins - whole * g.stretch / how.speed)
+    let rise = clamp01(on / begins)
+    // at the last cube it goes up to its heart, or comes down from there; at the well it comes up in the lake, or goes down in it
+    let far = if how.back { 1.0 - smooth(rise) } else { smoothstep(after, 0.0, 1.6) }
+    let near = if how.back { smoothstep(after, 0.0, 0.5 * LAMP_ENDS) } else { 1.0 - smooth(rise) }
+    let high = LAMP_HIGH + (if aside { 0.0 } else { far * (LAST_HIGH - LAMP_HIGH) }) + near * 0.8
+    let flare = smoothstep(after, 0.0, 1.2) * (1.0 - smoothstep(after, 1.2, LAMP_ENDS))
+    let bright = if after > 0.0 { std.f64.max(1.0 - smoothstep(after, 0.0, 1.2), 2.2 * flare) } else { smoothstep(on, 0.0, begins) }
+    let d = run_point(s, u)
+    Lamp { at: d.scale(g.stretch + vein_level(g, i, u).0 + high), bright }
+}
+
+test "a vein is where its land, its cubes and its lamps say it is, and no two are alike" {
+    let lat = make_lattice()
+    let (seen, arms, bare, back, kinks) = (0u64, 0u64, 0u64, 0u64, 0u64)
+    let told: Vec<(f64, f64, f64)> = []
+    for seed in 0u32..60 {
+        for kind in 1u32..4 {
+            let g = Ground.new(seed * 131 + kind, 200.0 + 14.0 * seed.to_f64(), STRANGE_BARE + 16 * SALT + BODY_FROM * kind, false)
+            if g.long.kind == 0 {
+                assert g.mark.kind != 0
+                continue
+            }
+            seen += 1
+            let l = g.long
+            let how = lie_of(l)
+            if l.many > 1 { arms += 1 }
+            if how.bare.0 < 1.0 { bare += 1 }
+            if how.back { back += 1 }
+            if l.runs[0].kinks { kinks += 1 }
+            told.push((l.runs[0].to, how.step, how.speed))
+            // in the middle of it there is brine, and over that nothing but air
+            for i in 0..l.many { for k in 1..9u64 {
+                let s = l.runs[i]
+                let u = mix(s.from, s.to, k.to_f64() / 9.0)
+                let (at, far) = run_at(s, run_point(s, u), g.stretch, 40.0)
+                assert (at - u).abs() < 1.0e-6 && far < 0.001
+                let land = g.probe(lat, run_point(s, u)).land
+                assert land.wear > 0.95 && (land.height - vein_level(g, i, u).0).abs() < 0.9
+            } }
+            // what stands there stands on it, the well first and the last cube after it
+            let all = vein_stands(g)
+            assert all.len() >= 8 && all.len() < 160 && all[0].model == LONG_FROM + WELL
+            for t in all { assert t.model < LONG_FROM + 9 && t.at.t.length() > g.stretch * 0.6 && (t.at.t.length() - g.stretch - g.lie(unit(t.at.t))).abs() < 14.0 }
+            for t in [0.0f64, 33.0, 1234.5] { for m in vein_lamps(g, t) {
+                let over = m.at.length() - g.stretch - g.probe(lat, unit(m.at)).land.height
+                assert over > 0.4 && over < 17.0 && m.bright <= 2.3
+            } }
+        }
+    }
+    assert seen > 80 && arms * 5 > seen && arms * 2 < seen && bare * 4 > seen && back * 5 > seen && kinks * 6 > seen
+    let same: u64 = 0
+    for a in 0..told.len() { for b in 0..a { if (told[a].0 - told[b].0).abs() < 0.03 && (told[a].1 - told[b].1).abs() < 1.0 && (told[a].2 - told[b].2).abs() < 0.4 { same += 1 } } }
+    assert same * 100 < told.len() * told.len()
+}
+
+test "a lamp goes on without a jump, down an arm too, and flares where it ends" {
+    let arms: u64 = 0
+    for seed in 0u32..90 {
+        let g = Ground.new(seed * 131 + 1, 250.0, STRANGE_BARE + 16 * SALT + BODY_FROM, false)
+        if g.long.kind == 0 { continue }
+        for aside in [false, true] {
+            if aside && g.long.many < 2 { continue }
+            if aside { arms += 1 }
+            let how = lie_of(g.long)
+            let l = g.long
+            let long = (if aside { l.joint + l.runs[1].to } else { l.runs[0].to } - l.runs[0].from) * g.stretch / how.speed + LAMP_RISES + LAMP_ENDS
+            let (was, most, n) = (vein_lamp(g, how, 0.0, aside), 0.0f64, (long / 0.05).to_u64())
+            assert was.bright == 0.0
+            for k in 1..n {
+                let now = vein_lamp(g, how, k.to_f64() * 0.05, aside)
+                assert dist(now.at, was.at) < 1.5 && (now.bright - was.bright).abs() < 0.2
+                most = std.f64.max(most, now.bright)
+                was = now
+            }
+            assert most > 2.0 && was.bright < 0.05
+        }
+        // nor does one vanish that is on its way
+        let had = vein_lamps(g, 400.0)
+        for k in 1..400u64 {
+            let has = vein_lamps(g, 400.0 + k.to_f64() * 0.05)
+            for a in had { if a.bright > 0.1 {
+                let near = false
+                for b in has { if dist(a.at, b.at) < 1.5 { near = true } }
+                assert near
+            } }
+            had = move has
+        }
+    }
+    assert arms > 10
+}
+
+test "the light that is told of is that of a lamp near the eye, and never jumps" {
+    for seed in 0u32..30 {
+        let g = Ground.new(seed * 131 + 2, 300.0, STRANGE_BARE + 16 * SALT + BODY_FROM * 2, false)
+        if g.long.kind == 0 { continue }
+        let d = run_point(g.long.runs[0], 0.2)
+        for high in [4.0f64, 60.0] {
+            let eye = d.scale(g.stretch + g.lie(d) + high)
+            let was = lamps_light(g, eye, 300.0)
+            let lit: u64 = 0
+            for k in 1..1600u64 {
+                let t = 300.0 + k.to_f64() * 0.05
+                let now = lamps_light(g, eye, t)
+                assert (now.bright - was.bright).abs() < 0.25
+                assert std.f64.min(now.bright, was.bright) < 0.12 || dist(now.at, was.at) < 2.5
+                if now.bright > 0.5 {
+                    let least = 1.0e9f64
+                    for l in vein_lamps(g, t) { least = std.f64.min(least, dist(l.at, now.at)) }
+                    assert least < LAMPS_APART
+                    if dist(now.at, eye) < 40.0 + high { lit += 1 }
+                }
+                was = now
+            }
+            assert lit > 20
+        }
+    }
+}
+
+test "there is no step in its ground, about its ends and where an arm leaves it" {
+    let lat = make_lattice()
+    let (walked, steps) = (0u64, 0u64)
+    for seed in 0u32..24 { for kind in 1u32..4 {
+        let g = Ground.new(seed * 131 + kind, 150.0 + 60.0 * seed.to_f64(), STRANGE_BARE + 16 * SALT + BODY_FROM * kind, false)
+        if g.long.kind == 0 { continue }
+        let l = g.long
+        let plain = Ground.new(seed * 131 + kind, 150.0 + 60.0 * seed.to_f64(), STRANGE_BARE + 16 * SALT + BODY_FROM * kind, false)
+        plain.long = Long {}
+        let spots: Vec<math.DVec3> = [run_point(l.runs[0], l.runs[0].to), run_point(l.runs[0], l.runs[0].from)]
+        if l.many > 1 {
+            spots.push(run_point(l.runs[0], l.joint))
+            spots.push(run_point(l.runs[1], l.runs[1].to))
+        }
+        for mid in spots {
+            let (a, b) = (across(mid), mid.cross(across(mid)))
+            for r in [13.0f64, 17.0, 22.0] {
+                let (was, had) = (mid, 1.0e9f64)
+                let n = (r * std.f64.TAU / 0.10).to_u64()
+                for k in 0..n {
+                    let w = ring_at(k, n)
+                    let d = unit(mid.add(a.scale(r / g.stretch * w.cos())).add(b.scale(r / g.stretch * w.sin())))
+                    let h = g.probe(lat, d).land.height
+                    if k > 0 && (h - had).abs() > 0.05 {
+                        // (what is only steep is level once it is looked at closely enough)
+                        let (from, to, low, high) = (was, d, had, h)
+                        for _ in 0..12 {
+                            let half = unit(from.add(to))
+                            let its = g.probe(lat, half).land.height
+                            if (its - low).abs() > (high - its).abs() {
+                                to = half
+                                high = its
+                            } else {
+                                from = half
+                                low = its
+                            }
+                        }
+                        // (a pan on a slope may lie some metres lower than the next, with a vein or without)
+                        let own = (plain.probe(lat, from).land.height - plain.probe(lat, to).land.height).abs() > 0.5 * (high - low).abs()
+                        if (high - low).abs() >= 0.01 && !own { steps += 1 }
+                    }
+                    walked += 1
+                    was = d
+                    had = h
+                }
+            }
+        }
+    } }
+    assert walked > 50000 && steps == 0
+}

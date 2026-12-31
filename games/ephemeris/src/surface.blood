@@ -262,7 +262,7 @@ pub fn Surface.step(
         s.reset(mut depot)
         // (put down here all at once, it is all wanted at once)
         let _ = s.sow(spot, g, lat, true, mut depot)
-        s.show.movers = [mover_mesh(g.kind, i) for i in 0..MOVERS]
+        s.show.movers = [mover_mesh(g.make(), i) for i in 0..MOVERS]
     }
     s.spot = .Some(spot)
     s.center = anchor.t
@@ -361,6 +361,16 @@ pub fn Surface.step(
         if into > 0.0 {
             s.hit = std.f64.max(s.hit, std.f64.min(most, clamp01((into * k - 1.5) / 7.0)))
             vel = madd(vel, off, into * (1.0 + 0.6 * s.hit))
+            // Nose up under one of the beams of a long thing it slips off to one side, and after a while to another: else
+            // who goes straight up from in there would be held by it
+            if g.long.kind != 0 && off.dot(up) < -0.5 {
+                let way = (clock.age / 1.3).floor() * 2.1
+                let to = turn(rig.q, v3(way.sin(), way.cos(), 0.0))
+                let by = unit(madd(to, up, -to.dot(up))).scale(4.5 * dt * g.scale)
+                rig.pos = rig.pos.add(by)
+                rig.cam = rig.cam.add(by)
+                q = turn(s.inverse, rig.pos.sub(s.center)).scale(k)
+            }
         }
     }
     s.q = q

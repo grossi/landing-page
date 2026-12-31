@@ -307,15 +307,18 @@ priv fn Stood.step(mut t: Stood, g: Ground, q: math.DVec3, mut depot: Depot) {
 pub struct Scatter {
     pub beds: Vec<Bed>
     pub stands: Vec<Stood>
-    /// What a like of a home world has of its own (`like_stands`), and what of each model of that is solid.
+    /// What a like of a home world has of its own (`like_stands`), or what stands along the long thing of a bare planet
+    /// (`long_stands`); what of each model of that is solid, from the model `solid_from` on, and how far from its foot any of that is.
     likes: Vec<Stand>
     solid: Vec<Vec<Block>>
+    solid_from: u64
+    reach: f64
     fresh: bool
     /// Which halls stand about: asked again and again by all that has to keep out of them.
     halls_: Halls
 }
 
-pub fn Scatter.none() -> Scatter { Scatter { beds: [], stands: [], likes: [], solid: [], fresh: true, halls_: Halls.new() } }
+pub fn Scatter.none() -> Scatter { Scatter { beds: [], stands: [], likes: [], solid: [], solid_from: LIKE_FROM, reach: LIKE_REACH, fresh: true, halls_: Halls.new() } }
 
 /// `fresh`: the ship is there already, and all of it is wanted as soon as may be.
 pub fn Scatter.new(make: u32, crops: Vec<Sown>, fresh: bool, mut depot: Depot) -> Scatter {
@@ -331,13 +334,19 @@ pub fn Scatter.new(make: u32, crops: Vec<Sown>, fresh: bool, mut depot: Depot) -
         let bands = [Band { patches: [], due: [], at: v3(1.0e9, 0.0, 0.0) } for _ in 0..c.bands.len()]
         beds.push(Bed { crop: c.clone(), bands: move bands, meshes: move meshes, lists: move lists, counts: move counts, stale: false, waited: 0, looked: 0.0, listed: v3(1.0e9, 0.0, 0.0), above: false })
     }
-    Scatter { beds: move beds, stands: [], likes: [], solid: [], fresh, halls_: Halls.new() }
+    Scatter { beds: move beds, stands: [], likes: [], solid: [], solid_from: LIKE_FROM, reach: LIKE_REACH, fresh, halls_: Halls.new() }
 }
 
 /// Puts up what a world has standing about.
 pub fn Scatter.stand(mut s: Scatter, g: Ground, lat: [f32], mut depot: Depot) {
     s.likes = like_stands(g, lat)
     if s.likes.len() > 0 { s.solid = [like_hull(g.kind, i) for i in 0..LIKE_MODELS] }
+    if g.long.kind != 0 {
+        s.likes = long_stands(g)
+        s.solid = [t.hull.clone() for t in long_things(g.long.kind)]
+        s.solid_from = LONG_FROM
+        s.reach = LONG_REACH
+    }
     let all = stands_of(g)
     for t in s.likes { all.push(t.clone()) }
     let most: u64 = 0
@@ -358,7 +367,7 @@ pub fn Scatter.stand(mut s: Scatter, g: Ground, lat: [f32], mut depot: Depot) {
         let count = rows.len() / INSTANCE
         if count == 0 { continue }
         let lists = [depot.add(PLANTED, Vec.filled<f32>(INSTANCE, 0.0), 0), depot.add(PLANTED, Vec.filled<f32>(INSTANCE, 0.0), 0), depot.add(PLANTED, Vec.filled<f32>(INSTANCE, 0.0), 0)]
-        s.stands.push(Stood { rows: move rows, meshes: [mover_mesh(g.kind, m) + 2, mover_mesh(g.kind, m) + 3, speck_mesh(g.kind, m)], lists, counts: [0, 0, 0], size: size / count.to_f64(), at: v3(1.0e9, 0.0, 0.0), founded: m >= LIKE_FROM })
+        s.stands.push(Stood { rows: move rows, meshes: [mover_mesh(g.make(), m) + 2, mover_mesh(g.make(), m) + 3, speck_mesh(g.make(), m)], lists, counts: [0, 0, 0], size: size / count.to_f64(), at: v3(1.0e9, 0.0, 0.0), founded: m >= LIKE_FROM })
     }
 }
 
@@ -487,6 +496,7 @@ priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32]
             // (the ground under a seat may be another's, and is then made round that one)
             if c.seated && !seat_holds(g, lat, root.scale(g.stretch), c.spacing, id) { continue }
             let probe = g.probe(lat, root)
+            if g.long.kind != 0 && long_clears(g, root, c.sizes[0], c.hulls.len() > 0) { continue }
             // (heights are told from the body, and so is how deep a thing is sunk)
             let low = g.lie(root)
             let falls = g.falls(root)
@@ -863,12 +873,12 @@ pub fn Scatter.clear(s: Scatter, mut q: math.DVec3, r: f64) -> bool {
     for t in s.likes {
         let size = t.at.x.length()
         let off = q.sub(t.at.t)
-        if off.length_sq() > (LIKE_REACH * size + r) * (LIKE_REACH * size + r) { continue }
+        if off.length_sq() > (s.reach * size + r) * (s.reach * size + r) { continue }
         // (as large every way: only turned, and made larger or smaller)
         let k = 1.0 / (size * size)
         let at = v3(off.dot(t.at.x) * k, off.dot(t.at.y) * k, off.dot(t.at.z) * k)
         let was = at
-        for b in s.solid[t.model - LIKE_FROM] { if b.clear(mut at, r / size) { hit = true } }
+        for b in s.solid[t.model - s.solid_from] { if b.clear(mut at, r / size) { hit = true } }
         if at != was { q = t.at.at(at) }
     }
     hit
@@ -885,7 +895,7 @@ pub fn Scatter.show_likes(s: Scatter, g: Ground, q: math.DVec3, mut show: Show) 
     for t in s.likes {
         let far = dist(t.at.t, q)
         let there = stands_near(far)
-        if there <= 0.0 || far > past_edge(g, q, OVER_EDGE + LIKE_REACH) { continue }
+        if there <= 0.0 || far > past_edge(g, q, OVER_EDGE + s.reach) { continue }
         // (the second number is its world's affair: in a Library the season, on a Sea it would have it swim)
         show.mover(t.model, t.at, stands_where(t.at, 0.0, if g.kind == 2 { 1.0 + t.own } else { 0.0 }))
         show.let_in(there)

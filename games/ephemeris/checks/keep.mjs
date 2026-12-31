@@ -3,6 +3,8 @@
 // last bit, for as long as is watched. And what is not such a flight is refused.
 //   node checks/keep.mjs [part of a name ...]
 import { args, finish, picked, say } from '../tools/common.mjs';
+import { clear, frameOf, longOf, over as above, putAt } from '../tools/long.mjs';
+import { near } from '../tools/planets.mjs';
 import { Game, e } from './core.mjs';
 import { DT, add, len, sub, toward, unit } from './gates.mjs';
 
@@ -61,6 +63,9 @@ const MOMENTS = {
 };
 
 // (a flight that a star has is not kept: then neither is)
+/** One planet of the day that has a long thing, or null. */
+const VEINED = near(DAY, 4).map((p) => ({ p, l: longOf(p) })).find((x) => x.l) ?? null;
+MOMENTS['in a vein of salt'] = (g) => { const { p, l } = VEINED, a = l.on(0, 0.1), up = a.d.map((c) => c * (l.R + l.land([a.d])[0][0] + 3)); g.start(-1); e.eph_warp(g.h, p.x + p.radius * 1.6, p.y, p.z, p.x, p.y, p.z); run(g, 3, () => [0, 0, false]); putAt(g, p, up, up.map((c, i) => c + 20 * a.way[i])); run(g, 200, low); };
 const same = (a, b) => (!a || !b ? a === b : a.length === b.length && a.every((v, i) => v === b[i] || (Number.isNaN(v) && Number.isNaN(b[i]))));
 /** What must be the same in the numbers of a frame: all but how much of the ground and the models is made, and whether the page has news. */
 const seen = (v) => [...v.slice(0, 17), ...v.slice(22)];
@@ -89,6 +94,17 @@ for (const [name, go] of Object.entries(MOMENTS)) {
   say(!wrong.length, `${name}: ${(kept.length / 1024).toFixed(0)} KB${wrong.length ? `; ${wrong.join('; ')}` : ''}`);
   e.eph_free(g.h);
   e.eph_free(again.h);
+}
+if (picked('left where a vein is now')) {
+  // Before there were long things a flight could be left where a beam is now, or in what is ground. It is out of both before its first picture, ship
+  // and eye, and no farther than it has to be; and one that is in nobody's way is where it was. (A ship is put there with no frame after that.)
+  const { p, l } = VEINED, g = above(DAY, p), again = new Game(DAY); run(again, 5, () => [0, 0, false]);
+  let inside = 0, wrong = 0, far = 0, n = 0; const ground = (q) => len(q) - l.R - l.land([unit(q)])[0][0];
+  const look = (q, stays) => { putAt(g, p, q, q.map((c, i) => c + 20 * l.on(0, 0).way[i]), null); n++; if (clear(l, q) < 0 || ground(q) < 0) inside++; if (!again.takeUp(g.putDown())) { wrong++; return; } again.frame(0, 0, 0, false); const f = frameOf(again), by = f ? len(sub(f.q, q)) : Infinity; far = Math.max(far, by); if (!f || clear(l, f.q) < 0.1 || ground(f.q) < 0.1 || clear(l, f.eye) < 0 || ground(f.eye) < 0 || (stays && by > 0.05)) wrong++; };
+  for (const t of l.things.filter((_, i) => i < 4 || i % 5 === 0)) for (const at of [[7.4, 5, 2], [0, 12.2, 7.3], [1, 8, 1]]) look([0, 1, 2].map((i) => t.at[i] + t.axes[0][i] * at[0] + t.axes[1][i] * at[1] + t.axes[2][i] * at[2]));
+  for (let i = 0; i < 6; i++) { const { d } = l.on(0, l.runs[0][0] + ((i + 0.5) / 6) * (l.runs[0][1] - l.runs[0][0])), r = l.R + l.land([d])[0][0]; look(d.map((c) => c * (r - 2.5))); look(d.map((c) => c * (r + 40)), true); }
+  say(!wrong && inside > 10, `left where a vein is now: of ${n} flights ${inside} were in the ground or in a beam; ${wrong || 'none'} ${wrong === 1 ? 'is' : 'are'} still, or moved for nothing, and the farthest was lifted by ${far.toFixed(0)} km`);
+  e.eph_free(g.h); e.eph_free(again.h);
 }
 if (!args.length) {
   // what is damaged, or of another day, changes nothing
