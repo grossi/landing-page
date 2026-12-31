@@ -371,6 +371,21 @@ priv fn Surface.pages(mut s: Surface, mut b: Pages) {
     b.both(mut s.was_deep)
 }
 
+/// Where the lens had got to. This came later, and stands behind the rest, outside its shape: so a flight that was
+/// kept before it, and ends there, is still taken up. (More of it would want a new `KEEP_VERSION`, or a place behind this)
+priv fn Surface.lens_pages(mut s: Surface, mut b: Pages) {
+    b.both(mut s.eased)
+    b.both(mut s.seen)
+    b.both(mut s.near)
+    b.both(mut s.last)
+    b.both(mut s.lens_in)
+    b.both(mut s.lens_known)
+    b.both(mut s.apart)
+    b.both(mut s.span)
+    b.both(mut s.held)
+    b.both(mut s.tug)
+}
+
 /// (What grows there the next step makes again, all at once: it is the same wherever it is made.)
 priv fn ground_again(mut g: Game) {
     let .Some(at) = g.landed() else { return }
@@ -470,8 +485,10 @@ pub fn Game.put_down(mut g: Game) -> Vec<u8> {
     if !g.flies() || !g.star_spares() { return [] }
     let b = Pages.new()
     g.pages(mut b)
+    let look = b.look
+    g.surface.lens_pages(mut b)
     let head = Pages.new()
-    for x in [KEEP_VERSION, b.look, g.seed.to_u64(), sum_of(b.bytes)] { head.put(x, 8) }
+    for x in [KEEP_VERSION, look, g.seed.to_u64(), sum_of(b.bytes)] { head.put(x, 8) }
     head.bytes.append_cloned(b.bytes)
     move head.bytes
 }
@@ -496,6 +513,7 @@ pub fn Game.take_up(mut g: Game, kept: [u8]) -> bool {
     if head[2] != g.seed.to_u64() { return false }
     g.start(.None)
     g.pages(mut b)
+    if b.at < kept.len() { g.surface.lens_pages(mut b) } else { g.surface.near = g.surface.proximity }
     if b.bad || b.at != kept.len() || g.solid.place >= g.places.len() || g.nearest.place >= g.places.len() {
         g.start(.None)
         g.menu()
