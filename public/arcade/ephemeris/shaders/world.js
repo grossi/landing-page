@@ -32,6 +32,9 @@
 //   scenery  GLSL: `void scenery(vec3 from, inout vec3 color, inout float glow)`, or
 //            nothing: a last word on what stands about. It is seen from space on, all round
 //            the world: `skyUp` is straight up where it stands here, `eyeUp()` where the eye is.
+//            `from` is a point as the eye has it, and goes along with the ship. What is painted on
+//            a thing is read at `spot`: the same point as the thing has it, local km. What is built
+//            has a frame of its own, with Y up; what grows is in that of its planet
 //            `lot_` is a number of its own that a `Stand` was given, where params[1] is over 99
 //   grown    { vertex, fragment }, for growth that is not flat-faced and moves as it will:
 //            `vec3 grown()` puts a corner where it goes, and sets `leaf` (its normal, and what it
@@ -576,7 +579,7 @@ float shareOut(float a) {
   return min(1., (many + .25) / samples);
 }
 // (what stands far round the world has another way up than the ship, and another hour)
-vec3 upThere;
+vec3 upThere, spot;
 #define skyUp upThere
 ${w.scenery ?? 'void scenery(vec3 q, inout vec3 color, inout float glow) {}'}
 ${w.grown?.fragment ?? ''}
@@ -600,6 +603,7 @@ ${w.grown ? `  // a round thing has the slope it was given, on whichever side is
   // (what grows is drawn from the middle of its world)
   vec3 up = dot(q, q) > .25 * radius * radius ? normalize(from - model[3].xyz) : stands;
   upThere = up;
+  spot = q / (length(model[0].xyz) * unit);
   vec3 c = color; float g = glow;
   scenery(from, c, g);
   g += addGlow;

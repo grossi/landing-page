@@ -519,15 +519,14 @@ vec3 inward(vec3 v) {
   float c = p.x * sun.x + p.z * sun.z, s = p.x * sun.z - p.z * sun.x;
   return vec3(v.x * c + v.z * s, v.y, v.z * c - v.x * s);
 }
-void scenery(vec3 q_, inout vec3 color, inout float glow) {
+void scenery(vec3 from, inout vec3 color, inout float glow) {
   if (ours() < 1.) return;
   vec3 q = anchor + eyeAt + inward(from) / unit, up = normalize(q);
   vec3 n_ = normalize(cross(dFdx(from), dFdy(from)));
   if (dot(n_, from) > 0.) n_ = -n_;
   vec3 n = inward(n_);
-  // a place on the thing itself, local km
-  vec3 p = q_ / (length(model[0].xyz) * unit);
-  float px = length(fwidth(p)), day = dayAt(skyUp);
+  vec3 p = spot;
+  float px = length(fwidth(from)) / unit, day = dayAt(skyUp);
   float a = mix(.5, grain(p * 1.3 + 3.), seen(.7, px)) * .6 + .4 * mix(.5, grain(p * .24 + 8.), seen(4., px)), b = mix(.5, grain(p * 7.), seen(.14, px)), f = mix(.5, grain(p * 31.), seen(.03, px));
   // no two of a crop are quite as bright, but all are of one stone
   if (own_.x > .1) color *= dot(own_, vec3(.333)) / own_;
@@ -537,13 +536,14 @@ void scenery(vec3 q_, inout vec3 color, inout float glow) {
   float run = mix(.5, grain(vec3(p.x * 5., p.y * .35, p.z * 5.)), seen(.2, px));
   float old = smoothstep(.54, .74, a * .55 + run * .45);
   vec3 brass = mix(color, vec3(.36, .5, .42), old * .5) * (.72 + .3 * a + .22 * b);
-  // the great wheels were turned: lines about their own middle, on what faces up
-  float out_ = length(p.xz);
-  if (metal > 0. && out_ > 9. && side < .4) {
+  // the great wheels were turned: lines about their own middle, on what faces up (nothing that grows was).
+  // Some are made lying, and some on edge: what faces up is a face of the wheel, and says which
+  float out_ = abs(normalize(cross(dFdx(p), dFdy(p))).z) > .7 ? length(p.xy) : length(p.xz);
+  if (metal > 0. && foot == 0. && out_ > 9. && side < .4) {
     float groove = fract(out_ * 1.6), fine_ = seen(.6, px);
     brass *= 1. + fine_ * (.1 * (hash(floor(out_ * 1.6)) - .5) - .3 * (1. - smoothstep(.03, .06 + px * 1.6, min(groove, 1. - groove))));
   }
-  float course = p.y * .8 + .1 * a, joint = (1. - smoothstep(.02, .03 + px, abs(fract(course) - .5) * 1.25)) * seen(1., px);
+  float course = (foot > 0. ? length(q) - R_ : p.y) * .8 + .1 * a, joint = (1. - smoothstep(.02, .03 + px, abs(fract(course) - .5) * 1.25)) * seen(1., px);
   vec3 stone = color * (.8 + .22 * a + .16 * b + .1 * f) * (1. - .2 * side * joint) * (1. - .18 * side * smoothstep(.5, .8, run));
   vec3 c = mix(stone, brass, metal);
   // a lamp keeps its color however bright it is

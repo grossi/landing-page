@@ -689,7 +689,7 @@ void scenery(vec3 from, inout vec3 color, inout float glow) {
   // by day a lamp is a color, not a hole in the picture
   if (glow > 1. && color.r > color.b * 1.3) { color *= vec3(1., .8, .5); glow = min(glow, 1.5); }
   // lamps gutter a little
-  if (glow > 1.) glow *= .92 + .08 * sin(time * 3. + from.x * 5.);
+  if (glow > 1.) glow *= .92 + .08 * sin(time * 3. + spot.x * 5.);
 }`,
 
   motes: {
