@@ -499,8 +499,49 @@ pub fn Game.take_up(mut g: Game, kept: [u8]) -> bool {
         g.menu()
         return false
     }
+    stand_clear(mut g)
     g.hud_changed = true
     true
+}
+
+/// A flight that was kept before the moons beyond home were as they are now may lie where one is: then ship and camera
+/// are put beside it, together, before anybody sees them. One that this version kept is left where it was, to the last
+/// bit: it is no deeper in one than their speeds can have brought it, since a stone gives way at once.
+priv fn stand_clear(mut g: Game) {
+    let epoch = clock_offset(g.seed)
+    // (out of one it may come into another)
+    for _ in 0..4 {
+        let moved = false
+        for p in 1..g.places.len() {
+            if g.places[p].kind != 2 && g.places[p].kind != SUN_KIND { continue }
+            let m = g.places[p].nodes[g.places[p].frame].world
+            // where each was a tenth of a second ago, for how fast it goes
+            g.places[p].step(0.0, g.time - 0.1, epoch)
+            let were = [s.at for s in g.places[p].stones]
+            g.places[p].step(0.0, g.time, epoch)
+            // each as where its middle line is nearest, how wide it is, and how deep a ship can be in it
+            // (one on the list has a floor that lets nobody in)
+            let all: Vec<(math.DVec3, f64, f64)> = [(g.places[p].at(q.node), q.radius, 0.1 * q.radius) for q in g.places[p].pois if q.body.is_none()]
+            for k in 0..g.places[p].stones.len() {
+                let s = g.places[p].stones[k]
+                let (mid, long) = (m.at(s.at), m.dir(s.long))
+                let along = if long.length_sq() > 0.0 { std.f64.clamp(g.rig.pos.sub(mid).dot(long) / long.length_sq(), -1.0, 1.0) } else { 0.0 }
+                all.push((madd(mid, long, along), s.r, 0.2 * (g.vel.length() + dist(s.at, were[k]) * 10.0) + 2.0))
+            }
+            for (at, r, deep) in all {
+                let off = g.rig.pos.sub(at)
+                let d = off.length()
+                if d > r - deep { continue }
+                let out = if d > 1.0e-6 { off.scale(1.0 / d) } else { math.DVec3.X }
+                // (past the cushion about it)
+                let by = out.scale(r * 1.6 + 20.0 - d)
+                g.rig.pos = g.rig.pos.add(by)
+                g.rig.cam = g.rig.cam.add(by)
+                moved = true
+            }
+        }
+        if !moved { return }
+    }
 }
 
 /// For whoever comes back to a flight: nothing hurts the ship for a moment, and
@@ -541,4 +582,44 @@ test "what is not a flight, or not of this day, is refused, and nothing comes of
     assert g.absolute() == was && g.flies() && g.take_up(kept)
     let other = Game.new(seed_of("20261128"), Vec.filled<bool>(PLACE_ROOM, false))
     assert !other.take_up(kept) && other.phase == .Title
+}
+
+test "a flight that lies where a moon is now is set beside it, camera and all" {
+    let g = Game.new(seed_of("20261127"), Vec.filled<bool>(PLACE_ROOM, false))
+    g.start(.None)
+    let tried: u64 = 0
+    for i in 0..40u64 {
+        if tried > 5 { break }
+        let a = i.to_f64() * 2.4
+        g.warp(v3(a.cos(), 0.5 * (i % 3).to_f64() - 0.5, a.sin()).scale(30000.0 + 900.0 * i.to_f64()), .None)
+        for _ in 0..20 { g.frame(1.0 / 60.0, Hands { slow: true }, 1280.0, 720.0) }
+        for p in 1..g.places.len() {
+            if (g.places[p].kind != 2 && g.places[p].kind != SUN_KIND) || g.places[p].stones.len() == 0 { continue }
+            // (the largest there is: in a small one a ship is soon out again)
+            let s = g.places[p].stones[0]
+            for q in g.places[p].stones { if q.r > s.r { s = q } }
+            if s.r < 25.0 { continue }
+            let was = (g.rig.pos, g.rig.cam)
+            g.vel = math.DVec3.ZERO
+            // as an older version would have left it: in the moon, and the camera behind the ship
+            g.rig.pos = g.places[p].nodes[g.places[p].frame].world.at(s.at).add(v3(0.0, s.r * 0.2, 0.0))
+            g.rig.cam = g.rig.pos.add(v3(0.0, 2.0, 9.0))
+            let kept = g.put_down()
+            let h = Game.new(seed_of("20261127"), Vec.filled<bool>(PLACE_ROOM, false))
+            assert h.take_up(kept)
+            assert dist(h.rig.cam.sub(h.rig.pos), v3(0.0, 2.0, 9.0)) < 1.0e-6
+            assert dist(h.rig.pos, g.rig.pos) < s.r * 6.0 + 100.0
+            // and past the cushion of any
+            for q in h.places { if q.uid == g.places[p].uid { assert turn_aside(q, h.rig.pos, 1.0 / 60.0).length() < 1.0 } }
+            // but one that flies through as fast as a ship can was left there by this version
+            g.vel = v3(900.0, 0.0, 0.0)
+            let fast = g.put_down()
+            assert h.take_up(fast) && h.put_down() == fast
+            tried += 1
+            g.rig.pos = was.0
+            g.rig.cam = was.1
+            break
+        }
+    }
+    assert tried > 5
 }
