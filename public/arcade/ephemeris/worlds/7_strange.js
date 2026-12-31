@@ -203,7 +203,10 @@ void common_(in Site s, int sort, inout Skin k) {
     color = mix(color, deep * (.75 + .25 * slow), pool);
     shine = mix(shine, mix(.45, .95, seen(1.2, s.grainy)), pool);
     rough *= 1. - pool;
-    k.glow += FIRE * pool * (sort == SINKS ? .10 + .20 * smoothstep(.5, 1., s.wear) : .05) * (1. - .55 * dayAt(normalize(mat3(model) * s.up)));
+    float dark_ = 1. - dayAt(normalize(mat3(model) * s.up));
+    k.glow += FIRE * pool * (sort == SINKS ? .10 + .20 * smoothstep(.5, 1., s.wear) : .05) * (.45 + .55 * dark_);
+    // (and by night the lake lights the walls of its shaft)
+    if (sort == SINKS) k.glow += FIRE * color * (.10 + .55 * dark_) * smoothstep(.1, .8, s.matter) * (1. - pool);
   }
   if (signals[11] > 0.) {
     vec2 one = cracks(s.q, signals[10], s.grainy);
@@ -368,11 +371,13 @@ void surface(in Site s, inout Skin k) {
   mist: /* glsl */ `
 // It is a layer: some way under its top the air is clear again, or one would see nothing of a
 // rift from over it, and nothing at all from within.
+// (Over shafts it lies like a lid, and is thin: they are no wider than it is thick, and would be full of it.)
 float above(float h) {
-  float x = h - signals[27], low = min(0., x + 2.2);
-  return x > 0. ? signals[28] * exp(-x / signals[28]) : signals[28] - max(x, -2.2) + 1.1 * (1. - exp(low / 1.1));
+  bool lid = sort_() == SINKS;
+  float x = h - signals[27], deep = lid ? .5 : 2.2, off = lid ? .3 : 1.1, low = min(0., x + deep);
+  return x > 0. ? signals[28] * exp(-x / signals[28]) : signals[28] - max(x, -deep) + off * (1. - exp(low / off));
 }
-float misty(vec3 q) { return .42 * smoothstep(.36, .62, grain(q * .011 + vec3(0., time * .002, 0.))); }
+float misty(vec3 q) { return (sort_() == SINKS ? .15 : .42) * smoothstep(.36, .62, grain(q * .011 + vec3(0., time * .002, 0.))); }
 vec3 mistColor(vec3 up) { float day = dayAt(up); return mix(NIGHT * 1.15 + AIR * .05, (AIR * .30 + vec3(.52)) * sunColor(day), day); }
 vec3 misted(vec3 color, vec3 from) {
   if (signals[28] <= 0.) return color;
@@ -533,7 +538,8 @@ void scenery(vec3 from_, inout vec3 color, inout float glow) {
     float t = mix(mix(a, b, smoothstep(1. - min(.9, .15 + w), 1., fract(x))), .5, smoothstep(.7, 2.5, w));
     stone = mix(stone, sort == LAYERED ? MOST : MARKS, smoothstep(.55, .85, t) * .6) * (.72 + .56 * t) * (.62 + .76 * thin((length(q) - stretch) / bed, q));
   }
-  vec3 second = sort == GLACIERS ? ELSE_ : sort == SPRINGS ? ELSE_ : sort == SPLASHED ? MARKS : sort == FROZEN || sort == SALT ? mix(STONE, FIRE, .45) : sort == BURNING || sort == BALLS ? FIRE : MARKS;
+  // (and what has a light in it, in the halls of src/worlds/7_halls.blood; or is stone that such a light falls on: by day that is hardly seen)
+  vec3 second = glow > .02 && sort == SINKS && glow < .5 ? mix(STONE, FIRE, mix(.85, .16, dayAt(normalize(from_ - model[3].xyz)))) : glow > .02 && (sort == SINKS || sort == GLACIERS) ? FIRE : glow > .02 && sort == COLUMNS ? MARKS * 1.5 : sort == GLACIERS ? ELSE_ : sort == SPRINGS ? ELSE_ : sort == SPLASHED ? MARKS : sort == FROZEN || sort == SALT ? mix(STONE, FIRE, .45) : sort == BURNING || sort == BALLS ? FIRE : MARKS;
   color = mix(stone, second, other) * pale * max(.12, .55 + .9 * n);
   float shine = signals[17];
   if (shine > 0. && glow < .5) {

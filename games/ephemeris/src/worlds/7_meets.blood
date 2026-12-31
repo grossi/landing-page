@@ -17,7 +17,7 @@ const PAIRS: [(u32, u32); 12] = [
     (SALT, SINKS), (SPLASHED, BURNING), (DUNES, GLACIERS), (SPRINGS, CANYONS)
 ]
 /// How many crops each sort has.
-const CROPS_OF: [u64; 16] = [2, 2, 2, 2, 2, 2, 2, 3, 1, 2, 2, 2, 2, 2, 2, 4]
+pub const CROPS_OF: [u64; 16] = [2, 2, 2, 2, 2, 2, 2, 3, 1, 2, 2, 2, 2, 2, 2, 4]
 
 /// The lands of a form.
 pub fn lands_of(form: u32) -> (u32, u32) {
@@ -98,7 +98,11 @@ pub fn crops_of_form(form: u32) -> Vec<Crop> {
     let (low, up) = lands_of(form)
     let out = strange_crops(low)
     if second_of(form) is .Some(it) { out[it.1] = second_crop(it.0) }
-    if up == ALONE { return out }
+    if up == ALONE {
+        // (behind all others, whose places hang on their number)
+        if hall_cell(low) > 0.0 { out.push(hall_crop(low)) }
+        return out
+    }
     let more = strange_crops(up)
     for c in move more { out.push(move c) }
     out
@@ -106,6 +110,7 @@ pub fn crops_of_form(form: u32) -> Vec<Crop> {
 
 /// What stands at a spot, if anything does: a thing of the land that it is in.
 pub fn form_plant(g: Ground, c: u64, id: f64, land: Land, mut r: Rng) -> Option<Plant> {
+    if is_hall(g, c) { return hall_plant(g, id) }
     if second_of(g.form) is .Some(it) { if it.1 == c { return second_plant(it.0, g, land, mut r) } }
     if g.other == ALONE { return strange_plant(g.sort, g, c, id, land, mut r) }
     let side = side_of(g, c)

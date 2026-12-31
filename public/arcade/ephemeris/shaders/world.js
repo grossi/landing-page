@@ -24,6 +24,7 @@
 //   slopes   true if `flood` works out its own slope: `n` is then straight up, which is cheaper
 //   eases    true if its flood has a shape of its own that is as fine as the tiles are: each takes it up from its
 //            parent's bit by bit, at the price of two more `wave` for most corners
+//   pierces  GLSL, a condition: where it holds, what stands up through the clouds meets them softly
 //   small    true if the flood is soft enough to be painted at half size and laid in
 //   deepens  true if `flood` writes gl_FragDepth, with depthAt(planet km): only farther off
 //   roofed   true if no sun falls on the ground under its flood
@@ -225,7 +226,9 @@ vec3 nightly(vec3 up) { return (AIR * .1 + vec3(.02, .03, .05)) * (1. - dayAt(up
  *  clouds painted on; over its tiles they are a shell (`clouds`), so that no pixel
  *  works them out twice. The two must look the same: they fade from the look they
  *  have from space to the one they have from under them by height alone. */
-const WEATHER = (w) => `${AIRED}
+const WEATHER = (w) => `${CLOUDS(w)}
+${OVER(w)}`;
+const CLOUDS = (w) => `${AIRED}
 ${w.clouds || 'float cover(vec3 q) { return 0.; }'}
 ${DECK}
 float painted() { return smoothstep(75., 185., altitude / unit); }
@@ -236,8 +239,8 @@ vec3 clouded(float c, vec3 up, vec3 ray, float range) {
 ${w.tinted ? '  top *= CLOUD;\n' : ''}  if (much == 1.) return top;
   vec3 near_ = mix(NIGHT * 1.6 + vec3(.02, .025, .05), CLOUD * (.62 + .3 * c + light * .3) + AIR * .14, day);
   return mix(mix(near_, horizon(ray), smoothstep(30., 170., range)), top, much);
-}
-${w.tinted ? `// 0 past the edge of the world, seen from space, where the shell of the clouds would stand out over low
+}`;
+const OVER = (w) => `${w.tinted ? `// 0 past the edge of the world, seen from space, where the shell of the clouds would stand out over low
 // ground. The same for the ball and for the shell, or the one could not take over from the other
 float inside_(vec3 ray) { return 1. - painted() * smoothstep(stretch - 13., stretch - 3., length(cross(model[3].xyz, ray)) / unit); }
 ` : ''}// how much darker the clouds make what is under them: less and less toward the night
@@ -576,7 +579,9 @@ void main() {
   lot_ = own.w;
   foot = listed > .5 ? length(mat3(model) * root) : 0.;
 }`, fragment(`${DEPTH} ${kit} ${SHADOW} ${LIGHT(w)}
-in vec3 from, color, own_; in float glow, come_, lot_, foot; uniform float addGlow, samples, foots; uniform vec3 shipAt, stands;${w.grown ? '\nin vec4 leaf, mine; uniform float params[16];' : ''}
+in vec3 from, color, own_; in float glow, come_, lot_, foot; uniform float addGlow, samples, foots; uniform vec3 shipAt, stands;${w.grown ? '\nin vec4 leaf, mine; uniform float params[16];' : ''}${w.pierces ? `
+${waves(w)}
+${CLOUDS(w)}` : ''}
 // How much of it is there: it comes in over the last of the way down (\`alpha\`),
 // and lets the eye through to the ship, all of it where the hull is.
 float covered(vec3 from) {
@@ -638,7 +643,22 @@ ${w.grown ? `  // a round thing has the slope it was given, on whichever side is
 ${w.mist ? '  out_ = misted(out_, from);\n' : ''}  // from over the air it has the same lit rim as the ground (\`aired\`)
   out_ += AIR * (.12 * rim * rim + .7 * pow(rim, 4.)) * (.05 + .95 * dayAt(up)) * (1. - pressure());
   out_ = mix(out_, horizon(normalize(from)), veil(range, normalize(from)) * (1. - min(.6, g * .4)) * (1. - smoothstep(0., .2, under)));
-  pixel = vec4(${drowned(w, 'out_', 'range * (1. - min(.5, g * .3))', 'normalize(from)')}, cover_);
+${w.pierces ? `  // The clouds are a shell with no thickness, and what stands up through it would be cut in two at one
+  // height. So it takes on their color bit by bit, on the side of them where the eye is. Only what a like
+  // of a home world has: the draw says where on the planet that stands (\`Scatter.show_likes\`)
+  bool told = foot <= 0. && params[2] > .5;
+  if (${w.pierces} && (told || foot > 0.)) {
+    vec3 at = told ? vec3(params[4], params[5], params[6]) * spot.x + vec3(params[7], params[8], params[9]) * spot.y + vec3(params[10], params[11], params[12]) * spot.z + vec3(params[13], params[14], params[15]) : q / unit;
+    float high = length(at) - stretch;
+    if (high > 6.) {
+      vec3 d = at / (high + stretch);
+      // (the shell has flat faces, 160 round it and 100 from pole to pole (mesh.blood): between its corners it hangs lower)
+      vec2 cell = fract(vec2(atan(d.z, d.x) * 25.4647909, acos(clamp(d.y, -1., 1.)) * 31.8309886)); cell *= 1. - cell;
+      float gap = (high - deckAt(d) + .5 * (stretch + ALOFT) * (.00154212569 * dot(d.xz, d.xz) * cell.x + .00098696 * cell.y)) * (length(told ? model[3].xyz - stands * length(vec3(params[13], params[14], params[15])) * unit : model[3].xyz) < (stretch + deckAt(d)) * unit ? -1. : 1.), c = gap > 0. && gap < 7. ? cover(d * (stretch + ALOFT)) : 0.;
+      if (c > 0.) { vec3 ray = normalize(from); out_ = mix(out_, aired(clouded(c, up, ray, range), up, ray, range), c * smoothstep(.3, 3., range) * .9 * (1. - smoothstep(0., 7., gap))); }
+    }
+  }
+` : ''}  pixel = vec4(${drowned(w, 'out_', 'range * (1. - min(.5, g * .3))', 'normalize(from)')}, cover_);
 }`)],
     air: [vertex('radial = mat3(model) * position; eye = -world;', 'out vec3 radial, eye;'), fragment(`${DEPTH} ${kit}
 in vec3 radial, eye;

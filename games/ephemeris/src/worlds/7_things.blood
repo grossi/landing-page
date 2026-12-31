@@ -905,7 +905,7 @@ pub fn strange_plant(sort: u32, g: Ground, c: u64, id: f64, land: Land, mut r: R
         }
         12 => {
             if c == 1 { return if land.matter > 0.05 || land.wear > 0.1 { .None } else { l.bits(3, 0.12, 0.65, 0.5) } }
-            if luck > 0.8 { return .None }
+            if luck > 0.8 || hall_there(g, id) { return .None }
             // up to the plain again, and past it
             let s = sink_deep(g, id) * mix(0.9, 2.1, size)
             .Some(Plant { model: l.pick(3), wide: std.f64.min(s, sink_wide(g, id) * 1.9), tall: s, sink: 0.0 })
@@ -917,6 +917,7 @@ pub fn strange_plant(sort: u32, g: Ground, c: u64, id: f64, land: Land, mut r: R
         }
         14 => {
             if c == 1 { return l.bits(2, 0.12, 0.8, 0.35) }
+            if hall_there(g, id) { return .None }
             let s = ball_wide(g, id)
             // the large ones are those that broke
             let m = if s > 3.0 && which > 0.62 { 2 + (size * 2.0).to_u64() % 2 } else if s > 3.5 { 0 } else { 1 }

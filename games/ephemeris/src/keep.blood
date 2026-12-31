@@ -376,7 +376,7 @@ priv fn ground_again(mut g: Game) {
     if g.places[at.0].bodies[at.1].ground is .Some(gr) {
         g.surface.learn(gr.make().to_u64())
         g.surface.unsow([], mut g.depot)
-        if g.surface.spot is .Some(spot) { let _ = g.surface.sow(spot, gr, true, mut g.depot) }
+        if g.surface.spot is .Some(spot) { let _ = g.surface.sow(spot, gr, g.lat, true, mut g.depot) }
         g.surface.show.movers = [mover_mesh(gr.kind, i) for i in 0..MOVERS]
         g.surface.blocks = if g.surface.blocks_of < gr.sites.len() { blocks_of(gr.kind, g.surface.blocks_of) } else { [] }
     }

@@ -293,6 +293,8 @@ priv fn fan_out(mut out: Vec<KitMesh>, id: u32, m: Model, room: f64, whole: bool
     let own = false
     if kind == 6 || (kind == 2 && room > 0.0) { for i in 0..m.verts.len() / 8 { if m.verts[i * 8 + 6] < 0.0 { own = true } } }
     if own && kind == 6 { return }
+    // (of a large thing that stands in the sea, what is over the water: its legs go down 165 km)
+    if whole && room == 0.0 { lo.y = std.f64.max(lo.y, -8.0) }
     let wide = std.f64.max(hi.x - lo.x, std.f64.max(hi.y - lo.y, hi.z - lo.z))
     if room > 0.0 {
         // (their distances are chosen for them: src/scatter.blood). What stands far apart is
@@ -332,6 +334,8 @@ priv fn fan_out(mut out: Vec<KitMesh>, id: u32, m: Model, room: f64, whole: bool
     }
 }
 
+/// The part of a home world's kit that only its likes have: `src/worlds/9_likes.blood`.
+const LIKE_PART: u64 = 9
 /// One part of a kit: 0 what grows, 1 what moves, from 2 on its places.
 pub fn kit_part(kit: u32, part: u64) -> Vec<KitMesh> {
     let make = made_of(kit)
@@ -351,6 +355,19 @@ pub fn kit_part(kit: u32, part: u64) -> Vec<KitMesh> {
     } else if part == 1 {
         let all = movers_of(kind)
         for i in 0..all.len() { fan_out(mut out, mover_mesh(kind, i), all[i], 0.0, false) }
+    } else if part == LIKE_PART {
+        let likes = like_models(kind)
+        for i in 0..likes.len() {
+            fan_out(mut out, mover_mesh(kind, LIKE_FROM + i), likes[i], 0.0, true)
+            // (of a few faces none is to be lost under the water)
+            let over: Vec<f32> = []
+            for f in 0..likes[i].verts.len() / 24 {
+                let deep = false
+                for c in 0..3u64 { if likes[i].verts[f * 24 + c * 8 + 1] < -8.0 { deep = true } }
+                if !deep { for k in 0..24u64 { over.push(likes[i].verts[f * 24 + k]) } }
+            }
+            out.push(KitMesh { id: speck_mesh(kind, LIKE_FROM + i), reach: 1.0, cell: 1.0, words: packed(speck(over, 3)) })
+        }
     } else if kind < 7 && part - 2 < places_of(kind.to_u64()).len() {
         let m = Model.new(kind * 16 + part.to_u32() - 2)
         build_place(kind, part - 2, mut m)
