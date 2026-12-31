@@ -1,9 +1,10 @@
 // What happens by itself on the bare planets (src/worlds/7_events.blood), without a browser:
 //   node checks/events.mjs [--met] [sort ...]
-// 1. No puff appears or is gone in the air, for a whole round of each, round a ship that flies on and
-//    climbs away: each comes out of the ground or is let in, and goes the same way. (Not looked at: a
-//    flash, which is meant to be sudden, and that places are found two a frame and let in.)
-//    2. The same place at the same time is the same, whoever comes and whenever.
+// 1. No puff appears or is gone in the air, for 84 seconds at many places, each in another part of its
+//    round, about a ship that flies on and climbs away: each comes out of the ground or is let in, and
+//    goes the same way. (Not looked at: a flash, which is meant to be sudden, and that places are found
+//    two a frame and let in. What an edge of the picture does to large ones: checks/edges.mjs.)
+// 2. The same place at the same time is the same, whoever comes and whenever.
 // 3. How often one meets each: who flies about low, and who has stopped. (--met is only that.)
 import { args, finish, flag, say } from '../tools/common.mjs';
 import { e, numbers } from './core.mjs';
@@ -19,7 +20,7 @@ const random = () => (state = (state * 48271) % 2147483647) / 2147483647, ball =
 
 // The forms that have two lands, by what happens there (`PAIRS` in src/worlds/7_meets.blood)
 const PAIRS = { 0: 21, 1: 16, 2: 25, 8: 26, 9: 18, 15: 18 };
-/** Follows all of it for a whole round, thirty times a second, round a ship that flies on and then climbs away. */
+/** Follows all of it for so many `seconds`, thirty times each, round a ship that flies on and then climbs away. */
 function follow(what, make, seconds) {
   const k = e.eph_baker(4001 + make, make, 0, R);
   // somewhere that something happens

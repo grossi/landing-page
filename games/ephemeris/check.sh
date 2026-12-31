@@ -35,6 +35,7 @@ try 92-rings node checks/rings.mjs
 try 93-seen node checks/seen.mjs
 try 93-faces node checks/faces.mjs
 try 93-still node checks/still.mjs --shader
+try 93-edges node checks/edges.mjs
 try 94-tour node tools/tour.mjs
 cat "$logs"/[0-9]*
 [ ! -e "$logs/failed" ] || { echo "FAILED: $(tr '\n' ' ' < "$logs/failed")"; exit 1; }

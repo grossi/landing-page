@@ -257,20 +257,26 @@ priv fn draw_events(mut g: Game, at: (u64, u64), anchor: Xf, mut out: Vec<Draw>)
     for i in 0..4u64 {
         if lists[i].len() == 0 { continue }
         let there: Vec<f32> = std.mem.take(mut lists[i])
+        // Each is a square of two triangles, and tells which corner a point is: two for each, on top of how
+        // solid it is (`puffs` in web/shaders/space.js). As points, large ones went out at the picture's edge.
+        let drawn = Vec.with_capacity<f32>(there.len() * 6)
         for k in 0..there.len() / 5 {
             let p = anchor.at(v3(there[k * 5].to_f64(), there[k * 5 + 1].to_f64(), there[k * 5 + 2].to_f64()).scale(scale)).sub(cam)
-            there[k * 5] = p.x.to_f32()
-            there[k * 5 + 1] = p.y.to_f32()
-            there[k * 5 + 2] = p.z.to_f32()
             let wide = there[k * 5 + 4].to_f64() * scale
-            there[k * 5 + 4] = wide.to_f32()
-            // (one that the camera is about to fly through is gone before it does. Two more says that it may be large on the screen: `puffs` in web/shaders/space.js)
-            there[k * 5 + 3] = 2.0f32 + there[k * 5 + 3] * smoothstep(p.length() / wide, 0.5, 2.2).to_f32()
+            // (one that the camera is about to fly through is gone before it does)
+            let solid = there[k * 5 + 3] * smoothstep(p.length() / wide, 0.5, 2.2).to_f32()
+            if solid <= 0.0f32 { continue }
+            for corner in [1.0f32, 2.0, 3.0, 1.0, 3.0, 4.0] {
+                push3(mut drawn, p)
+                drawn.push(2.0f32 * corner + solid)
+                drawn.push(wide.to_f32())
+            }
         }
+        if drawn.len() == 0 { continue }
         let mesh = [M_ASH, M_ASH_TWO, M_STEAM, M_SPARKS][i]
-        g.depot.put(mesh, 5, move there, [])
+        g.depot.put(mesh, 5, move drawn, [])
         // (what glows is as bright by night as by day)
-        out.push(Draw { program: P_PUFFS, mesh, mode: POINTS, blend: ALPHA, color: colors[i], alpha: if i == 3 { 1.7 } else if i == 2 { std.f64.max(day, 0.36) } else { day }, layer: L_EFFECT })
+        out.push(Draw { program: P_PUFFS, mesh, blend: ALPHA, color: colors[i], alpha: if i == 3 { 1.7 } else if i == 2 { std.f64.max(day, 0.36) } else { day }, layer: L_EFFECT })
     }
 }
 
