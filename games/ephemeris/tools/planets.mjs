@@ -12,7 +12,7 @@ export const madeAs = (make) => {
 /** The colors of a bare planet, as `STRANGE_COLORS` in src/worlds/7_strange.blood has them; `make` is without them. */
 export const HUES = ['sand', 'blue', 'green', 'red', 'pale', 'black', 'violet', 'teal'];
 /** The shapes that a planet's ground may lie on, as src/worlds/7_body.blood numbers them. `dealt` is all that a planet is made by, as `eph_baker` wants it. */
-export const BODIES = ['round', 'halves', 'ridge', 'swells'];
+export const BODIES = ['round', 'halves', 'ridge', 'swells', 'waist', 'die', 'corners', 'egg', 'bite'];
 /** The landmarks and the clouds of the bare planets, as src/worlds/7_marks.blood numbers them. */
 export const MARKS = ['none', 'basin', 'rift', 'peak', 'half', 'crown', 'tower', 'meet'], SKIES = ['clear', 'streaks', 'streets', 'puffs', 'swirls', 'storm', 'plumes', 'lace'];
 /** Those of one: `mark`, the way to its middle in the planet's frame, `wide` (a share of the radius), `tall` (local km), `sky`. */
