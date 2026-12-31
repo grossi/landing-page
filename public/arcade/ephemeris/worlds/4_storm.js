@@ -293,6 +293,7 @@ vec3 fogged(vec3 color, float range) {
 `;
 
 export default {
+  yields: true,
   air: [0.84, 0.62, 0.7], night: [0.1, 0.082, 0.17], thick: 0.75,
   murk: [0.2, 0.17, 0.31], murky: 0.021, small: true, deepens: true,
 
