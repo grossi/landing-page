@@ -86,6 +86,20 @@ pub fn dust_streaks(dust: [f32], cam: math.DVec3, vel: math.DVec3) -> Vec<f32> {
     out
 }
 
+/// One line of light from the camera, for `P_STREAM`: as bright as that at `a`, and nothing at `b`; `wide`
+/// to either side, and never so thin that it would flicker.
+pub fn glow_line(mut out: Vec<f32>, a: math.DVec3, b: math.DVec3, bright: f64, wide: f64) {
+    let across_ = b.sub(a).cross(a)
+    if across_.length_sq() < 1.0e-12 { return }
+    let side = unit(across_)
+    let (u, w) = (side.scale(std.f64.max(wide, a.length() * 0.0011)), side.scale(std.f64.max(wide * 0.5, b.length() * 0.0011)))
+    for (p, lit, edge) in [(a.sub(u), 1.0f64, -1.0f64), (a.add(u), 1.0, 1.0), (b.add(w), 0.0, 1.0), (a.sub(u), 1.0, -1.0), (b.add(w), 0.0, 1.0), (b.sub(w), 0.0, -1.0)] {
+        push3(mut out, p)
+        out.push((lit * bright).to_f32())
+        out.push(edge.to_f32())
+    }
+}
+
 test "a low fast flight leaves a wake, a high one none" {
     let w = Wake.new()
     let q = math.DVec3.new(0.0, 700.0, 0.0)

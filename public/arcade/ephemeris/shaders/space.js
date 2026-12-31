@@ -412,8 +412,9 @@ export const SOURCES = {
   // a mote right before the eye is not a disc: it is gone
   points: [vertex('gl_PointSize = size * screen / gl_Position.w; small_ = 1. - smoothstep(5., 13., gl_PointSize * 360. / screen);', 'uniform float size, screen; out float small_;'),
     plain('pixel = vec4(color.rgb * clearAir(), color.a * small_ * soft(gl_PointCoord - .5));', `in float small_; ${SOFT}`)],
-  // spray and dust: color.a is how light it is
-  puffs: [vertex('solid_ = extra.x; gl_PointSize = clamp(extra.y * 2. * screen * lens.y / max(gl_Position.w, 1e-4), 1., 160.);', 'uniform float screen; out float solid_;'),
+  // spray and dust: color.a is how light it is. One whose solidity has two added to it is a cloud of a
+  // planet's own, that may be larger on the screen than the ship's
+  puffs: [vertex('float own = step(1.5, extra.x); solid_ = extra.x - 2. * own; gl_PointSize = clamp(extra.y * 2. * screen * lens.y / max(gl_Position.w, 1e-4), 1., 160. + 360. * own);', 'uniform float screen; out float solid_;'),
     plain('pixel = vec4(color.rgb * color.a, solid_ * soft(gl_PointCoord - .5));', `in float solid_; ${SOFT}`)],
   dots: [vertex('gl_PointSize = size; shine = extra.x;', 'uniform float size; out float shine;'),
     plain('pixel = vec4(vec3(min(shine, 1.)), color.a * (shine > 1. ? shine - 1. : 1.));', 'in float shine;')],

@@ -16,6 +16,7 @@ run 2-sun node checks/sun.mjs
 run 2-rings node checks/rings.mjs --numbers
 run 2-still node checks/still.mjs --numbers
 run 2-stops node checks/stops.mjs
+run 2-events node checks/events.mjs
 run 4-gates-a node checks/gates.mjs 0. 1. 2.
 run 4-gates-b node checks/gates.mjs 3. 4. 6.
 run 4-gates-c node checks/gates.mjs 5.
