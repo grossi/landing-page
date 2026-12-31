@@ -2,7 +2,7 @@
 import { e, numbers, seedOf, string } from '../checks/core.mjs';
 
 /** The name of what `eph_make` gives. */
-export const madeAs = (make) => (make % 16 === 7 ? `sort${String(make >> 4).padStart(2, '0')}` : make === 8 ? 'giant' : `like${make}`);
+export const madeAs = (make) => (make % 16 === 7 ? `sort${String(make >> 4).padStart(2, '0')}` : make % 16 === 8 ? 'giant' : `like${make}`);
 /** The landmarks and the clouds of the bare planets, as src/worlds/7_marks.blood numbers them. */
 export const MARKS = ['none', 'basin', 'rift', 'peak', 'half', 'crown', 'tower'], SKIES = ['clear', 'streaks', 'streets', 'puffs', 'swirls', 'storm', 'plumes', 'lace'];
 /** Those of one: `mark`, the way to its middle in the planet's frame, `wide` (a share of the radius), `tall` (local km), `sky`. */

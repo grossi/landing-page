@@ -364,6 +364,8 @@ priv fn draw_bodies(mut g: Game, p: u64, aspect: f64, mut rings: u32, mut out: V
                 if g.surface.garden(Spot { uid: c.uid, body: i }.key()) is .Some(k) { draw_growth(g.surface.gardens[k].scatter, m, extra, signals, unit(m.t.neg()), 0.0, mut out) }
             }
             let shell = m.mul(around(b.radius * 1.125))
+            // (a flattened giant has flattened air)
+            shell.y = shell.y.scale(1.0 - giant_flat(gr))
             // seen from inside there is nothing of it
             if m.t.length() > b.radius * 1.06 { out.push(Draw { program: P_AIR, mesh: M_SPHERE, blend: ADD, cull: CULL_FRONT, model: shell, alpha: seen, layer: over, extra, signals }) }
         } else {
