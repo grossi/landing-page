@@ -226,6 +226,60 @@ priv fn draw_world(g: Game, gr: Ground, m: Xf, extra: [f32; 52], signals: [f32; 
     if low < 26.0 { out.push(Draw { program: P_MOTES, mesh: M_MOTES, mode: POINTS, blend: ALPHA, model: Xf { x: local.x, y: local.y, z: local.z, t: math.DVec3.ZERO }, layer: L_MOTES, extra, signals }) }
 }
 
+/// What happens by itself on the planet at hand (src/worlds/7_events.blood): three lists of puffs.
+priv fn draw_events(mut g: Game, at: (u64, u64), anchor: Xf, mut out: Vec<Draw>) {
+    let sun = g.sun_over(at.0, anchor.t)
+    let scale = ground_scale(g, at)
+    let (cam, q, t) = (g.cam, turn(spin_of(anchor).conjugate(), g.cam.sub(anchor.t)).scale(1.0 / scale), g.age())
+    let lists: [Vec<f32>; 4] = [[], [], [], []]
+    let lines: Vec<f32> = []
+    let (colors, day): ([u32; 4], f64) = ([0, 0, 0, 0], 0.0)
+    if g.places[at.0].bodies[at.1].ground is .Some(gr) {
+        if gr.kind != STRANGE_BARE { return }
+        let a = happen(gr, g.lat, mut g.surface.lore, q, t, 2)
+        colors = [event_dust(gr, false), event_dust(gr, gr.other != ALONE), 0xf3f6f9, event_glow(gr)]
+        day = 0.20 + 0.80 * smoothstep(unit(cam.sub(anchor.t)).dot(sun), -0.2, 0.3)
+        lines = std.mem.take(mut a.lines)
+        lists = [std.mem.take(mut a.dust), std.mem.take(mut a.other), std.mem.take(mut a.steam), std.mem.take(mut a.sparks)]
+    }
+    if lines.len() > 0 {
+        let drawn = Vec.with_capacity<f32>(lines.len() * 4)
+        for k in 0..lines.len() / 8 {
+            let n = k * 8
+            let one = anchor.at(v3(lines[n].to_f64(), lines[n + 1].to_f64(), lines[n + 2].to_f64()).scale(scale)).sub(cam)
+            let two = anchor.at(v3(lines[n + 3].to_f64(), lines[n + 4].to_f64(), lines[n + 5].to_f64()).scale(scale)).sub(cam)
+            glow_line(mut drawn, one, two, lines[n + 6].to_f64(), lines[n + 7].to_f64() * scale)
+        }
+        g.depot.put(M_LINES, 5, move drawn, [])
+        out.push(Draw { program: P_STREAM, mesh: M_LINES, blend: ADD, color: colors[3], alpha: 1.0, layer: L_EFFECT })
+    }
+    // (what is white last: snow lies in its own shade, not under it)
+    for i in 0..4u64 {
+        if lists[i].len() == 0 { continue }
+        let there: Vec<f32> = std.mem.take(mut lists[i])
+        // Each is a square of two triangles, and tells which corner a point is: two for each, on top of how
+        // solid it is (`puffs` in web/shaders/space.js). As points, large ones went out at the picture's edge.
+        let drawn = Vec.with_capacity<f32>(there.len() * 6)
+        for k in 0..there.len() / 5 {
+            let p = anchor.at(v3(there[k * 5].to_f64(), there[k * 5 + 1].to_f64(), there[k * 5 + 2].to_f64()).scale(scale)).sub(cam)
+            let wide = there[k * 5 + 4].to_f64() * scale
+            // (one that the camera is about to fly through is gone before it does)
+            let solid = there[k * 5 + 3] * smoothstep(p.length() / wide, 0.5, 2.2).to_f32()
+            if solid <= 0.0f32 { continue }
+            for corner in [1.0f32, 2.0, 3.0, 1.0, 3.0, 4.0] {
+                push3(mut drawn, p)
+                drawn.push(2.0f32 * corner + solid)
+                drawn.push(wide.to_f32())
+            }
+        }
+        if drawn.len() == 0 { continue }
+        let mesh = [M_ASH, M_ASH_TWO, M_STEAM, M_SPARKS][i]
+        g.depot.put(mesh, 5, move drawn, [])
+        // (what glows is as bright by night as by day)
+        out.push(Draw { program: P_PUFFS, mesh, blend: ALPHA, color: colors[i], alpha: if i == 3 { 1.7 } else if i == 2 { std.f64.max(day, 0.36) } else { day }, layer: L_EFFECT })
+    }
+}
+
 /// How much of the world below is still drawn as the ball it is from space,
 /// 0..1. Its tiles take over one radius up, or where it becomes the nearest
 /// world, if that is lower; the ball is laid over them there, and then fades.
@@ -712,6 +766,8 @@ pub fn Game.draw(mut g: Game, aspect: f64, mut out: Vec<f32>) -> u64 {
     for i in before..list.len() { if list[i].blend != OPAQUE { list[i].layer = L_NEAR } }
     if g.landed() is .Some(at) {
         let anchor = g.anchor(at)
+        // what a planet does by itself, wherever the ship is over it
+        draw_events(mut g, at, anchor, mut list)
         let puffs = g.surface.wake.points(anchor, ground_scale(g, at), g.cam)
         if puffs.len() > 0 {
             let kind = g.places[at.0].bodies[at.1].kind_code().to_u32()

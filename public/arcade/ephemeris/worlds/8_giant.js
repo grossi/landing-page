@@ -45,7 +45,7 @@ float relief(vec3 q) {
     float over = dot(c, d), size = over < 0. ? signals[11] : signals[7];
     if (over < 0.) c = -c;
     vec2 o = vec2(dot(d, normalize(vec3(c.z, 0., -c.x))) / mix(1.9, 1.15, smoothstep(.2, .36, size)), d.y - c.y) / size;
-    float r = length(o), w = (r - .27) / .10, arm = .5 + .5 * cos((c.y > 0. ? 2. : -2.) * atan(o.y, o.x) + 30. * r);
+    float r = length(o), w = (r - .27) / .10, arm = .5 + .5 * cos((c.y > 0. ? 2. : -2.) * atan(o.y, o.x) + 18. * r);
     return max(22. * arm * smoothstep(.16, .42, r) * smoothstep(0., .16, abs(over)) + 9. * exp(-w * w) - 48. * (1. - smoothstep(.05, .21, r)) - 10., -39.);
   }
   if (form == 3) {
