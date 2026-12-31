@@ -416,12 +416,13 @@ priv fn own_field(mut c: Content, mut out: Vec<Xf>, drawn: Vec<Xf>, reach: f64, 
         }
         5 => {
             // amber: two arches, one behind the other, the largest stones at their feet
-            for m in rocks {
+            let n = drawn.len().to_f64()
+            for m in drawn {
                 let side = if i % 2.0 < 0.5 { -1.0 } else { 1.0 }
                 let a = (i + 0.5) / n * std.f64.PI
                 i += 1.0
                 let foot = a.cos().abs()
-                out.push(rock_grown(m, 0.7 + 1.1 * foot * foot, turn(lean, v3(a.cos() * spread * 0.95, a.sin() * spread * 1.15 - spread * 0.45, side * spread * 0.34).add(v3(r.mid(), r.mid(), r.mid()).scale(spread * 0.07)))))
+                out.push(rock_grown(m, 1.0 + 1.1 * foot * foot, turn(lean, v3(a.cos() * spread * 0.95, a.sin() * spread * 1.15 - spread * 0.45, side * spread * 0.34).add(v3(r.mid(), r.mid(), r.mid()).scale(spread * 0.07)))))
             }
             1
         }
@@ -446,7 +447,7 @@ priv fn own_field(mut c: Content, mut out: Vec<Xf>, drawn: Vec<Xf>, reach: f64, 
                 // (the way in is at its top)
                 if y > 0.72 { continue }
                 let flat = std.f64.max(0.0, 1.0 - y * y).sqrt()
-                out.push(rock_grown(m, 1.3, turn(lean, v3(a.cos() * flat, y, a.sin() * flat).scale(spread * 0.80))))
+                out.push(rock_grown(m, 1.15, turn(lean, v3(a.cos() * flat, y, a.sin() * flat).scale(spread * 0.76))))
             }
             let _ = c.add(Node { parent: 0, paint: flare(spread * 0.9, 0x8ab8ff, 0.03, 0.35) })
             1
