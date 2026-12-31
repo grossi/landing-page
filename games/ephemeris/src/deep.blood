@@ -1602,6 +1602,11 @@ priv fn reach_of(c: Content, node: u64) -> f64 {
     most
 }
 
+/// The pace, the start and the lean of a way round something.
+priv fn going_round(c: Content, motion: u64) -> (f64, f64, f64) {
+    if c.motions[motion] is .Round { node: _, of: _, r: _, speed, phase, tilt, stone: _ } { (speed, phase, tilt) } else { (0.0, 0.0, 0.0) }
+}
+
 test "the moons beyond home keep clear of rings and of other planets, and nothing stays inside one" {
     let forms: u64 = 0
     let round: u64 = 0
@@ -1619,7 +1624,8 @@ test "the moons beyond home keep clear of rings and of other planets, and nothin
         for b in c.bodies {
             let away = dist(c.at(b.node), c.at(c.bodies[0].node))
             let own = reach_of(c, b.node)
-            if own > 0.0 && kind == SUN_KIND { round += 1; assert b.ring.is_none() }
+            // (out of reach of the star, which pulls from 2.45 of its radii)
+            if own > 0.0 && kind == SUN_KIND { round += 1; assert b.ring.is_none() && away - own > c.bodies[0].radius * 2.5 }
             let reach = std.f64.max(own, b.radius * (if b.ring.is_some() { RING_OUT } else { 1.0 }))
             for (at, wide, has) in far { assert away - reach > at + wide || !(has || own > 0.0) }
             far.push((away, reach, own > 0.0))
@@ -1633,10 +1639,15 @@ test "the moons beyond home keep clear of rings and of other planets, and nothin
                 if m is .Orbit { node, r, speed: _, phase: _, tilt: _ } { if kind == 2 { assert r - std.f64.max(reach_of(c, node), c.nodes[node].size.x) > clear } }
             }
         }
-        // each of those round one planet has a share of the way out to itself: no two can meet
+        // each of those round one planet or moon has a share of the way out to itself, or goes on one way
+        // with others at one pace, well apart: no two can meet
         for a in 0..c.motions.len() { for b in 0..a { if c.motions[a] is .Round { node, of, r, speed: _, phase: _, tilt: _, stone: _ } { if c.motions[b] is .Round { node: node2, of: of2, r: r2, speed: _, phase: _, tilt: _, stone: _ } {
-            if of != of2 || !c.bodies.any({ b => b.node == of }) { continue }
-            assert (r - r2).abs() > std.f64.max(reach_of(c, node), c.nodes[node].size.x) + std.f64.max(reach_of(c, node2), c.nodes[node2].size.x)
+            if of != of2 { continue }
+            let both = std.f64.max(reach_of(c, node), c.nodes[node].size.x) + std.f64.max(reach_of(c, node2), c.nodes[node2].size.x)
+            if r == r2 {
+                let (sa, sb) = (going_round(c, a), going_round(c, b))
+                assert sa.0 == sb.0 && sa.2 == sb.2 && 2.0 * r * ((sa.1 - sb.1) * 0.5).sin().abs() > both
+            } else { assert (r - r2).abs() > both }
         } } } }
         // nor those that are on the list, which go round on ways that are a little drawn out
         let ways: Vec<(f64, f64, f64)> = []
@@ -1660,4 +1671,31 @@ test "the moons beyond home keep clear of rings and of other planets, and nothin
         touched += 1
     } } }
     assert forms == 127 && round > 40 && touched > 30
+}
+
+test "a long moon is hard from end to end, wherever it goes, and once" {
+    let tried: u64 = 0
+    for x in -4i64..5 { for y in -3i64..4 { for z in -4i64..5 {
+        if std.num.max(x.abs(), std.num.max(y.abs(), z.abs())) < 2 || tried > 11 { continue }
+        let head = cell_stream((x, y, z), seed_of("20261127"))
+        let kind = draw_header(mut head, (x, y, z)).kind
+        if kind != 2 && kind != SUN_KIND { continue }
+        let c = on_the_day((x, y, z))
+        c.step(4.0, 34.0, 0.0)
+        for m in c.motions { if m is .Touch { node, stone } {
+            let size = c.nodes[node].size
+            assert size.x > 2.0 * size.y && dist(c.stones[stone].at, c.nodes[node].pos) < 1.0e-6
+            for end in [-1.0f64, 0.0, 1.0] {
+                // on its skin, there and at each end
+                let skin = c.nodes[node].world.at(if end == 0.0 { v3(0.0, 0.97, 0.0) } else { v3(end * 0.97, 0.0, 0.0) })
+                let push = sector_push(c, skin, 34.0, 1.0 / 60.0, 1.0)
+                assert push.dot(skin.sub(c.at(node))) > 0.0 && push.length() > 100.0
+                let by: u64 = 0
+                for s in c.stones { if dist(c.nodes[c.frame].world.at(s.at), c.at(node)) < 1.0 { by += 1 } }
+                assert by == 1
+            }
+            tried += 1
+        } }
+    } } }
+    assert tried > 5
 }

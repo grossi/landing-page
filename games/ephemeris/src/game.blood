@@ -451,7 +451,7 @@ priv fn ride(mut g: Game, p: u64, were: [math.DVec3]) {
         let low = if p > 0 && g.landed().is_some() { g.surface.proximity } else { 0.0 }
         let weight = hold / (1.001 - hold)
         all += weight
-        along = madd(along, g.places[p].at(ring_node(g.places[p], i)).sub(were[i]), weight * hold * (1.0 - low))
+        along = madd(along, g.places[p].at(g.places[p].bodies[i].node).sub(were[i]), weight * hold * (1.0 - low))
     } }
     if all > 0.0 {
         g.rig.pos = madd(g.rig.pos, along, 1.0 / all)
@@ -544,8 +544,8 @@ pub fn Game.frame(mut g: Game, real: f64, hands: Hands, width: f64, height: f64)
     if adrift { ride(mut g, 0, were) }
     g.stream(false)
     for i in 1..g.places.len() {
-        let rings = adrift && (g.places[i].moon_ring.is_some() || g.places[i].bodies.any() { b => b.ring.is_some() })
-        let were = if rings { [g.places[i].at(ring_node(g.places[i], b)) for b in 0..ringed(g.places[i])] } else { [] }
+        let rings = adrift && g.places[i].bodies.any() { b => b.ring.is_some() }
+        let were = if rings { [g.places[i].at(b.node) for b in g.places[i].bodies] } else { [] }
         g.places[i].step(dt, g.time, offset)
         if rings { ride(mut g, i, were) }
     }

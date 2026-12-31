@@ -372,6 +372,13 @@ priv fn draw_pieces(mut g: Game, ring: Ring, told: [f32; 52], aspect: f64, mut r
 /// sectors stream in past 24,000 km.
 priv fn let_in(away: f64) -> f64 { 1.0 - smoothstep(away, 20000.0, 26500.0) }
 
+/// How far a moon there has come in: not before its planet. When a lone one's sector streams in they
+/// may be ten thousand km nearer than it is.
+priv fn moon_in(g: Game, c: Content, at: math.DVec3) -> f64 {
+    let far = if c.kind == 2 { dist(g.cam, c.at(c.bodies[0].node)) } else { 0.0 }
+    let_in(std.f64.max(far, dist(g.cam, at)))
+}
+
 /// A star's light comes before the star. Half of a disc is a ghost, with the sky seen through
 /// it: so it forms in a light that is as bright, and nearly all there when it begins.
 priv fn light_in(away: f64) -> f64 { 1.0 - smoothstep(away, 22500.0, 26500.0) }
@@ -461,7 +468,7 @@ priv fn draw_bodies(mut g: Game, p: u64, aspect: f64, mut rings: u32, mut out: V
     }
     // and that of a moon
     if ring_of(c, p == 0, c.bodies.len(), false) is .Some(ring) {
-        let seen = let_in(dist(g.cam, ring.frame.t))
+        let seen = moon_in(g, c, ring.frame.t)
         if seen > 0.0 {
             let e = ring_told(ring, g.cam, g.sun_over(p, ring.frame.t))
             out.push(Draw { program: P_RINGS, mesh: M_DISC, blend: ALPHA, model: from_camera(g, ring.frame.mul(around(ring.radius))), alpha: seen, layer: L_SPACE, extra: e })
@@ -487,7 +494,7 @@ priv fn draw_nodes(g: Game, c: Content, mood: Mood, mut out: Vec<Draw>) {
     for n in c.nodes {
         let p = n.paint
         if p.program == P_NONE || n.hidden || (n.parent > 0 && c.nodes[n.parent.to_u64()].hidden) { continue }
-        let alpha = p.alpha * (if p.program == P_FLARE && p.told[6] > 0.0 { lamp_answers(g, n) } else { 1.0 }) * (if n.by_star && p.program != P_ROCK { whole } else { 1.0 }) * (if p.program != P_MOON { shown } else if c.uid == 0 || n.by_star { 1.0 } else { let_in(dist(g.cam, n.world.t)) })
+        let alpha = p.alpha * (if p.program == P_FLARE && p.told[6] > 0.0 { lamp_answers(g, n) } else { 1.0 }) * (if n.by_star && p.program != P_ROCK { whole } else { 1.0 }) * (if p.program != P_MOON { shown } else if c.uid == 0 || n.by_star { 1.0 } else { moon_in(g, c, n.world.t) })
         if alpha <= 0.0 || !shows_from(p, dist(g.cam, n.world.t)) || belt_hides(n, g.cam) { continue }
         let blend = if p.additive { ADD } else if is_solid(p.program) { OPAQUE } else if alpha < 1.0 || is_volume(p.program) { ALPHA } else { OPAQUE }
         let cull = if is_volume(p.program) { CULL_FRONT } else if p.program == P_ROCK || p.program == P_MOON { CULL_BACK } else { CULL_NONE }
@@ -894,4 +901,31 @@ test "a star's dot goes little by little as its light comes, whatever sector the
             }
         }
     }
+}
+
+test "a moon beyond home comes in no sooner than its planet, and its ring is there and touches" {
+    let g = Game.new(seed_of("20261127"), Vec.filled<bool>(35, true))
+    g.start(.None)
+    let rings: u64 = 0
+    let early: u64 = 0
+    for i in 0..60u64 {
+        let a = i.to_f64() * 2.4
+        g.warp(v3(a.cos(), 0.5 * (i % 3).to_f64() - 0.5, a.sin()).scale(30000.0 + 900.0 * i.to_f64()), .None)
+        g.frame(1.0 / 60.0, Hands { slow: true }, 1280.0, 720.0)
+        for p in 1..g.places.len() {
+            let c = g.places[p]
+            if c.kind != 2 { continue }
+            let planet = let_in(dist(g.cam, c.at(c.bodies[0].node)))
+            for n in c.nodes { if n.paint.program == P_MOON {
+                assert moon_in(g, c, n.world.t) <= planet
+                if let_in(dist(g.cam, n.world.t)) > planet + 0.1 { early += 1 }
+            } }
+            if c.moon_ring is .Some(m) {
+                let .Some(ring) = ring_of(c, false, c.bodies.len(), false) else { assert false; return }
+                assert ringed(c) == c.bodies.len() + 1 && dist(ring.frame.t, c.at(m.0)) == 0.0 && ring.radius == c.nodes[m.0].size.x
+                rings += 1
+            }
+        }
+    }
+    assert rings > 5 && early > 5
 }

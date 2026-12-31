@@ -184,7 +184,7 @@ pub struct Content {
     pub nodes: Vec<Node>
     pub motions: Vec<Motion>
     pub bodies: Vec<Body>
-    /// A moon that has a ring of its own, and its radius.
+    /// A moon that has a ring of its own, and its radius. That takes no ship along: no moon does.
     pub moon_ring: Option<(u64, f64)>
     pub pois: Vec<Poi>
     /// Meshes to free with it.
@@ -382,11 +382,14 @@ pub fn moon_form(cell: (i64, i64, i64), seed: u32, many: u64) -> u64 {
     (((i % n) + n) % n).to_u64()
 }
 
+/// The number of no stone: past any there are.
+const NO_STONE: u64 = 1 << 40
+
 /// A small one that goes round with `of`, which only a touch tells the ship of. From where it is less
-/// than a fifth of a pixel it is not drawn.
+/// than a tenth of a pixel it is not drawn.
 priv fn moonlet(mut c: Content, of: u64, size: math.DVec3, move paint: Paint, r: f64, speed: f64, phase: f64, tilt: f64) -> u64 {
     let most = std.f64.max(size.x, std.f64.max(size.y, size.z))
-    paint.near = most * 5000.0
+    paint.near = most * 12000.0
     if size.x != size.y { paint.told[2] = 1.0 }
     let node = c.add(Node { parent: 0, rot: v3(phase, 2.0 * phase, 0.0), size, paint })
     c.stones.push(Stone { at: math.DVec3.ZERO, r: most * 1.05 })
@@ -397,10 +400,10 @@ priv fn moonlet(mut c: Content, of: u64, size: math.DVec3, move paint: Paint, r:
 /// Draws a moon out. It lies as it likes and does not turn: its two ends are touched as well as its middle.
 priv fn draw_out(mut c: Content, moon: u64, half: f64, mut own: Rng) {
     let lies = v3(0.0, own.next() * std.f64.TAU, 0.9 * own.mid())
-    c.nodes[moon].size = v3(half * 1.92, half, half * 0.88)
+    c.nodes[moon].size = v3(half * 2.3, half, half * 0.86)
     c.nodes[moon].rot = lies
     c.nodes[moon].paint.told[2] = 1.0
-    c.stones.push(Stone { at: math.DVec3.ZERO, r: half * 0.9, long: euler(lies).mul_vec3(v3(half * 1.08, 0.0, 0.0)) })
+    c.stones.push(Stone { at: math.DVec3.ZERO, r: half * 0.9, long: euler(lies).mul_vec3(v3(half * 1.42, 0.0, 0.0)) })
     c.motions.push(.Touch { node: moon, stone: c.stones.len() - 1 })
 }
 
@@ -410,10 +413,15 @@ priv fn by_moon(mut c: Content, moon: u64, form: u64, radius: f64, mut own: Rng)
         let _ = moonlet(mut c, moon, math.DVec3.splat(radius * 0.15), moon_paint(c.salt ^ 0x31, moon + 3), radius * 0.45, 0.09, own.next() * std.f64.TAU, 0.3)
     }
     if form == MOON_BROKEN {
-        for _ in 0..9 {
-            let size = radius * (0.018 + 0.055 * own.next() * own.next())
-            let paint = c.nodes[moon].paint
-            let _ = moonlet(mut c, moon, v3(size, size * 0.7, size * 0.85), paint, radius * (0.28 + 0.20 * own.next()), 0.03 + 0.03 * own.next(), own.next() * std.f64.TAU, 0.8 * own.mid())
+        // three ways with three pieces on each, that keep their distance: none can meet another
+        for way in 0..3u64 {
+            let (speed, phase, tilt) = (0.03 + 0.03 * own.next(), own.next() * std.f64.TAU, 0.8 * own.mid())
+            for k in 0..3u64 {
+                let size = radius * (0.016 + 0.028 * own.next())
+                let paint = c.nodes[moon].paint
+                let at = phase + (k.to_f64() + 0.3 * own.mid()) * std.f64.TAU / 3.0
+                let _ = moonlet(mut c, moon, v3(size, size * 0.7, size * 0.85), paint, radius * [0.27f64, 0.37, 0.47][way], speed, at, tilt)
+            }
         }
     }
 }
@@ -471,7 +479,7 @@ priv fn give_company(mut c: Content, planet: u64, radius: f64, form: u64, room: 
         return
     }
     // (a pair, a broken one or a long one is wider than one alone, and may not have the room)
-    let wide = match form { MOON_PAIR | MOON_BROKEN => 0.62, MOON_LONG => 0.36, _ => 0.0 }
+    let wide = match form { MOON_PAIR | MOON_BROKEN => 0.62, MOON_LONG => 0.42, _ => 0.0 }
     let form = if wide == 0.0 || room < 1.4 + 2.0 * wide { MOON_USUAL } else { form }
     let size = match form { MOON_PAIR | MOON_BROKEN => 0.20, MOON_LONG => 0.18, _ => 0.12 + 0.12 * own.next() }
     if form == MOON_USUAL { wide = size }
@@ -481,10 +489,11 @@ priv fn give_company(mut c: Content, planet: u64, radius: f64, form: u64, room: 
     let moon = moonlet(mut c, planet, math.DVec3.splat(radius * size), paint, radius * mix(least, most, own.next()), 0.02 + 0.03 * own.next(), own.next() * std.f64.TAU, 0.5 * own.mid())
     c.nodes[moon].paint.near = 0.0
     if form == MOON_LONG {
-        // (its own stone reaches from end to end)
-        let stone = c.stones.len() - 1
+        // (one stone from end to end, in place of the round one)
+        let _ = c.stones.pop() ?? Stone { at: math.DVec3.ZERO, r: 0.0 }
+        let last = c.motions.len() - 1
+        if c.motions[last] is .Round { node, of, r, speed, phase, tilt, stone: _ } { c.motions[last] = .Round { node, of, r, speed, phase, tilt, stone: NO_STONE } }
         draw_out(mut c, moon, radius * size, mut own)
-        c.stones[stone].r = radius * size * 0.9
     }
     by_moon(mut c, moon, form, radius, mut own)
 }
@@ -577,8 +586,8 @@ priv fn mini_system(mut r: Rng, mut c: Content, mut d: Depot, day: u32) {
     // and about half of those without one have moons, where there is room for them
     let own = Rng.new(c.salt ^ 0x6d01)
     let sort = moon_form(c.cell, day, MOON_GREAT)
-    // how far what is round the one before reaches
-    let taken = star_radius * 2.0
+    // how far what is round the one before reaches: first the star, that pulls whoever comes near
+    let taken = star_radius * 2.6
     for i in 0..ways.len() {
         let (at, radius) = ways[i]
         let wants = own.next() < 0.75

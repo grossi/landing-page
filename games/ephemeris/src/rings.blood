@@ -193,12 +193,6 @@ pub struct Ring { pub frame: Xf, pub radius: f64, pub look: RingLook }
 /// How many of a place may have a ring: its bodies, and past them a moon of the planet beyond home.
 pub fn ringed(c: Content) -> u64 { c.bodies.len() + (if c.moon_ring.is_some() { 1u64 } else { 0 }) }
 
-/// The node that the ring of one of those goes with.
-pub fn ring_node(c: Content, i: u64) -> u64 {
-    if i < c.bodies.len() { return c.bodies[i].node }
-    if c.moon_ring is .Some(m) { m.0 } else { 0 }
-}
-
 /// The ring of body `i` of a place, if it has one, or the second of two that cross. Past the bodies it is that of a moon.
 pub fn ring_of(c: Content, home: bool, i: u64, second: bool) -> Option<Ring> {
     if i >= c.bodies.len() {
