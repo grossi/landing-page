@@ -3,7 +3,7 @@
 import { HEAD, MESH, PIECE_ROOM, TILE_FLOATS, TILE_INDEX, TILE_SLOTS } from './layout.js';
 import { long } from './vectors.js';
 
-const EACH_FRAME = new Set([MESH.DUST, MESH.DOTS, MESH.WAKE, MESH.FIRE, MESH.MIST]); // the game sends them afresh every frame
+const EACH_FRAME = new Set([MESH.DUST, MESH.DOTS, MESH.WAKE, MESH.FIRE, MESH.MIST, MESH.STEAM, MESH.ASH, MESH.SPARKS, MESH.LINES, MESH.ASH_TWO]); // the game sends them afresh every frame
 // What the game calls a mesh's stride says what is in it. Two are lists: of things, and of plants (src/scatter.blood)
 const TILES = 11, THINGS = 16, PLANTS = 7;
 // how many floats there are to a point, and of each part: attribute, floats or how it is packed, offset in floats

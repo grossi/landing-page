@@ -1,0 +1,441 @@
+/// What happens by itself on the bare planets beyond home. As in space (src/events.blood) all
+/// of it follows from the time and the place: nothing is kept, and whoever takes a flight up
+/// again finds it where it was. None of it pushes a ship or hurts it.
+///
+/// It is made of soft puffs, as the ship's wake is, in three colors: steam, dust, and what
+/// glows. What is thrown up comes out of a mouth, a crack or a crater, and falls back; the rest
+/// is let in a grain at a time.
+/// Where each of them is, is a point of a cube of cells near the ground (`cell_point`), the same
+/// that the land is made round where it has seats. What it takes to find a place there is
+/// remembered (`Lore`), and found again by whoever does not remember it.
+namespace eph
+
+/// The puffs of a frame, five floats each: where, in local km from the planet's middle, how solid, how
+/// wide. And lines of light, eight each: the bright end, the other, how bright, how wide.
+/// `other` is the dust of the second land, where there are two.
+pub struct Airs { pub steam: Vec<f32>, pub dust: Vec<f32>, pub other: Vec<f32>, pub sparks: Vec<f32>, pub lines: Vec<f32> }
+pub fn Airs.new() -> Airs { Airs { steam: [], dust: [], other: [], sparks: [], lines: [] } }
+priv fn Airs.line(mut o: Airs, a: math.DVec3, b: math.DVec3, bright: f64, wide: f64) {
+    if bright < 0.01 { return }
+    push3(mut o.lines, a)
+    push3(mut o.lines, b)
+    o.lines.push(bright.to_f32())
+    o.lines.push(wide.to_f32())
+}
+
+/// The color of what is thrown up on one of its lands: ash where it burns, the shade of snow where that
+/// comes down, fresh and pale where it was struck, and else what the ground is made of, darker, or it would not be seen against that.
+pub fn event_dust(g: Ground, second: bool) -> u32 {
+    let sort = if second { g.other } else { g.sort }
+    if sort == BURNING { 0x3e3835 } else if sort == GLACIERS { 0xa4b4c6 } else if sort == STRUCK { mixed(land_dust(g, second), 0xffffff, 0.30) } else { mixed(land_dust(g, second), 0x2a2420, 0.42) }
+}
+/// And of what glows: the planet's own fire, or that of a stone that fell.
+pub fn event_glow(g: Ground) -> u32 { if g.sort == BURNING { fire_of(g, false) } else if g.other == BURNING { fire_of(g, true) } else { 0xffc890 } }
+priv fn mixed(a: u32, b: u32, t: f64) -> u32 {
+    let out: u32 = 0
+    for shift in [16u32, 8, 0] { out = out | (mix(((a >> shift) & 255).to_f64(), ((b >> shift) & 255).to_f64(), t).round().to_u32() << shift) }
+    out
+}
+
+/// Never as many in a color: were some left out, those near by could be among them.
+const PUFFS_MOST: u64 = 3000
+
+/// A place where something happens: its ground and the way up there, how far above the datum it
+/// lies, its number, and for a slide the way down.
+pub struct Scene { at: math.DVec3, up: math.DVec3, id: f64, there: bool, way: Vec<math.DVec3>, found: f64 }
+/// Those found so far on the planet at hand, by their cell.
+pub struct Lore { of: u64, sites: Map<i64, Scene> }
+pub fn Lore.new() -> Lore { Lore { of: 0, sites: [] } }
+
+priv fn air_puff(mut list: Vec<f32>, at: math.DVec3, solid: f64, wide: f64) {
+    if solid < 0.004 || list.len() >= PUFFS_MOST * 5 { return }
+    push3(mut list, at)
+    list.push(solid.to_f32())
+    list.push(wide.to_f32())
+}
+
+/// A number, 0..1, of its own for the `k`th of something at a place.
+priv fn lot(id: f64, k: u64, n: u64) -> f64 { hash_coords(k.to_i64(), n.to_i64(), (id * 1048576.0).to_i64(), 0x6c6f74).to_f64() / 4294967296.0 }
+
+/// Where in its round something is: seconds since it began, `every` seconds from one to the next.
+pub fn since(t: f64, every: f64, phase: f64) -> f64 { std.f64.rem_euclid(t + phase * every, every) }
+
+/// What is thrown up `high` and comes down again `takes` seconds later: how high it is `s` seconds on,
+/// and how far of its way out. Past its end it goes on down, into the ground.
+pub fn thrown(s: f64, takes: f64, high: f64) -> (f64, f64) {
+    let x = s / takes
+    (4.0 * high * x * (1.0 - x), x)
+}
+
+/// What a jet is like: how high it goes and how long what it throws is on its way, how wide it
+/// spreads, which way it leans, how solid it is, and how wide a puff is at its foot and at its top.
+struct Jet { high: f64, takes: f64, wide: f64, lean: math.DVec3, solid: f64, foot: f64, top: f64 }
+
+/// A jet out of `from`, `u` seconds after it began, that `lasts` so long: a dense column at its foot,
+/// that opens and falls back. It neither begins nor ends in the air: what is up there still comes down.
+priv fn jet(mut list: Vec<f32>, from: math.DVec3, up: math.DVec3, id: f64, j: Jet, u: f64, lasts: f64, seen: f64, many: u64) {
+    let (a, b) = sides(up)
+    // the whole way, and more of them on the first part of it
+    for (n, part, some) in [(many, 1.12f64, 0u64), (many, 0.24, 500)] {
+        let each = j.takes * part
+        for k in 0..n {
+            let on = u + each * k.to_f64() / n.to_f64()
+            let age = std.f64.rem_euclid(on, each)
+            let born = u - age
+            if born < 0.0 || born > lasts { continue }
+            let m = k + some + (on / each).floor().to_u64() * 61
+            let x = age / j.takes
+            // (those of the foot give way to the others on the way up)
+            let part_ = if some > 0 { 1.0 - smoothstep(age / each, 0.45, 0.98) } else { 1.0 - smoothstep(x, 0.88, 1.11) }
+            // (it swells as it begins, and dies down)
+            let force = 0.45 + 0.55 * smoothstep(born, 0.0, 0.16 * lasts) * (1.0 - 0.6 * smoothstep(born, 0.7 * lasts, lasts))
+            let h = 4.0 * j.high * force * (0.72 + 0.28 * lot(id, m, 4)) * x * (1.0 - x)
+            let w = lot(id, m, 5) * std.f64.TAU
+            let wide = x * j.wide * (0.15 + 0.85 * lot(id, m, 6).sqrt())
+            let at = from.add(up.scale(h)).add(a.scale(w.cos() * wide)).add(b.scale(w.sin() * wide)).add(j.lean.scale(x * x))
+            air_puff(mut list, at, seen * part_ * j.solid * (1.0 - 0.80 * smoothstep(x, 0.10, 0.95)), j.foot + (j.top - j.foot) * smoothstep(x, 0.0, 0.8))
+        }
+    }
+}
+
+/// Two ways across `up`.
+priv fn sides(up: math.DVec3) -> (math.DVec3, math.DVec3) {
+    let a = across(up)
+    (a, up.cross(a))
+}
+
+/// Everything there is of it round a ship at `q`, local km. Places it does not know yet it finds, the
+/// nearest first and no more than `finds` of them at a time: each takes a quarter of a millisecond. What
+/// happens at one that was found just now comes in over a second.
+pub fn happen(g: Ground, lat: [f32], mut lore: Lore, q: math.DVec3, t: f64, finds: u64) -> Airs {
+    let out = Airs.new()
+    if g.kind != STRANGE_BARE { return out }
+    // (by all that a planet is made from: two may have the same number)
+    let of = (g.salt.to_u64() * 1000 + g.number.to_u64()) * 100 + g.form.to_u64() + ((g.radius * 1024.0).to_u64() << 40)
+    if lore.of != of { lore = Lore { of, sites: [] } }
+    // (those out of sight are forgotten, and only those)
+    if lore.sites.len() > 400 {
+        let gone: Vec<i64> = []
+        for key in lore.sites.keys() { if lore.sites.get_view(key) is .Some(s) { if dist(s.at, q) > 700.0 { gone.push(key) } } }
+        for key in gone { let _ = lore.sites.remove(key) }
+    }
+    let up = q.length() - g.stretch
+    let due: Vec<(f64, i64, u32, f64, math.DVec3, f64)> = []
+    for (sort, side) in [(g.sort, 0.0f64), (g.other, 1.0)] {
+        let size = event_cell(sort)
+        if size <= 0.0 { continue }
+        let far = event_far(sort)
+        if up > far { continue }
+        let (reach, c) = ((far / size).ceil().to_i64(), q.scale(1.0 / size))
+        let (x, y, z) = (c.x.floor().to_i64(), c.y.floor().to_i64(), c.z.floor().to_i64())
+        let ground = g.stretch / size
+        for i in x - reach..x + reach + 1 { for j in y - reach..y + reach + 1 { for k in z - reach..z + reach + 1 {
+            let (p, id) = cell_point(lat, i, j, k, g.salt)
+            if (p.length() - ground).abs() > SEAT_HIGH { continue }
+            let away = dist(p.scale(g.stretch / p.length()), q)
+            // (under the horizon, all of it)
+            if away > far || away > past(g, std.f64.max(0.5, up + 3.0)) + past(g, event_high(sort)) { continue }
+            let key = ((i + 4096) << 28) + ((j + 4096) << 14) + k + 4096 + (if side > 0.0 { 1i64 << 50 } else { 0 })
+            if !lore.sites.contains(key) {
+                due.push((away, key, sort, side, unit(p), id))
+                continue
+            }
+            // (a flight taken up again may be from before it was found)
+            // it comes in with the distance, and what the air is full of hides it
+            let seen = (1.0 - smoothstep(away, 0.72 * far, far)) * (1.0 - 0.45 * strange_air(g) * smoothstep(away, 30.0, 220.0))
+            if lore.sites.get_view(key) is .Some(s) { if s.there { play(g, sort, side, s, t, seen * (if t < s.found { 1.0 } else { smoothstep(t, s.found, s.found + 1.2) }), mut out) } }
+        } } }
+    }
+    due.sort_by { x, y => if x.0 < y.0 { .Less } else if x.0 > y.0 { .Greater } else { .Equal } }
+    for k in 0..std.num.min(finds, due.len()) {
+        let (_, key, sort, side, d, id) = due[k]
+        let _ = lore.sites.insert(key, Scene { found: t, ..find(g, lat, sort, side, d, event_cell(sort), id) })
+    }
+    out
+}
+
+/// How far apart they are, km: 0 for a sort where nothing happens. Where the land has seats it is their size.
+pub fn event_cell(sort: u32) -> f64 { match sort { 0 => 118.0, 1 => 135.0, 2 => CONE_CELL, 8 => 88.0, 9 => SPRING_CELL, 15 => 80.0, _ => 0.0 } }
+/// From how far off each is seen.
+pub fn event_far(sort: u32) -> f64 { match sort { 0 => 330.0, 1 => 430.0, 2 => 300.0, 8 => 230.0, 9 => 220.0, _ => 230.0 } }
+
+/// How high it goes at the most, and how far off something that high still shows over the horizon, km.
+pub fn event_high(sort: u32) -> f64 { match sort { 0 => 260.0, 1 => 62.0, 2 => 48.0, 8 => 26.0, 9 => 34.0, _ => 26.0 } }
+priv fn past(g: Ground, high: f64) -> f64 { (high * (high + 2.0 * g.stretch)).sqrt() }
+
+/// Looks for the place itself.
+priv fn find(g: Ground, lat: [f32], sort: u32, side: f64, d: math.DVec3, size: f64, id: f64) -> Scene {
+    let (a, b) = sides(d)
+    let best = d
+    let way: Vec<math.DVec3> = []
+    let there = true
+    match sort {
+        // in the middle of its hill, if that is a hill
+        2 | 9 => { there = seat_holds(g, lat, d.scale(g.stretch), size, id) }
+        // on a crack
+        1 => {
+            let most = 0.0
+            for k in 0..40u64 {
+                let e = unit(d.add(a.scale(0.4 * size / g.stretch * (lot(id, k, 1) - 0.5) * 2.0)).add(b.scale(0.4 * size / g.stretch * (lot(id, k, 2) - 0.5) * 2.0)))
+                let wear = g.probe(lat, e).land.wear
+                if wear > most {
+                    most = wear
+                    best = e
+                }
+            }
+            there = most > 0.55
+        }
+        // from the highest ground about, down the steepest way
+        15 => {
+            let most = -1.0e9
+            for k in 0..30u64 {
+                let e = unit(d.add(a.scale(0.4 * size / g.stretch * (lot(id, k, 1) - 0.5) * 2.0)).add(b.scale(0.4 * size / g.stretch * (lot(id, k, 2) - 0.5) * 2.0)))
+                let h = g.probe(lat, e).land.height
+                if h > most {
+                    most = h
+                    best = e
+                }
+            }
+            let from = most
+            let at = best
+            let going = a
+            for _ in 0..22u64 {
+                way.push(at.scale(g.stretch + most))
+                let step = 1.1 / g.stretch
+                let (down, next) = (1.0e9f64, at)
+                let (u, v) = sides(at)
+                for k in 0..10u64 {
+                    let w = ring_at(k, 10)
+                    let to = u.scale(w.cos()).add(v.scale(w.sin()))
+                    // (it runs on, and does not turn back)
+                    let e = unit(madd(at, to, step))
+                    let h = g.probe(lat, e).land.height - 0.35 * to.dot(going)
+                    if h < down {
+                        down = h
+                        next = e
+                    }
+                }
+                going = unit(next.sub(at))
+                at = next
+                most = g.probe(lat, at).land.height
+            }
+            there = from - most > 6.0
+        }
+        // the ways that a whirl wanders
+        8 => { for k in 0..27u64 {
+            let w = k.to_f64() * WHIRL_STEP * 0.045 + id * 9.0
+            let e = unit(d.scale(g.stretch).add(a.scale(15.0 * w.cos() + 5.0 * (2.3 * w).sin())).add(b.scale(15.0 * w.sin())))
+            way.push(e.scale(g.stretch + g.probe(lat, e).land.height))
+        } }
+        _ => {}
+    }
+    let l = g.probe(lat, best).land
+    if g.other != ALONE && l.side != side { there = false }
+    Scene { at: best.scale(g.stretch + l.height), up: best, id, there, way: move way, found: -1.0e9 }
+}
+
+priv fn play(g: Ground, sort: u32, side: f64, s: Scene, t: f64, seen: f64, mut out: Airs) {
+    // (the dust of the second land goes on a list of its own, for it has another color)
+    if side > 0.0 { std.mem.swap(mut out.dust, mut out.other) }
+    match sort {
+        0 => strike(s, t, seen, mut out)
+        1 => plume(s, t, seen, mut out)
+        2 => fountain(g, s, t, seen, mut out)
+        8 => dust_whirl(s, t, seen, mut out)
+        9 => geyser(g, s, t, seen, mut out)
+        _ => slide(s, t, seen, mut out)
+    }
+    if side > 0.0 { std.mem.swap(mut out.dust, mut out.other) }
+}
+
+// ---- struck: it still is ----
+
+pub const STRIKE_EVERY: f64 = 64.0
+/// Seconds that it falls.
+const FALLS: f64 = 2.6
+priv fn strike(s: Scene, t: f64, seen: f64, mut out: Airs) {
+    let u = since(t, STRIKE_EVERY * (0.8 + 0.5 * lot(s.id, 1, 9)), s.id)
+    let (a, b) = sides(s.up)
+    let round = s.id * std.f64.TAU
+    let from = unit(s.up.scale(1.0).add(a.scale(0.8 * round.cos())).add(b.scale(0.8 * round.sin())))
+    if u < FALLS {
+        // a line of light, drawn out behind it, with a white heart
+        let far = 190.0 * (1.0 - u / FALLS)
+        let on = seen * smoothstep(u, 0.0, 0.5)
+        let head = madd(s.at, from, far)
+        out.line(head, madd(head, from, 60.0), on * 1.6, 0.8)
+        out.line(head, madd(head, from, 14.0), on * 4.0, 0.45)
+        return
+    }
+    let since_ = u - FALLS
+    // its line stands there for a moment yet, and then the flash is all
+    let left = 1.0 - smoothstep(since_, 0.0, 0.9)
+    out.line(madd(s.at, s.up, 0.1), madd(s.at, from, 60.0), seen * 1.6 * left, 0.8)
+    out.line(madd(s.at, s.up, 0.1), madd(s.at, from, 14.0), seen * 4.0 * left, 0.45)
+    air_puff(mut out.sparks, madd(s.at, s.up, 0.4), seen * (1.0 - smoothstep(since_, 0.0, 1.1)), 2.2 + 3.0 * smoothstep(since_, 0.0, 0.5))
+    let size = 0.75 + 0.6 * lot(s.id, 2, 9)
+    for k in 0..90u64 {
+        // thrown up in a cone, and it all comes down again, a ring of it
+        let takes = 11.0 + 7.0 * lot(s.id, k, 3)
+        let (up, x) = thrown(since_, takes, size * (3.5 + 10.0 * lot(s.id, k, 4)))
+        if x > 1.15 { continue }
+        let w = ring_at(k * 7 % 90, 90) + 0.3 * lot(s.id, k, 5)
+        let out_ = x * size * (7.0 + 9.0 * lot(s.id, k, 6))
+        let at = s.at.add(s.up.scale(up)).add(a.scale(w.cos() * out_)).add(b.scale(w.sin() * out_))
+        air_puff(mut out.dust, at, seen * 0.66 * (1.0 - 0.7 * smoothstep(x, 0.2, 1.0)) * (1.0 - smoothstep(x, 0.86, 1.14)), size * (0.5 + 1.9 * x))
+        if k % 3 == 0 && x > 0.01 { out.line(at, s.at.lerp(at, 0.72), seen * 2.6 * (1.0 - smoothstep(since_, 0.8, 4.0)), 0.36) }
+    }
+}
+
+// ---- frozen: what the sea under the ice lets go through its cracks ----
+
+pub const PLUME_EVERY: f64 = 74.0
+const PLUME_LASTS: f64 = 30.0
+priv fn plume(s: Scene, t: f64, seen: f64, mut out: Airs) {
+    let every = PLUME_EVERY * (0.85 + 0.4 * lot(s.id, 1, 9))
+    let u = since(t, every, s.id)
+    let high = 26.0 + 26.0 * lot(s.id, 2, 9)
+    let (a, b) = sides(s.up)
+    let round = s.id * 11.0
+    let lean = a.scale(round.cos()).add(b.scale(round.sin())).scale(0.16 * high)
+    jet(mut out.steam, madd(s.at, s.up, -0.4), s.up, s.id, Jet { high, takes: 22.0, wide: 0.20 * high, lean, solid: 0.5, foot: 0.62, top: 0.115 * high }, u, PLUME_LASTS, seen, 54)
+}
+
+// ---- burning: a cone throws fire ----
+
+pub const CONE_EVERY: f64 = 58.0
+const CONE_LASTS: f64 = 11.0
+priv fn fountain(g: Ground, s: Scene, t: f64, seen: f64, mut out: Airs) {
+    let every = CONE_EVERY * (0.7 + 0.8 * lot(s.id, 1, 9))
+    let u = since(t, every, s.id)
+    let (a, b) = sides(s.up)
+    let wind = strange_axis(g)
+    let high = 13.0 + 13.0 * lot(s.id, 2, 9)
+    // the glow of the mouth, and lumps that fly out of it, some straight up and some wide
+    air_puff(mut out.sparks, madd(s.at, s.up, 0.6), seen * 0.75 * smoothstep(u, 0.0, 0.8) * (1.0 - smoothstep(u, CONE_LASTS - 1.0, CONE_LASTS + 3.0)), 2.6)
+    for k in 0..84u64 {
+        let starts = CONE_LASTS * k.to_f64() / 84.0
+        let close = k % 3 != 0
+        let (takes, top) = (7.0 + 3.0 * lot(s.id, k, 3), high * (if close { 0.35 + 0.65 * lot(s.id, k, 4) } else { 0.4 + 0.45 * lot(s.id, k, 4) }))
+        let w = lot(s.id, k, 5) * std.f64.TAU
+        let wide = if close { 0.8 + 3.6 * lot(s.id, k, 6) } else { 6.0 + 10.0 * lot(s.id, k, 6) }
+        let v = u - starts
+        // (its sides fall away from under it: a lump comes down lower than it went up)
+        if v < 0.0 || v > 1.6 * takes { continue }
+        let (up, x) = thrown(v, takes, top)
+        let (was, y) = thrown(std.f64.max(0.0, v - 0.75), takes, top)
+        let place = v3(w.cos() * wide, 0.0, w.sin() * wide)
+        let at = s.at.add(s.up.scale(up)).add(a.scale(place.x * x)).add(b.scale(place.z * x))
+        let tail = s.at.add(s.up.scale(was)).add(a.scale(place.x * y)).add(b.scale(place.z * y))
+        out.line(at, tail, seen * (3.4 - 2.2 * smoothstep(x, 0.4, 1.5)), 0.24 + 0.30 * lot(s.id, k, 7))
+    }
+    // and it always smokes, more after it has thrown
+    let much = 0.45 + 0.55 * smoothstep(u, 1.0, 9.0) * (1.0 - smoothstep(u, 18.0, 36.0))
+    for k in 0..22u64 {
+        let x = std.f64.rem_euclid(t / 46.0 + k.to_f64() / 22.0 + s.id, 1.0)
+        let at = s.at.add(s.up.scale(-1.0 + 25.0 * x)).add(wind.scale(19.0 * x * x)).add(a.scale(1.6 * x * (7.0 * x + s.id * 9.0).sin()))
+        air_puff(mut out.dust, at, seen * much * 0.72 * smoothstep(x, 0.0, 0.10) * (1.0 - smoothstep(x, 0.45, 1.0)), 1.4 + 7.5 * x)
+    }
+}
+
+// ---- springs: they blow in turn, and the turn goes across the field ----
+
+pub const GEYSER_EVERY: f64 = 46.0
+const GEYSER_LASTS: f64 = 9.0
+priv fn geyser(g: Ground, s: Scene, t: f64, seen: f64, mut out: Airs) {
+    let wind = strange_axis(g)
+    // (a wave of it, some eleven km a second)
+    let u = since(t - s.at.dot(wind) / 11.0, GEYSER_EVERY, 0.0)
+    let high = spring_tall(g, s.id) * (0.9 + 0.5 * lot(s.id, 1, 9))
+    // out of the top of what stands there
+    let from = madd(s.at, s.up, -0.3)
+    jet(mut out.steam, from, s.up, s.id, Jet { high, takes: 7.0, wide: 0.24 * high, lean: wind.scale(1.6), solid: 0.6, foot: 0.32, top: 0.12 * high }, u, GEYSER_LASTS, seen, 36)
+    // the steam goes on up, and away
+    for k in 0..9u64 {
+        let x = (u - 1.5 - k.to_f64()) / 17.0
+        if x < 0.0 || x > 1.0 { continue }
+        air_puff(mut out.steam, from.add(s.up.scale(high * (0.55 + 1.1 * x))).add(wind.scale(9.0 * x)), seen * 0.34 * smoothstep(x, 0.0, 0.2) * (1.0 - smoothstep(x, 0.35, 1.0)), high * (0.14 + 0.34 * x))
+    }
+}
+
+// ---- dunes: whirls that wander ----
+
+pub const WHIRL_EVERY: f64 = 120.0
+/// Seconds from one point of its way to the next, over ground that it follows.
+const WHIRL_STEP: f64 = 4.0
+priv fn dust_whirl(s: Scene, t: f64, seen: f64, mut out: Airs) {
+    let u = since(t, WHIRL_EVERY, s.id)
+    let there = smoothstep(u, 0.0, 12.0) * (1.0 - smoothstep(u, 84.0, 100.0)) * seen
+    if there <= 0.0 { return }
+    if s.way.len() < 2 { return }
+    // round and about, on the ground
+    let far = std.f64.min(u / WHIRL_STEP, (s.way.len() - 1).to_f64() - 0.001)
+    let i = far.to_u64()
+    let foot = s.way[i].lerp(s.way[i + 1], far - i.to_f64())
+    let up = unit(foot)
+    let (a, b) = sides(up)
+    let high = 12.0 + 11.0 * lot(s.id, 1, 9)
+    for k in 0..64u64 {
+        // each goes up it, round and round, and is let go at its top
+        let x = std.f64.rem_euclid(t / 11.0 + k.to_f64() / 64.0, 1.0)
+        let r = high * (0.028 + 0.13 * x * x)
+        let v = t * 3.0 + k.to_f64() * 2.4 - 7.0 * x
+        let bend = high * 0.18 * x * x
+        let at = foot.add(up.scale(high * x - 1.2)).add(a.scale(v.cos() * r + bend * (0.3 * t + s.id * 5.0).cos())).add(b.scale(v.sin() * r + bend * (0.3 * t + s.id * 5.0).sin()))
+        air_puff(mut out.dust, at, there * 0.62 * smoothstep(x, 0.0, 0.06) * (1.0 - smoothstep(x, 0.55, 1.0)), high * (0.035 + 0.10 * x))
+    }
+}
+
+// ---- glaciers: the snow of a mountain comes down ----
+
+pub const SLIDE_EVERY: f64 = 82.0
+priv fn slide(s: Scene, t: f64, seen: f64, mut out: Airs) {
+    let u = since(t, SLIDE_EVERY * (0.8 + 0.5 * lot(s.id, 1, 9)), s.id)
+    if u > 46.0 || s.way.len() < 4 { return }
+    let last = (s.way.len() - 1).to_f64()
+    let (a, b) = sides(s.up)
+    for k in 0..130u64 {
+        // the first of it runs ahead; what is behind goes slower, and settles where it is
+        let lag = k.to_f64() / 130.0
+        let s_ = u - 6.0 * lag
+        if s_ < 0.0 { continue }
+        let far = std.f64.min(1.0 - 0.45 * lag * lot(s.id, k, 2), 0.012 * s_ * s_ / (1.0 + 0.055 * s_ * s_ * 0.22)) * last
+        let i = std.num.min(far.to_u64(), s.way.len() - 2)
+        let on = s.way[i].lerp(s.way[i + 1], clamp01(far - i.to_f64()))
+        let run = far / last
+        let wide = (0.5 + 4.2 * run) * (2.0 * lot(s.id, k, 3) - 1.0)
+        let turned = lot(s.id, k, 4) * std.f64.TAU
+        let billow = (0.5 + 4.6 * run) * lot(s.id, k, 5) * smoothstep(s_, 0.0, 5.0)
+        let at = on.add(a.scale(wide * turned.cos())).add(b.scale(wide * turned.sin())).add(s.up.scale(0.12 + billow))
+        let there = seen * smoothstep(s_, 0.0, 1.5) * (1.0 - smoothstep(u, 20.0 + 14.0 * lot(s.id, k, 6), 34.0 + 12.0 * lot(s.id, k, 6)))
+        let size = 0.30 + (0.9 + 1.3 * lot(s.id, k, 7)) * run + 0.35 * billow
+        // (white over white is not seen: some of it, low, is in its own shade)
+        if k % 3 == 0 { air_puff(mut out.dust, madd(at, s.up, -0.3 * billow), there * 0.38, size * 1.1) } else { air_puff(mut out.steam, at, there * 0.46, size) }
+    }
+}
+
+test "what happens by itself is the same at the same time, comes from somewhere and stays few" {
+    let lat = make_lattice()
+    for sort in [STRUCK, FROZEN, BURNING, DUNES, SPRINGS, GLACIERS] {
+        let g = Ground.new(sort * 7 + 3, 900.0, STRANGE_BARE + 16 * sort, false)
+        let (one, two) = (Lore.new(), Lore.new())
+        let r = Rng.new(sort)
+        let most: u64 = 0
+        for i in 0..40u64 {
+            let q = unit(v3(r.mid(), r.mid(), r.mid())).scale(g.stretch + 6.0)
+            let t = 1000.0 + 13.7 * i.to_f64()
+            let _ = happen(g, lat, mut one, q, t - 5.0, 10000)
+            let a = happen(g, lat, mut one, q, t, 10000)
+            // (who has just come knows as much as who was here all along)
+            if i % 8 == 0 { two = Lore.new() }
+            let _ = happen(g, lat, mut two, q, t - 3.0, 10000)
+            let b = happen(g, lat, mut two, q, t, 10000)
+            assert a.steam == b.steam && a.dust == b.dust && a.other == b.other && a.sparks == b.sparks && a.lines == b.lines
+            most = std.num.max(most, a.steam.len() + a.dust.len() + a.sparks.len() + a.lines.len())
+            for l in [a.steam, a.dust, a.sparks] { for k in 0..l.len() / 5 {
+                assert l[k * 5 + 3] <= 1.0f32 && l[k * 5 + 4] > 0.0f32 && l[k * 5 + 4] < 16.0f32
+            } }
+        }
+        assert most > 100 && most < PUFFS_MOST * 5
+    }
+}

@@ -28,6 +28,13 @@ pub const M_SHEET: u32 = 29
 /// Points anywhere in a unit cube, each with a number of its own.
 pub const M_MOTES: u32 = 40
 pub const M_WAKE: u32 = 41
+/// What happens by itself on a planet, afresh every frame (src/worlds/7_events.blood): puffs of steam, of dust
+/// of the first and of the second of two lands, and what glows, and lines of light.
+pub const M_STEAM: u32 = 45
+pub const M_ASH: u32 = 46
+pub const M_SPARKS: u32 = 47
+pub const M_LINES: u32 = 48
+pub const M_ASH_TWO: u32 = 49
 /// Filled in place by the host from `eph_terrain`.
 pub const M_TERRAIN: u32 = 28
 /// Index lists of the icosphere levels, 1 to 6.
