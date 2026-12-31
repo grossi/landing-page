@@ -98,11 +98,14 @@ pub fn library_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math
         // there is none, and the bed's height says how far out along it. The
         // rest is `roots` in web/worlds/2_library.js
         let there = edge * (1.0 - smoothstep(out, long * 0.7, long))
+        // (none in the lagoon of a ring)
+        if g.form == 2 { there *= smoothstep(r, size * 0.8, size) }
         wear = 0.5 + 0.5 * there * phase.cos()
         matter = 0.08 + 0.08 * there * phase.sin()
         let land = 1.0 - smoothstep(r, size - 2.4, size)
         if g.form == 1 { land *= smoothstep((isle.next - isle.near) * patch + 3.0 * noise(lat, n, 0.05), 3.0, 7.0) }
-        if g.form == 2 { land *= smoothstep(r, size * 0.6, size * 0.6 + 3.0) }
+        // (the largest rings reach into the next patch: there they end as a shore does)
+        if g.form == 2 { land *= smoothstep(r, size * 0.6, size * 0.6 + 3.0) * smoothstep((isle.next - isle.near) * patch, 0.5, 5.0) }
         if land > 0.0 {
             let k = r / size
             let fold = lib_fold(lat, n)
@@ -2117,13 +2120,18 @@ priv fn lib_glow(mut show: Show, path: math.DVec3, far: f64, t: f64) {
     if strong > 0.01 { lib_halo(mut show, madd(path, unit(path), 1.1), v3(1.0, 0.86, 0.36), 5.5, strong) }
 }
 
+/// The height a pair of trees stands at, that came up with the ship at `q`: the lowest of three places across its way.
+priv fn lib_foot_of(g: Ground, lat: [f32], q: math.DVec3, side: math.DVec3) -> f64 {
+    std.f64.min(lib_floor(g, lat, unit(q)), std.f64.min(lib_floor(g, lat, unit(madd(q, side, 2.8))), lib_floor(g, lat, unit(madd(q, side, -2.8)))))
+}
+
 /// A pair of trees comes up where the ship is.
 priv fn lib_plant_wake(g: Ground, lat: [f32], mut l: LibraryLife, e: Env) {
     let ahead = madd(e.vel, e.up, -e.vel.dot(e.up))
     if ahead.length() < 0.2 { return }
     ahead = unit(ahead)
     let side = ahead.cross(e.up)
-    let foot = std.f64.min(lib_floor(g, lat, e.up), std.f64.min(lib_floor(g, lat, unit(madd(e.q, side, 2.8))), lib_floor(g, lat, unit(madd(e.q, side, -2.8)))))
+    let foot = lib_foot_of(g, lat, e.q, side)
     let tall = std.f64.max(0.85, (e.q.length() - g.stretch - foot + 2.0) / 4.6)
     let wide = 1.0 + 0.12 * (l.wake.len().to_f64() * 2.4).sin()
     let follows = l.wake.len() > 0 && dist(l.last, e.q) < 4.0
@@ -2166,6 +2174,12 @@ pub fn library_step(g: Ground, lat: [f32], mut l: LibraryLife, e: Env, mut show:
         if g.home {
             let p = Plot.new(2, 3)
             l.old = [p.site.planet(q) for q in lib_old_path(p)]
+        }
+        // a flight that is taken up again: what it had sown stands on the ground as it is now
+        for i in 0..l.wake.len() {
+            let s = l.wake[i]
+            let foot = lib_foot_of(g, lat, s.path, unit(s.at.x))
+            if (s.at.t.length() - (g.stretch + foot - 0.1)).abs() > 0.05 { l.wake[i].at.t = unit(s.at.t).scale(g.stretch + foot - 0.1) }
         }
     }
     lib_step_trees(g, mut l, e, mut show, mut out)
@@ -2519,6 +2533,22 @@ test "a nest fills the ship with seed, and the weight brings it down to sow it" 
     // but a pilot who means to leave is let go
     let away = library_step(g, make_lattice(), mut l, Env { q: off, vel: unit(off).scale(9.0), up: unit(off), dt: 0.02, age: 6.1 }, mut show)
     assert away.wind.length() < 1.0
+}
+
+test "what was sown stands on the ground as it is, when a flight is taken up again" {
+    let lat = make_lattice()
+    let g = Ground.new(77, 700.0, 2 + 16, false)
+    let show = Show { parts: [], movers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] }
+    let q = unit(v3(0.3, 0.5, -0.8)).scale(g.stretch + 3.0)
+    let e = Env { q, vel: north_of(unit(q)).scale(3.0), up: unit(q), alt: 40.0, dt: 0.02, age: 9.0 }
+    let l = LibraryLife { world: g.radius + g.offset.x, table: lib_table() }
+    lib_plant_wake(g, lat, mut l, e)
+    let was = l.wake[0].at.t
+    // as if the ground had been five km higher when it was kept; its table is made anew
+    l.wake[0].at.t = unit(was).scale(was.length() + 5.0)
+    l.table = []
+    let _ = library_step(g, lat, mut l, e, mut show)
+    assert dist(l.wake[0].at.t, was) < 0.06
 }
 
 test "the glass of the great jar holds, and its mouth is open" {
