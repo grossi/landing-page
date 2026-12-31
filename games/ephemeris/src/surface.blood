@@ -366,6 +366,9 @@ pub fn Surface.step(
     s.q = q
 
     // low flight follows the horizon; the pilot can still tip out of it
+    // (on the slope of a body it follows that: the ground would else go away under it, or come up)
+    let level = if g.body.kind == 0 { up } else { turn(spin, unit(s.dir.add(g.falls(s.dir)))) }
+    let inward = -nose.dot(level)
     let coast = pitch.abs() < 0.08 && inward > -0.35 && s.deep == 0.0
     let lift = 1.0 - smoothstep(clear, 0.4, 1.4 + std.f64.max(0.0, inward) * 3.6)
     // with the stick at rest the nose keeps to the horizon well above that, so
@@ -374,12 +377,12 @@ pub fn Surface.step(
     // (not for one that was slowed down to look at something)
     lift *= levels
     if !loose && lift > 0.0 && (inward > 0.0 || coast) {
-        let tangent = madd(nose, up, inward)
+        let tangent = madd(nose, level, inward)
         if tangent.length_sq() < 0.002 {
             let crown = turn(rig.q, UP)
-            tangent = madd(crown, up, -crown.dot(up))
+            tangent = madd(crown, level, -crown.dot(level))
         }
-        tangent = unit(madd(unit(tangent), up, -0.035))
+        tangent = unit(madd(unit(tangent), level, -0.035))
         let goal = arc(nose, tangent).mul(rig.q)
         rig.q = slerp(rig.q, goal, 1.0 - (-dt * lift * 5.2).exp())
     }

@@ -86,7 +86,7 @@ struct Stretch { from: f64, until: f64, far: f64, wide: i64 }
 /// `sizes` is how large each of its models usually is, local km, `girths` how far one goes
 /// to the side for its width, and `sight` how many times its size off a plant comes in.
 /// `wet`, `swap`, `tall` and `lies` are as in `Crop`.
-pub struct Sown { spacing: f64, reach: i64, cluster: u64, solid: bool, tops: Vec<f64>, girths: Vec<f64>, sizes: Vec<f64>, sight: f64, bands: Vec<Stretch>, wet: bool, swap: f64, tall: f64, lies: f64, hulls: Vec<Vec<Block>>, room: Option<(math.DVec3, f64)>, seated: bool, downhill: bool }
+pub struct Sown { spacing: f64, reach: i64, cluster: u64, solid: bool, tops: Vec<f64>, girths: Vec<f64>, feet: Vec<f64>, sizes: Vec<f64>, sight: f64, bands: Vec<Stretch>, wet: bool, swap: f64, tall: f64, lies: f64, hulls: Vec<Vec<Block>>, room: Option<(math.DVec3, f64)>, seated: bool, downhill: bool }
 
 /// (`make`: see `crops_of`)
 pub fn sown_of(make: u32) -> Vec<Sown> {
@@ -95,7 +95,8 @@ pub fn sown_of(make: u32) -> Vec<Sown> {
     let g = Ground { own: [0.5; 6], ..Ground.new(1, 900.0, make, make < 7) }
     for c in crops_of(make) {
         let tops = [m.top for m in c.models]
-        let girths = [girth_of(m.verts) for m in c.models]
+        let girths = [girth_of(m.verts, 1.0e9) for m in c.models]
+        let feet = [girth_of(m.verts, 0.12 * m.top) for m in c.models]
         let (sizes, size, share) = sizes_of(g, out.len(), tops, girths)
         let sight = SIGHT
         let reach = c.spacing * c.reach.to_f64()
@@ -113,17 +114,18 @@ pub fn sown_of(make: u32) -> Vec<Sown> {
                 bands.push(Stretch { from: if k == 0 { 0.0 } else { FEW }, until: if k == 0 { FEW } else { 1.01 }, far, wide: std.num.clamp((far / c.spacing / 10.0).to_i64(), NARROW, WIDEST) })
             }
         }
-        out.push(Sown { spacing: c.spacing, reach: c.reach, cluster: c.cluster, solid: c.solid, tops: move tops, girths: move girths, sizes: move sizes, sight, bands: move bands, wet: c.wet, swap: c.swap, tall: c.tall, lies: c.lies, room: c.room, hulls: c.hulls.clone(), seated: c.seated, downhill: c.downhill })
+        out.push(Sown { spacing: c.spacing, reach: c.reach, cluster: c.cluster, solid: c.solid, tops: move tops, girths: move girths, feet: move feet, sizes: move sizes, sight, bands: move bands, wet: c.wet, swap: c.swap, tall: c.tall, lies: c.lies, room: c.room, hulls: c.hulls.clone(), seated: c.seated, downhill: c.downhill })
     }
     out
 }
 
-/// How far a model goes to the side from where it stands.
-priv fn girth_of(verts: [f32]) -> f64 {
+/// How far a model goes to the side from where it stands, as far as it is no higher than `high`.
+priv fn girth_of(verts: [f32], high: f64) -> f64 {
     let most: f64 = 0.0
     for i in 0..verts.len() / 8 {
         let x = verts[i * 8].to_f64()
         let z = verts[i * 8 + 2].to_f64()
+        if verts[i * 8 + 1].to_f64() > high { continue }
         most = std.f64.max(most, x * x + z * z)
     }
     most.sqrt()
@@ -163,7 +165,7 @@ priv fn sizes_of(g: Ground, layer: u64, tops: Vec<f64>, girths: Vec<f64>) -> (Ve
 /// A cube of cells where the ground passes through it, and what grows there.
 struct Patch {
     name: (i64, i64, i64)
-    /// Its middle, in cells from the middle of the world.
+    /// Its middle, in cells from the middle of the world: where it is on the body of that, if it has one.
     mid: math.DVec3
     /// How high the flood stood when it was made: things float, and drown.
     level: f64
@@ -175,7 +177,7 @@ struct Patch {
     hulls: Vec<Hull>
 }
 
-priv fn Patch.new(name: (i64, i64, i64), its: Stretch, level: f64) -> Patch { Patch { name, mid: patch_mid(name, its.wide.to_f64()), level, rows: [], sight: 0.0, mounds: [], hulls: [] } }
+priv fn Patch.new(g: Ground, name: (i64, i64, i64), its: Stretch, level: f64) -> Patch { Patch { name, mid: on_body(g, patch_mid(name, its.wide.to_f64())), level, rows: [], sight: 0.0, mounds: [], hulls: [] } }
 priv fn Patch.many(p: Patch) -> u64 {
     let n: u64 = 0
     for r in p.rows { n += r.len() / INSTANCE }
@@ -225,17 +227,46 @@ struct Hull { at: math.DVec3, q: math.DQuat, wide: f64, tall: f64, model: u64, f
 /// over the horizon, in a list for each of three likenesses, by how far off it is.
 pub struct Stood { rows: Vec<f32>, pub meshes: [u32; 3], pub lists: [u32; 3], pub counts: [u64; 3], size: f64, at: math.DVec3, pub founded: bool }
 
-/// How far off a thing of some height shows over the horizon from `q`, local km.
-priv fn past_edge(g: Ground, q: math.DVec3, high: f64) -> f64 {
-    let up = std.f64.max(0.0, q.length() - g.stretch)
+/// How far off a thing of some height shows over the horizon from `q`, local km. (On a body that gets higher from
+/// there on, one sees more of it than of a ball.)
+priv fn past_edge(g: Ground, q: math.DVec3, tall: f64) -> f64 {
+    let high = tall + g.rises(q)
+    let up = std.f64.max(0.0, g.evened(q).length() - g.stretch)
     (up * (up + 2.0 * g.stretch)).sqrt() + (high * (high + 2.0 * g.stretch)).sqrt()
+}
+
+/// How far the land of a sort may lie under the body it is on, local km: through there one sees past it.
+priv fn rough(sort: u32) -> f64 { match sort { 3 => 18.0, 0 | 2 | 7 | 8 | 9 | 13 | 15 => 12.0, 4 | 5 => 2.5, _ => 5.0 } }
+/// Whether the body of a planet hides a patch from the eye: its middle and its four sides, `tall` over the ground.
+/// In cells, `cell` km each. What is near by is never asked for.
+priv fn hidden(g: Ground, cell: f64, eye: math.DVec3, mid: math.DVec3, wide: f64, tall: f64) -> bool {
+    let (up, ball) = (unit(mid), g.stretch / cell)
+    if dist(mid, eye) * cell < 30.0 + wide * cell { return false }
+    let (u, v) = sides(up)
+    let far = 0.55 * wide / ball
+    let room = rough(g.sort) / cell
+    for side in 0..5u64 {
+        let d = if side == 0 { up } else { unit(madd(up, if side < 3 { u } else { v }, if side % 2 == 0 { far } else { -far })) }
+        // (the middle of the cube may be well over or under the ground in it)
+        let to = d.scale(ball * g.drawn(d) + tall).sub(eye)
+        let free = true
+        for k in 1..10u64 {
+            if !free { continue }
+            let p = madd(eye, to, k.to_f64() / 10.0)
+            let r = p.length()
+            free = r >= ball * g.drawn(p.scale(1.0 / r)) - room
+        }
+        if free { return false }
+    }
+    true
 }
 
 /// How far off what grows is still drawn from high up: see `ASLANT`.
 priv fn seen_edge(g: Ground, q: math.DVec3) -> f64 {
-    let up = std.f64.max(0.0, q.length() - g.stretch)
+    let up = std.f64.max(0.0, g.evened(q).length() - g.stretch)
     let lean = g.stretch * ASLANT * smoothstep(up / g.stretch, ASLANT_FROM[0], ASLANT_FROM[1])
-    (lean * lean + up * (up + 2.0 * g.stretch)).sqrt() - lean
+    let more = g.rises(q) * (1.0 - smoothstep(up / g.stretch, ASLANT_FROM[0], ASLANT_FROM[1]))
+    (lean * lean + up * (up + 2.0 * g.stretch)).sqrt() - lean + (more * (more + 2.0 * g.stretch)).sqrt()
 }
 
 /// Whether it may stand out over the edge of its world, seen from space.
@@ -400,6 +431,17 @@ priv fn carried(g: Ground, lat: [f32], at: math.DVec3, q: math.DQuat, feet: (f64
     true
 }
 
+/// How far the foot of what stands at `at`, turned by `q`, is over the ground on the side where it is most, `wide`
+/// from its middle. Local km.
+priv fn hanging(g: Ground, lat: [f32], at: math.DVec3, q: math.DQuat, wide: f64) -> f64 {
+    let most = -1.0e9f64
+    for k in 0..6u64 {
+        let p = at.add(turn(q, v3(ring_at(k, 6).cos() * wide, 0.0, ring_at(k, 6).sin() * wide)))
+        most = std.f64.max(most, p.length() - g.probe(lat, unit(p)).height / g.scale)
+    }
+    most
+}
+
 /// Makes one patch. Answers how many plants were tried.
 priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32], flood: Flood, mut halls: Halls) -> u64 {
     let rr = g.stretch / c.spacing
@@ -444,8 +486,22 @@ priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32]
             // (the ground under a seat may be another's, and is then made round that one)
             if c.seated && !seat_holds(g, lat, root.scale(g.stretch), c.spacing, id) { continue }
             let probe = g.probe(lat, root)
-            if plant_of(g, layer, id, probe.land, flood, mut own) is .Some(plant) {
+            // (heights are told from the body, and so is how deep a thing is sunk)
+            let low = g.lie(root)
+            let falls = g.falls(root)
+            let steep = falls.length()
+            if plant_of(g, layer, id, if g.body.kind == 0 { probe.land } else { Land { height: probe.land.height - low, ..probe.land } }, flood, mut own) is .Some(its_) {
+                let plant = its_
                 if plant.model >= c.tops.len() { continue }
+                if c.seated && g.body.kind != 0 {
+                    // (as large as the land that is made for it)
+                    let drawn = g.drawn(root)
+                    plant.wide *= drawn
+                    plant.tall *= drawn
+                    plant.sink *= drawn
+                }
+                // (on a slope what stands on two feet has them side by side)
+                if steep > 0.03 && plant.aside > 0.0 && plant.faces.is_none() { plant.faces = .Some(unit(falls)) }
                 let stands = if c.lies > 0.0 { unit(root.lerp(slope_at(g, lat, root, probe.height), c.lies)) } else { root }
                 let upright_ = arc(UP, stands)
                 let round = own.next() * std.f64.TAU
@@ -459,6 +515,16 @@ priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32]
                     round = turned
                 } else if c.hulls.len() > 0 && in_hall(g, lat, mut halls, root, plant.wide) { continue }
                 let q = upright_.mul(math.DQuat.from_rotation_y(round)).mul(math.DQuat.from_rotation_z(plant.lean))
+                // On a body what is wide goes in as deep as its foot on the lower side would hang, and does not stand
+                // where that is half of it; nor does what goes from wall to wall, where they are too aslant.
+                // (A hall has a rule of its own)
+                if g.body.kind != 0 && !is_hall(g, layer) {
+                    if plant.sink < 0.2 * plant.tall {
+                        let hangs = hanging(g, lat, root.scale(probe.height / g.scale - plant.sink), q, c.feet[plant.model] * plant.wide)
+                        if hangs > 0.42 * plant.tall * c.tops[plant.model] { continue }
+                        plant.sink += std.f64.max(0.0, hangs)
+                    } else if steep > 0.2 { continue }
+                }
                 if plant.aside + plant.along > 0.0 && !carried(g, lat, root.scale(probe.height / g.scale - plant.sink), q, (plant.aside, plant.along), plant.wide) { continue }
                 if c.downhill && !spans(g, lat, root.scale(probe.height / g.scale - plant.sink), q, plant.wide) { continue }
                 if c.hulls.len() > 0 {
@@ -467,7 +533,7 @@ priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32]
                 }
                 push3(mut p.rows[plant.model], root.scale(probe.height - plant.sink * g.scale))
                 p.rows[plant.model].push(std.f32.from_bits(half_bits(plant.wide * g.scale) | (half_bits(plant.tall * g.scale) << 16)))
-                let sight = std.f64.min(std.f64.min(its.far, THINS * g.stretch), c.sight * seen_size(plant, c.tops[plant.model], c.girths[plant.model]))
+                let sight = std.f64.min(std.f64.min(its.far, THINS * g.stretch), c.sight * seen_size(plant, c.tops[plant.model], c.girths[plant.model]) )
                 // what is under a sea, or under the sand, is seen by nobody who is not near it
                 if flood.stuff != .None && probe.land.height - plant.sink + plant.tall * c.tops[plant.model] < flood.level - 1.0 { sight = std.f64.min(sight, c.spacing * c.reach.to_f64()) }
                 if c.wet { sight = its.far }
@@ -479,7 +545,7 @@ priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32]
                 p.rows[plant.model].push(std.f32.from_bits(tint | ((own.next() * 255.0).to_u32() << 24)))
                 if c.solid {
                     let tall = plant.tall * c.tops[plant.model] - plant.sink
-                    let at = root.scale(g.stretch)
+                    let at = root.scale(g.stretch + g.lie(root))
                     if plant.legs > 0.0 {
                         let aside = turn(q, v3(plant.wide * plant.legs, 0.0, 0.0))
                         for m in [at.sub(aside), at.add(aside)] { p.mounds.push(Mound { at: m, wide: plant.wide * 0.36, foot: probe.land.height, tall: tall * 0.7 }) }
@@ -493,21 +559,25 @@ priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32]
 
 /// Thinks over which patches of a band are wanted from here: `eye` is in cells, and so are
 /// `reach` and `edge`, how far off anything of this world can be seen at all.
-priv fn plan(mut b: Band, size: i64, rr: f64, reach: f64, edge: f64, eye: math.DVec3) -> bool {
+priv fn plan(mut b: Band, g: Ground, size: i64, rr: f64, reach: f64, edge: f64, eye: math.DVec3, tall: f64) -> bool {
     let wide = size.to_f64()
     let far = std.f64.min(reach, edge)
     if dist(b.at, eye) < wide * 0.3 { return false }
     b.at = eye
     b.due.clear()
     let had = b.patches.len()
-    b.patches.retain { p => dist(p.mid, eye) < far + wide * 2.0 }
+    if g.body.kind == 0 { b.patches.retain { p => dist(p.mid, eye) < far + wide * 2.0 } } else {
+        b.patches.retain { p => { let off = dist(p.mid, eye); off < far + wide * 2.0 && !hidden(g, g.stretch / rr, eye, p.mid, wide * 1.6, tall) } }
+    }
     let changed = b.patches.len() != had
     // over it all
     if eye.length() - rr > far + wide { return changed }
     let there: Set<i64> = []
     for p in b.patches { let _ = there.insert(patch_key(p.name)) }
-    let lo = eye.scale(1.0 / wide).sub(math.DVec3.splat(far / wide + 1.0)).floor()
-    let steps = (2.0 * far / wide).to_i64() + 4
+    // (they are named by their place on the ball: what is so far apart on a body that lies lower is farther there)
+    let (round, over) = if g.body.kind == 0 { (far, eye) } else { (far / (0.96 - g.body.deep), g.evened(eye.scale(g.stretch / rr)).scale(rr / g.stretch)) }
+    let lo = over.scale(1.0 / wide).sub(math.DVec3.splat(round / wide + 1.0)).floor()
+    let steps = (2.0 * round / wide).to_i64() + 4
     // the ground goes only through a shell of them
     let thick = wide * 0.87 + 2.3
     let most = (rr + thick) * (rr + thick)
@@ -523,8 +593,10 @@ priv fn plan(mut b: Band, size: i64, rr: f64, reach: f64, edge: f64, eye: math.D
             let name = (lo.x.to_i64() + i, lo.y.to_i64() + j, if side == 0 { h } else { -h })
             let mid = patch_mid(name, wide)
             if (mid.length() - rr).abs() > thick { continue }
-            let off = dist(mid, eye)
+            let at = on_body(g, mid)
+            let off = dist(at, eye)
             if off > far + wide || there.contains(patch_key(name)) { continue }
+            if g.body.kind != 0 && hidden(g, g.stretch / rr, eye, at, wide, tall) { continue }
             b.due.push((-off, name))
         } }
     } }
@@ -533,6 +605,8 @@ priv fn plan(mut b: Band, size: i64, rr: f64, reach: f64, edge: f64, eye: math.D
 }
 
 priv fn patch_mid(name: (i64, i64, i64), wide: f64) -> math.DVec3 { v3(name.0.to_f64() + 0.5, name.1.to_f64() + 0.5, name.2.to_f64() + 0.5).scale(wide) }
+/// Where a place on the ball, in any measure, is on the body of the planet.
+priv fn on_body(g: Ground, at: math.DVec3) -> math.DVec3 { if g.body.kind == 0 { at } else { at.scale(1.0 + g.lie(unit(at)) / g.stretch) } }
 priv fn patch_key(name: (i64, i64, i64)) -> i64 { ((name.0 + (1 << 19)) << 40) + ((name.1 + (1 << 19)) << 20) + name.2 + (1 << 19) }
 
 /// Hands the host the lists of a bed anew: each plant that can be seen before this is
@@ -635,7 +709,7 @@ pub fn Scatter.step(mut s: Scatter, g: Ground, lat: [f32], flood: Flood, q: math
         let tallest = OVER_EDGE
         for size in s.beds[i].crop.sizes { tallest = std.f64.max(tallest, 1.6 * size) }
         let edge = std.f64.min(past_edge(g, q, tallest), seen_edge(g, q) + tallest)
-        if plan(mut s.beds[i].bands[k], its.wide, g.stretch / spacing, std.f64.min(its.far, THINS * g.stretch) / spacing, edge / spacing, s.beds[i].eye(g, flood, q)) && wet { s.beds[i].stale = true }
+        if plan(mut s.beds[i].bands[k], g, its.wide, g.stretch / spacing, std.f64.min(its.far, THINS * g.stretch) / spacing, edge / spacing, s.beds[i].eye(g, flood, q), tallest / spacing) && wet { s.beds[i].stale = true }
     } }
     // first whatever is the farthest within its sight, of all the crops
     while left > 0 {
@@ -657,7 +731,7 @@ pub fn Scatter.step(mut s: Scatter, g: Ground, lat: [f32], flood: Flood, q: math
         let (i, k) = at
         let its = s.beds[i].crop.bands[k]
         let next = s.beds[i].bands[k].due.pop() ?? (0.0, (0, 0, 0))
-        let patch = Patch.new(next.1, its, flood.level)
+        let patch = Patch.new(g, next.1, its, flood.level)
         left -= std.num.min(left, 1 + grow(mut patch, s.beds[i].crop, k, i, g, lat, flood, mut s.halls_))
         // (one that is not to be seen before the ship has gone on is in time for that)
         if -next.0 * s.beds[i].crop.spacing < patch.sight + (0.9 * its.wide.to_f64() + 1.0) * s.beds[i].crop.spacing { s.beds[i].stale = true }
@@ -691,7 +765,7 @@ pub fn Scatter.step(mut s: Scatter, g: Ground, lat: [f32], flood: Flood, q: math
                 let it = late[l]
                 if again >= RETRIES && it.by < 1.0e9 { break }
                 let name = s.beds[i].bands[it.band].patches[it.at].name
-                let patch = Patch.new(name, s.beds[i].crop.bands[it.band], flood.level)
+                let patch = Patch.new(g, name, s.beds[i].crop.bands[it.band], flood.level)
                 again += grow(mut patch, s.beds[i].crop, it.band, i, g, lat, flood, mut s.halls_)
                 s.beds[i].bands[it.band].patches[it.at] = move patch
                 s.beds[i].stale = true

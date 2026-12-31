@@ -393,7 +393,7 @@ pub fn eph_place(h: u64, kind: u32, i: u32, mut out: [f64]) {
 /// The planets in range that a skin can be baked for, twelve numbers each: tag,
 /// seed, kind, whether it is a home world, radius, size on screen, the way to
 /// the camera in the planet's own frame, how high that is, local km, then what it is
-/// made as and which kit of models it has (`Ground.make`, `kit_of`).
+/// made as and which kit of models it has (`Ground.dealt`, `kit_of`).
 @export("eph_planets")
 pub fn eph_planets(h: u64, mut out: [f64]) -> u32 {
     std.hot.with_box<App, u32>(h) { a =>

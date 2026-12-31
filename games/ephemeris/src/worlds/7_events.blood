@@ -111,7 +111,7 @@ pub fn happen(g: Ground, lat: [f32], mut lore: Lore, q: math.DVec3, t: f64, find
     let out = Airs.new()
     if g.kind != STRANGE_BARE { return out }
     // (by all that a planet is made from: two may have the same number)
-    let of = (g.salt.to_u64() * 1000 + g.number.to_u64()) * 100 + g.form.to_u64() + ((g.radius * 1024.0).to_u64() << 40)
+    let of = (g.salt.to_u64() * 1000 + g.number.to_u64()) * 200 + g.form.to_u64() + 50 * g.body.kind.to_u64() + ((g.radius * 1024.0).to_u64() << 40)
     if lore.of != of { lore = Lore { of, sites: [] } }
     // (those out of sight are forgotten, and only those)
     if lore.sites.len() > 400 {
@@ -119,6 +119,9 @@ pub fn happen(g: Ground, lat: [f32], mut lore: Lore, q: math.DVec3, t: f64, find
         for key in lore.sites.keys() { if lore.sites.get_view(key) is .Some(s) { if dist(s.at, q) > 700.0 { gone.push(key) } } }
         for key in gone { let _ = lore.sites.remove(key) }
     }
+    // (they are sought by their place on the ball)
+    let q = g.evened(q)
+    let more = past(g, g.rises(q))
     let up = q.length() - g.stretch
     let due: Vec<(f64, i64, u32, f64, math.DVec3, f64)> = []
     for (sort, side) in [(g.sort, 0.0f64), (g.other, 1.0)] {
@@ -134,7 +137,7 @@ pub fn happen(g: Ground, lat: [f32], mut lore: Lore, q: math.DVec3, t: f64, find
             if (p.length() - ground).abs() > SEAT_HIGH { continue }
             let away = dist(p.scale(g.stretch / p.length()), q)
             // (under the horizon, all of it)
-            if away > far || away > past(g, std.f64.max(0.5, up + 3.0)) + past(g, event_high(sort)) { continue }
+            if away > far || away > past(g, std.f64.max(0.5, up + 3.0)) + past(g, event_high(sort)) + more { continue }
             let key = ((i + 4096) << 28) + ((j + 4096) << 14) + k + 4096 + (if side > 0.0 { 1i64 << 50 } else { 0 })
             if !lore.sites.contains(key) {
                 due.push((away, key, sort, side, unit(p), id))

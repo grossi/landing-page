@@ -766,6 +766,13 @@ priv fn title_view(g: Game, width: f64, height: f64) -> (math.DVec3, math.DQuat)
     (madd(outer.t, from, HOME_RADII[7] * away), heading(from.neg(), UP))
 }
 
+/// The radius of a world where its middle is `out` from: less than it is told to be over what lies low on its body.
+priv fn radius_at(c: Content, body: u64, out: math.DVec3) -> f64 {
+    let b = c.bodies[body]
+    if b.ground is .Some(gr) { if gr.body.kind != 0 { return gr.radius + gr.scale * gr.lie(turn(spin_of(c.nodes[b.node].world).conjugate(), unit(out))) } }
+    b.radius
+}
+
 /// How fast the worlds at hand let the ship go: the least that any of them allows,
 /// for the way the nose points and for the way it still moves, where it will be
 /// once the law has answered.
@@ -775,7 +782,7 @@ priv fn world_limit(g: Game, nose: math.DVec3, soon: f64) -> f64 {
     let least = std.f64.INFINITY
     for c in g.places {
         // the two of a pair each for itself: one can fly between them
-        let round = [(p.node, p.radius) for p in c.pois if p.solid && c.kind != PAIR_KIND]
+        let round = [(p.node, if p.body is .Some(b) { radius_at(c, b, at.sub(c.at(p.node))) } else { p.radius }) for p in c.pois if p.solid && c.kind != PAIR_KIND]
         if c.kind == PAIR_KIND { for b in c.bodies { round.push((b.node, b.radius * std.f64.max(1.0, b.drawn()))) } }
         for (node, radius) in round {
             let to = c.at(node).sub(at)
@@ -811,16 +818,18 @@ priv fn hold_floor(mut g: Game, dt: f64) -> f64 {
     if n <= 1.0e-6 { return 0.0 }
     let radial = out.scale(1.0 / n)
     let floor = s.radius * 1.03
+    let least = s.radius
     let has_body = false
     if g.places[s.place].pois[s.poi].body is .Some(b) {
         has_body = true
         if g.places[s.place].bodies[b].ground is .Some(gr) {
             let spin = spin_of(g.places[s.place].nodes[g.places[s.place].bodies[b].node].world)
             floor = gr.probe(g.lat, turn(spin.conjugate(), radial)).height + s.radius * 0.015
+            least = radius_at(g.places[s.place], b, radial)
         }
     }
     if has_body || !s.envelope {
-        floor = std.f64.max(floor, s.radius * 0.96 + 4.0)
+        floor = std.f64.max(floor, least * 0.96 + 4.0)
         if n < floor {
             g.rig.pos = madd(s.center, radial, floor)
             g.vel = madd(g.vel, radial, -std.f64.min(0.0, g.vel.dot(radial)))
@@ -1202,7 +1211,7 @@ priv fn close_by(gap: f64) -> (Game, u32, u64, u64) {
 priv fn strays(mut g: Game, uid: u32, body: u64, out: math.DVec3, high: f64, frames: u64) -> f64 {
     let p = g.index_of(uid) ?? 0
     let b = g.places[p].bodies[body]
-    let (node, radius) = (b.node, b.radius)
+    let (node, radius) = (b.node, radius_at(g.places[p], body, out))
     g.warp(g.places[p].at(node).add(g.origin).add(out.scale(radius + high)), .None)
     // (it comes with some way on it)
     test_hands(mut g, 90, Hands { slow: true })

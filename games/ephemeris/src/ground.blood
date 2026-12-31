@@ -123,6 +123,8 @@ pub struct Ground {
     pub salt: i64
     /// Its landmark, if it is a bare planet that has one: `src/worlds/7_marks.blood`.
     pub mark: Mark
+    /// The shape all its ground lies on, if it is a bare planet that has one: `src/worlds/7_body.blood`.
+    pub body: Bulk
     pub home: bool
     /// 0 for a home world, else a number that its looks come from.
     pub number: u32
@@ -155,13 +157,15 @@ pub fn Ground.new(seed: u32, radius: f64, make: u32, home: bool) -> Ground {
     if home {
         for p in places_of(kind.to_u64()) { sites.push(Site.at(p.lat, p.lon, p.turn, stretch + p.level)) }
     }
-    Ground { kind, sort, other, form, look: make / LOOK_FROM, own: numbers, salt: (seed % 65521).to_i64(), mark: if kind == STRANGE_BARE && !home { if other == ALONE { mark_of(seed, sort, stretch) } else { meet_of(seed, form) } } else { Mark {} }, home, number: if home { 0 } else { strange_number(seed) }, radius, scale, stretch, offset: mid_point(mut r, far, far, far), sites: move sites }
+    let g = Ground { kind, sort, other, form, look: make / LOOK_FROM % 64, own: numbers, salt: (seed % 65521).to_i64(), mark: if kind == STRANGE_BARE && !home { if other == ALONE { mark_of(seed, sort, stretch) } else { meet_of(seed, form) } } else { Mark {} }, body: Bulk {}, home, number: if home { 0 } else { strange_number(seed) }, radius, scale, stretch, offset: mid_point(mut r, far, far, far), sites: move sites }
+    g.body = body_of(g, make / BODY_FROM)
+    g
 }
 
 /// Its kind and its sort in one number, which says what stands on it.
 pub fn Ground.make(g: Ground) -> u32 { g.kind + 16 * g.form }
-/// And with its look, as `Ground.new` takes it.
-pub fn Ground.dealt(g: Ground) -> u32 { g.make() + LOOK_FROM * g.look }
+/// And with its look and its body, as `Ground.new` takes it.
+pub fn Ground.dealt(g: Ground) -> u32 { g.make() + LOOK_FROM * g.look + BODY_FROM * g.body.kind }
 /// Where the look begins in that number.
 pub const LOOK_FROM: u32 = 1024
 

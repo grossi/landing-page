@@ -29,11 +29,11 @@ export async function goThere(page, p, { sort, night = false, far = 34, high = 7
     // (what comes down a mountain is seen from below it)
     const lowest = (d) => {
       if (sort !== 15) return null;
-      const x = unit(cross(d, [0.3, 0.8, 0.5])), y = cross(d, x), h = e.eph_baker(p.seed, p.make, 0, p.radius), dirs = Array.from({ length: 24 }, (_, i) => { const w = (i / 24) * 6.2832; return x.map((c, j) => c * Math.cos(w) + y[j] * Math.sin(w)); });
+      const x = unit(cross(d, [0.3, 0.8, 0.5])), y = cross(d, x), h = e.eph_baker(p.seed, p.dealt, 0, p.radius), dirs = Array.from({ length: 24 }, (_, i) => { const w = (i / 24) * 6.2832; return x.map((c, j) => c * Math.cos(w) + y[j] * Math.sin(w)); });
       m.f64(from, 72).set(dirs.flatMap((w) => unit(d.map((c, j) => c + (w[j] * 14) / stretch)))); e.eph_land(h, from, 72, to, 72); e.eph_baker_free(h);
       const high = Array.from(m.f64(to, 72)).filter((_, i) => i % 3 === 0); return dirs[high.indexOf(Math.min(...high))];
     };
-    const from = m.take(600), to = m.take(8000), k = e.eph_baker(p.seed, p.make, 0, p.radius);
+    const from = m.take(600), to = m.take(8000), k = e.eph_baker(p.seed, p.dealt, 0, p.radius);
     m.f64(from, 3).set(up.map((c) => c * (stretch + 5)));
     if (hall !== null) {
       m.f64(from, 3).set(up.map((c) => c * (stretch + 40)));

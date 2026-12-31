@@ -65,13 +65,15 @@ pub fn hall_stands(g: Ground, lat: [f32], x: i64, y: i64, z: i64) -> Option<f64>
     let way = unit(seat)
     let at = way.scale(g.stretch)
     if !seat_holds(g, lat, at, size, id) { return .None }
-    let s = hall_size(g, id)
+    // (what is measured on the ball is less on a body that lies lower: the land there, and what has its seat in it)
+    let drawn = g.drawn(way)
+    let s = hall_size(g, id) * drawn
     // (of two that would touch the one with the higher number stands)
     for a in -1i64..2 { for b in -1i64..2 { for c in -1i64..2 {
         if a == 0 && b == 0 && c == 0 { continue }
         let (other, its) = cell_point(lat, x + a, y + b, z + c, g.salt)
         if (other.length() - g.stretch / size).abs() > SEAT_HIGH || !hall_there(g, its) { continue }
-        if dist(unit(other).scale(g.stretch), at) < hall_reach(g.sort) * (s + hall_size(g, its)) + 1.0 && (its > id || (its == id && a + 2 * b + 4 * c > 0)) { return .None }
+        if dist(unit(other).scale(g.stretch), at) * drawn < hall_reach(g.sort) * (s + hall_size(g, its) * drawn) + 1.0 && (its > id || (its == id && a + 2 * b + 4 * c > 0)) { return .None }
     } } }
     let probe = g.probe(lat, way)
     if g.sort == GLACIERS && probe.land.wear < 0.85 { return .None }
@@ -91,6 +93,8 @@ pub fn hall_stands(g: Ground, lat: [f32], x: i64, y: i64, z: i64) -> Option<f64>
     }
     // something long is turned until the ground is level all along it
     let (aside, along, even): (f64, f64, f64) = if g.sort == COLUMNS { (0.50, 1.0, 0.15) } else { (0.42, 1.25, 0.10) }
+    // (between the spots that are asked a slope hangs more)
+    let even = even * (1.0 - 1.8 * std.f64.min(0.5, g.falls(way).length()))
     for n in 0..8u64 {
         let round = first + n.to_f64() * std.f64.PI / 8.0
         let q = upright_.mul(math.DQuat.from_rotation_y(round))
@@ -124,9 +128,12 @@ pub fn Halls.stands(mut s: Halls, g: Ground, lat: [f32], x: i64, y: i64, z: i64)
 
 /// Whether a thing `wide` km across, that is to stand at `way`, would stand in a hall or in its door.
 pub fn in_hall(g: Ground, lat: [f32], mut halls: Halls, way: math.DVec3, wide: f64) -> bool {
-    // (in a shaft or where a ball lies nothing else stands but what has the same seat)
-    if g.kind != STRANGE_BARE || g.other != ALONE || (g.sort != COLUMNS && g.sort != GLACIERS) { return false }
+    // (in a shaft or where a ball lies nothing else stands but what has the same seat; on a body two seats
+    // may lie nearer together than balls are wide)
+    let balls = g.sort == BALLS && g.body.kind != 0
+    if g.kind != STRANGE_BARE || g.other != ALONE || (g.sort != COLUMNS && g.sort != GLACIERS && !balls) { return false }
     let q = way.scale(g.stretch)
+    let drawn = g.drawn(way)
     let size = hall_cell(g.sort)
     let (x, y, z) = ((q.x / size).floor().to_i64(), (q.y / size).floor().to_i64(), (q.z / size).floor().to_i64())
     let key = ((x + 4096) << 28) + ((y + 4096) << 14) + z + 4096
@@ -143,7 +150,7 @@ pub fn in_hall(g: Ground, lat: [f32], mut halls: Halls, way: math.DVec3, wide: f
         let _ = halls.about.insert(key, move some)
     }
     if halls.about.get_view(key) is .Some(some) { for i in 0..some.len() / 4 {
-        if dist(q, v3(some[i * 4], some[i * 4 + 1], some[i * 4 + 2])) < 1.5 * some[i * 4 + 3] + 0.7 * wide { return true }
+        if dist(q, v3(some[i * 4], some[i * 4 + 1], some[i * 4 + 2])) * drawn < (if balls { 0.95 } else { 1.5 }) * some[i * 4 + 3] * drawn + (if balls { 0.45 } else { 0.7 }) * wide { return true }
     } }
     false
 }
