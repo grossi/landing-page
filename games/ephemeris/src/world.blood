@@ -781,7 +781,7 @@ pub fn salt_of(cell: (i64, i64, i64), seed: u32) -> u32 { hash_coords(cell.0, ce
 @derive(Copy)
 pub struct Chapter {
     /// What the rock is (`ROCKS`): as it lies, splintered, and in crystals.
-    pub rocks: [u64; 3]
+    pub rocks: [u64; 4]
     pub splinters: u64
     pub crystals: u64
     /// The colors of its gas, some of them set off from the sky, and of the light in its slabs.
@@ -790,21 +790,21 @@ pub struct Chapter {
 }
 pub const CHAPTERS: [Chapter; 8] = [
     // embers: rust and cinders under a red sky, and bone
-    Chapter { rocks: [1, 6, 4], splinters: 6, crystals: 7, gases: [0, 2, 7, 4], inks: [0xffb48a, 0xffe2b0, 0xff8a6a] }
+    Chapter { rocks: [1, 6, 4, 5], splinters: 6, crystals: 7, gases: [0, 2, 7, 4], inks: [0xffb48a, 0xffe2b0, 0xff8a6a] }
     // moss: green glass, and copper
-    Chapter { rocks: [3, 8, 1], splinters: 8, crystals: 8, gases: [6, 1, 2, 7], inks: [0xc4ffd8, 0xffe2b0, 0xb8f4ff] }
+    Chapter { rocks: [3, 8, 1, 2], splinters: 8, crystals: 8, gases: [6, 1, 2, 7], inks: [0xc4ffd8, 0xffe2b0, 0xb8f4ff] }
     // violets: pale rock, and gold
-    Chapter { rocks: [4, 7, 0], splinters: 9, crystals: 9, gases: [3, 7, 2, 6], inks: [0xffe2b0, 0xd2c4ff, 0xffb8dc] }
+    Chapter { rocks: [4, 7, 0, 3], splinters: 9, crystals: 9, gases: [3, 7, 2, 6], inks: [0xffe2b0, 0xd2c4ff, 0xffb8dc] }
     // ash and bone, and one red
-    Chapter { rocks: [4, 0, 3], splinters: 4, crystals: 7, gases: [7, 2, 0, 3], inks: [0xfff4e0, 0xffb48a, 0xb8f4ff] }
+    Chapter { rocks: [4, 0, 3, 2], splinters: 4, crystals: 7, gases: [7, 2, 0, 3], inks: [0xfff4e0, 0xffb48a, 0xb8f4ff] }
     // ice, and rust
-    Chapter { rocks: [7, 2, 1], splinters: 7, crystals: 7, gases: [7, 5, 2, 0], inks: [0xb8f4ff, 0xfff4e0, 0xd2c4ff] }
+    Chapter { rocks: [7, 2, 1, 4], splinters: 7, crystals: 7, gases: [7, 5, 2, 0], inks: [0xb8f4ff, 0xfff4e0, 0xd2c4ff] }
     // amber, and sea green
-    Chapter { rocks: [0, 1, 3], splinters: 6, crystals: 8, gases: [2, 7, 6, 5], inks: [0xffe2b0, 0xc4ffd8, 0xffb48a] }
+    Chapter { rocks: [0, 1, 3, 4], splinters: 6, crystals: 8, gases: [2, 7, 6, 5], inks: [0xffe2b0, 0xc4ffd8, 0xffb48a] }
     // rose and steel, and green
-    Chapter { rocks: [2, 7, 4], splinters: 7, crystals: 9, gases: [4, 6, 1, 7], inks: [0xffb8dc, 0xb8f4ff, 0xfff4e0] }
+    Chapter { rocks: [2, 7, 4, 0], splinters: 7, crystals: 9, gases: [4, 6, 1, 7], inks: [0xffb8dc, 0xb8f4ff, 0xfff4e0] }
     // the dark: what little there is has a light of its own
-    Chapter { rocks: [6, 2, 4], splinters: 6, crystals: 8, gases: [3, 5, 2, 6], inks: [0x9ab4ff, 0xffb48a, 0xc4ffd8] }
+    Chapter { rocks: [6, 2, 4, 3], splinters: 6, crystals: 8, gases: [3, 5, 2, 6], inks: [0x9ab4ff, 0xffb48a, 0xc4ffd8] }
 ]
 
 /// The colors of a sector: its chapter's, but for one in eleven, that has come from elsewhere.

@@ -245,7 +245,7 @@ pub fn asteroids(mut c: Content, mut d: Depot, rocks: Vec<Xf>, spread: f64) {
     let lean = anywhere(mut r)
     let out: Vec<Xf> = []
     let own = chapter_colors(c)
-    let look = own.rocks[c.salt.to_u64() % 3]
+    let look = own.rocks[c.salt.to_u64() % 4]
     let crumbs: u64 = 7
     match c.form {
         1 => {
@@ -460,7 +460,7 @@ priv fn own_field(mut c: Content, mut out: Vec<Xf>, drawn: Vec<Xf>, reach: f64, 
 pub fn small_field(mut c: Content, mut d: Depot, rocks: Vec<Xf>, at: math.DVec3) {
     let r = Rng.new(c.salt ^ 0x5a11)
     let own = chapter_colors(c)
-    let look = own.rocks[(c.salt / 3).to_u64() % 3]
+    let look = own.rocks[(c.salt / 3).to_u64() % 4]
     let crumbs: u64 = 5
     let lean = anywhere(mut r)
     let n = rocks.len().to_f64()
