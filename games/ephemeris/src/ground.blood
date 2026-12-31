@@ -18,6 +18,8 @@ pub struct Land {
     /// kind of rock, damp, a crack's glow.
     pub matter: f64 = 0.0
     pub wear: f64 = 0.0
+    /// Where two lands meet (`meeting`): 0 for the first, 1 for the second, and between them neither.
+    pub side: f64 = 0.0
 }
 
 /// How long the tide takes to come in, and as long again to go out: what fills the
@@ -110,6 +112,9 @@ pub struct Ground {
     pub kind: u32
     /// Which of the bare planets it is, if it is one: `src/worlds/7_strange.blood`.
     pub sort: u32
+    /// The second land of a planet that has two, or `ALONE`; and what its number is made of, for one land or two: `lands_of`.
+    pub other: u32
+    pub form: u32
     /// Numbers of its own, 0..1: how high, how wide and how thick what is on it is.
     pub own: [f64; 6]
     /// What scatters its cells (`cell_of`) otherwise than any other planet's.
@@ -135,6 +140,8 @@ pub struct Ground {
 /// for a bare planet its sort as well: `make_of`.
 pub fn Ground.new(seed: u32, radius: f64, make: u32, home: bool) -> Ground {
     let kind = make % 16
+    let form = make / 16
+    let (sort, other) = if kind == STRANGE_BARE { lands_of(form) } else { (form, ALONE) }
     let o = Rng.new(seed ^ 0x51f7)
     let numbers: [f64; 6] = [o.next(), o.next(), o.next(), o.next(), o.next(), o.next()]
     let scale = std.f64.min(1.0, radius / 620.0)
@@ -146,11 +153,11 @@ pub fn Ground.new(seed: u32, radius: f64, make: u32, home: bool) -> Ground {
     if home {
         for p in places_of(kind.to_u64()) { sites.push(Site.at(p.lat, p.lon, p.turn, stretch + p.level)) }
     }
-    Ground { kind, sort: make / 16, own: numbers, salt: (seed % 65521).to_i64(), mark: if kind == STRANGE_BARE && !home { mark_of(seed, make / 16, stretch) } else { Mark {} }, home, number: if home { 0 } else { strange_number(seed) }, radius, scale, stretch, offset: mid_point(mut r, far, far, far), sites: move sites }
+    Ground { kind, sort, other, form, own: numbers, salt: (seed % 65521).to_i64(), mark: if kind == STRANGE_BARE && !home { if other == ALONE { mark_of(seed, sort, stretch) } else { meet_of(seed, form) } } else { Mark {} }, home, number: if home { 0 } else { strange_number(seed) }, radius, scale, stretch, offset: mid_point(mut r, far, far, far), sites: move sites }
 }
 
 /// Its kind and its sort in one number, as `Ground.new` takes them.
-pub fn Ground.make(g: Ground) -> u32 { g.kind + 16 * g.sort }
+pub fn Ground.make(g: Ground) -> u32 { g.kind + 16 * g.form }
 
 /// Home world `kind`, as it is every day.
 pub fn Ground.of_home(kind: u32) -> Ground { Ground.new(0, HOME_RADII[kind.to_u64() + 1], kind, true) }

@@ -57,6 +57,8 @@ const OWN = [
   { name: 'groundDeep', picture: [NONE, OVER] },
   { name: 'groundFuller', picture: [NONE, OVER] },
   { name: 'groundNearFuller', picture: [NONE] },
+  { name: 'groundMeets', picture: [NONE, OVER] },
+  { name: 'groundNearMeets', picture: [NONE] },
   // (`small` instead, on a world that says so: that is one for the whole screen, and floodLaid lays it)
   { id: P.FLOOD, name: 'flood', small: [NONE], picture: [NONE, OVER] },
   { name: 'floodDeep', picture: [NONE, OVER] },

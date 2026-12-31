@@ -51,6 +51,8 @@
 //   fuller   which of the `signals` is over 0 for a planet that has something others of its kind
 //            have not: its ground then has a program of its own, where FULLER is defined, and the
 //            others need not pay for it
+//   meets    what that number is for a planet with two lands. Its ground is drawn once for each
+//            (gl.js), in a program where MEETS is defined, and `surface` leaves out what is the other's
 //   tinted   true if `begins` sets CLOUD, the color of its clouds from space too
 //   thins    a GLSL expression, 0..1: how much of its air there is where the ship is
 //   effects  [{ vertex, fragment, add, soft, over }]: programs for `Show.effect`, first is 1.
@@ -743,7 +745,8 @@ ${faded(e)}` : `${DEPTH} ${kit} in vec3 eye; uniform float params[16]; ${faded(e
   // program is picked: with that in its text it leaves out all that is only for the other
   const known = (texts, tiled) => texts.map((text) => text.replace(/(uniform float [^;]*), tiled\b([^;]*;)/g, `$1$2 const float tiled = ${tiled};`));
   out.groundNear = known(out.ground, '1.');
-  if (w.fuller !== undefined) for (const key of ['ground', 'groundNear']) out[`${key}Fuller`] = known(out.ground, key === 'ground' ? '0.' : '1.').map((text) => text.replace('#version 300 es\n', '#version 300 es\n#define FULLER\n'));
+  const more = (key, word) => { out[key + word] = known(out.ground, key === 'ground' ? '0.' : '1.').map((text) => text.replace('#version 300 es\n', `#version 300 es\n#define ${word.toUpperCase()}\n`)); };
+  if (w.fuller !== undefined) for (const key of ['ground', 'groundNear']) { more(key, 'Fuller'); if (w.meets) more(key, 'Meets'); }
   out.ground = known(out.ground, '0.');
   for (const key of Object.keys(out)) if (/^(flood|clouds|weather|shadowGround|effect\d+|\w+Deep)$/.test(key)) out[key] = known(out[key], '1.');
   // last of all, a planet beyond home takes its own hue: the same turn of every

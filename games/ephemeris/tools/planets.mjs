@@ -2,14 +2,14 @@
 import { e, numbers, seedOf, string } from '../checks/core.mjs';
 
 /** The name of what `eph_make` gives. */
-export const madeAs = (make) => (make % 16 === 7 ? `sort${String(make >> 4).padStart(2, '0')}` : make % 16 === 8 ? 'giant' : `like${make}`);
+export const madeAs = (make) => (make % 16 === 7 ? make >> 4 >= 16 ? `pair${String((make >> 4) - 16).padStart(2, '0')}` : `sort${String(make >> 4).padStart(2, '0')}` : make % 16 === 8 ? 'giant' : `like${make}`);
 /** The landmarks and the clouds of the bare planets, as src/worlds/7_marks.blood numbers them. */
-export const MARKS = ['none', 'basin', 'rift', 'peak', 'half', 'crown', 'tower'], SKIES = ['clear', 'streaks', 'streets', 'puffs', 'swirls', 'storm', 'plumes', 'lace'];
+export const MARKS = ['none', 'basin', 'rift', 'peak', 'half', 'crown', 'tower', 'meet'], SKIES = ['clear', 'streaks', 'streets', 'puffs', 'swirls', 'storm', 'plumes', 'lace'];
 /** Those of one: `mark`, the way to its middle in the planet's frame, `wide` (a share of the radius), `tall` (local km), `sky`. */
 export function markOf(p) {
   if (p.make % 16 !== 7) return { mark: 'none', sky: 'clear' };
-  const [kind, x, y, z, wide, tall, sky] = numbers([], 8, (a, n, o, m) => e.eph_mark(p.seed, p.make, p.radius, o, m));
-  return { mark: MARKS[kind], way: [x, y, z], wide, tall, sky: SKIES[sky] };
+  const [kind, x, y, z, wide, tall, sky, , ...pole] = numbers([], 11, (a, n, o, m) => e.eph_mark(p.seed, p.make, p.radius, o, m));
+  return { mark: MARKS[kind], way: [x, y, z], pole, wide, tall, sky: SKIES[sky] };
 }
 /** `3` is `sort03`; any other name is itself. */
 export const sortName = (text) => (/^\d+$/.test(text) ? `sort${text.padStart(2, '0')}` : text);

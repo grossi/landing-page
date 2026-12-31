@@ -282,7 +282,7 @@ pub fn crops_of(make: u32) -> Vec<Crop> {
         3 => choir_crops()
         4 => storm_crops()
         5 => redwater_crops()
-        7 => strange_crops(make / 16)
+        7 => crops_of_form(make / 16)
         8 => []
         _ => sea_crops()
     }
@@ -298,7 +298,7 @@ pub fn plant_of(g: Ground, c: u64, id: f64, land: Land, flood: Flood, mut r: Rng
         3 => choir_plant(c, land, flood, mut r)
         4 => storm_plant(c, land, flood, mut r)
         5 => redwater_plant(c, land, flood, mut r)
-        7 => strange_plant(g, c, id, land, mut r)
+        7 => form_plant(g, c, id, land, mut r)
         8 => .None
         _ => sea_plant(c, land, flood, mut r)
     }

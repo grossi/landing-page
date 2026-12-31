@@ -11,11 +11,11 @@ export const palettes = (name, sets) => `const vec3 ${name}[${sets.flat().length
 const SORTS = { STRUCK: 0, FROZEN: 1, BURNING: 2, LAYERED: 3, SALT: 4, SPRINGS: 9, SPLASHED: 10, SINKS: 12, COLUMNS: 13, BALLS: 14, GLACIERS: 15 };
 
 export default {
-  air: [0.6, 0.6, 0.6], night: [0.17, 0.18, 0.23], thick: 0.8, steep: true, tinted: true, thins: 'thinned()', fuller: 18,
+  air: [0.6, 0.6, 0.6], night: [0.17, 0.18, 0.23], thick: 0.8, steep: true, tinted: true, thins: 'thinned()', fuller: 18, meets: 7,
 
   begins: /* glsl */ `
 ${Object.entries(SORTS).map(([name, n]) => `const int ${name} = ${n};`).join(' ')}
-const int BASIN = 1, RIFT = 2, PEAK = 3, HALF = 4;
+const int BASIN = 1, RIFT = 2, PEAK = 3, HALF = 4, TOWER = 6;
 int sort_() { return int(signals[0] + .5); }
 // (whole as it is: half of one more is more than such a number holds, and white would be black)
 vec3 unpacked(float c) { int v = int(c); return vec3(ivec3(v >> 16, v >> 8, v) & 255) / 255.; }
@@ -23,6 +23,13 @@ vec3 tone(int i) { return unpacked(signals[2 + i]); }
 // most of the ground, what else there is of it, its marks, its stone, and what glows
 vec3 MOST, ELSE_, MARKS, STONE, FIRE;
 uniform vec3 eyeAt;
+#ifdef MEETS
+// A planet of two lands: its ground is drawn once for each (gl.js), with the signals of that land,
+// and what is the other's is left out. \`whose\` says which this is, -1 or 1; \`across\` is the color of
+// most of the other, and what glows on the first
+uniform float whose;
+uniform vec2 across;
+#endif
 // its landmark, and its weather: src/worlds/7_marks.blood
 int mark_() { return int(signals[18] + .5); }
 vec3 markAt() { return vec3(signals[19], signals[20], signals[21]); }
@@ -218,9 +225,29 @@ void common_(in Site s, int sort, inout Skin k) {
 void sorted(in Site s, int sort, inout Skin k) {
   if (sort == STRUCK) struck(s, k); else if (sort == FROZEN) frozen(s, k); else if (sort == BURNING) burning(s, k); else if (sort == LAYERED) layered(s, k); else common_(s, sort, k);
 }
+#ifdef MEETS
+// On which side of the border of two lands a way up is, in radii: the same sum as \`border\` in
+// src/worlds/7_meets.blood
+float border(vec3 d) {
+  float n = signals[22];
+  vec3 b = d.yzx + .11 * sin(vec3(7. * d.z + n, 6. * d.x + 1.7 * n, 8. * d.y + 2.3 * n));
+  return dot(d, markAt()) + .085 * sin(4.1 * b.x + n) + .045 * sin(11.3 * b.y + 2.1 * n) + .017 * sin(27. * b.z + 3.3 * n) + .007 * sin(61. * b.x + n) + .0025 * sin(147. * b.y);
+}
+#endif
 #ifdef FULLER
 // the colors of its landmark. Where it is comes with the planet, and what part of it this is
 // from how high the ground stands, so that the two cannot come apart
+// The one of its colors that is least like most of its ground, and farther from that yet: a
+// landmark of the stone that is all round it is a faint spot from space
+vec3 bold() {
+  const vec3 LIGHT_ = vec3(.35, .5, .15);
+  float ground = dot(MOST, LIGHT_), a = dot(STONE, LIGHT_) - ground, b = dot(MARKS, LIGHT_) - ground, c = dot(ELSE_, LIGHT_) - ground;
+  vec3 far_ = STONE;
+  float most = a;
+  if (abs(b) > abs(most) + .01) { far_ = MARKS; most = b; }
+  if (abs(c) > abs(most) + .01) { far_ = ELSE_; most = c; }
+  return most > 0. ? mix(far_, vec3(1.), .25) * 1.15 : far_ * .55;
+}
 void landmark(in Site s, int sort, inout Skin k) {
   int mark = mark_();
   vec3 at = markAt();
@@ -266,6 +293,15 @@ void landmark(in Site s, int sort, inout Skin k) {
     float cap = smoothstep(.40 * tall, .55 * tall, high) * smoothstep(.45, .75, s.flat_) * step(.2, signals[1]);
     if (sort != BURNING && sort != LAYERED) k.color = mix(k.color, vec3(.86, .90, .95) * (.75 + .3 * grit), cap * .92);
     if (sort != BURNING && sort != LAYERED) k.shine *= 1. - cap;
+    if (sort == BURNING) {
+      // pale with ash from half way up, and fire comes down from the top of it in a few streams, wide enough to be seen from space
+      vec3 way = normalize(s.up - at * dot(s.up, at));
+      float bend = grain(s.q * .05), run = abs(grain(way * 3.1 + 40. + .35 * bend) - .5), long_ = .35 + .5 * grain(way * 2.3 + 9.);
+      k.color = mix(k.color, mix(MOST, vec3(.62, .58, .55), .6) * (.5 + .7 * grit), smoothstep(.16 * tall, .5 * tall, high) * .85);
+      float stream = (1. - smoothstep(.012, .045, run)) * (1. - smoothstep(long_ - .12, long_, x)), mouth = 1. - smoothstep(.045, .062, x);
+      k.color = mix(k.color, vec3(.03, .026, .03), max(stream, mouth) * .9);
+      k.glow += FIRE * (max(stream * (.55 + .6 * grit), mouth * 1.3) + .16 * (1. - smoothstep(.0, .22, x)));
+    } else if (sort == LAYERED) k.color = mix(k.color, bold() * (.55 + .55 * grit), smoothstep(.45 * tall, .6 * tall, high) * .7);
   } else if (mark == HALF) {
     // a sea that set
     float sea = smoothstep(-tall + 1.6, -tall + .7, s.height);
@@ -278,6 +314,11 @@ void landmark(in Site s, int sort, inout Skin k) {
   } else {
     float high = smoothstep(.15 * tall, .5 * tall, s.height + 3. * (grit - .5));
     k.color = mix(k.color, STONE * (.5 + .65 * grit), max(high, wall * step(x, 1.2)) * .75);
+    if (mark == TOWER) {
+      // its top is of what was laid down last, and what fell from it lies round its foot
+      k.color = mix(k.color, bold() * (.6 + .45 * grit), smoothstep(.72 * tall, .84 * tall, s.height) * smoothstep(.6, .85, s.flat_) * .85);
+      k.color = mix(k.color, STONE * (.35 + .35 * grit), smoothstep(.96, 1.04, x) * (1. - smoothstep(1.15, 1.42, x + .2 * (grit - .5))) * .7);
+    } else k.color = mix(k.color, bold() * (.55 + .5 * grit), high * (1. - wall) * .6);
     // the flat top is of what the plain was made of, and its walls show their beds
     float layer = s.height / 2.3, w = s.grainy / 2.3;
     k.color *= 1. + wall * step(x, 1.3) * .5 * (mix(.5, three(vec3(floor(layer) + 128., 9., 5.)).x, 1. - smoothstep(.4, 1.2, w)) - .5);
@@ -287,7 +328,25 @@ void landmark(in Site s, int sort, inout Skin k) {
 #endif
 void surface(in Site s, inout Skin k) {
   int sort = sort_();
+#ifdef MEETS
+  // (they reach a little into each other)
+  float off = border(s.up) * stretch, edge = off + 1.6 * (gritty(s.q + 30.) - .5);
+  if ((edge > 0.) != (whose > 0.)) discard;
+  Site here = s;
+  // (each counts its height from where it stands)
+  if (whose > 0.) here.height -= signals[23];
+  sorted(here, sort, k);
+  // the cliff between them is bare stone, in beds
+  float wall = (1. - smoothstep(.72, .93, s.flat_)) * (1. - smoothstep(5., 7.5, abs(off))), layer = s.height / 1.3, w = s.grainy / 1.3;
+  vec3 stone = STONE * (.42 + .5 * gritty(s.q)) * (1. + .6 * (mix(.5, three(vec3(floor(layer) + 128., 9., 5.)).x, 1. - smoothstep(.4, 1.2, w)) - .5));
+  k.color = mix(k.color, stone, wall * .85);
+  k.glow *= 1. - wall * .85;
+  k.shine *= 1. - wall;
+  // from far off the border is a line between two pixels: both come half way to each other there
+  k.color = mix(k.color, .5 * k.color + .45 * unpacked(across.x), 1. - smoothstep(0., 1.3 * s.grainy, abs(edge)));
+#else
   sorted(s, sort, k);
+#endif
 #ifdef FULLER
   landmark(s, sort, k);
 #endif
@@ -319,6 +378,12 @@ float mistOver(vec3 ray) { return signals[28] <= 0. ? 0. : .96 * (1. - exp(-abov
 // Light in the air round its magnetic poles, where the ice and the glass are. \`d\` is a way
 // up on the planet: the same from under it and from space.
 bool lit_() { int s = sort_(); return s == FROZEN || s == SPLASHED || s == GLACIERS; }
+// (one light over all of a planet, whichever land is under it)
+#ifdef MEETS
+vec3 tint_() { return unpacked(across.y); }
+#else
+vec3 tint_() { return FIRE; }
+#endif
 vec3 aurora(vec3 d) {
   d = normalize(d);
   float off = acos(clamp(abs(dot(d, vec3(signals[29], signals[30], signals[31]))), 0., 1.));
@@ -326,7 +391,7 @@ vec3 aurora(vec3 d) {
   off += .16 * (grain(d * 7. + vec3(0., time * .012, 0.)) - .5) + .05 * (grain(d * 24. - vec3(time * .02, 0., 0.)) - .5);
   float a = (off - .42) / .035, b = (off - .55) / .018;
   float fold = .35 + .9 * grain(d * 60. + vec3(time * .06, 0., time * .04)) * grain(d * 11. + 5.);
-  return fold * (exp(-a * a) * mix(FIRE, vec3(.25, 1., .6), .45) + .7 * exp(-b * b) * mix(FIRE, vec3(.7, .35, 1.), .5));
+  return fold * (exp(-a * a) * mix(tint_(), vec3(.25, 1., .6), .45) + .7 * exp(-b * b) * mix(tint_(), vec3(.7, .35, 1.), .5));
 }
 vec3 lights(vec3 d, vec3 up) { return lit_() ? aurora(d) * (1. - dayAt(up)) * .55 : vec3(0.); }`,
 

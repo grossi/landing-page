@@ -1,6 +1,6 @@
 // The way down to each world, watched for jumps: where the tiles take over from
 // the ball seen from space, and where one layer of the sky takes over from another.
-//   node tools/handover.mjs [OUT_DIR] [world ...]     a world is 0 to 6, or a planet beyond home: sort07, like3, giant
+//   node tools/handover.mjs [OUT_DIR] [world ...]     a world is 0 to 6, or a planet beyond home: sort07, pair07, like3, giant, or its name on 20261127
 // Flies straight down from 1.1 radii to 0.1 and compares each frame with the one
 // before. A frame that changes much more than those round it is something that
 // popped. With OUT_DIR it keeps the worst pair of each world, and the pair at the switch.
@@ -88,7 +88,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (out) mkdirSync(out, { recursive: true });
   let bad = 0;
   for (const which of only.length ? only : WORLDS.keys()) {
-    const beyond = /^\d$/.test(which) ? null : near('20261127', 4).find((p) => p.sort === which), kind = beyond ? beyond.make % 16 : Number(which);
+    const beyond = /^\d$/.test(which) ? null : near('20261127', 4).find((p) => p.sort === which || p.name === which), kind = beyond ? beyond.make % 16 : Number(which);
     if (beyond) {
       // its shaders and its things first
       await page.evaluate((p) => { const b = window.__EPHEMERIS_BLOOD; b.release(); b.exports.eph_start(b.game, -1); b.exports.eph_warp(b.game, p.x + 2 * p.radius, p.y, p.z, p.x, p.y, p.z); b.stop(); b.fly(4); }, beyond);

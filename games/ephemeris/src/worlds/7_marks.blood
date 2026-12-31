@@ -27,6 +27,8 @@ pub const HALF: u32 = 4
 pub const CROWN: u32 = 5
 /// What is left of a high plain: flat on top, and straight down on all sides.
 pub const TOWER: u32 = 6
+/// The border of two lands: 7_meets.blood.
+pub const MEET: u32 = 7
 
 /// Those that each sort may have.
 const MARKS_OF: [[u32; 3]; 16] = [
@@ -64,7 +66,7 @@ pub fn mark_of(seed: u32, sort: u32, stretch: f64) -> Mark {
 }
 
 /// Down a wall in three steps, 0 at its edge and 1 at its foot.
-priv fn slumped(t: f64) -> f64 {
+pub fn slumped(t: f64) -> f64 {
     let x = clamp01(t) * 3.0
     let k = std.f64.min(2.0, x.floor())
     (k + smoothstep(x - k, 0.42, 1.0)) / 3.0

@@ -145,8 +145,12 @@ priv fn over_sand(e: [f32; 52], nearer: f64, high: f64) -> [f32; 52] {
 }
 
 /// What grows on a world, from a few radii over it on.
-priv fn draw_growth(s: Scatter, m: Xf, extra: [f32; 52], signals: [f32; 32], up: math.DVec3, nearer: f64, mut out: Vec<Draw>) {
-    for bed in s.beds {
+/// (`gr` is the planet: what stands on the second of two lands is of that land's colors)
+priv fn draw_growth(s: Scatter, gr: Ground, m: Xf, extra: [f32; 52], signals: [f32; 32], up: math.DVec3, nearer: f64, mut out: Vec<Draw>) {
+    let second = if gr.other == ALONE { signals } else { second_signals(gr) }
+    for k in 0..s.beds.len() {
+        let bed = s.beds[k]
+        let told = if side_of(gr, k) > 0.0 { second } else { signals }
         for i in 0..bed.meshes.len() {
             if bed.counts[i] == 0 { continue }
             // (through the surface of a sea the cheaper of two looks will do, near and far)
@@ -164,7 +168,7 @@ priv fn draw_growth(s: Scatter, m: Xf, extra: [f32; 52], signals: [f32; 32], up:
                 e[37] = (if dim { 0.0 } else if i < bed.meshes.len() / 2 { bed.crop.swap } else { -bed.crop.swap }).to_f32()
                 e[38] = bed.crop.tall.to_f32()
             }
-            out.push(Draw { program: P_SCENERY, mesh: bed.meshes[i], cull: if bed.crop.wet { CULL_NONE } else { CULL_BACK }, model: m, list: bed.lists[i], count: bed.counts[i], size: nearer, extra: over_sand(e, nearer, 1.0), signals })
+            out.push(Draw { program: P_SCENERY, mesh: bed.meshes[i], cull: if bed.crop.wet { CULL_NONE } else { CULL_BACK }, model: m, list: bed.lists[i], count: bed.counts[i], size: nearer, extra: over_sand(e, nearer, 1.0), signals: told })
         }
     }
     for t in s.stands { for l in 0..3u64 {
@@ -189,7 +193,7 @@ priv fn draw_world(g: Game, gr: Ground, m: Xf, extra: [f32; 52], signals: [f32; 
     let s = g.surface
     let low = s.altitude / gr.scale
     let local = Xf { x: m.x.scale(gr.scale), y: m.y.scale(gr.scale), z: m.z.scale(gr.scale), t: m.t }
-    if s.spot is .Some(spot) { if s.garden(spot.key()) is .Some(i) { draw_growth(s.gardens[i].scatter, m, extra, signals, s.up, nearer, mut out) } }
+    if s.spot is .Some(spot) { if s.garden(spot.key()) is .Some(i) { draw_growth(s.gardens[i].scatter, gr, m, extra, signals, s.up, nearer, mut out) } }
     draw_places(gr, m, extra, signals, nearer, if s.flood.close > 0.0 && s.cam_deep > 0.0 { .Some(s.q) } else { .None }, mut out)
     if seen > 0.0 { for p in s.show.parts {
         if p.seen <= 0.0 { continue }
@@ -342,26 +346,29 @@ priv fn draw_bodies(mut g: Game, p: u64, aspect: f64, mut rings: u32, mut out: V
         if b.ground is .Some(gr) {
             if b.level == 0 && !here { continue }
             let extra = ground_extra(g, p, i, gr, n.world, here)
+            // (its ground alone is told of its second land, if it has two)
+            let both = extra
+            tell_second(gr, mut both)
             let signals = signals_of(gr, g.tide(), g.age())
             if here {
-                out.push(Draw { program: P_GROUND, mesh: M_TERRAIN, cull: CULL_BACK, model: m, extra, signals })
+                out.push(Draw { program: P_GROUND, mesh: M_TERRAIN, cull: CULL_BACK, model: m, extra: both, signals })
                 let left = ball_left(g, (p, i))
                 // laid over the tiles, the clouds over them and what stands on them,
                 // nearer than it is by more than the clouds are high
                 let nearer = if left > 0.0 { std.f64.max(0.04, 26.0 * gr.scale / g.surface.altitude) } else { 0.0 }
                 draw_world(g, gr, m, extra, signals, std.f64.min(1.0, 2.0 - 2.0 * left), nearer, mut out)
                 if left > 0.0 && b.mesh != 0 {
-                    let e = extra
+                    let e = both
                     e[21] = 0.0
                     // what is round the world comes after
                     over = L_MOTES
                     out.push(Draw { program: P_GROUND, mesh: b.mesh, blend: ALPHA, cull: CULL_BACK, model: m, alpha: left, size: nearer, layer: over, extra: e, signals })
                 }
             } else if b.mesh != 0 {
-                out.push(Draw { program: P_GROUND, mesh: b.mesh, blend: solid, cull: CULL_BACK, model: m, alpha: seen, extra, signals })
+                out.push(Draw { program: P_GROUND, mesh: b.mesh, blend: solid, cull: CULL_BACK, model: m, alpha: seen, extra: both, signals })
                 // (from farther than this no place on a world is as much as a dot)
                 if b.pixels > 30.0 { draw_places(gr, m, extra, signals, 0.0, .None, mut out) }
-                if g.surface.garden(Spot { uid: c.uid, body: i }.key()) is .Some(k) { draw_growth(g.surface.gardens[k].scatter, m, extra, signals, unit(m.t.neg()), 0.0, mut out) }
+                if g.surface.garden(Spot { uid: c.uid, body: i }.key()) is .Some(k) { draw_growth(g.surface.gardens[k].scatter, gr, m, extra, signals, unit(m.t.neg()), 0.0, mut out) }
             }
             let shell = m.mul(around(b.radius * 1.125))
             // (a flattened giant has flattened air)
@@ -708,7 +715,7 @@ pub fn Game.draw(mut g: Game, aspect: f64, mut out: Vec<f32>) -> u64 {
         if puffs.len() > 0 {
             let kind = g.places[at.0].bodies[at.1].kind_code().to_u32()
             let dust = dust_color(kind, g.surface.over_sea)
-            if g.places[at.0].bodies[at.1].ground is .Some(gr) { if gr.kind == 7 { dust = strange_dust(gr) } }
+            if g.places[at.0].bodies[at.1].ground is .Some(gr) { if gr.kind == 7 { dust = strange_dust(gr, unit(g.surface.q)) } }
             // as bright as the day is where they fly
             let sun = g.surface.up.dot(g.sun_over(at.0, anchor.t))
             let day = 0.22 + 0.78 * smoothstep(sun, -0.2, 0.3)

@@ -2,6 +2,7 @@
 // both sides. This reads the sources, and compares.
 import { readdirSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { KINDS } from '../../public/arcade/ephemeris/kits.js';
 import { HEAD, KIT, MESH, PLANET, PROGRAM, STRIDE, TILE_SLOTS } from '../../public/arcade/ephemeris/layout.js';
 import { ROWS } from '../../public/arcade/ephemeris/table.js';
 
@@ -23,6 +24,12 @@ it('numbers the meshes that it knows as the game does', () => {
 
 it('has the sizes of the game', () => {
   expect([constant('DRAW_FLOATS'), constant('TILE_SLOTS'), constant('M_KIT'), constant('KIT_ROOM')]).toEqual([STRIDE, TILE_SLOTS, KIT.FIRST, KIT.ROOM]);
+});
+
+it('has room for the models of every kind, sort and pair of sorts', () => {
+  const read = (file: string) => readFileSync(new URL(`worlds/${file}`, src), 'utf8');
+  const sorts = Number(/^pub const STRANGE_SORTS: u32 = (\d+)$/m.exec(read('7_strange.blood'))?.[1]), pairs = Number(/^const PAIRS: \[\(u32, u32\); (\d+)\]/m.exec(read('7_meets.blood'))?.[1]);
+  expect(KINDS).toBe(9 + sorts + pairs);
 });
 
 it('finds in a draw what the game puts there', () => {

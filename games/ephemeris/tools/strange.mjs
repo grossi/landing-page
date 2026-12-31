@@ -3,7 +3,7 @@
 //   node tools/strange.mjs OUT_DIR [--day 20261231] [--size 1920x1080] [--each 1] [--views orbit,down,low,near] [sort ...]
 //   node tools/strange.mjs OUT_DIR --nearest 16       those nearest home instead, in their order
 //   ... --views edge14,edge20,edge30             the edge of each against the sky, without the ship
-//   node tools/strange.mjs OUT_DIR --marks --views mark20,marked,marklow,markin [basin rift peak half crown tower]   landmarks
+//   node tools/strange.mjs OUT_DIR --marks --views mark20,marked,marklow,markin,cliff [basin rift peak half crown tower meet, or a pair: pair07]   landmarks
 //   ... --root FOLDER                                 as another copy of the game draws them
 // A sort is a number (src/worlds/7_strange.blood); like1, like2, like3, like6 and giant are the rest. A planet's own name will do too.
 // `--each` is how many planets of each. Where a planet is seen from hangs on nothing but its place.
@@ -18,8 +18,8 @@ const day = option('--day', '20261231'), size = option('--size', '1920x1080').sp
 const views = option('--views', 'orbit,down,low,near').split(','), jpeg = flag('--jpeg'), marks = flag('--marks'), root = option('--root'), [out, ...only] = args;
 if (!out) throw new Error('usage: node tools/strange.mjs OUT_DIR [sort ...]');
 mkdirSync(out, { recursive: true });
-const all = near(day, 4), want = [], done = new Set();
-if (marks) for (const mark of only.length ? only : MARKS.slice(1)) want.push(...all.filter((p) => p.mark === mark && !(done.has(p.sort + mark)) && done.add(p.sort + mark)).map((p) => ({ ...p, file: `${mark}-${p.sort}` })));
+const all = near(day, only.some((o) => /^[A-Z]/.test(o)) ? 6 : 4), want = [], done = new Set();
+if (marks) for (const mark of only.length ? only : MARKS.slice(1)) want.push(...all.filter((p) => (p.mark === mark || p.sort === mark) && p.mark !== 'none' && !(done.has(p.sort + mark)) && done.add(p.sort + mark)).map((p) => ({ ...p, file: `${mark}-${p.sort}` })));
 else if (nearest) want.push(...all.slice(0, nearest).map((p, i) => ({ ...p, file: `${String(i).padStart(2, '0')}${root ? '' : `-${p.sort}`}` })));
 else for (const sort of only.length ? only.map(sortName) : [...new Set(all.map((p) => p.sort))].sort()) want.push(...all.filter((p) => p.sort === sort || p.name === sort).slice(0, each).map((p, i) => ({ ...p, file: `${sort}-${i}` })));
 await turn(1);
@@ -37,7 +37,7 @@ async function tour() {
     let seen = false;
     for (const view of views) {
       const found = await stand(page, p, view);
-      if (!found) { if (!marks) console.log(`${p.file}: not there`); break; }
+      if (!found) { if (marks) break; console.log(`${p.file} ${view}: not there, or by night`); continue; }
       seen = true;
       // (of an edge nothing may hide a part)
       await page.evaluate((hide) => {

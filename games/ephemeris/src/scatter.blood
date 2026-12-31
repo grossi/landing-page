@@ -141,7 +141,7 @@ priv fn sizes_of(g: Ground, layer: u64, tops: Vec<f64>, girths: Vec<f64>) -> (Ve
     for t in [1.0f64, 90.0, 170.0] {
         let flood = flood_of(g.kind, t)
         for m in 0..12u64 { for h in 0..24u64 { for w in 0..4u64 {
-            let land = Land { height: h.to_f64() * 2.0 - 34.0, matter: m.to_f64() / 11.0, wear: w.to_f64() * 0.3 }
+            let land = Land { height: h.to_f64() * 2.0 - 34.0, matter: m.to_f64() / 11.0, wear: w.to_f64() * 0.3, side: if g.kind == 7 { side_of(g, layer) } else { 0.0 } }
             if plant_of(g, layer, if g.kind == 7 { r.next() } else { 0.0 }, land, flood, mut r) is .Some(p) {
                 if p.model >= tops.len() { continue }
                 sums[p.model] += seen_size(p, tops[p.model], girths[p.model])
