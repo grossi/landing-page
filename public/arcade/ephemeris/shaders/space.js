@@ -632,13 +632,13 @@ void main() {
   if (told[0].z > .5) n = normalize(mat3(model) * (local / vec3(dot(model[0].xyz, model[0].xyz), dot(model[1].xyz, model[1].xyz), dot(model[2].xyz, model[2].xyz))));
   float px = length(fwidth(l)) + 1e-6;
   float a = mist(l * 6.), b = mist(l * 32. + a);
-  // finer and finer as it comes nearer, each before it would be missed
+  // finer and finer as it comes nearer, each before it would be missed. (What is inside nothing ever struck)
   vec4 pit = vec4(0.);
-  float dust = 0.;
+  float dust = 0., struck = 1. - smoothstep(.15, .45, inside_);
   for (int i = 0; i < 4; i++) {
     float f = 4.5 * exp2(1.75 * float(i)), seen = 1. - smoothstep(.06, .3, px * f);
     if (seen <= 0.) break;
-    pit += bowls(l * f + 7. * float(i), 40 * i) * seen * (1. - .16 * float(i));
+    if (struck > 0.) pit += bowls(l * f + 7. * float(i), 40 * i) * seen * struck * (1. - .16 * float(i));
     dust += (mist(l * f * 9.) - .5) * seen * .5;
   }
   vec3 rock = mix(vec3(.35, .24, .23), vec3(1., .85, .68), smoothstep(.39, .76, a * .7 + b * .5 + dust * .16));
@@ -691,7 +691,6 @@ void main() {
     if (told[0].w > 5.5) glow += vec3(1., .74, .42) * inside_ * (rock * .5 + .06);
   }
   if (told[0].w > .2 && told[0].w < .5) { float v = pow(1. - abs(2. * grain(l * 2.3 + 5.) - 1.), 6.); glow += vec3(1., .78, .45) * (rock * .5 + .25 + .7 * v); }
-  if (open_ && !(dot(rock + glow + m + day, vec3(1.)) < 1e6)) { pixel = vec4(1., 0., 1., 1.); return; }
   pixel = vec4(rock * (.075 + day * (.22 + .76 * max(0., dot(m, sun)))) + vec3(.01, .012, .04) + glow, alpha);
 }`)],
   // lays in a flood that was painted small, over the sky that is behind it. Its color

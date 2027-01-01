@@ -4,7 +4,7 @@ namespace eph
 
 pub const HOLLOWS: u64 = 6
 /// Their meshes, one after another.
-pub const M_HOLLOW: u32 = 90
+pub const M_HOLLOW: u32 = 70
 /// A shell with a large hole, and a lesser one over against it.
 const H_SHELL: u64 = 0
 /// Two halves, and a gap between them.
@@ -115,7 +115,7 @@ const NETS: u64 = 46
 priv fn net(i: u64, j: u64, k: u64) -> u64 { (i * (NETS + 1) + j) * (NETS + 1) + k }
 /// Its mesh, out of the sum: a corner in each cell of a grid that the surface goes through, drawn onto that, and a face for each edge that goes from rock to none. Eight numbers a corner
 /// as for any model, but for a color it has the way it faces, and for its glow how deep inside of the moon it is.
-pub fn hollow_mesh(lat: [f32], shape: u64) -> Vec<f32> {
+pub fn hollow_mesh(lat: [f32], shape: u64) -> (Vec<f32>, Vec<u32>) {
     let n = NETS
     let size = 2.16 / n.to_f64()
     let all: Vec<f32> = Vec.with_capacity((n + 1) * (n + 1) * (n + 1))
@@ -135,7 +135,16 @@ pub fn hollow_mesh(lat: [f32], shape: u64) -> Vec<f32> {
         points.push(p)
     } } }
     let verts: Vec<f32> = []
-    let ways = [hollow_out(lat, shape, p) for p in points]
+    for p in points {
+        let w = hollow_out(lat, shape, p)
+        push3(mut verts, p)
+        verts.push((w.x * 0.5 + 0.5).to_f32())
+        verts.push((w.y * 0.5 + 0.5).to_f32())
+        verts.push((w.z * 0.5 + 0.5).to_f32())
+        verts.push(smoothstep(0.95 - p.length(), 0.04, 0.30).to_f32())
+        verts.push(0.0)
+    }
+    let tris: Vec<u32> = []
     for i in 1..n { for j in 1..n { for k in 1..n { for axis in 0..3u64 {
         let here = all[net(i, j, k)] < 0.0
         let next = all[net(i + (if axis == 0 { 1 } else { 0 }), j + (if axis == 1 { 1 } else { 0 }), k + (if axis == 2 { 1 } else { 0 }))] < 0.0
@@ -146,30 +155,21 @@ pub fn hollow_mesh(lat: [f32], shape: u64) -> Vec<f32> {
             _ => [corner[net(i - 1, j - 1, k)], corner[net(i, j - 1, k)], corner[net(i, j, k)], corner[net(i - 1, j, k)]]
         }
         if c[0] == 0xffffffff || c[1] == 0xffffffff || c[2] == 0xffffffff || c[3] == 0xffffffff { continue }
-        for t in if here { [0u64, 1, 2, 0, 2, 3] } else { [0u64, 2, 1, 0, 3, 2] } {
-            let q = points[c[t].to_u64()]
-            let w = ways[c[t].to_u64()]
-            push3(mut verts, q)
-            verts.push((w.x * 0.5 + 0.5).to_f32())
-            verts.push((w.y * 0.5 + 0.5).to_f32())
-            verts.push((w.z * 0.5 + 0.5).to_f32())
-            verts.push(smoothstep(0.95 - q.length(), 0.04, 0.30).to_f32())
-            verts.push(0.0)
-        }
+        for t in if here { [0u64, 1, 2, 0, 2, 3] } else { [0u64, 2, 1, 0, 3, 2] } { tris.push(c[t]) }
     } } } }
-    move verts
+    (move verts, move tris)
 }
 
 test "HOLLOW the picture of a hollow moon lies where its rock holds, every face looks out of that, and there is a way in" {
     let lat = make_lattice()
     for shape in 0..HOLLOWS {
-        let v = hollow_mesh(lat, shape)
-        let tris = v.len() / 24
+        let (w, faces) = hollow_mesh(lat, shape)
+        let tris = faces.len() / 3
         dbg("shape $shape: $tris triangles")
         assert tris > 2000 && tris < 40000
         let (off, turned_) = (0u64, 0u64)
         for t in 0..tris {
-            let p = [v3(v[t * 24 + c * 8].to_f64(), v[t * 24 + c * 8 + 1].to_f64(), v[t * 24 + c * 8 + 2].to_f64()) for c in 0..3u64]
+            let p = [v3(w[faces[t * 3 + c].to_u64() * 8].to_f64(), w[faces[t * 3 + c].to_u64() * 8 + 1].to_f64(), w[faces[t * 3 + c].to_u64() * 8 + 2].to_f64()) for c in 0..3u64]
             let mid = p[0].add(p[1]).add(p[2]).scale(1.0 / 3.0)
             if hollow_at(lat, shape, mid).abs() > 0.02 { off += 1 }
             let face = p[1].sub(p[0]).cross(p[2].sub(p[0]))

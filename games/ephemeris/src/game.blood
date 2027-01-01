@@ -610,7 +610,8 @@ pub fn Game.frame(mut g: Game, real: f64, hands: Hands, width: f64, height: f64)
     // (made when the first of a shape is in range, one in a frame)
     for c in g.places { for h in c.hollows { if g.hollow_made >> h.shape & 1 == 0 {
         g.hollow_made = g.hollow_made | (1u64 << h.shape)
-        g.depot.put(M_HOLLOW + h.shape.to_u32(), MODEL_STRIDE, hollow_mesh(g.lat, h.shape), [])
+        let (verts, tris) = hollow_mesh(g.lat, h.shape)
+        g.depot.put(M_HOLLOW + h.shape.to_u32(), MODEL_STRIDE, move verts, move tris)
     } } }
     if g.landed() is .Some(at) {
         let anchor = g.anchor(at)

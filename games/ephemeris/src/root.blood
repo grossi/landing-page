@@ -440,7 +440,7 @@ pub fn eph_hollows(h: u64, mut out: [f64]) -> u32 {
 
 /// (trial) Makes the mesh of a shape, and tells of how many triangles it is.
 @export("eph_hollow_mesh")
-pub fn eph_hollow_mesh(shape: u32) -> u32 { (hollow_mesh(make_lattice(), shape.to_u64()).len() / 24).to_u32() }
+pub fn eph_hollow_mesh(shape: u32) -> u32 { (hollow_mesh(make_lattice(), shape.to_u64()).1.len() / 3).to_u32() }
 /// (trial) Paints the open moons as plain balls, or as they are.
 @export("eph_hollows_shut")
 pub fn eph_hollows_shut(h: u64, shut: u32) {
