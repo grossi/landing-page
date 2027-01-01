@@ -13,6 +13,8 @@ const FAR = 420, NEAR = 150; // km
 /** What it takes of the picture, each time reckoned to one distance: never less than so much of the most (from afar thin parts
  *  count for more than they are, since each pixel that one touches counts), and over four looks, a tenth of the way, it gains no more than so much. */
 const LEAST = 0.4, GAIN = 1.5;
+/** So much a pixel has to differ without it, of 765. It is one moment drawn twice, and may be little: in haze of its own tone a thing is hard to see, and is there all the same. */
+const FINE = 10;
 /** How one comes in, up and along: steeply, and so low that one is some 50 km up at 200: what goes by the angle it is seen at is gone there. */
 const WAYS = { steeply: [0.6, 0.8], low: [0.1, 0.995] };
 const wanted = args.length ? args : ['KHERHO-4:0', 'KHERHO-4:1', 'RHORHO-2:2', 'CALZEPH-1:3', 'ORADUV-3:0', 'ORADUV-3:1', 'MIRVEL-6:2', 'MIRVEL-6:3', 'ALKSEN-2:0', 'VELIMB-4:1', 'RHOSEN-8:2', 'RHOSEN-8:3', 'KHEDUV-4:0', 'KHEDUV-4:1', 'KHEMIR-3:2', 'KHEMIR-3:3', 'MIRZEPH-3:0', 'MIRZEPH-3:5', 'CALTAU-1:6', 'TAUIMB-3:7'];
@@ -25,7 +27,7 @@ for (const name of wanted) {
   // (of a long thing it is known where each stands: in the planet's own frame, local km)
   const stands = p?.make % 16 === 7 ? (longTold(p)?.things ?? []).filter((t) => t.model === Number(model)) : null;
   if (!p || stands?.length === 0) { say(false, `${name}: ${p ? 'nothing long there has that model' : 'no such planet near home'}`); continue; }
-  const told = await page.evaluate(async ({ p, first, FAR, NEAR, WAYS, stands }) => {
+  const told = await page.evaluate(async ({ p, first, FAR, NEAR, WAYS, FINE, stands }) => {
     const b = window.__EPHEMERIS_BLOOD, e = b.exports, g = b.game, gl = b.renderer.gl, STRIDE = 112, SCENERY = 16, HULL = [30, 31, 32];
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), unit = (v) => { const n = Math.hypot(...v); return v.map((c) => c / n); };
     const find = () => JSON.parse(b.text(2)).find((q) => q.name === p.name) ?? p, k = Math.min(1, p.radius / 620);
@@ -74,7 +76,7 @@ for (const name of wanted) {
       paint(kept, true);
       const c = look();
       let n = 0;
-      for (let i = 0; i < size; i += 4) if (Math.abs(a[i] - c[i]) + Math.abs(a[i + 1] - c[i + 1]) + Math.abs(a[i + 2] - c[i + 2]) > 24) n++;
+      for (let i = 0; i < size; i += 4) if (Math.abs(a[i] - c[i]) + Math.abs(a[i + 1] - c[i + 1]) + Math.abs(a[i + 2] - c[i + 2]) > FINE) n++;
       return n;
     };
     // at one distance after another, as fast as one burns
@@ -102,7 +104,7 @@ for (const name of wanted) {
     }
     b.renderer.render = draw;
     return all;
-  }, { p, first: 2000000 + (p.make % 16 === 7 ? 9 + (p.make >> 4) : p.make % 16) * 2048 + 512 + ((p.make % 16 === 7 ? LONG_FROM : FROM) + Number(model)) * 4, FAR, NEAR, WAYS, stands });
+  }, { p, first: 2000000 + (p.make % 16 === 7 ? 9 + (p.make >> 4) : p.make % 16) * 2048 + 512 + ((p.make % 16 === 7 ? LONG_FROM : FROM) + Number(model)) * 4, FAR, NEAR, WAYS, FINE, stands });
   if (!told) { say(false, `${name}: none found by day`); continue; }
   for (const [way, steps] of Object.entries(told)) {
     const share = steps.map(([far, n]) => [far, n * far * far]), most = [...share].sort((a, b) => a[1] - b[1])[Math.floor(share.length * 0.8)][1], [at, least] = share.reduce((a, c) => (c[1] < a[1] ? c : a));
