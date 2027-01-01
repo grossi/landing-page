@@ -672,9 +672,9 @@ priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32]
                     let least = std.f64.max(0.05, 0.05 * high)
                     // (most stand on an even slope, if on any: three points say so, and all else follows from them)
                     let about = about_it(g, lat, root, probe.height, foot, 0.0)
-                    // (who is asked more than others counts for more of what a frame may do)
-                    tried += 1
                     let flat = high < 0.4 * foot
+                    // (boulders are so quick to sow that asking is most of it: they count for more of what a frame may do)
+                    if flat { tried += 1 }
                     // (a cliff whose edge runs through the middle looks like one to three points: so a steep one is asked as if it was uneven)
                     let level = about.up.dot(root)
                     let slopes = about.uneven < EVEN && level > 0.94
@@ -694,7 +694,7 @@ priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32]
                             }
                         }
                     } else {
-                        tried += 3
+                        if flat { tried += 3 }
                         let feet = c.stones[plant.model]
                         let (root_, probe_, q_, sunk) = (root, probe, q, root.scale(probe.height / g.scale - plant.sink))
                         // At a brink it goes in from that by its own width. What is wide and flat, as a group of boulders is, would be gone if it went down: so that lies along the
