@@ -74,6 +74,9 @@
 //   lies     GLSL: `float lie(vec3 up)`, local km: how high the body lies that all its ground is on, and `bool
 //            bodied()`, whether that is no ball: clouds and the rim of its air follow it. Both may read only stretch and signals
 //   leans    true if `surface` gives the slope of its relief itself (`k.leans`), and no height of it (`k.bump`): see LEANS
+//   slowly   GLSL: `float slowly(vec3 q, float apart)`, for the corners of the mesh (`q` as in Site): a number that changes so little from one
+//            to the next that they are enough. `surface` has it as slow_. They lie `apart` local km apart; 1000, where it is the whole planet
+//            from afar: that has a coarser mesh the smaller it is seen. It may use what `lies` has
 //   thins    a GLSL expression, 0..1: how much of its air there is where the ship is
 //   effects  [{ vertex, fragment, add, soft, over }]: programs for `Show.effect`, first is 1.
 //            `add` is light, laid on what is behind; `over` says that its color is
@@ -474,15 +477,32 @@ vec3 bumped(vec3 n, vec3 at, float h) {
 /** For a world that says `leans`. A card takes the slope of a number once for two pixels by two: of relief that turns sharply,
  *  or is fine, it makes little squares, and rows of dots where it has an edge. So each piece of it says its slope itself. */
 const LEANS = `
+// (this is most of what the ground costs near by, and so it is written for the fewest sums.) The four corners of a side of a lump of noise,
+// each blended between the two slices that it lies between; and how much it rises from the one to the other
+vec4 corners_(ivec2 at, float z, out vec4 rise) {
+  vec2 a = texelFetch(atlas, at & 255, 0).rg, b = texelFetch(atlas, (at + ivec2(1, 0)) & 255, 0).rg, c = texelFetch(atlas, (at + ivec2(0, 1)) & 255, 0).rg, d = texelFetch(atlas, (at + 1) & 255, 0).rg;
+  vec4 low = vec4(a.x, b.x, c.x, d.x);
+  rise = vec4(a.y, b.y, c.y, d.y) - low;
+  return low + rise * z;
+}
 // \`grain\` with nothing rounded (the card blends in 256 steps): its slope, and itself in w; less and less as it is \`there\`
 vec4 sloping(vec3 p, float there) {
   if (there <= 0.) return vec4(0., 0., 0., .5);
   p += mod(seed * vec3(37., 61., 89.), 256.);
-  vec3 cell = floor(p), f = p - cell, u = f * f * (3. - 2. * f), du = 6. * f * (1. - f);
-  ivec2 at = ivec2(cell.xy + vec2(37., 17.) * cell.z);
-  vec2 a = texelFetch(atlas, at & 255, 0).rg, b = texelFetch(atlas, (at + ivec2(1, 0)) & 255, 0).rg, c = texelFetch(atlas, (at + ivec2(0, 1)) & 255, 0).rg, d = texelFetch(atlas, (at + 1) & 255, 0).rg;
-  vec2 low = mix(a, b, u.x), top = mix(c, d, u.x), all = mix(low, top, u.y), gx = mix(b - a, d - c, u.y) * du.x, gy = (top - low) * du.y;
-  return vec4(vec3(mix(gx.x, gx.y, u.z), mix(gy.x, gy.y, u.z), (all.y - all.x) * du.z) * there, mix(.5, mix(all.x, all.y, u.z), there));
+  vec3 cell = floor(p), f = p - cell, u = f * f * (3. - 2. * f), du = f * (1. - f) * (6. * there);
+  vec4 rise, k = corners_(ivec2(cell.xy + vec2(37., 17.) * cell.z), u.z, rise);
+  float x = k.y - k.x, y = k.z - k.x, xy = k.w - k.z - x;
+  vec2 up = mix(rise.xz, rise.yw, u.x);
+  return vec4(du * vec3(x + xy * u.y, y + xy * u.x, mix(up.x, up.y, u.y)), mix(.5, k.x + x * u.x + (y + xy * u.x) * u.y, there));
+}
+// only how it goes along x, and itself in y
+vec2 alongX(vec3 p, float there) {
+  if (there <= 0.) return vec2(0., .5);
+  p += mod(seed * vec3(37., 61., 89.), 256.);
+  vec3 cell = floor(p), f = p - cell, u = f * f * (3. - 2. * f);
+  vec4 rise, k = corners_(ivec2(cell.xy + vec2(37., 17.) * cell.z), u.z, rise);
+  float low = mix(k.x, k.z, u.y), x = mix(k.y, k.w, u.y) - low;
+  return vec2(6. * f.x * (1. - f.x) * x * there, mix(.5, low + x * u.x, there));
 }
 // Where relief has an edge its slope leaps, and that is a dotted line too, if it is not as wide as a pixel: how much something
 // changes across one that rises by \`g\` a km
@@ -578,7 +598,7 @@ export function programsOf(w) {
 ${w.flood || 'vec4 flood(in Site s, vec3 n, vec3 ray, float deep) { return vec4(0.); }'}`;
   const out = {
     // (the flood is in here too, and a shader that writes its depth anywhere must do so everywhere)
-    ground: [vertex(groundMain, groundDecl(w), 'settled()'), fragment(`${w.deepens ? DEPTH_FARTHER : DEPTH} ${kit} ${SHADOW} ${LIGHT(w)} ${siteOf(w)}${w.leans ? LEANS : ''}
+    ground: [vertex(`${groundMain}${w.slowly ? '\n  slow_ = slowly(normalize(local) * (stretch + land.x), tiled < .5 ? 1e3 : stretch * widthOf(aux.y) / 12.);' : ''}`, `${groundDecl(w)}${w.slowly ? `\nuniform float seed;\n${w.lies}\n${w.slowly}\nout float slow_;` : ''}`, 'settled()'), fragment(`${w.deepens ? DEPTH_FARTHER : DEPTH} ${kit} ${SHADOW} ${LIGHT(w)} ${siteOf(w)}${w.leans ? LEANS : ''}${w.slowly ? '\nin float slow_;' : ''}
 ${w.surface}
 ${w.deepens ? flood : flood.replaceAll('discard;', 'return vec4(0.);') /* a hole in it, and the ground is seen */}
 ${WEATHER(w)}
