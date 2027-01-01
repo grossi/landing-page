@@ -3,13 +3,13 @@
 import { e, numbers } from '../checks/core.mjs';
 
 const KINDS = [null, 'core', 'pillars', 'lanterns'];
-/** The hall of a planet as `near` gives it, or null. `wide` is half as wide as the opening is, a share of the radius; `low(d)` how high the level of the deck is, local km. */
+/** The hall of a planet as `near` gives it, or null. `wide` is half as wide as the opening is, a share of the radius; `edge` how far out its edge is each way round, where 1 is that wide; `low(d)` how high the level of the deck is, local km. */
 export function wellOf(p) {
   let n = 0;
-  const v = numbers([], 13, (a, c, o, m) => { n = e.eph_hall(p.seed, p.dealt ?? p.make, p.radius, o, m); });
+  const v = numbers([], 85, (a, c, o, m) => { n = e.eph_hall(p.seed, p.dealt ?? p.make, p.radius, o, m); });
   if (!n) return null;
   const R = p.radius / Math.min(1, p.radius / 620);
-  return { kind: KINDS[v[0]], at: v.slice(1, 4), a: v.slice(4, 7), b: v.slice(7, 10), long: v[10], wide: v[11], R, flat: v[12], low: (d) => -v[12] * d[1] * d[1] * R };
+  return { kind: KINDS[v[0]], at: v.slice(1, 4), a: v.slice(4, 7), b: v.slice(7, 10), long: v[10], wide: v[11], R, flat: v[12], edge: v.slice(13), low: (d) => -v[12] * d[1] * d[1] * R };
 }
 
 const hulls = new Map();

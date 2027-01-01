@@ -15,16 +15,16 @@ const LIGHTS = ['e87838', '4a94e0', '84c860', 'd84a58', '8c62dc', 'e0a438', '3cc
 const well = /* glsl */ `
 #ifndef WELL
 #define WELL
-// the well, out of two whole numbers as in 8_hall.blood: where it is, how far it is long each way, half how wide, its bays
-bool wellKnown_ = false; vec3 wellAt_, wellA_, wellB_; vec4 wellIs_; float wellFrom_;
+// the well, out of two whole numbers as in 8_hall.blood: where it is, how much longer one way, half how wide, and the three waves of its outline
+bool wellKnown_ = false; vec3 wellAt_, wellA_, wellB_; vec3 wellIs_, wellFrom_;
 void wellKnow_() {
   float place = signals[30] - 1., lat = floor(place / 4096.), lon = place - lat * 4096.; int k = int(signals[31]); // (whole as it is: with a half added, a number over 2^23 may round to the next)
   lat *= 1.5707963268 / 2047.; lon *= 6.2831853072 / 4095.;
   wellAt_ = vec3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon));
   vec3 side = vec3(cos(lon), 0., -sin(lon)), over = cross(wellAt_, side); float turn_ = float((k >> 9) & 63) * .0490873852;
   wellA_ = side * cos(turn_) + over * sin(turn_); wellB_ = over * cos(turn_) - side * sin(turn_);
-  wellIs_ = vec4(1. + .07 * float((k >> 6) & 7), (65. + 65. * float(k & 63) / 63.) / stretch, 2. + float((k >> 15) & 3), .02 * float((k >> 17) & 7));
-  wellFrom_ = float((k >> 20) & 15) * .3926990817; wellKnown_ = true;
+  wellIs_ = vec3(1. + .07 * float((k >> 6) & 7), (65. + 65. * float(k & 63) / 63.) / stretch, .024 + .008 * float((k >> 17) & 7));
+  wellFrom_ = vec3(float((k >> 20) & 15) * .3926990817, .61 * float((k >> 9) & 63), .37 * float(k & 63)); wellKnown_ = true;
 }
 // how far from its middle that is, 1 at the edge of the opening; past 3 it is only known to be far
 float wellOff(vec3 d) {
@@ -32,7 +32,8 @@ float wellOff(vec3 d) {
   float most = 3.1 * wellIs_.x * wellIs_.y;
   if (dot(d, wellAt_) < 1. - .5 * most * most) return 9.;
   vec2 o = vec2(dot(d, wellA_) / wellIs_.x, dot(d, wellB_) * wellIs_.x); float r = length(o) / wellIs_.y;
-  return r > 3. ? r : r * (1. + wellIs_.w * sin(wellIs_.z * atan(o.y, o.x) + wellFrom_));
+  if (r > 3.) return r;
+  return r * (1. + wellIs_.z * dot(vec3(1.), sin(vec3(3., 4., 5.) * atan(o.y, o.x) + wellFrom_)));
 }
 float eyeOf(vec3 d) { return signals[30] < .5 ? 0. : 1. - smoothstep(.94, 1.06, wellOff(d)); }
 #endif
@@ -237,7 +238,9 @@ void halls(inout Site s, inout Skin k) {
     pierces_ = mix(1., .45, light);
     float fallen = pow(light, 1.5) * (.25 + .75 * smoothstep(.45, 1., dot(s.n, s.up)));
     k.color = mix(BANDS[set_() * 4 + 1] * .30, BANDS[set_() * 4] * .55, smoothstep(.25, .75, rough_ + .3 * (fine_ - .5))) * (.7 + .6 * rough_);
-    k.glow = (k.color + .05) * (lantern_(s.q) * 8. * fallen + .10 * glowing());
+    vec3 lit_ = (k.color + .05) * lantern_(s.q) * 8. * fallen;
+    // (on pale land it would burn out: one is to see the ground in it)
+    k.glow = lit_ / (1. + 1.7 * max(lit_.x, max(lit_.y, lit_.z))) * (.55 + .9 * smoothstep(.3, .7, rough_ + .5 * (fine_ - .5))) + (k.color + .05) * .10 * glowing();
     return;
   }
   float rough_ = drift_(s.q, .09), fine_ = s.range < 90. ? mix(.5, grain(s.q * .7), seen(1.4, s.grainy) * smoothstep(90., 50., s.range)) : .5, grit = s.range < 20. ? mix(.5, grain(s.p * 4.), seen(.25, s.grainy) * smoothstep(20., 7., s.range)) : .5;
@@ -283,6 +286,7 @@ void lantern(vec3 from, vec3 way_, bool near_, inout vec3 color, inout float glo
   float thin = glow, far = length(from) / unit, face = abs(dot(normalize(n), normalize(from)));
   float blot = grain(at_ * .13), fine_ = far < 120. ? mix(.5, grain(at_ * .9), smoothstep(120., 50., far)) : .5, vein = pow(1. - abs(2. * grain(at_ * vec3(.21, .09, .21) + 7.) - 1.), 6.) * smoothstep(300., 120., far);
   // (brightest where one looks straight in, and darker where the way through its skin is long)
+  thin = mix(thin, .45 + .55 * thin, smoothstep(.04, .16, thin) * smoothstep(120., 300., far)); // (from far off its ribs would be stripes)
   float shines = thin * (.22 + .78 * face * face) * (.78 + .36 * blot + .2 * (fine_ - .5)) * (1. - .35 * vein);
   int i = set_() * 4; float bark = far < 200. ? mix(.5, grain(at_ * vec3(1.1, .16, 1.1)), smoothstep(200., 90., far)) : .5; vec3 wood = mix(BANDS[i + 1] * .25, BANDS[i] * .6, .35 * blot + .3 * fine_ + .35 * bark) * (.6 + .8 * bark), hot = lantern_(at_);
   float skin_ = smoothstep(.04, .16, thin);

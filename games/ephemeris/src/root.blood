@@ -594,6 +594,7 @@ pub fn eph_mark(seed: u32, make: u32, radius: f64, mut out: [f64]) -> u32 {
     8
 }
 
+const WELL_ROUND: u64 = 72
 /// What a giant has under its clouds: which hall (0 for none), then its well: the way to its middle, two ways across it, how much longer
 /// it is along the first, half how wide it is, and how flat the planet is.
 @export("eph_hall")
@@ -608,6 +609,12 @@ pub fn eph_hall(seed: u32, make: u32, radius: f64, mut out: [f64]) -> u32 {
     out[10] = w.long
     out[11] = w.wide
     out[12] = giant_flat(g)
+    // (and for who has room for it, its outline: how far out its edge is each way round, 1 where it is as wide as it says)
+    if out.len() < 13 + WELL_ROUND { return 13 }
+    for k in 0..WELL_ROUND {
+        let a = ring_at(k, WELL_ROUND)
+        out[13 + k] = 1.0 / w.off(unit(w.at.add(w.a.scale(w.wide * a.cos() * w.long)).add(w.b.scale(w.wide * a.sin() / w.long))))
+    }
     13
 }
 
