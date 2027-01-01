@@ -1,5 +1,5 @@
 // Nothing on the ground crawls as one flies low over it.
-//   node checks/crawl.mjs [world 0..6, or sort00..sort15 ...] [--out DIR] [--root FOLDER]
+//   node checks/crawl.mjs [world 0..6, or sort00..sort15, or core | pillars: in a hall under the clouds of a giant ...] [--out DIR] [--root FOLDER]
 //
 // Two pictures with no time between them, the ship some meters farther on in the second. The first
 // is laid over the second by how far off each point of it is, and what is left over has moved, or
@@ -9,6 +9,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { launch, openGame, serve } from '../tools/browser.mjs';
 import { args, finish, option, say } from '../tools/common.mjs';
+import { closeTo, wellOf } from '../tools/hall.mjs';
 import { near } from '../tools/planets.mjs';
 import { turn } from '../tools/turn.mjs';
 import { ripe, stand } from '../tools/views.mjs';
@@ -132,8 +133,9 @@ await page.evaluate(() => { const b = window.__EPHEMERIS_BLOOD; b.stop(); b.pin(
 for (const what of asked) {
   if (/^\d$/.test(what)) await page.evaluate((k) => { const b = window.__EPHEMERIS_BLOOD; b.exports.eph_start(b.game, k); b.fly(420, [0, -0.06], { each: 10 }); }, Number(what));
   else {
-    const p = strangers.find((q) => q.sort === what && !q.star) ?? strangers.find((q) => q.sort === what);
-    if (!p || !(await stand(page, p, 'near'))) { say(false, `${what}: not there`); continue; }
+    const hall = /^(core|pillars)$/.test(what) ? strangers.find((q) => wellOf(q)?.kind === what) : null;
+    const p = hall ?? strangers.find((q) => q.sort === what && !q.star) ?? strangers.find((q) => q.sort === what);
+    if (!p || !(await stand(page, p, hall ? closeTo(hall) : 'near'))) { say(false, `${what}: not there`); continue; }
   }
   await ripe(page);
   const { results, urls, error } = await page.evaluate(compare, [W, H, STEPS, !!out]), least = Math.min(...results.map((r) => r.share)), most = Math.max(...results.map((r) => r.off)), rough = Math.min(...results.map((r) => r.rough));

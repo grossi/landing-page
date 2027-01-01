@@ -52,6 +52,7 @@ it('has a piece of a long thing there as much as its planet says, and eases in a
 it.each([
   ['each piece of a row on a bare planet', KIT.FIRST + 20 * KIT.ROOM + 512 + 117 * 4, 27, [148, 124, 100]],
   ['each of two like arches on a Sea', KIT.FIRST + SEA * KIT.ROOM + 512 + 124 * 4, 222, [350, 160]],
+  ['each of two like pillars under the clouds of a giant', KIT.FIRST + 8 * KIT.ROOM + 512 + 112 * 4, 130, [180, 90]],
 ])('knows %s by its place, so that none goes out when another comes onto the list before it', (_, mesh, reach, stand) => {
   const looks = createLooks(new Map([[mesh, { born: 0, reach, cell: 0 }]]));
   /** How much is drawn of each that stands so far off: nearer to each other than one of them reaches. */

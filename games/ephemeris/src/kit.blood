@@ -355,6 +355,13 @@ pub fn kit_part(kit: u32, part: u64) -> Vec<KitMesh> {
             let verts = all[t.model].verts
             out.push(KitMesh { id: speck_mesh(kind, t.model), reach: 1.0, cell: 1.0, words: packed(speck(verts, 3)) })
         }
+        if kind == 8 {
+            let all = pillar_models()
+            for i in 0..all.len() {
+                fan_out(mut out, mover_mesh(make, PILLAR_FROM + i), all[i], 0.0, true)
+                out.push(KitMesh { id: speck_mesh(make, PILLAR_FROM + i), reach: 1.0, cell: 1.0, words: packed(speck(all[i].verts, 3)) })
+            }
+        }
         // (and what stands along the long thing of such a planet: src/worlds/7_long.blood)
         let long = if kind == STRANGE_BARE { long_models(make / 16) } else { [] }
         for i in 0..long.len() {

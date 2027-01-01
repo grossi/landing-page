@@ -594,6 +594,23 @@ pub fn eph_mark(seed: u32, make: u32, radius: f64, mut out: [f64]) -> u32 {
     8
 }
 
+/// What a giant has under its clouds: which hall (0 for none), then its well: the way to its middle, two ways across it, how much longer
+/// it is along the first, half how wide it is, and how flat the planet is.
+@export("eph_hall")
+pub fn eph_hall(seed: u32, make: u32, radius: f64, mut out: [f64]) -> u32 {
+    let g = Ground.new(seed, radius, make, false)
+    if g.hall() == NO_HALL || out.len() < 13 { return 0 }
+    let w = well_of(g)
+    out[0] = g.hall().to_f64()
+    put_at(mut out, 1, w.at)
+    put_at(mut out, 4, w.a)
+    put_at(mut out, 7, w.b)
+    out[10] = w.long
+    out[11] = w.wide
+    out[12] = giant_flat(g)
+    13
+}
+
 /// 1 for a cell that nothing is built in, whatever `eph_cell` says would be there: home's, and those round the Eyelet.
 @export("eph_kept")
 pub fn eph_kept(x: i32, y: i32, z: i32) -> u32 { if is_kept((x.to_i64(), y.to_i64(), z.to_i64())) { 1 } else { 0 } }
@@ -671,4 +688,27 @@ pub fn eph_along_hull(kind: u32, model: u32, mut out: [f64]) -> u32 {
     let its = long_things(kind)
     if model.to_u64() >= its.len() { return 0 }
     hull_numbers(its[model.to_u64()].hull, mut out)
+}
+
+/// The pillars of a hall: of each its model, where it is, and its three axes, as long as it is large. Says how many.
+@export("eph_pillars")
+pub fn eph_pillars(seed: u32, make: u32, radius: f64, mut out: [f64]) -> u32 {
+    let n: u64 = 0
+    for t in pillar_stands(Ground.new(seed, radius, make, false), make_lattice()) {
+        if (n + 1) * 13 > out.len() { break }
+        out[n * 13] = (t.model - PILLAR_FROM).to_f64()
+        put_at(mut out, n * 13 + 1, t.at.t)
+        put_at(mut out, n * 13 + 4, t.at.x)
+        put_at(mut out, n * 13 + 7, t.at.y)
+        put_at(mut out, n * 13 + 10, t.at.z)
+        n += 1
+    }
+    n.to_u32()
+}
+
+/// The hull of one of its models, as `eph_hull` has that of a crop's.
+@export("eph_pillar_hull")
+pub fn eph_pillar_hull(model: u32, mut out: [f64]) -> u32 {
+    if model.to_u64() >= PILLAR_MODELS { return 0 }
+    hull_numbers(pillar_hull(model.to_u64()), mut out)
 }

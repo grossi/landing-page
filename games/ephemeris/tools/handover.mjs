@@ -8,6 +8,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { launch, openGame, serve } from './browser.mjs';
 import { WORLDS, args } from './common.mjs';
+import { wellOf } from './hall.mjs';
 import { near } from './planets.mjs';
 import { turn } from './turn.mjs';
 
@@ -16,7 +17,7 @@ import { turn } from './turn.mjs';
 export const SWITCH = 3, JUMP = 8;
 
 /** Flies down to `kind` in `page`. Says how far the worst frame stood out, where, and how far the one at the switch did. */
-export const descend = (page, kind, keep = false, beyond = null) => page.evaluate(async ([kind, name, keep, beyond]) => {
+export const descend = (page, kind, keep = false, beyond = null, bare = false) => page.evaluate(async ([kind, name, keep, beyond, bare]) => {
   const b = window.__EPHEMERIS_BLOOD, { exports: e, game } = b, gl = b.renderer.gl, view = document.getElementById('view');
   b.stop();
   // at one sharpness, however busy the machine
@@ -26,7 +27,9 @@ export const descend = (page, kind, keep = false, beyond = null) => page.evaluat
   b.renderer.render = !beyond ? draw : (d, n, s) => {
     const kept = new Float32Array(d.length);
     let k = 0;
-    for (let i = 0; i < n * STRIDE; i += STRIDE) if (!SHIP.includes(d[i])) kept.set(d.subarray(i, i + STRIDE), k++ * STRIDE);
+    // (`bare`: without the pillars of a giant's hall. One that slides past near the lens changes much of the picture, and is no jump)
+    const pillar = (i) => bare && d[i] === 16 && d[i + 1] >= 2000000 + 8 * 2048 && d[i + 1] < 2000000 + 9 * 2048;
+    for (let i = 0; i < n * STRIDE; i += STRIDE) if (!SHIP.includes(d[i]) && !pillar(i)) kept.set(d.subarray(i, i + STRIDE), k++ * STRIDE);
     draw(kept, k, s);
   };
   // where the sun stands on its left and the day side fills the picture
@@ -78,7 +81,7 @@ export const descend = (page, kind, keep = false, beyond = null) => page.evaluat
   });
   const said = (f) => f && { k: f.k, jump: f.jump, pair: f.pair };
   return { worst: said(worst), swap: said(swap) };
-}, [kind, beyond?.name ?? WORLDS[kind], keep, beyond]);
+}, [kind, beyond?.name ?? WORLDS[kind], keep, beyond, bare]);
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [out, ...only] = args;
@@ -94,10 +97,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       await page.evaluate((p) => { const b = window.__EPHEMERIS_BLOOD; b.release(); b.exports.eph_start(b.game, -1); b.exports.eph_warp(b.game, p.x + 2 * p.radius, p.y, p.z, p.x, p.y, p.z); b.stop(); b.fly(4); }, beyond);
       await page.waitForFunction(() => { const b = window.__EPHEMERIS_BLOOD; b.renderer.warm(8); b.step(0); return b.whole(); }, null, { timeout: 60000, polling: 50 });
     }
-    const { worst, swap } = await descend(page, kind, !!out, beyond);
-    const over = !swap || swap.jump > SWITCH || worst.jump > JUMP;
+    let { worst, swap } = await descend(page, kind, !!out, beyond), also = '';
+    const jumps = () => !swap || swap.jump > SWITCH || worst.jump > JUMP;
+    // (pillars are looked at by themselves: checks/likes.mjs)
+    if (jumps() && beyond && wellOf(beyond)?.kind === 'pillars') { also = `, and ${worst.jump.toFixed(1)} at ${worst.k.toFixed(2)} with the pillars that go by`; ({ worst, swap } = await descend(page, kind, !!out, beyond, true)); }
+    const over = jumps();
     bad += over;
-    console.log(`world ${which}: at the switch ${swap?.jump.toFixed(1)}, worst ${worst.jump.toFixed(1)} at ${worst.k.toFixed(2)} radii${over ? '   jumps' : ''}`);
+    console.log(`world ${which}: at the switch ${swap?.jump.toFixed(1)}, worst ${worst.jump.toFixed(1)} at ${worst.k.toFixed(2)} radii${also}${over ? '   jumps' : ''}`);
     for (const [f, what] of [[worst, 'worst'], [swap, 'switch']]) f?.pair?.forEach((u, i) => u && writeFileSync(`${out}/${which}-${what}-${'ab'[i]}.png`, Buffer.from(u.split(',')[1], 'base64')));
   }
   await browser.close();

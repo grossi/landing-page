@@ -372,6 +372,12 @@ pub fn Scatter.new(make: u32, crops: Vec<Sown>, fresh: bool, mut depot: Depot) -
 pub fn Scatter.stand(mut s: Scatter, g: Ground, lat: [f32], mut depot: Depot) {
     s.likes = like_stands(g, lat)
     if s.likes.len() > 0 { s.solid = [like_hull(g.kind, i) for i in 0..LIKE_MODELS] }
+    if g.hall() == PILLARS {
+        s.likes = pillar_stands(g, lat)
+        s.solid = [pillar_hull(i) for i in 0..PILLAR_MODELS]
+        s.solid_from = PILLAR_FROM
+        s.reach = PILLAR_REACH
+    }
     if g.long.kind != 0 {
         s.likes = long_stands(g)
         s.solid = [t.hull.clone() for t in long_things(g.long.kind)]
@@ -932,8 +938,8 @@ pub fn Scatter.show_likes(s: Scatter, g: Ground, q: math.DVec3, mut show: Show) 
         let far = dist(t.at.t, q)
         let there = stands_near(far)
         if there <= 0.0 || far > past_edge(g, q, OVER_EDGE + s.reach) { continue }
-        // (the second number is its world's affair: in a Library the season, on a Sea it would have it swim)
-        show.mover(t.model, t.at, stands_where(t.at, 0.0, if g.kind == 2 { 1.0 + t.own } else { 0.0 }))
+        // (the second number is its world's affair: in a Library the season, in a hall how high its floor is, and no more than a half, or the page takes it for a thing that swims; on a Sea it would have it swim)
+        show.mover(t.model, t.at, stands_where(t.at, 0.0, if g.kind == 2 { 1.0 + t.own } else if g.kind == 8 { 0.49 * t.own } else { 0.0 }))
         show.let_in(there)
     }
 }

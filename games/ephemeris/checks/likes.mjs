@@ -1,14 +1,15 @@
 // The large things of the likes of home worlds (src/worlds/9_likes.blood), and what stands along the long things of the bare
-// planets (src/worlds/7_long.blood), are seen from afar, and are there all the way
+// planets (src/worlds/7_long.blood) and the pillars under the clouds of giants (src/worlds/8_hall.blood), are seen from afar, and are there all the way
 // as one burns straight at one: from beyond 200 km a list of them is drawn, nearer the world draws each itself.
 //   node checks/likes.mjs [planet:model ...]     KHERHO-4:0 is the first of the models of its world, on the day below
 import { launch, openGame, serve } from '../tools/browser.mjs';
 import { args, finish, say } from '../tools/common.mjs';
+import { pillarsOf } from '../tools/hall.mjs';
 import { longTold } from '../tools/long.mjs';
 import { near } from '../tools/planets.mjs';
 import { turn } from '../tools/turn.mjs';
 
-const DAY = '20261231', FROM = 124, LONG_FROM = 112; // LIKE_FROM, LONG_FROM
+const DAY = '20261231', FROM = 124, LONG_FROM = 112; // LIKE_FROM, LONG_FROM (and PILLAR_FROM)
 const FAR = 420, NEAR = 150; // km
 /** What it takes of the picture, each time reckoned to one distance: never less than so much of the most (from afar thin parts
  *  count for more than they are, since each pixel that one touches counts), and over four looks, a tenth of the way, it gains no more than so much. */
@@ -17,7 +18,9 @@ const LEAST = 0.4, GAIN = 1.5;
 const FINE = 10;
 /** How one comes in, up and along: steeply, and so low that one is some 50 km up at 200: what goes by the angle it is seen at is gone there. */
 const WAYS = { steeply: [0.6, 0.8], low: [0.1, 0.995] };
-const wanted = args.length ? args : ['KHERHO-4:0', 'KHERHO-4:1', 'RHORHO-2:2', 'CALZEPH-1:3', 'ORADUV-3:0', 'ORADUV-3:1', 'MIRVEL-6:2', 'MIRVEL-6:3', 'ALKSEN-2:0', 'VELIMB-4:1', 'RHOSEN-8:2', 'RHOSEN-8:3', 'KHEDUV-4:0', 'KHEDUV-4:1', 'KHEMIR-3:2', 'KHEMIR-3:3', 'MIRZEPH-3:0', 'MIRZEPH-3:5', 'CALTAU-1:6', 'TAUIMB-3:7', 'CALVEL-1:3', 'CALVEL-1:9', 'CALZEPH-6:5', 'CALVEL-1:10', 'ORADUV-7:11'];
+/** A pillar under the clouds of a giant is come at under them, level, at half its height: from over them one does not see it. */
+const UNDER = { 'under the clouds': null };
+const wanted = args.length ? args : ['KHERHO-4:0', 'KHERHO-4:1', 'RHORHO-2:2', 'CALZEPH-1:3', 'ORADUV-3:0', 'ORADUV-3:1', 'MIRVEL-6:2', 'MIRVEL-6:3', 'ALKSEN-2:0', 'VELIMB-4:1', 'RHOSEN-8:2', 'RHOSEN-8:3', 'KHEDUV-4:0', 'KHEDUV-4:1', 'KHEMIR-3:2', 'KHEMIR-3:3', 'MIRZEPH-3:0', 'MIRZEPH-3:5', 'CALTAU-1:6', 'TAUIMB-3:7', 'CALVEL-1:3', 'CALVEL-1:9', 'CALZEPH-6:5', 'CALVEL-1:10', 'ORADUV-7:11', 'ORAIMB-7:3', 'SENSEN-1:6', 'ZEPHDUV-2:11', 'ALKORA-5:0'];
 
 await turn(1);
 const all = near(DAY, 4), browser = await launch(), page = await openGame(browser, await serve(), { size: [1120, 630], seed: DAY });
@@ -25,8 +28,8 @@ await page.addStyleTag({ content: '.eph-flight, .eph-menu, .eph-shade { display:
 for (const name of wanted) {
   const [planet, model] = name.split(':'), p = all.find((q) => q.name === planet);
   // (of a long thing it is known where each stands: in the planet's own frame, local km)
-  const stands = p?.make % 16 === 7 ? (longTold(p)?.things ?? []).filter((t) => t.model === Number(model)) : null;
-  if (!p || stands?.length === 0) { say(false, `${name}: ${p ? 'nothing long there has that model' : 'no such planet near home'}`); continue; }
+  const pillar = p?.make % 16 === 8, stands = p?.make % 16 === 7 || pillar ? (pillar ? pillarsOf(p) : longTold(p)?.things ?? []).filter((t) => t.model === Number(model)) : null;
+  if (!p || stands?.length === 0) { say(false, `${name}: ${p ? 'nothing that stands there has that model' : 'no such planet near home'}`); continue; }
   const told = await page.evaluate(async ({ p, first, FAR, NEAR, WAYS, FINE, stands }) => {
     const b = window.__EPHEMERIS_BLOOD, e = b.exports, g = b.game, gl = b.renderer.gl, STRIDE = 112, SCENERY = 16, HULL = [30, 31, 32];
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), unit = (v) => { const n = Math.hypot(...v); return v.map((c) => c / n); };
@@ -62,9 +65,9 @@ for (const name of wanted) {
     const paint = ([d, n, s], without) => { const out = d.slice(); let m = 0; for (let at = 0; at < n * STRIDE; at += STRIDE) if (!HULL.includes(d[at]) && (d[at] !== SCENERY || (mine(d, at) && !without))) out.set(d.subarray(at, at + STRIDE), m++ * STRIDE); draw(out, m, s); };
     b.renderer.render = (d, n, s) => { kept = [d.slice(0, n * STRIDE), n, s]; paint(kept, false); };
     // (from whichever of six sides no other one is in the picture: that would be counted with it)
-    let way = WAYS.steeply, from = it.aft;
+    let way = Object.values(WAYS)[0], from = it.aft;
     const aside = [it.up[1] * it.aft[2] - it.up[2] * it.aft[1], it.up[2] * it.aft[0] - it.up[0] * it.aft[2], it.up[0] * it.aft[1] - it.up[1] * it.aft[0]], sides = [0, 1, 2, 3, 4, 5].map((i) => it.aft.map((c, j) => c * Math.cos((i * Math.PI) / 3) + aside[j] * Math.sin((i * Math.PI) / 3)));
-    const put = (far) => { const c = find(), on = (y, z) => [c.x, c.y, c.z].map((v, j) => v + it.foot[j] + k * (it.up[j] * y + from[j] * z)); e.eph_warp(g, ...on(far * way[0], far * way[1]), ...on(10, 0)); b.fly(2, [], { dt: 0, each: 1 }); b.step(0); };
+    const put = (far) => { const w = way ?? [-far / (2 * Math.max(620, p.radius)), 1], c = find(), on = (y, z) => [c.x, c.y, c.z].map((v, j) => v + it.foot[j] + k * (it.up[j] * y + from[j] * z)); e.eph_warp(g, ...on(far * w[0], far * w[1]), ...on(10, 0)); b.fly(2, [], { dt: 0, each: 1 }); b.step(0); };
     const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, box = [Math.floor(W * 0.38), Math.floor(H * 0.3), Math.floor(W * 0.24), Math.floor(H * 0.4)], size = box[2] * box[3] * 4;
     const look = () => { const px = new Uint8Array(size); gl.readPixels(...box, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };
     put(FAR);
@@ -104,11 +107,12 @@ for (const name of wanted) {
     }
     b.renderer.render = draw;
     return all;
-  }, { p, first: 2000000 + (p.make % 16 === 7 ? 9 + (p.make >> 4) : p.make % 16) * 2048 + 512 + ((p.make % 16 === 7 ? LONG_FROM : FROM) + Number(model)) * 4, FAR, NEAR, WAYS, FINE, stands });
+  }, { p, first: 2000000 + (p.make % 16 === 7 ? 9 + (p.make >> 4) : p.make % 16) * 2048 + 512 + ((p.make % 16 === 7 || p.make % 16 === 8 ? LONG_FROM : FROM) + Number(model)) * 4, FAR, NEAR, WAYS: pillar ? UNDER : WAYS, FINE, stands });
   if (!told) { say(false, `${name}: none found by day`); continue; }
   for (const [way, steps] of Object.entries(told)) {
+    // (a pillar is taller than what is looked at, so near by only its width grows)
     if (process.env.SAY) console.log('  ', way, steps.map(([far, n]) => `${far.toFixed(0)}:${n}`).join(' '));
-    const share = steps.map(([far, n]) => [far, n * far * far]), most = [...share].sort((a, b) => a[1] - b[1])[Math.floor(share.length * 0.8)][1], [at, least] = share.reduce((a, c) => (c[1] < a[1] ? c : a));
+    const tall = all.find((q) => q.name === name.split(':')[0]).make % 16 === 8, share = steps.map(([far, n]) => [far, n * far * (tall ? 1 : far)]), most = [...share].sort((a, b) => a[1] - b[1])[Math.floor(share.length * 0.8)][1], [at, least] = share.reduce((a, c) => (c[1] < a[1] ? c : a));
     const gains = share.slice(0, -3).map(([far, v], i) => [far, Math.max(...share.slice(i + 1, i + 4).map((w) => w[1])) / Math.max(v, 1)]), [from, gain] = gains.reduce((a, c) => (c[1] > a[1] ? c : a));
     say(most > 0 && least > LEAST * most && gain < GAIN, `${name}, ${way}: ${steps[0][1]} pixels of it from ${FAR} km, ${steps.at(-1)[1]} from ${steps.at(-1)[0].toFixed(0)}; at ${steps.length} looks on the way never less than ${((100 * least) / (most || 1)).toFixed(0)}% of what it should take (${at.toFixed(0)} km), and gains ${gain > 99 ? 'all' : `${((gain - 1) * 100).toFixed(0)}%`} at most in four (${from.toFixed(0)} km)`);
   }

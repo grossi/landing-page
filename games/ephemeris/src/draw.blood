@@ -217,7 +217,9 @@ priv fn draw_world(g: Game, gr: Ground, m: Xf, extra: [f32; 52], signals: [f32; 
         out.push(Draw { program: P_FLOOD, mesh: M_TERRAIN, blend: if liquid { ALPHA } else { OPAQUE }, cull: if s.flood.stuff == .Solid && s.cam_deep == 0.0 { CULL_BACK } else { CULL_NONE }, model: m, layer, extra, signals })
     }
     // the sky, its clouds, and what the air carries
-    let dome = Xf { x: m.x.scale(gr.radius * 0.65), y: m.y.scale(gr.radius * 0.65), z: m.z.scale(gr.radius * 0.65), t: math.DVec3.ZERO }
+    // (what is farther off than that is behind the sky: no ground is, but the floor of a hall, seen from under its deck. A ring begins farther out)
+    let far = gr.radius * (if gr.hall() == NO_HALL { 0.65 } else { 0.98 })
+    let dome = Xf { x: m.x.scale(far), y: m.y.scale(far), z: m.z.scale(far), t: math.DVec3.ZERO }
     if low < SKY_TOP { out.push(Draw { program: P_WEATHER, mesh: M_SPHERE, blend: ALPHA, cull: CULL_FRONT, model: dome, layer: L_SKY, extra, signals }) }
     if s.cam_deep == 0.0 && (gr.kind != STRANGE_BARE || strange_sky(gr)) {
         let deck = gr.radius + 16.0 * gr.scale

@@ -341,6 +341,7 @@ pub fn Surface.step(
     let floor = if height - land < 14.0 { s.gardens[mine].scatter.over(s.q, height, land) } else { land }
     let top = surface_at(g, s.flood, s.q, clock.t, clock.age)
     let under = false
+    let eye = g.eye(s.dir)
     s.deep = 0.0
     if s.flood.stuff == .Liquid || top <= floor { s.sunk = false }
     match s.flood.stuff {
@@ -360,7 +361,8 @@ pub fn Surface.step(
         // over a deck of cloud, height is height over the cloud
         .Vapor => {
             s.deep = std.f64.max(0.0, top - height)
-            if height > top + CLEARANCE { floor = std.f64.max(floor, top) }
+            // (where the deck is open it is over the floor of the hall, and counts to that)
+            if height > top + CLEARANCE && eye < 0.5 { floor = std.f64.max(floor, top) }
         }
         .None => {}
     }
@@ -368,6 +370,11 @@ pub fn Surface.step(
     let clear = std.f64.max(above, CLEARANCE)
     // the bed may be a long way down: neither that nor the surface is a leap from one law to another
     if under && s.flood.close > 0.0 { above = std.f64.min(above, if height > top { height - top } else { std.f64.min(top - height, s.flood.close) }) }
+    // (in a hall never by much: see `HALL_CLOSE`; and over the eye by how high it is over that)
+    if g.hall() != NO_HALL {
+        let over = height - top
+        if over <= CLEARANCE { above = std.f64.min(above, HALL_CLOSE) } else if eye > 0.0 { above = std.f64.min(height - land, over + HALL_CLOSE * eye) }
+    }
     s.altitude = std.f64.max(above, CLEARANCE) * g.scale
     let low = s.altitude * k
     s.proximity = 1.0 - smoothstep(low, 32.0, 112.0)
@@ -458,6 +465,8 @@ pub fn Surface.step(
     let below = if s.over_sea { (height - top).abs() } else { height - floor }
     let splash = if through { clamp01(vel.length() * k / 8.0) } else { s.hit * 0.6 }
     s.wake.step(dt, s.q, turn(s.inverse, vel).scale(k), turn(s.inverse, turn(rig.q, math.DVec3.X)), below, splash)
+    // (who is in a hall, or about its well)
+    s.tiles.beyond = if g.hall() != NO_HALL && (s.deep > 0.0 || well_of(g).off(s.dir) < 2.0) { 0.27 } else { 0.0 }
     let _ = s.tiles.update(spot.key(), g, lat, s.dir, s.altitude, -1)
     push
 }
@@ -580,7 +589,9 @@ pub fn Surface.chase(mut s: Surface, g: Ground, lat: [f32], anchor: Xf, rig: Rig
         let top = g.stretch + surface_at(g, s.flood, p, t, age)
         let drawn = s.lens_side(s.deep > 0.0, p.length(), top)
         let reach = 1.0
-        if drawn > 0.0 || s.lens_in == (s.deep > 0.0) {
+        // (in the eye of a hall there is no deck to be on the wrong side of)
+        let open = g.hall() != NO_HALL && (g.eye(unit(p)) > 0.0 || g.eye(unit(s.q)) > 0.0)
+        if !open && (drawn > 0.0 || s.lens_in == (s.deep > 0.0)) {
             let (own, r) = (s.q.length(), p.length())
             let edge = if s.deep > 0.0 { top - 0.15 } else { top + 0.15 }
             // (nearer than a third there is nothing to see but the ship)
@@ -606,7 +617,7 @@ pub fn Surface.chase(mut s: Surface, g: Ground, lat: [f32], anchor: Xf, rig: Rig
             let edge = (if s.deep > 0.0 { top - 0.3 } else { top + 0.3 }) - s.q.length()
             let beyond = if s.deep > 0.0 { arm.dot(up) > edge } else { arm.dot(up) < edge }
             let wants = 0.0
-            if beyond && (drawn > 0.0 || s.lens_in == (s.deep > 0.0)) {
+            if beyond && !open && (drawn > 0.0 || s.lens_in == (s.deep > 0.0)) {
                 wants = std.num.clamp(edge / far, -1.0, 1.0).asin() - std.f64.atan2(arm.dot(up), arm.dot(up.cross(axis)))
                 wants *= 1.0 - smoothstep(wants.abs(), 0.95, 1.25)
             }
