@@ -551,13 +551,14 @@ pub fn Content.shines_on(c: Content, i: u64) -> Option<(math.DVec3, u32)> {
     .None
 }
 
-/// The great moons of planets that are alone have a ground of their own, with no air, each of four sorts with one landmark. Which, goes by the cell: two of
-/// a sort are never nearer each other than three cells and a half. (sort, colors, landmark)
+/// The great moons of planets that are alone have a ground of their own, with no air, each of four sorts with one landmark, in one of three sets of colors. Which, goes
+/// by the cell and the day, so that of the few nearest home no two are alike but seldom. (sort, colors, landmark)
 const MOON_GROUNDS: [(u32, [u32; 3], u32); 4] = [(0, [4, 0, 6], PEAK), (1, [1, 4, 7], RIFT), (4, [0, 6, 4], CROWN), (11, [3, 7, 0], TOWER)]
 fn moon_ground(cell: (i64, i64, i64), radius: f64, salt: u32, day: u32) -> Option<(u32, Ground)> {
     if radius <= 0.0 || moon_form(cell, day, MOON_FORMS) != MOON_GREAT { return .None }
-    let (sort, looks, mark) = MOON_GROUNDS[(((cell.0 + 2 * cell.1 + cell.2 + day.to_i64() % 4) % 4 + 4) % 4).to_u64()]
-    let look = looks[(((cell.0 - cell.1 + 2 * cell.2) % 3 + 3) % 3).to_u64()]
+    let deal = (((3 * cell.0 + 5 * cell.1 + 10 * cell.2 + day.to_i64() % 12) % 12 + 12) % 12).to_u64()
+    let (sort, looks, mark) = MOON_GROUNDS[deal % 4]
+    let look = looks[deal % 3]
     // (two in five are no balls: from egg to egg and from bite to bite it is as far as between two planets of a sort)
     let body = [EGG, 0u32, BITE, 0, 0][(((cell.0 + 2 * cell.1 + 3 * cell.2) % 5 + 5) % 5).to_u64()]
     // (the first of its numbers that has that landmark up where the light falls. A rift is to run toward the planet)
