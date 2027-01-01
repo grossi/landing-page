@@ -724,7 +724,7 @@ ${w.grown ? `  // a round thing has the slope it was given, on whichever side is
   spot = q / (length(model[0].xyz) * unit);
   vec3 c = color; float g = glow;
   scenery(from, c, g);
-  g += addGlow;
+${w.hall ? '  if (dot(round_, round_) > 0.) n = normalize(round_);\n' : ''}  g += addGlow;
   // (a lamp that is half gone has gone dim first, or what is left of it would be bright dots)
   float sunny = shadow(from, n);
   vec3 out_ = lit(c, n, up, .06, from, sunny) + c * g * there * (1.25 - .55 * dayAt(up))${w.grown ? ' + through(c, n, from, sunny)' : ''};

@@ -73,6 +73,8 @@ Some giants have a hall there (`8_hall.blood`, `HALLS` says which form has which
 
 - All that is seen in there asks where a *point* lies, never on which side of the deck the eye is (`hall` in `web/shaders/world.js`), or it would change at a stroke as one passes through. `node checks/hall.mjs` flies through the eye and the clouds, at pillars and along gaps.
 - The deck has to stay solid to the card, its opening left out and the rest drawn with a cover of 1: half clear, all that lies under it is painted first, and that took over a millisecond.
+- What is painted on a steep wall goes by where the wall itself is (`placeOf(-eye)`), not by `s.q` or `s.height`: a skin has one height for some hundred meters of ground, and that is a saw on a wall.
+- `Skin.bump` takes its slope from one pixel to the next, and a card reads `grain` in 256 steps a lump: where a pixel is finer than such a step, each is a row of dots. `leaning` in `8_giant.js` takes the slope over an eighth of a lump, for four reads instead of one.
 - Pillars are limbs, a path and how thick it is, for model and hull alike. They are as large one way as the other: what is solid is reckoned so.
 
 ## The shader side

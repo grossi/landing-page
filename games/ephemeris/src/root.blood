@@ -694,7 +694,7 @@ pub fn eph_along_hull(kind: u32, model: u32, mut out: [f64]) -> u32 {
 @export("eph_pillars")
 pub fn eph_pillars(seed: u32, make: u32, radius: f64, mut out: [f64]) -> u32 {
     let n: u64 = 0
-    for t in pillar_stands(Ground.new(seed, radius, make, false)) {
+    for t in pillar_stands(Ground.new(seed, radius, make, false), make_lattice()) {
         if (n + 1) * 13 > out.len() { break }
         out[n * 13] = (t.model - PILLAR_FROM).to_f64()
         put_at(mut out, n * 13 + 1, t.at.t)

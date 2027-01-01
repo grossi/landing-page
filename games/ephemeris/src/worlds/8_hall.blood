@@ -100,14 +100,17 @@ pub fn hall_land(g: Ground, lat: [f32], n: math.DVec3, base: f64) -> Land {
         let f = cell(lat, bent, 0.0092)
         let edge = 50.0 * (f.next - f.near)
         let gap = 4.6 + 5.0 * smoothstep(noise(lat, n, 0.006), 0.0, 0.4)
-        let up = smoothstep(edge, gap, gap + 3.2)
+        // (its walls go down in three steps, over ten km: steeper, and the mesh makes a saw of them)
+        let t = clamp01((edge - gap) / 10.0)
+        let up = mix(smoothstep(t, 0.0, 1.0), slumped(t), 0.45)
         let off = bent.sub(f.at)
         let way = unit(v3((f.id * 41.0).sin(), (f.id * 67.0).cos(), (f.id * 97.0).sin()))
         // (one in six is a stump, and one in six stands far up)
+        // (from its rim inward it is as high as it is)
         let stands = if f.id < 0.17 { -14.0 } else if f.id > 0.83 { 62.0 } else { 46.0 * f.id }
         let top = stands + 0.20 * off.dot(way) + 5.0 * ridges(lat, n, 0.035, 2)
         let bed = -36.0 + 3.0 * noise(lat, n, 0.06)
-        return Land { height: low + mix(bed, std.f64.max(top, bed + 12.0), up), matter: up, wear: clamp01(1.0 - edge / (gap + 3.0)) }
+        return Land { height: low + mix(bed, std.f64.max(top, bed + 12.0), up), matter: smoothstep(t, 0.0, 0.25), wear: clamp01(1.0 - edge / (gap + 3.0)) }
     }
     // another deck, far down and lit from under
     let soft = fbm(lat, n, 0.012, 3)
@@ -119,13 +122,17 @@ pub fn hall_land(g: Ground, lat: [f32], n: math.DVec3, base: f64) -> Land {
 /// Where they come among the movers of a giant, which has no others; and how many shapes of them there are.
 pub const PILLAR_FROM: u64 = 112
 pub const PILLAR_MODELS: u64 = 16
-/// Nothing of one is farther than this from its place, which is at the level of the deck, local km.
-pub const PILLAR_REACH: f64 = 340.0
+/// Its place is so far under the level of the deck, in the middle of it: near is who is near that, at its foot as well as over the clouds.
+const PILLAR_MID: f64 = -100.0
+/// Nothing of one is farther than this from there, local km.
+pub const PILLAR_REACH: f64 = 250.0
 /// Their feet go down so far, into the floor wherever that is lowest.
 const PILLAR_FOOT: f64 = -262.0
 
 /// The limbs of one: a path, and how thick it is at each point. Model and hull are both made of them.
-priv fn pillar_limbs(i: u64) -> Vec<(Vec<math.DVec3>, Vec<f64>)> {
+priv fn pillar_limbs(i: u64) -> Vec<(Vec<math.DVec3>, Vec<f64>)> { [([p.sub(v3(0.0, PILLAR_MID, 0.0)) for p in l.0], l.1.clone()) for l in limbs_from_deck(i)] }
+/// The same with heights from the level of the deck.
+priv fn limbs_from_deck(i: u64) -> Vec<(Vec<math.DVec3>, Vec<f64>)> {
     let r = Rng.new(0x9a11 + 77 * i.to_u32())
     let out: Vec<(Vec<math.DVec3>, Vec<f64>)> = []
     let wide = mix(8.5, 14.0, r.next())
@@ -205,7 +212,7 @@ pub fn pillar_models() -> Vec<Model> {
     out
 }
 /// A limb of it: round and worn, its hollows running on from ring to ring. Its colors are its planet's (`scenery` in the
-/// shader), and only how pale a bed is comes from here.
+/// shader): what a corner has for its color is the way it faces, each of the three from 0 to 1, for it is lit as a round thing.
 priv fn pillar_rock(mut m: Model, path: [math.DVec3], thick: [f64], n: u64, seed: f64) {
     let side = math.DVec3.X
     let before: Vec<math.DVec3> = []
@@ -219,14 +226,26 @@ priv fn pillar_rock(mut m: Model, path: [math.DVec3], thick: [f64], n: u64, seed
             ring.push(path[i].add(side.scale(a.cos() * r)).add(other.scale(a.sin() * r)))
         }
         if i > 0 { for k in 0..n {
-            let pale = 0.5 + 0.5 * (path[i].y * 0.13 + seed + 0.6 * (k.to_f64() * 0.7).sin()).sin()
-            m.paint([0x707070u32, 0x888888, 0xa0a0a0, 0xb8b8b8][(pale * 3.99).to_u64()])
+            let from = m.verts.len()
             m.quad(before[k], before[(k + 1) % n], ring[(k + 1) % n], ring[k])
+            // (a limb that grows thinner upward looks up a little)
+            let along = unit(path[i].sub(path[i - 1]))
+            let leans = (thick[i - 1] - thick[i]) / std.f64.max(0.1, dist(path[i], path[i - 1]))
+            for j in 0..(m.verts.len() - from) / 8 {
+                let o = from + j * 8
+                let p = v3(m.verts[o].to_f64(), m.verts[o + 1].to_f64(), m.verts[o + 2].to_f64())
+                // (of a quad's two faces these corners are from the ring before)
+                let mid = if j == 0 || j == 1 || j == 3 { path[i - 1] } else { path[i] }
+                let way = unit(madd(unit(p.sub(mid)), along, leans)).scale(0.5)
+                m.verts[o + 3] = (way.x + 0.5).to_f32()
+                m.verts[o + 4] = (way.y + 0.5).to_f32()
+                m.verts[o + 5] = (way.z + 0.5).to_f32()
+            }
         } }
         before = move ring
     }
     for k in 0..n {
-        m.paint(0xa0a0a0)
+        m.paint(0x80ff80)
         m.tri(before[k], before[(k + 1) % n], madd(cap, unit(cap.sub(path[path.len() - 2])), 0.5 * thick[thick.len() - 1]))
     }
 }
@@ -252,7 +271,8 @@ const PILLARS_MOST: u64 = 210
 
 /// Those of one planet. Where it is in bands they stand in rows that go round it, and in cells anywhere. None stands in the
 /// eye, and some about it, so that one sees them from over it.
-pub fn pillar_stands(g: Ground) -> Vec<Stand> {
+/// What each has of its own says how high the floor is there, from 60 km under its level to 60 over: it lies up against its foot.
+pub fn pillar_stands(g: Ground, lat: [f32]) -> Vec<Stand> {
     let out: Vec<Stand> = []
     if g.hall() != PILLARS { return out }
     let w = well_of(g)
@@ -308,7 +328,7 @@ pub fn pillar_stands(g: Ground) -> Vec<Stand> {
         }
         last = model
         let low = giant_low(g, d.scale(g.stretch))
-        out.push(Stand { model: PILLAR_FROM + model, at: upright(d, d.scale(g.stretch - low)).mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(turned), v3(size, size, size))), size: 120.0 * size, own: r.next() })
+        out.push(Stand { model: PILLAR_FROM + model, at: upright(d, d.scale(g.stretch - low + PILLAR_MID * size)).mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(turned), v3(size, size, size))), size: 120.0 * size, own: clamp01((g.probe(lat, d).land.height + low - HALL_DEEP + 60.0) / 120.0) })
     }
     out
 }
@@ -320,7 +340,7 @@ pub fn hall_frees(g: Ground, lat: [f32], q: math.DVec3) -> Option<math.DVec3> {
     if g.hall() == NO_HALL { return .None }
     let p = q
     let near: Vec<Stand> = []
-    for t in pillar_stands(g) { if dist(t.at.t, q) < PILLAR_REACH * 1.5 { near.push(t.clone()) } }
+    for t in pillar_stands(g, lat) { if dist(t.at.t, q) < PILLAR_REACH * 1.5 { near.push(t.clone()) } }
     let hulls: Vec<Vec<Block>> = [if near.len() > 0 { pillar_hull(i) } else { [] } for i in 0..PILLAR_MODELS]
     // (one that only leans on a pillar stays where it is, to the last bit)
     let inside = q.length() < g.stretch + g.probe(lat, unit(q)).land.height
@@ -405,7 +425,7 @@ test "pillars stand in the floor, come out through the clouds, leave the eye fre
     let lat = make_lattice()
     for form in [0u32, 7] { for seed in 0u32..4 {
         let g = Ground.new(seed * 389 + 17, 620.0 + 260.0 * seed.to_f64(), 8 + 16 * form, false)
-        let all = pillar_stands(g)
+        let all = pillar_stands(g, lat)
         assert all.len() > 20 && all.len() < 230
         let w = well_of(g)
         let kinds: Set<u64> = []
@@ -426,7 +446,7 @@ test "pillars stand in the floor, come out through the clouds, leave the eye fre
             }
             for (path, _) in limbs { for p in path {
                 top = std.f64.max(top, t.at.at(p).length())
-                assert t.at.at(p).sub(t.at.t).length() + 30.0 < PILLAR_REACH * size + 60.0
+                assert t.at.at(p).sub(t.at.t).length() + 30.0 < PILLAR_REACH * size
             } }
             assert top > g.stretch + giant_relief(g, d.scale(g.stretch), 0.0) - giant_low(g, d.scale(g.stretch)) + 4.0
         }
@@ -439,7 +459,7 @@ test "a flight that was left where a pillar or a plate is now is moved out of it
     for form in [0u32, 4, 7] {
         let g = Ground.new(4711, 900.0, 8 + 16 * form, false)
         let r = Rng.new(8)
-        let (moved, all) = (0u64, pillar_stands(g))
+        let (moved, all) = (0u64, pillar_stands(g, lat))
         for k in 0..60u64 {
             // in the floor, or in the middle of a pillar
             let q = if form == 4 || k % 2 == 0 {

@@ -112,7 +112,7 @@ void begins() { AIR = mix(mix(vec3(.62), BANDS[set_() * 4 + 2], .7), LIGHTS[set_
 bool hall_() { return signals[30] > .5; }
 float above_ = 1.; // how much of the way to a point is over the deck
 // (what stands about says itself where it is)
-vec3 at_, eye_, sun_;
+vec3 at_, eye_, sun_, round_ = vec3(0.);
 #ifdef THING
 vec3 placeOf(vec3 from) { return at_; } vec3 eyePlace() { return eye_; } vec3 sunPlace() { return sun_; }
 #elif defined(DOME)
@@ -172,35 +172,56 @@ float mistOver(vec3 ray) { return 0.; }`,
 
   // far down, something that glows, seen by whoever goes to look for it
   surface: /* glsl */ `
-void halls(in Site s, inout Skin k) {
+// how ground leans that has relief of so many km, so many lumps to a km. Its slope is taken over an eighth of a lump, and not from one pixel to the
+// next, as the bump of a skin is: a card reads noise in 256 steps a lump, and low over the ground each of those was a row of dots
+vec3 leaning(vec3 n, vec3 p, float f, float km) {
+  vec3 q = p * f; float h = grain(q);
+  vec3 g = (vec3(grain(q + vec3(.125, 0., 0.)), grain(q + vec3(0., .125, 0.)), grain(q + vec3(0., 0., .125))) - h) * 8. * f * km;
+  return normalize(n - g + n * dot(g, n));
+}
+vec3 gravel(in Site s, vec3 n) {
+  float near_ = smoothstep(20., 7., s.range);
+  if (near_ <= 0.) return n;
+  n = leaning(n, s.p, 4., .030 * near_ * seen(.25, s.grainy));
+  return s.range < 5. ? leaning(n, s.p, 16., .008 * smoothstep(5., 2., s.range)) : n;
+}
+void halls(inout Site s, inout Skin k) {
   // from over the clouds one sees it through the well only: what they hide need not be painted
   if (under <= 0.) {
     vec3 way = s.up;
     if (tiled > .5) { vec3 from = eyePlace(); float a = overDeck(from), b = overDeck(s.q); way = normalize(mix(from, s.q, clamp((a + 16.) / max(1., a - b), 0., 1.))); }
     if (wellOff(way) > 1.6) { k.color = vec3(0.); return; }
   }
-  float rough_ = drift_(s.q, .09), fine_ = s.range < 90. ? mix(.5, grain(s.q * .7), seen(1.4, s.grainy)) : .5, grit = s.range < 20. ? mix(.5, grain(s.p * 4.), seen(.25, s.grainy)) : .5;
   if (signals[25] < 1.5) {
-    // the broken core: dark rock in beds, and the light in its gaps, that comes some way up their walls
-    float low = s.height + signals[20] * s.up.y * s.up.y * stretch + 226., bed = bands(s.height * .22 + 1.4 * rough_);
+    // The broken core: dark rock in beds, and the light in its gaps, that comes some way up their walls. All of it goes by where the
+    // wall itself is: a skin has one height for some hundred meters of ground, and on a wall that is a saw of kilometers
+    vec3 at = tiled > .5 ? placeOf(-eye) : s.q;
+    float low = length(at) - stretch + signals[20] * s.up.y * s.up.y * stretch + 226.;
+    float upright = 1. - smoothstep(.55, .85, s.flat_), bed_ = smoothstep(9., 2., low) * (1. - upright);
+    float rough_ = drift_(at, .09), fine_ = s.range < 90. ? mix(.5, grain(at * .7), seen(1.4, s.grainy) * smoothstep(90., 50., s.range)) : .5, grit = s.range < 20. ? mix(.5, grain(at * 3.), seen(.33, s.grainy) * smoothstep(20., 7., s.range)) : .5;
+    // (on a wall the beds lie level, each of its own hardness)
+    float layer = low * .16 + 1.1 * rough_, bed = mix(.5, grain(vec3(layer, 3.5, 11.5)), seen(6., s.grainy)), seam = smoothstep(.10, .0, abs(fract(layer) - .5)) * seen(1.5, s.grainy);
     vec3 hot = mix(LIGHTS[set_()], vec3(1., .62, .25), .45), stone = mix(vec3(.10, .09, .10), BANDS[set_() * 4 + 1] * .45, .5);
-    float vein = pow(1. - abs(2. * drift_(s.q + vec3(0., time * .15, 0.), .045) - 1.), 3.), up_ = exp(-max(0., low) / 13.);
-    k.color = stone * (.45 + .6 * rough_ + .5 * fine_) * (.75 + .5 * bed);
+    float vein = pow(1. - abs(2. * drift_(at + vec3(0., time * .15, 0.), .045) - 1.), 3.), up_ = exp(-max(0., low) / 13.);
+    k.color = stone * (.45 + .6 * rough_ + .5 * fine_) * (.55 + .9 * bed) * (1. - .45 * seam * upright) * (.85 + .3 * grit);
     // (the bed is a crust with the light in its cracks: near by one sees that, from afar it is all bright)
-    float near_ = seen(6., s.grainy), crack = near_ > 0. ? smoothstep(.10, .02, abs(drift_(s.q + 31., .16) - .5)) * .8 + (s.range < 90. ? smoothstep(.06, .01, abs(fine_ - .5)) * .35 : 0.) : 0.;
-    k.glow = hot * up_ * mix(.24 + .4 * rough_, mix(1.3 + 1.2 * vein, .22 + .35 * vein + 1.5 * crack, near_), 1. - s.matter) * (.8 + .4 * grit) + stone * .10;
-    k.bump = .3 * fine_ * s.matter + .06 * grit;
+    float near_ = seen(6., s.grainy), crack = near_ > 0. ? smoothstep(.10, .02, abs(drift_(at + 31., .16) - .5)) * .8 + (s.range < 90. ? smoothstep(.06, .01, abs(fine_ - .5)) * .35 * smoothstep(90., 50., s.range) : 0.) : 0.;
+    k.glow = hot * up_ * mix(.24 + .4 * rough_, mix(1.3 + 1.2 * vein, .22 + .35 * vein + 1.5 * crack, near_), bed_) * (.8 + .4 * grit) + stone * .10 * (.6 + .8 * bed);
+    // (and it lights the walls over it, the lower the more)
+    k.glow += k.color * hot * upright * 1.5 * exp(-max(0., low) / 34.);
+    s.n = gravel(s, s.n);
     return;
   }
+  float rough_ = drift_(s.q, .09), fine_ = s.range < 90. ? mix(.5, grain(s.q * .7), seen(1.4, s.grainy) * smoothstep(90., 50., s.range)) : .5, grit = s.range < 20. ? mix(.5, grain(s.p * 4.), seen(.25, s.grainy) * smoothstep(20., 7., s.range)) : .5;
   // another deck, lit from under, with threads of light in it
   float shine = smoothstep(.15, .9, s.wear), thread = pow(1. - abs(2. * drift_(s.q + vec3(0., time * .12, 0.), .02) - 1.), 6.);
   k.color = BANDS[set_() * 4] * .3;
   // (from afar it is through some haze, and may be brighter)
   float billow = .30 * drift_(s.q, .05) + .40 * rough_ + .2 * fine_ + .1 * grit;
   k.glow = mix(BANDS[set_() * 4 + 1] * .26, BANDS[set_() * 4 + 2] * .85, shine * smoothstep(.25, .75, billow)) * mix(1.25, .80, seen(5., s.grainy)) * (.55 + .9 * billow) + LIGHTS[set_()] * thread * (.35 + .5 * billow);
-  k.bump = .5 * rough_ + .12 * fine_ + .03 * grit;
+  s.n = gravel(s, s.n);
 }
-void surface(in Site s, inout Skin k) {
+void surface(inout Site s, inout Skin k) {
   if (hall_()) { halls(s, k); return; }
   float slow = drift_(s.q + vec3(0., time * .2, 0.), .05), vein = pow(1. - abs(2. * grain(s.q * .09 + slow * 2.) - 1.), 5.);
   vec3 tone = BANDS[set_() * 4 + 1];
@@ -211,16 +232,27 @@ void surface(in Site s, inout Skin k) {
   scenery: /* glsl */ `
 // a pillar: the stone of its planet in beds, that is lit from under and from the day over the clouds
 void scenery(vec3 from, inout vec3 color, inout float glow) {
-  vec3 off = transpose(mat3(model)) * (from - model[3].xyz) / (unit * length(model[0].xyz)), back = transpose(mat3(model)) * -model[3].xyz / (unit * length(model[0].xyz)), to = transpose(mat3(model)) * sun / length(model[0].xyz);
+  vec3 way_ = color, off = transpose(mat3(model)) * (from - model[3].xyz) / (unit * length(model[0].xyz)), back = transpose(mat3(model)) * -model[3].xyz / (unit * length(model[0].xyz)), to = transpose(mat3(model)) * sun / length(model[0].xyz);
   at_ = off; eye_ = back; sun_ = to;
   // (near by each is drawn by itself, and the draw says where on the planet it stands)
   if (foot <= 0. && params[2] > .5) {
     mat3 stands_ = mat3(params[4], params[5], params[6], params[7], params[8], params[9], params[10], params[11], params[12]); vec3 base = vec3(params[13], params[14], params[15]);
     at_ = base + stands_ * off; eye_ = base + stands_ * back; sun_ = stands_ * to;
   }
-  int i = set_() * 4; float low = overDeck(at_), bed = grain(vec3(low * .085 + 1.6 * grain(at_ * .045), 3.5, 7.5)), far = length(from) / unit, fine_ = far < 260. ? mix(.5, .7 * grain(at_ * .5) + .3 * (far < 90. ? grain(at_ * 2.3) : .5), smoothstep(260., 60., far)) : .5, pale = color.r;
-  color = mix(BANDS[i + 1] * .5, BANDS[i] * .95, smoothstep(.28, .72, bed + .5 * (pale - .55))) * (.6 + .65 * fine_);
+  int i = set_() * 4; float low = overDeck(at_), far = length(from) / unit;
+  // in beds, not quite level, with a seam here and there
+  float layer = low * .085 + 1.6 * grain(at_ * .045), bed = grain(vec3(layer, 3.5, 7.5)), seam = smoothstep(.07, .0, abs(fract(layer * 1.7) - .5)) * smoothstep(260., 90., far);
+  float fine_ = far < 260. ? mix(.5, .7 * grain(at_ * .5) + .3 * (far < 90. ? grain(at_ * 2.3) : .5), smoothstep(260., 60., far)) : .5;
+  color = mix(BANDS[i + 1] * .5, BANDS[i] * .95, smoothstep(.28, .72, bed)) * (.6 + .65 * fine_) * (1. - .35 * seam);
   glow = smoothstep(-90., -200., low) * .55 + .04;
+  // Near by it is drawn by itself, and its corners say which way it faces there: it is round. And what the floor is made of lies up
+  // against its foot, ragged, as far as the draw says that is
+  if (foot <= 0. && params[2] > .5) {
+    round_ = mat3(model) * (way_ * 2. - 1.);
+    float over_ = low + 190. + 60. - params[1] / .49 * 120., heap = smoothstep(9., 1., over_ + 9. * (grain(at_ * .11) - .5) + 3. * (fine_ - .5));
+    color = mix(color, BANDS[i] * .3, heap); glow = mix(glow, 1., heap);
+    if (heap > 0.) color = mix(color, mix(BANDS[i + 1] * .26, BANDS[i + 2] * .85, .45) * 1.1, heap);
+  }
 }`,
 
   flood: /* glsl */ `
