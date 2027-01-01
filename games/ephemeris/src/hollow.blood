@@ -20,7 +20,9 @@ pub const H_NEST: u64 = 5
 
 /// One of them: the node that it is, its radius, and which.
 @derive(Copy)
-pub struct Hollow { pub node: u64, pub r: f64, pub shape: u64 }
+pub struct Hollow { pub node: u64, pub r: f64, pub shape: u64
+    /// The smaller moon that goes round in it, or 0.
+    pub small: u64 }
 
 priv fn axis_off(p: math.DVec3, a: math.DVec3) -> f64 { madd(p, a, -p.dot(a)).length() }
 /// The lesser of the two, rounded off where they meet, over `k`.

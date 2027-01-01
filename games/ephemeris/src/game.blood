@@ -471,6 +471,7 @@ priv fn ride(mut g: Game, p: u64, were: [math.DVec3]) {
         all += weight
         along = madd(along, g.places[p].at(g.places[p].bodies[i].node).sub(were[i]), weight * hold * (1.0 - low))
     } }
+    along = along.scale(open_to_space(g))
     if all > 0.0 {
         g.rig.pos = madd(g.rig.pos, along, 1.0 / all)
         g.rig.cam = madd(g.rig.cam, along, 1.0 / all)
@@ -484,7 +485,7 @@ priv fn ride_moon(mut g: Game, p: u64, node: u64, was: math.DVec3, radius: f64) 
     let hold = 1.0 - smoothstep(dist(g.rig.pos, was) / radius, 2.0, 4.0)
     if hold <= 0.0 { return }
     let low = if g.landed() is .Some(at) { if at.0 == p && g.places[p].bodies[at.1].node == node { g.surface.proximity } else { 0.0 } } else { 0.0 }
-    let along = now.sub(was).scale(std.f64.max(0.0, hold - low))
+    let along = now.sub(was).scale(std.f64.max(0.0, hold - low) * open_to_space(g))
     g.rig.pos = g.rig.pos.add(along)
     g.rig.cam = g.rig.cam.add(along)
 }
@@ -545,8 +546,9 @@ pub fn Game.frame(mut g: Game, real: f64, hands: Hands, width: f64, height: f64)
     // what the places in range do to it, away from any ground
     if free && g.landed().is_none() && g.hole.transit < 0.0 {
         let push = math.DVec3.ZERO
+        let sheltered = open_to_space(g)
         for c in g.places {
-            let one = sector_push(c, g.rig.pos, g.time, dt, g.calm)
+            let one = sector_push(c, g.rig.pos, g.time, dt, g.calm).scale(sheltered)
             push = push.add(if c.kind == PAIR_KIND { one.scale(star_leaves(g)) } else { one })
         }
         // (the marvel stays at the far end of the fall when the ship comes home)
@@ -567,6 +569,7 @@ pub fn Game.frame(mut g: Game, real: f64, hands: Hands, width: f64, height: f64)
         for p in 0..g.places.len() { for i in 0..ringed(g.places[p]) {
             for second in [false, true] { if ring_of(g.places[p], p == 0, i, second) is .Some(ring) { push = push.add(ring_push(ring, g.pieces, g.lat, g.rig.pos, dt)) } }
         } }
+        push = push.scale(open_to_space(g))
         g.rig.pos = madd(g.rig.pos, push, dt)
         g.rig.cam = madd(g.rig.cam, push, dt)
     }
@@ -845,6 +848,12 @@ priv fn ride_hollow(mut g: Game, p: u64, k: u64, was: math.DVec3) {
     g.rig.pos = g.rig.pos.add(along)
     g.rig.cam = g.rig.cam.add(along)
 }
+/// How much of what blows through space reaches the ship: nothing within an open moon, for its rock is in the way.
+priv fn open_to_space(g: Game) -> f64 {
+    let least = 1.0f64
+    for c in g.places { for h in c.hollows { least = std.f64.min(least, smoothstep(dist(g.rig.pos, c.at(h.node)) / h.r, 0.9, 1.3)) } }
+    least
+}
 /// Where `q` is for a hollow moon, in its radii; and a place of its own as it lies in space.
 priv fn in_hollow(c: Content, h: Hollow, q: math.DVec3) -> math.DVec3 { turn(spin_of(c.nodes[h.node].world).conjugate(), q.sub(c.at(h.node))).scale(1.0 / h.r) }
 priv fn from_hollow(c: Content, h: Hollow, p: math.DVec3) -> math.DVec3 { c.at(h.node).add(turn(spin_of(c.nodes[h.node].world), p.scale(h.r))) }
@@ -858,6 +867,16 @@ priv fn hold_hollows(mut g: Game) {
     for i in 1..g.places.len() { for k in 0..g.places[i].hollows.len() {
         let h = g.places[i].hollows[k]
         if dist(g.rig.pos, g.places[i].at(h.node)) > 1.2 * h.r { continue }
+        // (who is in the way of the smaller one is moved aside by it, no faster than it goes)
+        if h.small > 0 {
+            let out = g.rig.pos.sub(g.places[i].at(h.small))
+            let room = 0.15 * h.r + 0.6
+            if out.length() < room {
+                let to = out.scale(room / std.f64.max(1.0e-6, out.length()) - 1.0)
+                g.rig.pos = g.rig.pos.add(to)
+                g.rig.cam = g.rig.cam.add(to)
+            }
+        }
         let p = in_hollow(g.places[i], h, g.rig.pos)
         let was = p
         if !hollow_holds(g.lat, h.shape, mut p, 0.6 / h.r) { continue }

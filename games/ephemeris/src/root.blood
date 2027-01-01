@@ -441,6 +441,44 @@ pub fn eph_hollows(h: u64, mut out: [f64]) -> u32 {
 /// (trial) Makes the mesh of a shape, and tells of how many triangles it is.
 @export("eph_hollow_mesh")
 pub fn eph_hollow_mesh(shape: u32) -> u32 { (hollow_mesh(make_lattice(), shape.to_u64()).len() / 24).to_u32() }
+/// (trial) Paints the open moons as plain balls, or as they are.
+@export("eph_hollows_shut")
+pub fn eph_hollows_shut(h: u64, shut: u32) {
+    let a = std.hot.box_take<App>(h)
+    for i in 0..a.game.places.len() { for k in 0..a.game.places[i].hollows.len() {
+        let it = a.game.places[i].hollows[k]
+        a.game.places[i].nodes[it.node].paint.mesh = if shut == 1 { M_MOON } else { M_HOLLOW + it.shape.to_u32() }
+        a.game.places[i].nodes[it.node].paint.told[3] = if shut == 1 { 0.0 } else { 1.0 + it.shape.to_f32() }
+        a.game.places[i].nodes[it.node].hidden = shut == 2
+    } }
+    std.hot.box_put(h, move a)
+}
+/// (trial) The cell of a day, built: how many planets it has, whether it is a sun's, its open moons and its plain round small ones, and where it lies; and then where each open one is, its radius and shape.
+@export("eph_census")
+pub fn eph_census(seed: u32, x: i32, y: i32, z: i32, mut out: [f64]) -> u32 {
+    let cell = (x.to_i64(), y.to_i64(), z.to_i64())
+    let head = draw_header(mut cell_stream(cell, seed), cell)
+    if head.kind != 2 && head.kind != 3 || is_kept(cell) { return 0 }
+    let d = Depot.new()
+    let c = build_sector(cell, seed, math.DVec3.ZERO, 1, mut d)
+    c.step(0.0, 30.0, 0.0)
+    let (planets, plain) = (0u64, 0u64)
+    for b in c.bodies { if b.ground is .Some(g) { if !g.moon { planets += 1 } } }
+    for m in c.motions {
+        let node = 0u64
+        if m is .Round { node: n, of: _, r: _, speed: _, phase: _, tilt: _, stone: _ } { node = n }
+        if m is .Orbit { node: n, r: _, speed: _, phase: _, tilt: _ } { node = n }
+        let s = c.nodes[node].size
+        if node > 0 && s.x != 1.0 && s.x == s.y && s.x == s.z && c.nodes[node].paint.told[3] == 0.0 { plain += 1 }
+    }
+    let v = [planets.to_f64(), if head.kind == 3 { 1.0 } else { 0.0 }, c.hollows.len().to_f64(), plain.to_f64(), head.at.x, head.at.y, head.at.z]
+    for i in 0..7u64 { out[i] = v[i] }
+    for k in 0..c.hollows.len() { let h = c.hollows[k]
+        let at = c.at(h.node)
+        let w = [at.x, at.y, at.z, h.r, h.shape.to_f64()]
+        for i in 0..5u64 { out[7 + k * 5 + i] = w[i] } }
+    1
+}
 /// (trial) Every moon in range, eight numbers each: its place in the list, the node, what it goes round, its three sizes, whether it goes round alone (1) or as company (2), and how far out it goes.
 @export("eph_moons")
 pub fn eph_moons(h: u64, mut out: [f64]) -> u32 {
