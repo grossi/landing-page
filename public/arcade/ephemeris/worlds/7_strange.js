@@ -460,6 +460,8 @@ void landmark(Site s, int sort, inout Skin k) {
     float layer = s.height / 2.3, w = s.grainy / 2.3;
     k.color *= 1. + wall * step(x, 1.3) * .5 * (mix(.5, three(vec3(floor(layer) + 128., 9., 5.)).x, 1. - smoothstep(.4, 1.2, w)) - .5);
   }
+  // (over a moon no air softens the sun: a wall that faces it would burn out, and its edges shine)
+  if (signals[28] < 0. && mark > HALF) { k.color *= 1. - .38 * wall; k.shine *= .25; }
   k.color = mix(was.color, k.color, there); k.glow = mix(was.glow, k.glow, there); k.shine = mix(was.shine, k.shine, there);
 }
 #endif

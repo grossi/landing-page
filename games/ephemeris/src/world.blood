@@ -552,15 +552,17 @@ pub fn Content.shines_on(c: Content, i: u64) -> Option<(math.DVec3, u32)> {
 }
 
 /// The great moons of planets that are alone have a ground of their own, with no air, each of four sorts with one landmark, in one of three sets of colors. Which, goes
-/// by the cell and the day, so that of the few nearest home no two are alike but seldom. (sort, colors, landmark)
+/// by how near home it is on that day (`moon_rank`), and far off by its cell. (sort, colors, landmark)
 const MOON_GROUNDS: [(u32, [u32; 3], u32); 4] = [(0, [4, 0, 6], PEAK), (1, [1, 4, 7], RIFT), (4, [0, 6, 4], CROWN), (11, [3, 7, 0], TOWER)]
 fn moon_ground(cell: (i64, i64, i64), radius: f64, salt: u32, day: u32) -> Option<(u32, Ground)> {
     if radius <= 0.0 || moon_form(cell, day, MOON_FORMS) != MOON_GREAT { return .None }
-    let deal = (((3 * cell.0 + 5 * cell.1 + 10 * cell.2 + day.to_i64() % 12) % 12 + 12) % 12).to_u64()
+    // (one after another from home on: of any four that follow each other all grounds differ, and of twelve no two are alike)
+    let rank = moon_rank(cell, day) ?? (((3 * cell.0 + 5 * cell.1 + 10 * cell.2) % 60 + 60) % 60).to_u64()
+    let deal = (5 * rank + (day % 12).to_u64()) % 12
     let (sort, looks, mark) = MOON_GROUNDS[deal % 4]
     let look = looks[deal % 3]
-    // (two in five are no balls: from egg to egg and from bite to bite it is as far as between two planets of a sort)
-    let body = [EGG, 0u32, BITE, 0, 0][(((cell.0 + 2 * cell.1 + 3 * cell.2) % 5 + 5) % 5).to_u64()]
+    // (two in five are no balls)
+    let body = [0u32, EGG, 0, BITE, 0][(rank + (day % 5).to_u64()) % 5]
     // (the first of its numbers that has that landmark up where the light falls. A rift is to run toward the planet)
     for k in 0u32..6000 {
         let seed = salt % 1000000 + k
@@ -585,6 +587,27 @@ fn planet_from(g: Ground) -> math.DVec3 {
     let first = g.mark.kind != RIFT || v3(one.cos(), 0.0, one.sin()).dot(along).abs() >= v3(other.cos(), 0.0, other.sin()).dot(along).abs()
     let a = if first { one } else { other }
     v3(a.cos(), 0.0, a.sin())
+}
+/// How many cells from home they are counted, either way.
+const MOONS_KNOWN: i64 = 4
+/// How many great moons there are nearer home on a day than the one of a cell. Nothing is built for it: it draws what `rogue_planet` draws first.
+priv fn moon_rank(cell: (i64, i64, i64), day: u32) -> Option<u64> {
+    if std.num.max(cell.0.abs(), std.num.max(cell.1.abs(), cell.2.abs())) > MOONS_KNOWN { return .None }
+    let mine = draw_header(mut cell_stream(cell, day), cell).at.length()
+    let n: u64 = 0
+    for x in -MOONS_KNOWN..MOONS_KNOWN + 1 { for y in -MOONS_KNOWN..MOONS_KNOWN + 1 { for z in -MOONS_KNOWN..MOONS_KNOWN + 1 {
+        let c = (x, y, z)
+        if c == cell || is_kept(c) || moon_form(c, day, MOON_FORMS) != MOON_GREAT { continue }
+        let r = cell_stream(c, day)
+        let head = draw_header(mut r, c)
+        if head.kind != 2 || head.at.length() >= mine { continue }
+        // (one in three has no moon)
+        let _ = r.next()
+        let _ = r.seed()
+        if r.next() < 0.45 { let _ = r.next() }
+        if (r.next() * 3.0).to_u64() > 0 { n += 1 }
+    } } }
+    .Some(n)
 }
 /// Makes a moon a body with that ground, that turns one side to its planet.
 priv fn moon_body(mut c: Content, moon: u64, radius: f64, seed: u32, move g: Ground) -> u64 {
@@ -1090,19 +1113,29 @@ test "a sector is the same every time it is built" {
 }
 
 
-test "every great moon of a lone planet has a ground, no two alike are near each other, and some are no balls" {
-    let (all, bare, bodies) = (0u64, 0u64, 0u64)
-    let seen: [u64; 4] = [0, 0, 0, 0]
-    for day in [20270101u32, 77, 4242] { for x in -3i64..4 { for y in -3i64..4 { for z in -3i64..4 {
-        let cell = (x, y, z)
-        if moon_form(cell, day, MOON_FORMS) != MOON_GREAT { continue }
-        all += 1
-        let .Some((_, g)) = moon_ground(cell, 300.0 + 20.0 * (x + y + z).to_f64(), 977 * (x + 5).to_u32(), day) else { bare += 1
-            continue }
-        assert g.moon && g.mark.kind != 0 && g.dealt() / MOON_FROM == 1 && strange_air(g) == 0.0
-        if g.body.kind != 0 { bodies += 1 }
-        for k in 0..4u64 { if MOON_GROUNDS[k].0 == g.sort { seen[k] += 1 } }
-    } } } }
-    assert bare == 0 && bodies * 5 > all && bodies * 5 < 3 * all
-    for k in 0..4u64 { assert seen[k] * 8 > all }
+test "every great moon of a lone planet has a ground: of four from home on all differ, of twelve no two are alike, and some are no balls" {
+    for day in [20270101u32, 77, 4242] {
+        // (by how many are nearer: the number of its ground, and which of five bodies)
+        let found: [u32; 12] = [0; 12]
+        let (all, bare, bodies) = (0u64, 0u64, 0u64)
+        for x in -3i64..4 { for y in -3i64..4 { for z in -3i64..4 {
+            let cell = (x, y, z)
+            if is_kept(cell) || moon_form(cell, day, MOON_FORMS) != MOON_GREAT { continue }
+            all += 1
+            let .Some((_, g)) = moon_ground(cell, 300.0 + 20.0 * (x + y + z).to_f64(), 977 * (x + 5).to_u32(), day) else { bare += 1
+                continue }
+            assert g.moon && g.mark.kind != 0 && g.dealt() / MOON_FROM == 1 && strange_air(g) == 0.0
+            if g.body.kind != 0 { bodies += 1 }
+            let rank = moon_rank(cell, day) ?? 99
+            if rank < 12 { found[rank] = 1 + g.sort + 16 * g.look }
+        } } }
+        // (two in five are not round; but some of these cells have no moon, and share their number with the next that has)
+        assert bare == 0 && bodies * 6 > all && bodies * 4 < 3 * all
+        for i in 0..12u64 { for j in 0..i {
+            if found[i] == 0 || found[j] == 0 { continue }
+            assert found[i] != found[j]
+            if i - j < 4 { assert found[i] % 16 != found[j] % 16 }
+        } }
+    }
+    assert moon_rank((7, 0, 0), 77).is_none()
 }
