@@ -273,6 +273,7 @@ const GIANT_TONES: [u32; 8] = [0xc89e74, 0x80a4bd, 0x9cae80, 0xbe8080, 0x9488bc,
 /// Tells the shaders of a moon without air what light its planet throws on it: `to` is the way there, in the world's own frame. By numbers that are its mist's and its
 /// clouds' else, and it has neither.
 pub fn tell_planet(to: math.DVec3, tone: u32, mut out: [f32; 32]) {
+    out[1] = 0.0
     out[24] = 0.0
     out[25] = 0.0
     out[26] = tone.to_f32()

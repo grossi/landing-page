@@ -107,7 +107,8 @@ vec3 beside(vec3 n, vec3 up) {
   if (signals[28] >= 0.) return vec3(0.);
   vec3 to = vec3(signals[29], signals[30], signals[31]);
   vec3 tone_ = unpacked(signals[26]);
-  return tone_ * sqrt(tone_) * 1.7 * (.5 - .5 * dot(sun, to)) * smoothstep(-.29, .29, dot(up, to)) * max(0., (dot(n, to) + .29) / 1.29);
+  // (by day the sun outdoes it, and pale ground would burn out)
+  return tone_ * sqrt(tone_) * 1.7 * mix(1., .15, smoothstep(-.05, .2, dot(up, sun))) * (.5 - .5 * dot(sun, to)) * smoothstep(-.29, .29, dot(up, to)) * max(0., (dot(n, to) + .29) / 1.29);
 }
 // on a mountain that stands out of the air there is less of it: by how high that is over the body (\`lies\` comes after this)
 bool bodied(); float lie(vec3 d);
