@@ -481,6 +481,8 @@ pub fn wall_out(g: Ground, q: math.DVec3) -> Option<math.DVec3> {
             for to in [-WRECK_LONG - 3.0, -7.2, 12.2, WRECK_LONG + 3.0] { if (to - z).abs() < least { best = to - z ; least = best.abs() } }
             return .Some(unit(t.at.z).scale(if best < 0.0 { -1.0 } else { 1.0 }))
         }
+        // (from under the stones of a gateway along the lane: they are a few km thick that way, and straight up is the next one)
+        if model == WAY && x.abs() < 11.0 && z.abs() < 5.0 && off.dot(t.at.y) > 14.0 * size * size { return .Some(unit(t.at.z).scale(if z < 0.0 { -1.0 } else { 1.0 })) }
         if (model == GATE || model == TWIN) && x.abs() < WALL_HALF + 2.0 && z.abs() < 0.5 * WALL_PIECE { return .Some(unit(t.at.x).scale(if x < 0.0 { -1.0 } else { 1.0 })) }
     }
     .None
@@ -620,4 +622,23 @@ test "there is no step in the ground of a wall, past its ends and round them, an
         }
     } }
     assert walked > 50000 && joints > 500 && steps == 0
+}
+
+test "a ship against the stones of a gateway is led along the lane, and one down in the lane goes up by itself" {
+    let (under, free) = (0u64, 0u64)
+    for seed in 0u32..14 { for sort in [SLABS, ARCHES] {
+        let g = Ground.new(seed * 131 + 1, 150.0 + 90.0 * seed.to_f64(), STRANGE_BARE + 16 * sort + BODY_FROM, false)
+        if g.long.kind != WALL { continue }
+        for t in wall_stands(g) {
+            if t.model - LONG_FROM != WAY { continue }
+            let ahead = unit(t.at.z)
+            for z in [-3.0f64, -1.0, 1.0, 3.0] { for y in [15.0f64, 18.0] {
+                let Some(to) = wall_out(g, t.at.at(v3(1.0, y, z))) else { assert false ; continue }
+                assert to.dot(ahead) * z > 0.99 * z.abs()
+                under += 1
+            } }
+            if wall_out(g, t.at.at(v3(0.0, 11.0, 1.0))).is_none() { free += 1 }
+        }
+    } }
+    assert under > 20 && free > 2
 }

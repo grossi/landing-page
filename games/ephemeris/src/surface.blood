@@ -541,7 +541,18 @@ pub fn Surface.chase(mut s: Surface, g: Ground, lat: [f32], anchor: Xf, rig: Rig
     s.arm = if free < s.arm { mix(s.arm, free, 0.35) } else { std.f64.min(free, s.arm + 0.015) }
     if s.arm < 1.0 { p = s.q.lerp(p, s.arm) }
     p = over_ground(g, lat, p, 0.16)
-    if clear_blocks(mut s, g, mut p, LENS_ROOM) && g.long.kind != 0 { p = over_ground(g, lat, p, 0.16) }
+    // (What stands along a long thing is made of many blocks side by side: out of one it may be in the next, or in the ground. Then once more, and if it finds no room
+    // at all there it comes in toward the ship, which is in none of them. One that lies against stone as near as it may is free: half the room is asked for)
+    if clear_blocks(mut s, g, mut p, LENS_ROOM) && g.long.kind != 0 {
+        let from = p
+        for n in 0..13u64 {
+            if n > 3 { p = from.lerp(s.q, (n.to_f64() - 3.0) * 0.1) }
+            p = over_ground(g, lat, p, 0.16)
+            let at = p
+            if !clear_blocks(mut s, g, mut at, 0.5 * LENS_ROOM) { break }
+            let _ = clear_blocks(mut s, g, mut p, LENS_ROOM)
+        }
+    }
     if s.flood.stuff == .Liquid {
         // never half in: the picture is drawn as from over the water or as from under it, all of it. The lens goes
         // through where its own way does, and is not put on the other side as soon as the ship is there

@@ -45,15 +45,15 @@ for (const p of picked) {
     let within_ = 0; for (const [foot, size] of roots.values()) if (size > 2 && [0.5, 2, 5].some((y) => clear(l, unit(foot).map((c) => c * (long(foot) + y))) < 0)) { within_++; if (process.env.SAY) console.log('  in the wall:', size.toFixed(1), within(wreck, foot).map((v) => v.toFixed(0)).join(' ')); }
     say(!open && !within_, `${name}: ${open} gaps at ${joints} joints, and ${within_} of ${roots.size} things of the plain stand in it`); }
   if (still) { l.free(); continue; }
-  const g = over(p.day, p); let low = 1e9, lens = 1e9;
-  const fly = (at, burn) => { const f = frameOf(g); if (!f) return null; low = Math.min(low, high(f.q)); lens = Math.min(lens, high(f.eye)); return { f, hit: read(g.frame(1 / 60, ...steer(g, f, typeof at === 'function' ? at(f.q) : at), burn)).hit }; }, least = () => `${low.toFixed(2)} km over the ground at the least, the camera ${lens.toFixed(2)}`, anew = () => { low = lens = 1e9; };
+  const g = over(p.day, p); let low = 1e9, lens = 1e9, blind = 0;
+  const fly = (at, burn) => { const f = frameOf(g); if (!f) return null; low = Math.min(low, high(f.q)); lens = Math.min(lens, high(f.eye)); if (clear(l, f.eye) < -0.02) blind++; return { f, hit: read(g.frame(1 / 60, ...steer(g, f, typeof at === 'function' ? at(f.q) : at), burn)).hit }; }, least = () => `${low.toFixed(2)} km over the ground at the least, the camera ${lens.toFixed(2)}, and in stone for ${blind} frames`, anew = () => { low = lens = 1e9; blind = 0; };
   if (!sight) {
   // ---- 2 ----
   for (const back of [false, true]) {
     const path = back ? [...way].reverse() : way; let at = 0, hits = 0, i = 0, off = 0; anew(); putAt(g, p, path[0], path[5]);
     for (; i < 60 * 300 && at < path.length - 3; i++) { const now = fly((q) => { for (let n = 0; n < 12 && at < path.length - 1 && long(sub(path[at + 1], q)) < long(sub(path[at], q)); n++) at++; off = Math.max(off, long(sub(path[at], q))); return path[Math.min(path.length - 1, at + 5)]; }, true); if (!now) break; if (now.hit > 0) hits++; }
     if (process.env.SAY && at < path.length - 3) { const q = frameOf(g).q, t = [...l.things].sort((x, y) => long(sub(x.at, q)) - long(sub(y.at, q)))[0]; console.log('  held at', t.model, within(t, q).map((v) => v.toFixed(1)).join(' '), 'over', high(q).toFixed(1)); }
-    say(at >= path.length - 3 && hits < 4 && off < 4 && low > 0.02 && lens > 0.02, `${name}: ${back ? 'back again' : 'from the neck to the last tooth'}, ${at * 2} of ${path.length * 2} km in ${(i / 60).toFixed(0)} s on the burn; touched something in ${hits} frames, ${off.toFixed(1)} km off the way at most; ${least()}`);
+    say(at >= path.length - 3 && hits < 4 && off < 4 && low > 0.02 && lens > 0.02 && !blind, `${name}: ${back ? 'back again' : 'from the neck to the last tooth'}, ${at * 2} of ${path.length * 2} km in ${(i / 60).toFixed(0)} s on the burn; touched something in ${hits} frames, ${off.toFixed(1)} km off the way at most; ${least()}`);
   }
   // ---- 3 ----
   { let through = 0, n = 0, hits = 0; anew(); const some = [3, 4, 8].flatMap((m) => gates.filter((t) => t.model === m).slice(0, 3));
@@ -62,24 +62,26 @@ for (const p of picked) {
       for (let i = 0; i < 60 * 30 && !past; i++) { const now = fly((q) => { const x = within(t, q)[0] * side; past = x < -16; return x > 3 ? c : b; }, i < 40 || i % 3 === 0); if (!now) break; if (now.hit > 0) hits++; }
       if (past) through++; else if (process.env.SAY) console.log('  not through', t.model, side, within(t, frameOf(g).q).map((v) => v.toFixed(1)).join(' '));
     }
-    say(through === n && low > 0.02 && lens > 0.02, `${name}: ${through} of ${n} ships came through a gate, and touched something in ${hits} frames; ${least()}`); }
+    say(through === n && low > 0.02 && lens > 0.02 && !blind, `${name}: ${through} of ${n} ships came through a gate, and touched something in ${hits} frames; ${least()}`); }
   // ---- 4 ----
   { let held = 0; anew(); const pick = (list) => list[Math.floor(random() * list.length)], starts = [];
     for (let i = 0; i < N; i++) { const what = i % 6, t = what === 0 ? neck : what === 1 ? wreck : what === 2 ? pick(pieces.filter((q) => q.model === 5)) ?? pick(pieces) : what === 3 ? pick(gates) ?? pick(pieces) : pick(pieces);
       starts.push([t, what === 0 ? on(t, 12 * (random() - 0.5), 2 + 9 * random(), 12 * (random() - 0.5)) : what === 1 ? on(t, 8 * (random() - 0.5), 1 + 5 * random(), 52 * (random() - 0.5)) : what === 3 && gates.length ? on(t, 11 * (random() - 0.5), 1 + 1.6 * random(), mid(t) + 5 * (random() - 0.5)) : on(t, 5 * (random() - 0.5), 10 + 2 * random(), what === 2 ? 5 * (random() - 0.5) : 20 * (random() - 0.5))]); }
-    let n = 0; for (const [t, spot] of starts) { const a = lift(spot, 0.6); if (clear(l, a) < 0.3) continue; n++; putAt(g, p, a, on(t, 0, within(t, a)[1], within(t, a)[2] + 20)); let free = false; for (let i = 0; i < 60 * 14 && !free; i++) if (!fly((q) => { free = high(q) > 45; return q.map((c) => c * 1.3); }, true)) break; if (!free) { held++; if (process.env.SAY) console.log('  held', t.model, within(t, frameOf(g).q).map((v) => v.toFixed(1)).join(' ')); } }
-    say(!held && n > N / 2 && low > 0.02 && lens > 0.02, `${name}: of ${n} ships in it ${n - held} got away straight up; ${least()}`); }
+    // (and under the stones of the gateways, where one is held the longest)
+    const ways_ = pieces.filter((q) => q.model === 5); for (let i = 0; ways_.length && i < 3 * N; i++) { const t = ways_[i % ways_.length]; starts.push([t, on(t, 5 * (random() - 0.5), 10 + 2 * random(), 5 * (random() - 0.5))]); }
+    let n = 0, slow = 0; for (const [t, spot] of starts) { const a = lift(spot, 0.6); if (clear(l, a) < 0.3) continue; n++; putAt(g, p, a, on(t, 0, within(t, a)[1], within(t, a)[2] + 20)); let free = false, i = 0; for (; i < 60 * 14 && !free; i++) if (!fly((q) => { free = high(q) > 45; return q.map((c) => c * 1.3); }, true)) break; slow = Math.max(slow, i / 60); if (!free) { held++; if (process.env.SAY) console.log('  held', t.model, within(t, frameOf(g).q).map((v) => v.toFixed(1)).join(' ')); } }
+    say(!held && n > N / 2 && low > 0.02 && lens > 0.02 && !blind, `${name}: of ${n} ships in it ${n - held} got away straight up, the slowest in ${slow.toFixed(1)} s; ${least()}`); }
   // ---- 5 ----
   { let shut = 0, met = 0, flights = 0; anew(); const seen = new Set();
     for (const t of l.things.filter((q) => (seen.has(q.model) ? false : seen.add(q.model)))) for (let n = 0; n < 6; n++) {
-      const up = unit(t.at), a = n * 2.4 + 0.5, far = t === wreck ? 44 : 32, from = lift(on(t, far * Math.sin(a), 4 + (n % 5) * 5, far * Math.cos(a)), 2), aim = on(t, 7 * Math.sin(n * 1.7), 2 + (n % 4) * 4, 9 * Math.sin(n * 0.9)); putAt(g, p, from, aim); flights++; let hit = false;
+      const up = unit(t.at), a = n * 2.4 + 0.5, far = t === wreck ? 44 : 32, aim = on(t, 7 * Math.sin(n * 1.7), 2 + (n % 4) * 4, 9 * Math.sin(n * 0.9)); let from = lift(on(t, far * Math.sin(a), 4 + (n % 5) * 5, far * Math.cos(a)), 2); while (clear(l, from) < 0.6) from = from.map((c, k) => c + up[k]); putAt(g, p, from, aim); flights++; let hit = false;
       for (let i = 0; i < 300; i++) { const now = fly(aim, n % 2 === 0); if (!now) break; if (now.hit > 0) hit = true; }
       for (let i = 0; i < 80; i++) { const now = fly((q) => q.map((c, k) => c + 20 * (t.axes[2][k] / t.size - 0.5 * up[k])), true); if (!now) break; if (now.hit > 0) hit = true; }
       const ways = [up, t.axes[2], up, t.axes[0], t.axes[2].map((c) => -c), up]; let free = false;
       for (let i = 0; i < ways.length * 300 && !free; i++) { const w = ways[Math.floor(i / 300)]; if (!fly((q) => { free = long(sub(q, t.at)) > 62; return q.map((c, k) => c + 60 * (w[k] + 0.25 * up[k])); }, true)) break; }
       if (hit) met++; if (!free) { shut++; if (process.env.SAY) console.log('  shut in', t.model, within(t, frameOf(g).q).map((v) => v.toFixed(1)).join(' ')); }
     }
-    say(!shut && met > 0 && low > 0.02 && lens > 0.02, `${name}: ${flights} flights into the corners of ${seen.size} sorts of things, ${met} met something, and ${flights - shut} got out again; ${least()}`); }
+    say(!shut && met > 0 && low > 0.02 && lens > 0.02 && !blind, `${name}: ${flights} flights into the corners of ${seen.size} sorts of things, ${met} met something, and ${flights - shut} got out again; ${least()}`); }
   }
   // ---- 6: against what is made for a ship elsewhere, as in bodies.mjs ----
   { const k = e.eph_baker(p.seed, p.dealt, 0, p.radius), IN = e.blood_alloc(64, 16) >>> 0, BIG = 12 * 30000, OUT = e.blood_alloc(BIG * 8, 16) >>> 0, named = (t) => t.slice(0, 5).map((x) => x.toFixed(1)).join();
@@ -94,7 +96,7 @@ for (const p of picked) {
   if (sight) { e.eph_free(g.h); l.free(); continue; }
   // ---- 7 ----
   { const again = new Game(p.day); again.start(-1); for (let i = 0; i < 5; i++) again.frame(1 / 60, 0, 0, false); let n = 0, inside = 0, wrong = 0, far = 0; const look = (q, stays) => { putAt(g, p, q, q.map((c, i) => c + 20 * l.on(0, 0).way[i]), null); n++; if (clear(l, q) < 0 || high(q) < 0) inside++; if (!again.takeUp(g.putDown())) { wrong++; return; } again.frame(0, 0, 0, false); const f = frameOf(again), by = f ? long(sub(f.q, q)) : Infinity; far = Math.max(far, by); if (!f || clear(l, f.q) < 0.1 || high(f.q) < 0.1 || clear(l, f.eye) < 0 || high(f.eye) < 0 || (stays && by > 0.5)) { wrong++; if (process.env.SAY) console.log('  wrong', f ? [clear(l, f.q), high(f.q), clear(l, f.eye), high(f.eye), by].map((x) => x.toFixed(2)).join(' ') : 'no frame'); } };
-    for (const t of [neck, wreck, ...pieces.filter((_, i) => i % 5 === 0)]) for (const at of [[0, 4, 9], [5.3, 10, 2], [8.3, 3, -3], [1, -2, 6]]) look(on(t, ...at));
+    for (const t of [neck, wreck, ...pieces]) for (const at of [[0, 4, 9], [5.3, 10, 2], [8.3, 3, -3], [1, -2, 6]]) look(on(t, ...at));
     for (let i = 0; i < 6; i++) { const { d } = l.on(0, l.runs[0][0] + ((i + 0.5) / 6) * (l.runs[0][1] - l.runs[0][0])); look(d.map((c) => c * (R + l.land([d])[0][0] + 50)), true); }
     say(!wrong && inside > 10, `${name}: of ${n} flights left where the wall is now ${inside} were in the ground or in stone; ${wrong || 'none'} ${wrong === 1 ? 'is' : 'are'} still, or moved for nothing, and the farthest was lifted by ${far.toFixed(0)} km`); e.eph_free(again.h); }
   e.eph_free(g.h); l.free();
