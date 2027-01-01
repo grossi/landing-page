@@ -51,13 +51,17 @@ async function look([p, W, H, keep]) {
     const from = at.map((v, i) => v + d[i] * (R + high * u)), side = unit(cross(d, [0.31, 0.83, 0.46])), to = from.map((v, i) => v + 1e4 * (side[i] * Math.cos(tilt) + d[i] * Math.sin(tilt)));
     e.eph_warp(game, ...from, ...to);
   };
+  // (planets turn behind the title for as long as that is up, and a start does not turn them back: to a whole minute of it, or the check
+  // would be over other ground, in other light, each time)
+  for (let left = 60 - (b.module.debug(game).age % 60); left > 1e-6; left -= 0.05) b.fly(1, [], { dt: Math.min(0.05, left) });
   e.eph_start(game, -1);
   b.fly(2);
   if (p.home === undefined) { e.eph_warp(game, p.x + p.radius * 3, p.y, p.z, p.x, p.y, p.z); b.fly(2); }
   const measure = () => {
     list();
-    const bare = only((row) => !its(row)), ship = [...Array(last.n).keys()].map((i) => last.d.subarray(i * STRIDE, (i + 1) * STRIDE)).filter(hull);
-    const none = picture(bare), as = picture(only((row) => !its(row) || hull(row))), over = picture(only((row) => !its(row), ship));
+    // (without what stands on the ground: a tree before the ship is no cloud, and it is there once it has been made)
+    const world = (row) => !its(row) && row[0] !== PROGRAM.SCENERY, bare = only(world), ship = [...Array(last.n).keys()].map((i) => last.d.subarray(i * STRIDE, (i + 1) * STRIDE)).filter(hull);
+    const none = picture(bare), as = picture(only((row) => world(row) || hull(row))), over = picture(only(world, ship));
     let sum = 0, clear = 0, points = 0, round = 0; const mask = new Uint8Array(W * H);
     for (let i = 0; i < W * H; i++) { const a = apart(over, none, i * 4); if (a > 0) mask[i] = 1; if (a > 24) { clear += a; sum += apart(as, none, i * 4); points++; } }
     // (by 1 of 255 a point may differ for no more than the rounding of its color: nobody sees that)
@@ -66,7 +70,7 @@ async function look([p, W, H, keep]) {
     // its flames, beside the hull: as they are, and as they are without a ship that would have the clouds close over them
     let fire = null;
     if (hidden > 0.2) {
-      const flame = (row) => row[0] === PROGRAM.PLUME, with_ = picture(only((row) => !its(row) || hull(row) || flame(row))), free = picture(only((row) => !its(row) || flame(row)));
+      const flame = (row) => row[0] === PROGRAM.PLUME, with_ = picture(only((row) => world(row) || hull(row) || flame(row))), free = picture(only((row) => world(row) || flame(row)));
       let is = 0, was = 0; for (let i = 0; i < W * H; i++) if (!mask[i]) { const a = apart(free, none, i * 4); if (a > 24) { was += a; is += apart(with_, as, i * 4); } }
       if (was > 1000) fire = is / was;
     }
