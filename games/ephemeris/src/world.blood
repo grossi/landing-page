@@ -103,6 +103,8 @@ pub enum Motion {
     /// Goes round where another node is, in the frame that both are in, on a circle that leans by `tilt`. `stone` is what a ship touches of it, or one
     /// past any: a moon that is on the list of places has a floor of its own.
     Round { node: u64, of: u64, r: f64, speed: f64, phase: f64, tilt: f64, stone: u64 }
+    /// What goes round on an orbit turns the same side to its middle: turned by `from` when that is over where it began.
+    Faces { node: u64, speed: f64, phase: f64, from: f64 }
     /// What a ship touches of something that goes round stays with it.
     Touch { node: u64, stone: u64 }
     /// A piece that a comet lets go, over and over: see `shed_at`.
@@ -229,6 +231,7 @@ pub fn Content.step(mut c: Content, dt: f64, t: f64, epoch: f64) {
     for m in c.motions {
         match m {
             .Spin { node, rate } => c.nodes[node].rot = madd(c.nodes[node].rot, rate, dt)
+            .Faces { node, speed, phase, from } => c.nodes[node].rot = v3(0.0, from - phase - t * speed, 0.0)
             .Orbit { node, r, speed, phase, tilt } => {
                 let a = phase + t * speed
                 c.nodes[node].pos = math.DVec3.new(a.cos() * r, a.sin() * r * tilt, a.sin() * r)
@@ -531,7 +534,70 @@ priv fn rogue_planet(mut r: Rng, mut c: Content, day: u32) {
     if ring.is_some() { give_ring(mut c, b, c.form) }
     give_moons(mut c, planet, radius, moons, day)
     place(mut c, name.clone(), planet, radius, true, true, .Some(b))
-    for moon in moons { place(mut c, "$name · ${c.pois.len()}", moon, c.nodes[moon].size.y, true, false, .None) }
+    let ground = moon_ground(c.cell, if moons.len() > 0 { c.nodes[moons[0]].size.y } else { 0.0 }, c.salt, day)
+    for moon in moons {
+        let size = c.nodes[moon].size.y
+        let b: Option<u64> = .None
+        if moon == moons[0] { if ground is .Some(g) { b = .Some(moon_body(mut c, moon, size, g.0, g.1.clone())) } }
+        place(mut c, "$name · ${c.pois.len()}", moon, size, true, b.is_some(), b)
+    }
+}
+
+/// The planet of a moon that turns one side to it, if body `i` is one: the way there, and what color that is.
+pub fn Content.shines_on(c: Content, i: u64) -> Option<(math.DVec3, u32)> {
+    for m in c.motions { if m is .Faces { node, speed: _, phase: _, from: _ } { if node == c.bodies[i].node {
+        if c.bodies[0].ground is .Some(g) { return .Some((unit(c.at(c.bodies[0].node).sub(c.at(node))), tone_of(g))) }
+    } } }
+    .None
+}
+
+/// One moon a day has a ground of its own, struck land with no air, and one mountain: the great one that is nearest home of those that go round a giant, or
+/// if there is none so near, round any planet that is alone.
+fn moon_ground(cell: (i64, i64, i64), radius: f64, salt: u32, day: u32) -> Option<(u32, Ground)> {
+    if radius <= 0.0 || moon_form(cell, day, MOON_FORMS) != MOON_GREAT || grounded(day) != .Some(cell) { return .None }
+    // (the first of its numbers that gives it a mountain up where the light falls)
+    for k in 0u32..4000 {
+        let seed = salt % 1000000 + k
+        let g = Ground.new(seed, radius, STRANGE_BARE + LOOK_FROM * 4, false)
+        if g.mark.kind == PEAK && g.mark.at.y > 0.70 && g.mark.at.y < 0.88 { return .Some((seed, g)) }
+    }
+    .None
+}
+/// How many cells from home it is looked for, either way.
+const GROUNDED_KNOWN: i64 = 4
+/// Where that one is on a day. Nothing is built for it: it draws what `rogue_planet` draws first.
+fn grounded(day: u32) -> Option<(i64, i64, i64)> {
+    let best: Option<(i64, i64, i64)> = .None
+    let least = std.f64.INFINITY
+    for x in -GROUNDED_KNOWN..GROUNDED_KNOWN + 1 { for y in -GROUNDED_KNOWN..GROUNDED_KNOWN + 1 { for z in -GROUNDED_KNOWN..GROUNDED_KNOWN + 1 {
+        let cell = (x, y, z)
+        if is_kept(cell) || moon_form(cell, day, MOON_FORMS) != MOON_GREAT { continue }
+        let r = cell_stream(cell, day)
+        let head = draw_header(mut r, cell)
+        if head.kind != 2 { continue }
+        let radius = (60.0 + r.next() * 100.0) * 12.0
+        let _ = r.seed()
+        if r.next() < 0.45 { let _ = r.next() }
+        if (r.next() * 3.0).to_u64() == 0 { continue }
+        let far = head.at.length() + (if strange_make(day, cell, 0, radius) % 16 == STRANGE_GIANT { 0.0 } else { 1.0e7 })
+        if far < least {
+            least = far
+            best = .Some(cell)
+        }
+    } } }
+    best
+}
+/// Makes a moon a body with that ground, that turns one side to its planet.
+priv fn moon_body(mut c: Content, moon: u64, radius: f64, seed: u32, move g: Ground) -> u64 {
+    c.nodes[moon].size = math.DVec3.ONE
+    c.nodes[moon].paint = Paint {}
+    // (from the foot of the mountain the planet stands low in the sky)
+    let way = std.f64.atan2(g.mark.at.z, g.mark.at.x) + 1.05
+    for m in 0..c.motions.len() { if c.motions[m] is .Orbit { node, r: _, speed, phase, tilt: _ } { if node == moon {
+        c.motions.push(.Faces { node: moon, speed, phase, from: way - std.f64.PI })
+        break
+    } } }
+    body(mut c, moon, seed, radius, .Some(g), .None)
 }
 
 /// The planets of a cell, if it is no farther from home than `far`, without building any: how many, the

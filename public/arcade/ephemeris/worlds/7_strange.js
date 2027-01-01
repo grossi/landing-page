@@ -100,6 +100,7 @@ float lie(vec3 d) {
   return -stretch * deep_() * low;
 }`,
 
+  beside: true,
   begins: /* glsl */ `
 ${Object.entries(SORTS).map(([name, n]) => `const int ${name} = ${n};`).join(' ')}
 const int BASIN = 1, RIFT = 2, PEAK = 3, HALF = 4, TOWER = 6;
@@ -130,6 +131,15 @@ void begins() {
   CLOUD = unpacked(signals[26]);
   CLOUD = mix(CLOUD, vec3(dot(CLOUD, vec3(.36))), .28) * vec3(.86, .84, .82);
   AIRS = signals[1];
+}
+// what the planet of a moon throws on it, in its own color (\`tell_planet\`): the more the more of its lit side is turned here, and that is most by night. It is so
+// wide that its light comes round an edge, and goes down by and by
+vec3 beside(vec3 n, vec3 up) {
+  if (signals[28] >= 0.) return vec3(0.);
+  vec3 to = vec3(signals[29], signals[30], signals[31]);
+  vec3 tone_ = unpacked(signals[26]);
+  // (by day the sun outdoes it, and pale ground would burn out)
+  return tone_ * sqrt(tone_) * 1.7 * mix(1., .15, smoothstep(-.05, .2, dot(up, sun))) * (.5 - .5 * dot(sun, to)) * smoothstep(-.29, .29, dot(up, to)) * max(0., (dot(n, to) + .29) / 1.29);
 }
 // What lies lowest on the body of its planet has more of the color that is least like most of its ground: \`much\` of it (\`patched\`)
 vec3 lowest(vec3 color, float much) {
@@ -641,6 +651,7 @@ vec3 heaven(vec3 ray, vec3 up, float day) {
     drift: (sort) => ({ 2: [0.16, 0.10], 6: [0.9, 0.02], 8: [1.5, 0.03], 15: [0.22, -0.16], 1: [0.12, -0.05], 9: [0.05, 0.14] })[sort] ?? [0, 0],
     glsl: /* glsl */ `
 vec4 mote(float id, float day) {
+  if (signals[28] < 0.) return vec4(0.); // (a moon: nothing hangs where there is no air)
   int sort = sort_();
   float light = .22 + .78 * day, low = 1. - smoothstep(4., 14., altitude / unit);
   if (sort == BURNING) { float hot = step(.72, id); return vec4(mix(vec3(.20, .17, .17) * (.4 + .6 * day), FIRE, hot), low * mix(.42, .9 * (.5 + .5 * sin(time * 5. + id * 90.)), hot)); }

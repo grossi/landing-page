@@ -427,6 +427,7 @@ priv fn draw_bodies(mut g: Game, p: u64, aspect: f64, mut rings: u32, mut out: V
             let both = extra
             tell_second(gr, mut both)
             let signals = signals_of(gr, g.tide(), g.age())
+            if c.shines_on(i) is .Some(s) { tell_planet(s.0, s.1, mut signals) }
             if gr.long.kind != 0 { tell_lamp(gr, turn(spin_of(m).conjugate(), m.t.neg()).scale(1.0 / gr.scale), g.age(), mut signals) }
             if here {
                 out.push(Draw { program: P_GROUND, mesh: M_TERRAIN, cull: CULL_BACK, model: m, extra: both, signals })
@@ -563,6 +564,15 @@ pub fn step_sunlight(mut g: Game, dt: f64) {
 /// Where the light on the ship comes from.
 priv fn sun_on_ship(g: Game) -> math.DVec3 { if g.sunlight.left > 0.0 { g.sunlight.now } else { g.sun_over(lit_by(g), g.rig.pos) } }
 
+/// What the planet of a moon throws on a ship that is near that: as `beside` in web/worlds/7_strange.js has it on the ground.
+priv fn planet_light(g: Game) -> math.DVec3 {
+    let .Some(at) = g.landed() else { return math.DVec3.ZERO }
+    let .Some((to, tone)) = g.places[at.0].shines_on(at.1) else { return math.DVec3.ZERO }
+    let middle = g.anchor(at).t
+    let much = 0.9 * g.surface.proximity * (0.5 - 0.5 * g.sun_over(at.0, middle).dot(to)) * smoothstep(unit(g.rig.pos.sub(middle)).dot(to), -0.29, 0.29)
+    v3((tone >> 16 & 255).to_f64(), (tone >> 8 & 255).to_f64(), (tone & 255).to_f64()).scale(much / 255.0)
+}
+
 /// The light on the ship where it is.
 pub fn hull_light(g: Game) -> HullLight {
     let sun = sun_on_ship(g)
@@ -573,7 +583,7 @@ pub fn hull_light(g: Game) -> HullLight {
     if g.surface.flood.close > 0.0 { day *= (-0.035 * g.surface.deep).exp() * (1.0 - smoothstep(g.surface.deep, 40.0, 70.0)) }
     let mood = g.mood()
     // that of the sky it is under: the stars' own, or a day's
-    let above = mood.low.add(mood.cool.scale(0.35)).lerp(v3(0.34, 0.42, 0.52).scale(day), near)
+    let above = mood.low.add(mood.cool.scale(0.35)).lerp(v3(0.34, 0.42, 0.52).scale(day), near).add(planet_light(g))
     let below = mood.high.add(mood.warm.scale(0.3)).lerp(v3(0.24, 0.21, 0.18).scale(day), near)
     HullLight { above, below, sun, day }
 }

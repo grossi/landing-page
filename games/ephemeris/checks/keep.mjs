@@ -5,7 +5,7 @@
 import { args, finish, picked, say } from '../tools/common.mjs';
 import { clear, firstLong, frameOf, over as above, putAt } from '../tools/long.mjs';
 import { pillarsOf, wellOf } from '../tools/hall.mjs';
-import { near } from '../tools/planets.mjs';
+import { groundedMoon, near } from '../tools/planets.mjs';
 import { Game, e } from './core.mjs';
 import { DT, add, len, sub, toward, unit } from './gates.mjs';
 
@@ -31,7 +31,12 @@ const until = (g, test, hands = () => [0, 0, false], most = 3000) => { for (let 
 /** Toward something that is named, on the burn. */
 const to = (name) => (i, g) => { const p = at(g, name), s = toward(g.debug(), [p.x, p.y, p.z]); return [s.x, s.y, s.off < 0.4]; };
 
+/** Over the moon that has a ground, so many radii from its middle. */
+const MOON = groundedMoon(DAY), atMoon = (g, far) => { const p = MOON.planet; g.start(); e.eph_warp(g.h, p.x + 2.5 * p.radius, p.y, p.z, p.x, p.y, p.z); run(g, 3, () => [0, 0, false]); const q = g.text(2).find((q) => q.name === MOON.moon.name), d = unit([0.3, 0.8, -0.5]); e.eph_warp(g.h, ...[q.x, q.y, q.z].map((c, i) => c + far * q.radius * d[i]), q.x + 2 * q.radius, q.y, q.z); };
+
 const MOMENTS = {
+  'low over a moon': (g) => { atMoon(g, 1.02); run(g, 300, low); },
+  'at rest beside a moon': (g) => { atMoon(g, 1.7); run(g, 200, () => [0, 0, false, true]); },
   'just off, on the burn': (g) => { g.start(); run(g, 200, () => [0, 0, true]); },
   'among the worlds': (g) => { g.start(); run(g, 1500); },
   'on the burn at a world, before its air': (g) => { g.start(); run(g, 900, to('MIRKHE')); },
@@ -109,6 +114,13 @@ if (picked('left where a vein is now')) {
   for (const t of l.things.filter((_, i) => i < 4 || i % 5 === 0)) for (const at of [[7.4, 5, 2], [0, 12.2, 7.3], [1, 8, 1]]) look([0, 1, 2].map((i) => t.at[i] + t.axes[0][i] * at[0] + t.axes[1][i] * at[1] + t.axes[2][i] * at[2]));
   for (let i = 0; i < 6; i++) { const { d } = l.on(0, l.runs[0][0] + ((i + 0.5) / 6) * (l.runs[0][1] - l.runs[0][0])), r = l.R + l.land([d])[0][0]; look(d.map((c) => c * (r - 2.5))); look(d.map((c) => c * (r + 40)), true); }
   say(!wrong && inside > 10, `left where a vein is now: of ${n} flights ${inside} were in the ground or in a beam; ${wrong || 'none'} ${wrong === 1 ? 'is' : 'are'} still, or moved for nothing, and the farthest was lifted by ${far.toFixed(0)} km`);
+  e.eph_free(g.h); e.eph_free(again.h);
+}
+if (picked('the version by a moon')) {
+  // A game from before there were moons with a ground would take a flight up that has one about it, and stop. So that says that it is of another version, and only that
+  const g = new Game(DAY), again = new Game(DAY), version = (k) => new DataView(k.buffer, k.byteOffset).getUint32(0, true), as = (k, v) => { const c = k.slice(); new DataView(c.buffer).setUint32(0, v, true); return c; };
+  g.start(); run(g, 60); const away = g.putDown().slice(); atMoon(g, 1.02); run(g, 60); const by = g.putDown().slice();
+  say(version(away) === 6 && version(by) === 106 && again.takeUp(away) && again.takeUp(by) && again.takeUp(as(by, 6)) && !again.takeUp(as(by, 7)) && !again.takeUp(as(by, 5)), `the version by a moon: ${version(by)}, and ${version(away)} elsewhere; both are taken up, and one by a moon from before it had a ground`);
   e.eph_free(g.h); e.eph_free(again.h);
 }
 if (!args.length) {

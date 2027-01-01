@@ -534,7 +534,7 @@ test "through the skin of a lantern there is no way in" {
 /// A kilometer and a half on the largest of them.
 const WAY_IN: f64 = 1.5 / 1.04
 /// How far from `p` along `way` it is to the far side of the same skin, if that is near.
-fn through_skin(m: Model, p: math.DVec3, way: math.DVec3) -> f64 {
+priv fn through_skin(m: Model, p: math.DVec3, way: math.DVec3) -> f64 {
     let least = 9.0f64
     for t in 0..m.verts.len() / 24 {
         let a = three(m, t * 24)

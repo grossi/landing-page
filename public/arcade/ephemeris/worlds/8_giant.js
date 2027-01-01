@@ -97,6 +97,7 @@ float relief(vec3 q) {
 vec3 shapedAt_ = vec3(1e9); float shapedBy_ = 0.;
 float shaped_(vec3 q) { if (q != shapedAt_) { shapedAt_ = q; shapedBy_ = relief(q); } return shapedBy_; }
 #endif
+float smooth_(vec3 q) { return -signals[20] * q.y * q.y / stretch; }
 float wave(vec3 q) { return shaped_(q) - signals[20] * q.y * q.y / stretch + 1.5 * sin(dot(q, vec3(.031, .017, .024)) + .06 * time) + 1.1 * sin(dot(q, vec3(-.019, .047, .033)) - .05 * time) + .7 * sin(dot(q, vec3(.071, -.029, .052)) + .08 * time); }`,
 
   // its numbers are drawn in src/worlds/8_giant.blood, and come as signals
