@@ -141,8 +141,22 @@ vec3 beside(vec3 n, vec3 up) {
   // (by day the sun outdoes it, and pale ground would burn out)
   return tone_ * sqrt(tone_) * 1.7 * mix(1., .15, smoothstep(-.05, .2, dot(up, sun))) * (.5 - .5 * dot(sun, to)) * smoothstep(-.29, .29, dot(up, to)) * max(0., (dot(n, to) + .29) / 1.29);
 }
+<<<<<<< a5ac9e1619dae907f649455e4ecaac5966ba2c13
 // What lies lowest on the body of its planet has more of the color that is least like most of its ground: \`much\` of it (\`patched\`)
 vec3 lowest(vec3 color, float much) {
+=======
+// What lies lowest on the body of its planet has more of the color that is least like most of its ground. It is a
+// patch on one side, never the half of what one sees of it: src/worlds/7_body.blood has a test for that. (\`torn\` is noise of some 90 km)
+vec3 upon(vec3 d); float halved(vec3 p); float low_(vec3 p);
+vec3 lowest(vec3 color, vec3 up, float torn) {
+  vec3 p = upon(up);
+  // (where the patch begins, and where it is whole)
+  int kind = int(signals[22] + .5);
+  vec2 from = kind == 1 ? vec2(.60, .90) : kind == 2 ? vec2(.66, .90) : kind == 3 ? vec2(.72, .95) : kind == 4 ? vec2(.95, 1.) : kind == 7 ? vec2(.965, 1.) : kind == 8 ? vec2(.84, 1.) : kind == 6 ? vec2(.66, .96) : vec2(.80, 1.);
+  float low = kind == 1 ? halved(p) : low_(p), ragged = kind == 4 || kind == 7 ? .03 : .16;
+  if (low < from.x - .5 * ragged) return color;
+  float much = .7 * smoothstep(from.x, from.y, low + ragged * (torn - .5));
+>>>>>>> 780329d09babe3b83e2e11080e25328cc8ed9aee
   vec3 to = distance(MARKS, MOST) > distance(ELSE_, MOST) ? MARKS : ELSE_, light = vec3(.35, .5, .15);
   return mix(color, to * clamp(dot(color, light) / max(.05, dot(MOST, light)), .3, 1.5), much);
 }
