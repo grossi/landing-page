@@ -521,7 +521,7 @@ priv fn hanging(g: Ground, lat: [f32], at: math.DVec3, q: math.DQuat, wide: f64,
     }
     (most, high - low)
 }
-/// How the ground lies about `root` by three points `far` from it: how much lower the lowest is, how far the middle of the three is off the ground there (that is how
+/// How the ground lies about `root` by three points `far` from it, the first `from` radians round: how much lower the lowest is, how far the middle of the three is off the ground there (that is how
 /// uneven it is), local km, and which way is up from their plane.
 struct About { drop: f64, uneven: f64, up: math.DVec3 }
 /// Ground that is no more uneven than that is a slope.
@@ -529,7 +529,7 @@ const EVEN: f64 = 0.10
 /// Which way ground falls that faces `to`.
 priv fn downhill(to: math.DVec3, root: math.DVec3) -> math.DVec3 { let flat = to.sub(root.scale(to.dot(root)))
     if flat.length_sq() < 1.0e-12 { math.DVec3.ZERO } else { unit(flat) } }
-priv fn about_it(g: Ground, lat: [f32], root: math.DVec3, height: f64, far: f64) -> About {
+priv fn about_it(g: Ground, lat: [f32], root: math.DVec3, height: f64, far: f64, from: f64) -> About {
     let north = north_of(root)
     let east = north.cross(root)
     let here = height / g.scale
@@ -537,7 +537,7 @@ priv fn about_it(g: Ground, lat: [f32], root: math.DVec3, height: f64, far: f64)
     let out = About { drop: -1.0e9, uneven: 0.0, up: root }
     let sum = 0.0f64
     for k in 0..3u64 {
-        let way = east.scale(ring_at(k, 3).cos()).add(north.scale(ring_at(k, 3).sin()))
+        let way = east.scale((from + ring_at(k, 3)).cos()).add(north.scale((from + ring_at(k, 3)).sin()))
         let d = unit(madd(root.scale(here), way, far))
         let high = g.probe(lat, d).height / g.scale
         at[k] = d.scale(high)
@@ -566,6 +566,15 @@ priv fn hanging_feet(g: Ground, lat: [f32], at: math.DVec3, q: math.DQuat, wide:
         }
     }
     (most, side)
+}
+
+/// The same over a slope that faces `up`, where no more need be asked of the ground.
+priv fn over_slope(up: math.DVec3, root: math.DVec3, q: math.DQuat, wide: f64, feet: [f64; 12]) -> f64 {
+    let most = 0.0f64
+    for k in 0..12u64 {
+        if feet[k] > 0.0 { most = std.f64.max(most, turn(q, v3(ring_at(k, 12).cos() * feet[k] * wide, 0.0, ring_at(k, 12).sin() * feet[k] * wide)).dot(up)) }
+    }
+    most / std.f64.max(0.05, up.dot(root))
 }
 
 /// Makes one patch. Answers how many plants were tried.
@@ -662,16 +671,22 @@ priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32]
                 if dry && !even && !g.home && !g.moon && !c.seated && !is_hall(g, layer) && (g.kind == STRANGE_BARE || g.kind == 1 || g.kind == 2) && plant.sink >= 0.0 && (foot > SEEN_TO_HANG.0 || high > SEEN_TO_HANG.1) {
                     let least = std.f64.max(0.05, 0.05 * high)
                     // (most stand on an even slope, if on any: three points say so, and all else follows from them)
-                    let about = about_it(g, lat, root, probe.height, foot)
+                    let about = about_it(g, lat, root, probe.height, foot, 0.0)
                     // (who is asked more than others counts for more of what a frame may do)
                     tried += 1
                     let flat = high < 0.4 * foot
-                    if about.uneven < EVEN {
-                        let level = about.up.dot(root)
-                        let hangs = foot * (1.0 - level * level).sqrt() / std.f64.max(0.05, level) - plant.sink
+                    // (a cliff whose edge runs through the middle looks like one to three points: so a steep one is asked as if it was uneven)
+                    let level = about.up.dot(root)
+                    let slopes = about.uneven < EVEN && level > 0.94
+                    if slopes && flat {
+                        // (and between needles of rock three may all meet others: so the next three are to lie in the same plane)
+                        let next = about_it(g, lat, root, probe.height, 0.8 * foot, std.f64.PI)
+                        slopes = next.uneven < EVEN && next.up.dot(about.up) > 0.99
+                    }
+                    if slopes {
+                        let hangs = over_slope(about.up, root, q, plant.wide, c.stones[plant.model]) - plant.sink
                         if hangs > least {
                             if flat {
-                                if level < 0.72 { continue }
                                 q = arc(UP, about.up).mul(math.DQuat.from_rotation_y(round)).mul(math.DQuat.from_rotation_z(plant.lean))
                             } else {
                                 if hangs > 0.42 * high { continue }
@@ -1030,7 +1045,7 @@ pub fn Scatter.hulls(s: Scatter) -> Vec<f64> {
 }
 
 /// Everything that has been sown so far but halls, twelve numbers each: its crop and its model, where its foot is, how it is turned, how far out its foot goes and how
-/// tall it is, all in local km, and how far off it can be seen.
+/// tall it is, all in local km, and 1 if the land is made round it, so that it is never moved.
 pub fn Scatter.footed(s: Scatter, g: Ground) -> Vec<f64> {
     let out: Vec<f64> = []
     for i in 0..s.beds.len() { if !is_hall(g, i) { let c = s.beds[i].crop
@@ -1038,8 +1053,15 @@ pub fn Scatter.footed(s: Scatter, g: Ground) -> Vec<f64> {
             let o = n * INSTANCE
             let size = std.f32.to_bits(p.rows[m][o + 3])
             let (a, b) = (std.f32.to_bits(p.rows[m][o + 5]), std.f32.to_bits(p.rows[m][o + 6]))
-            for v in [i.to_f64(), m.to_f64(), p.rows[m][o].to_f64() / g.scale, p.rows[m][o + 1].to_f64() / g.scale, p.rows[m][o + 2].to_f64() / g.scale, turned_part(a), turned_part(a >> 16), turned_part(b), turned_part(b >> 16), c.feet[m] * of_half(size) / g.scale, c.tops[m] * of_half(size >> 16) / g.scale, p.rows[m][o + 4].to_f64() / g.scale] { out.push(v) }
+            for v in [i.to_f64(), m.to_f64(), p.rows[m][o].to_f64() / g.scale, p.rows[m][o + 1].to_f64() / g.scale, p.rows[m][o + 2].to_f64() / g.scale, turned_part(a), turned_part(a >> 16), turned_part(b), turned_part(b >> 16), c.feet[m] * of_half(size) / g.scale, c.tops[m] * of_half(size >> 16) / g.scale, if c.seated { 1.0 } else { 0.0 }] { out.push(v) }
         } } } } } }
+    out
+}
+/// How far the foot of a model of a crop goes in each of twelve directions, as a share of how far it goes at the most; 0 where it has none.
+pub fn feet_shares(make: u32, crop: u64, model: u64) -> [f64; 12] {
+    let all = sown_of(make)
+    let out = all[crop].stones[model]
+    for k in 0..12u64 { out[k] = out[k] / std.f64.max(1.0e-9, all[crop].feet[model]) }
     out
 }
 /// One of the two numbers in what `push_turn` wrote, and of the two halves beside it.

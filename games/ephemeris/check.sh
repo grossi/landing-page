@@ -50,6 +50,7 @@ run 5-hall-a node checks/hall.mjs core
 run 5-hall-b node checks/hall.mjs pillars
 run 5-hall-c node checks/hall.mjs lanterns
 run 5-moons node checks/moons.mjs
+run 5-feet node checks/feet.mjs
 run 5-memory-space node checks/soak.mjs space
 run 6-memory-ground node checks/soak.mjs ground
 run 7-memory-holes node checks/soak.mjs holes
