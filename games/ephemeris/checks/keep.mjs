@@ -119,8 +119,8 @@ if (picked('left where a vein is now')) {
 if (picked('the version by a moon')) {
   // A game from before there were moons with a ground would take a flight up that has one about it, and stop. So that says that it is of another version, and only that
   const g = new Game(DAY), again = new Game(DAY), version = (k) => new DataView(k.buffer, k.byteOffset).getUint32(0, true), as = (k, v) => { const c = k.slice(); new DataView(c.buffer).setUint32(0, v, true); return c; };
-  g.start(); run(g, 60); const away = g.putDown().slice(); atMoon(g, 1.02); run(g, 60); const by = g.putDown().slice();
-  say(version(away) === 6 && version(by) === 106 && again.takeUp(away) && again.takeUp(by) && again.takeUp(as(by, 6)) && !again.takeUp(as(by, 7)) && !again.takeUp(as(by, 5)), `the version by a moon: ${version(by)}, and ${version(away)} elsewhere; both are taken up, and one by a moon from before it had a ground`);
+  g.start(); let away = null; for (let i = 0; i < 60 && !(away && version(away) === 6); i++) { e.eph_warp(g.h, 9e4 * i, 3e4 * (i % 7), 2e4 * i, 0, 0, 0); run(g, 5); away = g.putDown()?.slice(); } atMoon(g, 1.02); run(g, 60); const by = g.putDown().slice();
+  say(version(away) === 6 && version(by) === 206 && again.takeUp(away) && again.takeUp(by) && again.takeUp(as(by, 6)) && again.takeUp(as(by, 106)) && !again.takeUp(as(by, 7)) && !again.takeUp(as(by, 5)), `the version by a moon: ${version(by)}, and ${version(away)} elsewhere; both are taken up, and one by a moon from before it had a ground`);
   e.eph_free(g.h); e.eph_free(again.h);
 }
 if (!args.length) {

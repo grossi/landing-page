@@ -11,7 +11,7 @@
 //   water    GLSL, for a sea so deep that one color will not do: `vec3 sunk(vec3 color, float
 //            range, vec3 ray)`, what is seen through it; `vec3 reaching(vec3 from)`, how
 //            much of the day gets down to a point; `bool closed(float range)`, if nothing is seen. Without it: murk and murky
-//   beside   true if `begins` has a `vec3 beside(vec3 n, vec3 up)`: more light on all that is there, of something that stands in its sky
+//   beside   true if `begins` has a `vec3 beside(vec3 n, vec3 up, vec3 shone)`: more light on all that is there, of something that stands in its sky, or less; `shone` is what the sun throws there
 //   unseen   GLSL: `bool unseen(vec3 at, vec3 eye)`, whether nothing is seen of what stands at a place, both local km in the planet's frame: that
 //            is not drawn at all. For what has a deck of cloud over it, and only an opening to look in by
 //   hall     GLSL, for a deck of cloud with clear air under it: `bool hall_()`, whether this planet has that; `vec3 sunk(vec3
@@ -324,7 +324,7 @@ vec3 lit(vec3 color, vec3 n, vec3 up, float shine, vec3 from, float sunny) {
   out_ += lamp(from, n, 1. - sunny) * (.12 + .95 * color);
   // the nebula lights what the sun does not, seen from space
   out_ += color * vec3(.5, .6, .9) * .62 * max(0., .4 + .6 * dot(n, vec3(-.79, .6, .13))) * (1. - pressure());
-${w.beside ? '  out_ += color * beside(n, up);\n' : ''}  // and the brightest parts roll off instead of burning out
+${w.beside ? '  out_ += color * beside(n, up, 1.18 * direct * sunColor(max(0., dot(up, sun)) * 2.));\n' : ''}  // and the brightest parts roll off instead of burning out
   return out_ / (1. + max(vec3(0.), out_ - .55) * .55);
 }`;
 

@@ -504,7 +504,8 @@ pub fn Surface.step(
     s.was_deep = s.deep > 0.05
     let below = if s.over_sea { (height - top).abs() } else { height - floor }
     let splash = if through { clamp01(vel.length() * k / 8.0) } else { s.hit * 0.6 }
-    s.wake.step(dt, s.q, turn(s.inverse, vel).scale(k), turn(s.inverse, turn(rig.q, math.DVec3.X)), below, splash)
+    // (on a moon there is no air to stir any up)
+    s.wake.step(dt, s.q, turn(s.inverse, vel).scale(k), turn(s.inverse, turn(rig.q, math.DVec3.X)), if g.moon { 1.0e3 } else { below }, if g.moon { 0.0 } else { splash })
     // (who is in a hall, or about its well)
     s.tiles.beyond = if g.hall() != NO_HALL && (s.deep > 0.0 || well_of(g).off(s.dir) < 2.0) { 0.27 } else { 0.0 }
     let _ = s.tiles.update(spot.key(), g, lat, s.dir, s.altitude, -1)
