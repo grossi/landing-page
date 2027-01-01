@@ -19,10 +19,11 @@ export function createRehearsal(gl, { depth, samples, light }) {
       plain: [[COLOR, gl.RGBA8, 0]],
       light: [[COLOR, light, 0]],
       sheet: [[COLOR, gl.RGBA8, 0], [gl.COLOR_ATTACHMENT1, gl.RGBA8, 0]],
+      pair: [[COLOR, gl.RGBA8, 0], [gl.COLOR_ATTACHMENT1, gl.RGBA8, 0]],
       shadow: [[DEPTH, gl.DEPTH_COMPONENT24, 0]],
     }[kind];
     for (const [at, format, many] of parts) addPart(gl, at, gl.createRenderbuffer(), many, format, 4, 4);
-    if (kind === 'sheet') gl.drawBuffers([COLOR, gl.COLOR_ATTACHMENT1]);
+    if (parts.length > 1 && parts[1][0] !== DEPTH) gl.drawBuffers([COLOR, gl.COLOR_ATTACHMENT1]);
     if (kind === 'shadow') gl.drawBuffers([gl.NONE]);
   }
   return {

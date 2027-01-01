@@ -1,6 +1,6 @@
 // Things seen from space that are the same everywhere: the sky, stars, rings,
 // moons, wires, glows.
-import { AT_END, DEPTH, DEPTH_SEEN, HEAD, NOISE, fragment, vertex } from './common.js';
+import { AT_END, CLOUDED, DEPTH, DEPTH_SEEN, HEAD, NOISE, fragment, vertex } from './common.js';
 import { DEEP, FINISH, HASH, LISTED, TOLD, WATER } from './deep.js';
 
 // What a ring is like `r` radii out, its color and its cover, where a pixel is `px` radii wide; and
@@ -92,7 +92,7 @@ vec3 heavens(vec3 d) {
 // told: 0 how hard it burns, how much daylight there is, how hot it is, how much
 // of it is seen; 2 how far it has fallen into the hole; 7 the way to the sun;
 // 10 11 the light of the sky from above and below
-const ship = [vertex('place = world;', 'layout(location = 2) in vec2 more; out vec3 local, place, tint; out vec2 made;').replace('void main() {', 'void main() { local = position; tint = extra.xyz; made = more;'), fragment(`${DEPTH} ${TOLD} ${NOISE} ${HASH} ${FINISH}
+const ship = [vertex('place = world;', 'layout(location = 2) in vec2 more; out vec3 local, place, tint; out vec2 made;').replace('void main() {', 'void main() { local = position; tint = extra.xyz; made = more;'), fragment(`${DEPTH} ${TOLD} ${NOISE} ${HASH} ${FINISH} ${CLOUDED}
 in vec3 local, place, tint; in vec2 made; uniform float time;
 void main() {
   writeDepth();
@@ -144,11 +144,12 @@ void main() {
   lit += ember * hot * hot * (.03 + 1.5 * graze + .5 * max(0., dot(n, sun))) + lamp + tint * made.x * step(made.y, .5) * 1.4;
   // light that climbs out of the hole is red, and tired
   lit = mix(lit, dot(lit, vec3(.4, .4, .2)) * vec3(1.3, .25, .06), clamp(told[2].x * 1.6, 0., 1.)) * seen;
-  pixel = vec4(finish(lit), 1.);
+  vec4 over = cloudsOver(reach - 1.);
+  pixel = vec4(finish(lit) * (1. - over.a) + over.rgb, 1.);
 }`)];
 
 // 0 as the ship's; 1 how long it is and how wide its box, in the ship's units
-const plume = [vertex('ray = world;', 'out vec3 ray;'), fragment(`${DEPTH} ${TOLD} ${NOISE}
+const plume = [vertex('ray = world;', 'out vec3 ray;'), fragment(`${DEPTH} ${TOLD} ${NOISE} ${CLOUDED}
 in vec3 ray; uniform mat4 model; uniform float time, alpha;
 void main() {
   vec3 s = vec3(length(model[0].xyz), length(model[1].xyz), length(model[2].xyz));
@@ -181,12 +182,14 @@ void main() {
   // light from a fall comes out red, and long after
   sum = mix(sum, dot(sum, vec3(.33)) * vec3(1.4, .3, .08), clamp(told[2].x * 1.6, 0., 1.));
   gl_FragDepth = depthAt((t0 + t1) * .5 * unit_);
-  pixel = vec4(1. - exp(-sum * flick * 1.25), alpha);
+  // (it goes into the clouds with its ship. And it is brighter than a screen can show: dimmed once, nobody would see it)
+  float left = 1. - cloudsOver(beyond.w).a;
+  pixel = vec4(1. - exp(-sum * flick * 1.25), alpha * left * left);
 }`)];
 
 // a ribbon: extra.x how bright, extra.y how far across, -1 to 1
 const stream = [vertex('shine = extra.x; across_ = extra.y;', 'out float shine, across_;'),
-  plain('float e = 1. - across_ * across_; pixel = vec4(color.rgb, color.a * shine * e * e);', 'in float shine, across_;')];
+  plain('float e = 1. - across_ * across_; pixel = vec4(color.rgb, color.a * shine * e * e * (1. - cloudsOver(reach - 1.).a));', `in float shine, across_; ${CLOUDED}`)];
 
 // grains of a boiling surface: bright where it rises, with dark lines between
 // them where it sinks. Each has a middle that wanders, and they jostle
