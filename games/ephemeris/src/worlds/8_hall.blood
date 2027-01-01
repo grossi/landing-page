@@ -124,9 +124,46 @@ pub fn hall_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, base: f64)
         let hills = fbm(lat, n, 0.014, 3)
         return Land { height: low + 16.0 * hills + 6.0 * ridges(lat, n, 0.03, 2) + 11.0 * heap, matter: clamp01(0.5 + 1.2 * hills), wear: light }
     }
-    // another deck, far down and lit from under
+    // another deck, far down and lit from under. It lies up against the foot of each pillar, and there its light does not come through
     let soft = fbm(lat, n, 0.012, 3)
-    Land { height: low + 20.0 * soft + 5.0 * ridges(lat, n, 0.04, 2), matter: 0.0, wear: clamp01(0.5 + 1.4 * soft) }
+    let far = foot_off(g, unit(q))
+    let heap = if far < FOOT_HEAP + 5.0 { clamp01(1.0 - std.f64.max(0.0, far + 5.0 * noise(lat, n, 0.05)) / FOOT_HEAP) } else { 0.0 }
+    let dark = smoothstep(heap, 0.15, 0.95)
+    Land { height: low + 20.0 * soft + 5.0 * ridges(lat, n, 0.04, 2) + 12.0 * heap * heap * heap, matter: dark, wear: clamp01(0.5 + 1.4 * soft) * (1.0 - dark) }
+}
+
+/// Where a pillar comes out of the floor: which way up that is from the middle of its planet, and how thick it is there, local km.
+@derive(Copy)
+pub struct Foot {
+    pub at: math.DVec3
+    pub thick: f64
+}
+/// How far from a foot the floor rises to it, local km. None is thicker than `FOOT_MOST` there.
+const FOOT_HEAP: f64 = 36.0
+const FOOT_MOST: f64 = 32.0
+/// How far `d`, a way up, is from the side of the next pillar, local km; 1000 where none is near.
+priv fn foot_off(g: Ground, d: math.DVec3) -> f64 {
+    // (they are in order from south to north, and only those of a narrow belt can be near)
+    let belt = (FOOT_HEAP + FOOT_MOST + 5.0) / g.stretch
+    let (first, last) = (0u64, g.feet.len())
+    while first < last {
+        let mid = (first + last) / 2
+        if g.feet[mid].at.y < d.y - belt { first = mid + 1 } else { last = mid }
+    }
+    let least = 1000.0f64
+    for i in first..g.feet.len() {
+        let foot = g.feet[i]
+        if foot.at.y > d.y + belt { break }
+        least = std.f64.min(least, dist(foot.at, d) * g.stretch - foot.thick)
+    }
+    least
+}
+/// The feet of all pillars of a planet, in that order.
+pub fn pillar_feet(g: Ground) -> Vec<Foot> {
+    let out: Vec<Foot> = []
+    for s in pillar_spots(g) { for f in s.feet { out.push(f) } }
+    out.sort_by { a, b => if a.at.y < b.at.y { .Less } else if a.at.y > b.at.y { .Greater } else { .Equal } }
+    out
 }
 
 // ---- the pillars ----
@@ -289,11 +326,25 @@ pub fn pillar_hull(i: u64) -> Vec<Block> {
 const PILLARS_APART: f64 = 168.0
 const PILLARS_MOST: u64 = 210
 
-/// Those of one planet. Where it is in bands they stand in rows that go round it, and in cells anywhere. None stands in the
-/// eye, and some about it, so that one sees them from over it.
-/// What each has of its own says how high the floor is there, from 60 km under its level to 60 over: it lies up against its foot.
+/// One of them: its shape and where it stands, and its feet, the largest first.
+struct Pillar {
+    model: u64
+    at: Xf
+    size: f64
+    feet: Vec<Foot>
+}
+/// Those of one planet. What each has of its own says how high the floor is at its foot, from 60 km under its level to 60 over: it
+/// lies up against it.
 pub fn pillar_stands(g: Ground, lat: [f32]) -> Vec<Stand> {
-    let out: Vec<Stand> = []
+    [Stand { model: PILLAR_FROM + s.model, at: s.at, size: 120.0 * s.size, own: {
+        let d = s.feet[0].at
+        clamp01((g.probe(lat, d).land.height + giant_low(g, d.scale(g.stretch)) - HALL_DEEP + 60.0) / 120.0)
+    } } for s in pillar_spots(g)]
+}
+/// Where they stand. Where a planet is in bands they stand in rows that go round it, and in cells anywhere. None stands in the
+/// eye, and some about it, so that one sees them from over it.
+priv fn pillar_spots(g: Ground) -> Vec<Pillar> {
+    let out: Vec<Pillar> = []
     if g.hall() != PILLARS { return out }
     let w = well_of(g)
     let r = Rng.new(g.number ^ 0x9111a5)
@@ -301,6 +352,7 @@ pub fn pillar_stands(g: Ground, lat: [f32]) -> Vec<Stand> {
     let has: Vec<u64> = []
     let first = r.below(PILLAR_MODELS)
     for k in 0..8u64 { has.push((first + k * 2 + k / 4) % PILLAR_MODELS) }
+    let limbs = [pillar_limbs(i) for i in 0..PILLAR_MODELS]
     let feet: Vec<math.DVec3> = []
     let few = 5 + r.below(3)
     for k in 0..few {
@@ -350,7 +402,22 @@ pub fn pillar_stands(g: Ground, lat: [f32]) -> Vec<Stand> {
         }
         last = model
         let low = giant_low(g, d.scale(g.stretch))
-        out.push(Stand { model: PILLAR_FROM + model, at: upright(d, d.scale(g.stretch - low + PILLAR_MID * size)).mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(turned), v3(size, size, size))), size: 120.0 * size, own: clamp01((g.probe(lat, d).land.height + low - HALL_DEEP + 60.0) / 120.0) })
+        let at = upright(d, d.scale(g.stretch - low + PILLAR_MID * size)).mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(turned), v3(size, size, size)))
+        // (they wind, and so do not come out of the floor right under where they stand in the clouds)
+        let stood: Vec<Foot> = []
+        for (path, thick) in limbs[model] {
+            if path[0].y > PILLAR_FOOT - PILLAR_MID + 1.0 { continue }
+            for k in 1..path.len() {
+                let (p, q) = (at.at(path[k - 1]), at.at(path[k]))
+                let (from, to) = (p.length(), q.length())
+                let floor = g.stretch - giant_low(g, unit(q).scale(g.stretch)) + HALL_DEEP
+                if to < floor { continue }
+                let u = clamp01((floor - from) / (to - from))
+                stood.push(Foot { at: unit(p.lerp(q, u)), thick: std.f64.min(FOOT_MOST, size * mix(thick[k - 1], thick[k], u)) })
+                break
+            }
+        }
+        out.push(Pillar { model, at, size, feet: move stood })
     }
     out
 }
@@ -478,6 +545,41 @@ test "pillars stand in the floor, come out through the clouds, leave the eye fre
             assert top > g.stretch + giant_relief(g, d.scale(g.stretch), 0.0) - giant_low(g, d.scale(g.stretch)) + 4.0
         }
         assert kinds.len() >= 6
+    } }
+}
+
+test "the floor of a hall rises to the foot of each pillar and is dark there, and is as it was everywhere else" {
+    let lat = make_lattice()
+    let r = Rng.new(5)
+    for form in [0u32, 7] { for seed in 0u32..3 {
+        let g = Ground.new(seed * 389 + 17, 620.0 + 420.0 * seed.to_f64(), 8 + 16 * form, false)
+        let bare = Ground { feet: [], ..g.clone() }
+        assert g.feet.len() >= pillar_stands(g, lat).len()
+        for foot in g.feet {
+            let (at, was) = (g.probe(lat, foot.at).land, bare.probe(lat, foot.at).land)
+            assert at.height > was.height + 11.9 && at.wear == 0.0 && at.matter == 1.0 && foot.thick > 3.0 && foot.thick < FOOT_MOST
+        }
+        for _ in 0..200u64 {
+            let d = unit(v3(r.mid(), r.mid(), r.mid()))
+            // (the next of them is the next of all)
+            let least = 1000.0f64
+            for foot in g.feet { least = std.f64.min(least, dist(foot.at, d) * g.stretch - foot.thick) }
+            if least < FOOT_HEAP { assert foot_off(g, d) == least }
+            let (at, was) = (g.probe(lat, d).land, bare.probe(lat, d).land)
+            assert at.height >= was.height && at.wear <= was.wear
+            if least > FOOT_HEAP + 5.0 { assert at.height == was.height && at.wear == was.wear && at.matter == 0.0 }
+        }
+        // and each limb that stands in the floor goes into it where a foot is
+        for t in pillar_stands(g, lat) { for (path, _) in pillar_limbs(t.model - PILLAR_FROM) {
+            if path[0].y > PILLAR_FOOT - PILLAR_MID + 1.0 { continue }
+            let met = 0u64
+            for k in 0..(path.len() - 1) * 8 {
+                let p = t.at.at(path[k / 8].lerp(path[k / 8 + 1], (k % 8).to_f64() / 8.0))
+                let d = unit(p)
+                if (p.length() - g.stretch + giant_low(g, d.scale(g.stretch)) - HALL_DEEP).abs() < 2.0 { met += 1 ; assert foot_off(g, d) < -2.0 }
+            }
+            assert met > 0
+        } }
     } }
 }
 
