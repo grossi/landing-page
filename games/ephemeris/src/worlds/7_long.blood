@@ -1,0 +1,262 @@
+/// One long thing on a bare planet that has nothing else one goes there for, no landmark, room or event: it is seen
+/// from orbit as a line, followed low, and has something at each end that is found nowhere else on the planet. Which
+/// sorts have one is `long_kind`; what it is like is in a file of its own (7_vein.blood).
+///
+/// It runs along a circle round the planet and wanders to both sides of that by a sum of the way along alone
+/// (`wander`), so that the land, what stands on it and what moves along it all agree on where it is. It may have
+/// an arm, that leaves it on the way. All of it is drawn from the planet's number, and nothing is kept.
+/// What stands along it is seen from space on, as the large things of the likes are (`Stand`), and its models are in
+/// the kit of its form.
+namespace eph
+
+pub const VEIN: u32 = 1
+
+/// One stretch of it: the circle by three axes, from where to where on it, radians, and how it winds.
+@derive(Copy)
+pub struct Run {
+    /// The way up where it is at 0, the way it goes there, and the pole of its circle.
+    pub ahead: math.DVec3 = math.DVec3.X
+    pub side: math.DVec3 = math.DVec3.Z
+    pub at: math.DVec3 = UP
+    pub from: f64 = 0.0
+    pub to: f64 = 0.0
+    /// Two waves: how far each goes aside and how fast it turns, radians, and where it begins.
+    pub wide: [f64; 2] = [0.0, 0.0]
+    pub turns: [f64; 2] = [0.0, 0.0]
+    pub starts: [f64; 2] = [0.0, 0.0]
+    /// It bends at corners, and is straight between.
+    pub kinks: bool = false
+}
+@derive(Copy)
+pub struct Long {
+    pub kind: u32 = 0
+    /// How many of `runs` there are: the second is an arm, that begins on the first, at `joint` on that.
+    pub many: u64 = 0
+    pub runs: [Run; 2] = [Run {}, Run {}]
+    pub joint: f64 = 0.0
+    /// Numbers of its own, for what it is like.
+    pub own: [f64; 12] = [0.0; 12]
+}
+
+/// Which long thing a sort of planet has, 0 for none.
+pub fn long_kind(sort: u32) -> u32 { if sort == SALT { VEIN } else { 0 } }
+
+/// The one of a planet. It lies in the light, as a landmark does (`mark_of`), as far as one can say that of something so
+/// long, and of some places for it the one where the body of the planet is the most level, under both its ends above all.
+pub fn long_of(g: Ground, seed: u32) -> Long {
+    let kind = if g.kind != STRANGE_BARE || g.home || g.other != ALONE || g.mark.kind != 0 { 0u32 } else { long_kind(g.sort) }
+    if kind == 0 { return Long {} }
+    let r = Rng.new(seed ^ 0x6c6f6e67)
+    let own: [f64; 12] = [0.0; 12]
+    for i in 0..12u64 { own[i] = r.next() }
+    let roll = strange_lean(seed, g.make()).z
+    let pole = v3(roll.sin(), roll.cos(), 0.0)
+    let half = mix(0.52, 1.15, r.next())
+    // (a wide wave turns slowly, or it would double back)
+    let wide = mix(0.02, 0.11, r.next())
+    let run = Run {
+        from: -half, to: half, wide: [wide, mix(0.003, 0.010, r.next())], turns: [mix(2.2, 0.36 / wide, r.next() * 0.8), mix(9.0, 15.0, r.next())]
+        starts: [r.next() * std.f64.TAU, r.next() * std.f64.TAU], kinks: r.next() < 0.3
+    }
+    let (best, least) = (run, 1.0e9f64)
+    for _ in 0..20 {
+        let spot = unit(madd(pole, unit(v3(r.mid(), r.mid(), r.mid())), 0.62))
+        let side = unit(spot.cross(v3(r.mid(), r.mid(), r.mid())))
+        let one = Run { ahead: spot, side, at: side.cross(spot), ..run }
+        let steep = g.falls(run_point(one, -half)).length() + g.falls(run_point(one, half)).length()
+        // (and on the way it is not to go up and down more than it must: that is all falls, and no pools)
+        for k in 0..8u64 { steep += 0.5 * (g.lie(run_point(one, half * (k.to_f64() * 0.25 - 0.75))) - g.lie(run_point(one, half * (k.to_f64() * 0.25 - 1.0)))).abs() / (0.25 * half * g.stretch) }
+        if steep < least {
+            best = one
+            least = steep
+        }
+    }
+    let out = Long { kind, many: 1, runs: [best, Run {}], own }
+    // an arm, on one in three
+    if r.next() < 0.36 {
+        let joint = mix(-0.45, 0.35, r.next()) * half
+        let from = run_point(best, joint)
+        let on = run_way(best, joint)
+        let turned = (if r.next() < 0.5 { 1.0 } else { -1.0 }) * mix(0.65, 1.05, r.next())
+        let side = on.scale(turned.cos()).add(from.cross(on).scale(turned.sin()))
+        let arm = Run { ahead: from, side, at: side.cross(from), to: mix(0.24, 0.42, r.next()), wide: [mix(0.008, 0.03, r.next()), 0.0], turns: [mix(4.0, 8.0, r.next()), 0.0] }
+        out.many = 2
+        out.joint = joint
+        out.runs[1] = arm
+    }
+    out
+}
+
+/// How far aside of its circle it lies at `u`, radians. (An arm begins on it.)
+priv fn wander(s: Run, u: f64) -> f64 {
+    let x = (s.turns[0] * u + s.starts[0]).sin()
+    (if s.kinks { 0.70 * std.f64.asin(0.97 * x) } else { x }) * s.wide[0] + s.wide[1] * (s.turns[1] * u + s.starts[1]).sin()
+}
+/// The way up at `u` on it.
+pub fn run_point(s: Run, u: f64) -> math.DVec3 {
+    let v = wander(s, u)
+    s.ahead.scale(u.cos()).add(s.side.scale(u.sin())).scale(v.cos()).add(s.at.scale(v.sin()))
+}
+/// The way it goes there, along the ground.
+pub fn run_way(s: Run, u: f64) -> math.DVec3 {
+    let d = run_point(s, u)
+    let to = run_point(s, u + 0.001).sub(run_point(s, u - 0.001))
+    unit(madd(to, d, -to.dot(d)))
+}
+/// How far along a stretch the way up `d` is, radians, and how far from it, local km: past an end, from that. `within`
+/// is how far off it is asked for at most: what is farther is 1e6 away.
+pub fn run_at(s: Run, d: math.DVec3, stretch: f64, within: f64) -> (f64, f64) {
+    let y = d.dot(s.at)
+    let room = within / stretch
+    if y.abs() > s.wide[0] * 1.1 + s.wide[1] + room { return (0.0, 1.0e6) }
+    let u = std.f64.atan2(d.dot(s.side), d.dot(s.ahead))
+    if u < s.from - room || u > s.to + room { return (u, 1.0e6) }
+    let on = std.f64.clamp(u, s.from, s.to)
+    if on != u { return (on, dist(d, run_point(s, on)) * stretch) }
+    let w = wander(s, u)
+    // (how aslant it runs counts less and less toward its ends, for past them it is how far off the end itself is)
+    let slope = (wander(s, u + 0.002) - w) / 0.002 * smoothstep(std.f64.min(u - s.from, s.to - u) * stretch, 0.0, 50.0)
+    (u, (std.f64.asin(y) - w).abs() / (1.0 + slope * slope).sqrt() * stretch)
+}
+
+// ---- what each kind has ----
+
+/// The land with the long thing in it: `base` has the body in it already, `d` is the way up and `n` where noise is read.
+pub fn long_land(g: Ground, lat: [f32], d: math.DVec3, n: math.DVec3, base: Land) -> Land { if g.long.kind == VEIN { vein_land(g, lat, d, n, base) } else { base } }
+
+/// Whether what else grows there has to keep away from `d`: something `wide` km across, with a hull or only lying about.
+pub fn long_clears(g: Ground, d: math.DVec3, wide: f64, large: bool) -> bool { g.long.kind == VEIN && vein_clears(g, d, wide, large) }
+
+/// Where its models come among the movers of its form, and how many there may be.
+pub const LONG_FROM: u64 = 112
+pub const LONG_MODELS: u64 = 12
+/// How far any of one goes from its foot, km.
+pub const LONG_REACH: f64 = 44.0
+pub fn long_things(kind: u32) -> Vec<Thing> { if kind == VEIN { vein_things() } else { [] } }
+/// The models of a form's long thing, if it may have one.
+pub fn long_models(form: u32) -> Vec<Model> {
+    let (sort, other) = lands_of(form)
+    let out: Vec<Model> = []
+    if other != ALONE { return out }
+    for t in long_things(long_kind(sort)) { out.push(t.m.clone()) }
+    out
+}
+pub fn long_stands(g: Ground) -> Vec<Stand> { if g.long.kind == VEIN { vein_stands(g) } else { [] } }
+
+/// A light that goes along it: where it is, local km from the middle of the planet, and how bright.
+@derive(Copy)
+pub struct Lamp { pub at: math.DVec3, pub bright: f64 }
+pub fn long_lamps(g: Ground, t: f64) -> Vec<Lamp> { if g.long.kind == VEIN { vein_lamps(g, t) } else { [] } }
+
+/// The light that all of them together throw where an eye at `q` sees the most of it: that of one lamp, or of some that go close together. Where
+/// it would go over from one to another that are far apart it is out, so that it never jumps.
+pub fn lamps_light(g: Ground, q: math.DVec3, t: f64) -> Lamp {
+    let all = long_lamps(g, t)
+    let worth = [l.bright / (900.0 + l.at.sub(q).length_sq()) for l in all]
+    let best: u64 = 0
+    for i in 0..all.len() { if worth[i] > worth[best] { best = i } }
+    if all.len() == 0 || worth[best] <= 0.0 { return Lamp { at: v3(0.0, g.stretch, 0.0), bright: 0.0 } }
+    let (sum, much, bright, next) = (math.DVec3.ZERO, 0.0f64, 0.0f64, 0.0f64)
+    for i in 0..all.len() {
+        if dist(all[i].at, all[best].at) > LAMPS_CLOSE { next = std.f64.max(next, worth[i]) ; continue }
+        sum = madd(sum, all[i].at, all[i].bright)
+        much += all[i].bright
+        bright = std.f64.max(bright, all[i].bright)
+    }
+    Lamp { at: sum.scale(1.0 / much), bright: bright * (1.0 - smoothstep(next / worth[best], 0.55, 1.0)) }
+}
+/// Those that go together are never farther apart than this, km, and all others are.
+pub const LAMPS_CLOSE: f64 = 24.0
+
+/// Tells the shaders of that light: it lies on all that is about it, softly, with nothing that the ground could cut off. Its sort has no beds,
+/// ripples or craters, whose signals these are else: `signals[12]`, less than 0 where there may be one, has its height, 9 and 13 where it is, and
+/// 16, less than 0 too, how bright it is.
+pub fn tell_lamp(g: Ground, q: math.DVec3, t: f64, mut out: [f32; 32]) {
+    if g.long.kind == 0 { return }
+    let l = lamps_light(g, q, t)
+    let r = l.at.length()
+    out[9] = std.f64.atan2(l.at.x, l.at.z).to_f32()
+    out[13] = std.f64.asin(std.f64.clamp(l.at.y / r, -1.0, 1.0)).to_f32()
+    out[12] = (-(LAMP_ZERO + r - g.stretch)).to_f32()
+    out[16] = (-l.bright).to_f32()
+    // (nor does mist lie in the crack: nobody would see the brine)
+    out[28] = 0.0
+}
+/// More than any planet is deep, km: so `signals[12]` is always less than 0. The shader has the same.
+const LAMP_ZERO: f64 = 4000.0
+
+/// The lamps themselves, as puffs of light: a heart that is nowhere near as wide as it is high over the ground, and a tail.
+pub fn long_glows(g: Ground, q: math.DVec3, t: f64, mut out: Airs) {
+    if g.long.kind == 0 { return }
+    for back in 0..7u64 { for l in long_lamps(g, t - 0.09 * back.to_f64()) {
+        let far = dist(l.at, q)
+        if l.bright <= 0.0 || far > 900.0 { continue }
+        let left = 1.0 - back.to_f64() / 7.0
+        air_puff(mut out.sparks, l.at, (1.0 - smoothstep(far, 500.0, 900.0)) * std.f64.min(1.0, l.bright) * left * left * (if back == 0 { 1.0 } else { 0.5 }), (0.45 + 0.5 * left) * std.f64.min(1.6, 0.7 + 0.4 * l.bright))
+    } }
+}
+
+/// Whether a ship at `q`, local km, is in the ground of a long thing or in something that stands along it; and where it is out of
+/// that, straight up: for a flight that was left where one is now. (What this version kept is never in one.)
+pub fn long_frees(g: Ground, lat: [f32], q: math.DVec3) -> Option<math.DVec3> {
+    if g.long.kind == 0 { return .None }
+    let up = unit(q)
+    let ground = g.stretch + g.probe(lat, up).land.height
+    let hulls = [t.hull.clone() for t in long_things(g.long.kind)]
+    let near: Vec<Stand> = []
+    for t in long_stands(g) { if dist(t.at.t, q) < LONG_REACH * 2.0 { near.push(t.clone()) } }
+    let low = q.length() < ground
+    if !low && !in_things(near, hulls, q, 0.0) { return .None }
+    let p = if low { up.scale(ground + 1.0) } else { q }
+    for _ in 0..80 {
+        if !in_things(near, hulls, p, 0.6) { break }
+        p = madd(p, up, 1.0)
+    }
+    .Some(p)
+}
+/// Whether a ball `r` wide at `p` is in one of them.
+priv fn in_things(near: Vec<Stand>, hulls: Vec<Vec<Block>>, p: math.DVec3, r: f64) -> bool {
+    for t in near {
+        let size = t.at.x.length()
+        let off = p.sub(t.at.t).scale(1.0 / (size * size))
+        for b in hulls[t.model - LONG_FROM] {
+            let at = v3(off.dot(t.at.x), off.dot(t.at.y), off.dot(t.at.z))
+            if b.clear(mut at, r / size) { return true }
+        }
+    }
+    false
+}
+
+test "only planets with nothing else to go to have a long thing, and its models fit in their kit" {
+    for sort in 0..STRANGE_SORTS { for seed in 0u32..12 {
+        let g = Ground.new(seed * 77 + 5, 300.0, STRANGE_BARE + 16 * sort + BODY_FROM, false)
+        assert (g.long.kind != 0) == (g.mark.kind == 0 && long_kind(sort) != 0)
+    } }
+    for f in strange_forms() {
+        let its = long_models(f)
+        assert its.len() <= LONG_MODELS && (its.len() > 0) == (lands_of(f).1 == ALONE && long_kind(lands_of(f).0) != 0)
+    }
+    for kind in 0..9u32 { assert movers_of(kind).len() <= LONG_FROM }
+    // nothing of one is farther from its foot than is looked for
+    for t in long_things(VEIN) {
+        for i in 0..t.m.verts.len() / 8 { assert v3(t.m.verts[i * 8].to_f64(), t.m.verts[i * 8 + 1].to_f64(), t.m.verts[i * 8 + 2].to_f64()).length() < LONG_REACH }
+    }
+}
+
+test "a ship that was left in the ground or in what stands there now is lifted out of it" {
+    let lat = make_lattice()
+    let g = Ground.new(9 * 131 + 1, 300.0, STRANGE_BARE + 16 * SALT + BODY_FROM, false)
+    let all = long_stands(g)
+    let hulls = [t.hull.clone() for t in long_things(g.long.kind)]
+    let stuck: u64 = 0
+    for t in all { for b in hulls[t.model - LONG_FROM] {
+        let at = match b { .Ball { at, r: _ } => at, .Rod { a, b: to, r: _ } => a.lerp(to, 0.4), .Slab { at, half: _, turn: _ } => at, .Pipe { a, b: to, r: _, wall: _, door: _ } => a.lerp(to, 0.5) }
+        let q = t.at.at(at)
+        let .Some(p) = long_frees(g, lat, q) else { assert false ; continue }
+        stuck += 1
+        assert long_frees(g, lat, p).is_none() && p.length() >= g.stretch + g.probe(lat, unit(p)).land.height && dist(p, q) < 60.0
+    } }
+    assert stuck > 100
+    // and one that is in nobody's way stays
+    assert long_frees(g, lat, run_point(g.long.runs[0], 0.0).scale(g.stretch + g.probe(lat, run_point(g.long.runs[0], 0.0)).land.height + 25.0)).is_none()
+}

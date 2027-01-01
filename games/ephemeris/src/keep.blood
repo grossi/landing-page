@@ -379,7 +379,7 @@ priv fn ground_again(mut g: Game) {
         g.surface.learn(gr.make().to_u64())
         g.surface.unsow([], mut g.depot)
         if g.surface.spot is .Some(spot) { let _ = g.surface.sow(spot, gr, g.lat, true, mut g.depot) }
-        g.surface.show.movers = [mover_mesh(gr.kind, i) for i in 0..MOVERS]
+        g.surface.show.movers = [mover_mesh(gr.make(), i) for i in 0..MOVERS]
         g.surface.blocks = if g.surface.blocks_of < gr.sites.len() { blocks_of(gr.kind, g.surface.blocks_of) } else { [] }
     }
 }
@@ -502,6 +502,7 @@ pub fn Game.take_up(mut g: Game, kept: [u8]) -> bool {
         return false
     }
     stand_clear(mut g)
+    stand_free(mut g)
     g.hud_changed = true
     true
 }
@@ -544,6 +545,22 @@ priv fn stand_clear(mut g: Game) {
         }
         if !moved { return }
     }
+}
+/// The same for a flight that was left over a bare planet, where a long thing runs now (src/worlds/7_long.blood): ship and camera are lifted
+/// straight up out of its ground and of what stands along it, together.
+priv fn stand_free(mut g: Game) {
+    for p in 1..g.places.len() { for i in 0..g.places[p].bodies.len() {
+        let anchor = g.anchor((p, i))
+        let by = math.DVec3.ZERO
+        if g.places[p].bodies[i].ground is .Some(gr) {
+            if gr.long.kind == 0 || dist(g.rig.pos, anchor.t) > gr.radius * 1.2 { continue }
+            let q = turn(spin_of(anchor).conjugate(), g.rig.pos.sub(anchor.t)).scale(1.0 / gr.scale)
+            if long_frees(gr, g.lat, q) is .Some(to) { by = turn(spin_of(anchor), to.sub(q)).scale(gr.scale) }
+        }
+        if by.length_sq() == 0.0 { continue }
+        g.rig.pos = g.rig.pos.add(by)
+        g.rig.cam = g.rig.cam.add(by)
+    } }
 }
 
 /// For whoever comes back to a flight: nothing hurts the ship for a moment, and

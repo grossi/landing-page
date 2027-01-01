@@ -255,7 +255,7 @@ priv fn layered_crops() -> Vec<Crop> {
 
 // ---- salt: crystals of it, perfectly square ----
 
-priv fn salt_cube(mut t: Thing, at: math.DVec3, turned: math.DVec3, half: f64, hollow: bool) {
+pub fn salt_cube(mut t: Thing, at: math.DVec3, turned: math.DVec3, half: f64, hollow: bool) {
     t.m.put(at, turned, math.DVec3.splat(half))
     if hollow {
         // each face goes in by steps, as salt does that grew fast

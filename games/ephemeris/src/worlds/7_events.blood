@@ -30,7 +30,7 @@ pub fn event_dust(g: Ground, second: bool) -> u32 {
     if sort == BURNING { 0x3e3835 } else if sort == GLACIERS { 0xa4b4c6 } else if sort == STRUCK { mixed(land_dust(g, second), 0xffffff, 0.30) } else { mixed(land_dust(g, second), 0x2a2420, 0.42) }
 }
 /// And of what glows: the planet's own fire, or that of a stone that fell.
-pub fn event_glow(g: Ground) -> u32 { if g.sort == BURNING { fire_of(g, false) } else if g.other == BURNING { fire_of(g, true) } else { 0xffc890 } }
+pub fn event_glow(g: Ground) -> u32 { if g.sort == BURNING || g.long.kind != 0 { fire_of(g, false) } else if g.other == BURNING { fire_of(g, true) } else { 0xffc890 } }
 priv fn mixed(a: u32, b: u32, t: f64) -> u32 {
     let out: u32 = 0
     for shift in [16u32, 8, 0] { out = out | (mix(((a >> shift) & 255).to_f64(), ((b >> shift) & 255).to_f64(), t).round().to_u32() << shift) }
@@ -47,7 +47,7 @@ pub struct Scene { at: math.DVec3, up: math.DVec3, id: f64, there: bool, way: Ve
 pub struct Lore { of: u64, sites: Map<i64, Scene> }
 pub fn Lore.new() -> Lore { Lore { of: 0, sites: [] } }
 
-priv fn air_puff(mut list: Vec<f32>, at: math.DVec3, solid: f64, wide: f64) {
+pub fn air_puff(mut list: Vec<f32>, at: math.DVec3, solid: f64, wide: f64) {
     if solid < 0.004 || list.len() >= PUFFS_MOST * 5 { return }
     push3(mut list, at)
     list.push(solid.to_f32())
@@ -110,6 +110,7 @@ priv fn sides(up: math.DVec3) -> (math.DVec3, math.DVec3) {
 pub fn happen(g: Ground, lat: [f32], mut lore: Lore, q: math.DVec3, t: f64, finds: u64) -> Airs {
     let out = Airs.new()
     if g.kind != STRANGE_BARE { return out }
+    long_glows(g, q, t, mut out)
     // (by all that a planet is made from: two may have the same number)
     let of = (g.salt.to_u64() * 1000 + g.number.to_u64()) * 200 + g.form.to_u64() + 50 * g.body.kind.to_u64() + ((g.radius * 1024.0).to_u64() << 40)
     if lore.of != of { lore = Lore { of, sites: [] } }
