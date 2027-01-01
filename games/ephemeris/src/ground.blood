@@ -141,6 +141,8 @@ pub struct Ground {
     pub offset: math.DVec3
     /// The places of a home world, levels from the planet's centre.
     pub sites: Vec<Site>
+    /// Where pillars stand in the floor of its hall, if it is a giant that has them: `src/worlds/8_hall.blood`.
+    pub feet: Vec<Foot>
 }
 
 /// Home worlds are the same every day: they are places to know. A wild planet
@@ -161,12 +163,13 @@ pub fn Ground.new(seed: u32, radius: f64, make: u32, home: bool) -> Ground {
     if home {
         for p in places_of(kind.to_u64()) { sites.push(Site.at(p.lat, p.lon, p.turn, stretch + p.level)) }
     }
-    let g = Ground { kind, sort, other, form, look: make / LOOK_FROM % 64, own: numbers, salt: (seed % 65521).to_i64(), mark: if kind == STRANGE_BARE && !home { if other == ALONE { mark_of(seed, sort, stretch) } else { meet_of(seed, form) } } else { Mark {} }, body: Bulk {}, long: Long {}, home, number: if home { 0 } else { strange_number(seed) }, radius, scale, stretch, offset: mid_point(mut r, far, far, far), sites: move sites }
+    let g = Ground { kind, sort, other, form, look: make / LOOK_FROM % 64, own: numbers, salt: (seed % 65521).to_i64(), mark: if kind == STRANGE_BARE && !home { if other == ALONE { mark_of(seed, sort, stretch) } else { meet_of(seed, form) } } else { Mark {} }, body: Bulk {}, long: Long {}, home, number: if home { 0 } else { strange_number(seed) }, radius, scale, stretch, offset: mid_point(mut r, far, far, far), sites: move sites, feet: [] }
     g.moon = kind == STRANGE_BARE && make / MOON_FROM % 2 == 1
     // (from within one is to see that it is a ring)
     if g.moon && g.mark.kind == CROWN { g.mark.wide *= 0.42 }
     g.body = body_of(g, make / BODY_FROM % 16)
     g.long = long_of(g, seed)
+    g.feet = pillar_feet(g)
     g
 }
 

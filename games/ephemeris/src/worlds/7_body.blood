@@ -177,7 +177,7 @@ pub fn body_low(s: Bulk, d: math.DVec3) -> f64 {
     1.0 - std.f64.min(1.0, most)
 }
 
-/// How much of a planet's second color is at `d`, 0..1, but for its ragged edge: as in `faced` in web/worlds/7_strange.js.
+/// How much of a planet's second color is at `d`, 0..1, but for its ragged edge: as in `toPatch` and `patched` in web/worlds/7_strange.js.
 priv fn body_patch(s: Bulk, d: math.DVec3) -> f64 {
     let k = s.kind.to_u64()
     smoothstep(if s.kind == HALVES { halved(s, d) } else { body_low(s, d) }, BULKS[k][2], BULKS[k][3])
