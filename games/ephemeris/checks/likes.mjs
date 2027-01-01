@@ -4,12 +4,12 @@
 //   node checks/likes.mjs [planet:model ...]     KHERHO-4:0 is the first of the models of its world, on the day below
 import { launch, openGame, serve } from '../tools/browser.mjs';
 import { args, finish, say } from '../tools/common.mjs';
-import { pillarsOf } from '../tools/hall.mjs';
+import { pillarsOf, wellOf } from '../tools/hall.mjs';
 import { longTold } from '../tools/long.mjs';
 import { near } from '../tools/planets.mjs';
 import { turn } from '../tools/turn.mjs';
 
-const DAY = '20261231', FROM = 124, LONG_FROM = 112; // LIKE_FROM, LONG_FROM (and PILLAR_FROM)
+const DAY = '20261231', FROM = 124, LONG_FROM = 112, HALL_FROM = 96; // LIKE_FROM, LONG_FROM and LANTERN_FROM (from 16 on those are pillars)
 const FAR = 420, NEAR = 150; // km
 /** What it takes of the picture, each time reckoned to one distance: never less than so much of the most (from afar thin parts
  *  count for more than they are, since each pixel that one touches counts), and over four looks, a tenth of the way, it gains no more than so much. */
@@ -21,7 +21,7 @@ const FINE = 10;
 const WAYS = { steeply: [0.6, 0.8], low: [0.1, 0.995] };
 /** A pillar under the clouds of a giant is come at under them, level, at half its height: from over them one does not see it. */
 const UNDER = { 'under the clouds': null };
-const wanted = args.length ? args : ['KHERHO-4:0', 'KHERHO-4:1', 'RHORHO-2:2', 'CALZEPH-1:3', 'ORADUV-3:0', 'ORADUV-3:1', 'MIRVEL-6:2', 'MIRVEL-6:3', 'ALKSEN-2:0', 'VELIMB-4:1', 'RHOSEN-8:2', 'RHOSEN-8:3', 'KHEDUV-4:0', 'KHEDUV-4:1', 'KHEMIR-3:2', 'KHEMIR-3:3', 'MIRZEPH-3:0', 'MIRZEPH-3:5', 'CALTAU-1:6', 'TAUIMB-3:7', 'CALVEL-1:3', 'CALVEL-1:9', 'CALZEPH-6:5', 'CALVEL-1:10', 'ORADUV-7:11', 'ORAIMB-7:3', 'SENSEN-1:6', 'ZEPHDUV-2:11', 'ALKORA-5:0', 'VELVEL-2:2', 'VELMIR-2:4', 'CALMIR-2:10', 'VELMIR-2:11'];
+const wanted = args.length ? args : ['KHERHO-4:0', 'KHERHO-4:1', 'RHORHO-2:2', 'CALZEPH-1:3', 'ORADUV-3:0', 'ORADUV-3:1', 'MIRVEL-6:2', 'MIRVEL-6:3', 'ALKSEN-2:0', 'VELIMB-4:1', 'RHOSEN-8:2', 'RHOSEN-8:3', 'KHEDUV-4:0', 'KHEDUV-4:1', 'KHEMIR-3:2', 'KHEMIR-3:3', 'MIRZEPH-3:0', 'MIRZEPH-3:5', 'CALTAU-1:6', 'TAUIMB-3:7', 'CALVEL-1:3', 'CALVEL-1:9', 'CALZEPH-6:5', 'CALVEL-1:10', 'ORADUV-7:11', 'ORAIMB-7:19', 'SENSEN-1:22', 'ZEPHDUV-2:27', 'ALKORA-5:16', 'TAUMIR-2:6', 'TAUMIR-2:15', 'VELIMB-1:2', 'VELIMB-1:0', 'VELIMB-1:3', 'TAUKHE-4:5', 'VELVEL-2:2', 'VELMIR-2:4', 'CALMIR-2:10', 'VELMIR-2:11'];
 
 await turn(1);
 const all = near(DAY, 4), browser = await launch(), page = await openGame(browser, await serve(), { size: [1120, 630], seed: DAY });
@@ -31,7 +31,7 @@ for (const name of wanted) {
   // (of a long thing it is known where each stands: in the planet's own frame, local km)
   const pillar = p?.make % 16 === 8, sunk = p?.make % 16 === 7 && longTold(p)?.kind === 3, stands = p?.make % 16 === 7 || pillar ? (pillar ? pillarsOf(p) : longTold(p)?.things ?? []).filter((t) => t.model === Number(model)) : null;
   if (!p || stands?.length === 0) { say(false, `${name}: ${p ? 'nothing that stands there has that model' : 'no such planet near home'}`); continue; }
-  const told = await page.evaluate(async ({ p, first, FAR, NEAR, WAYS, FINE, stands }) => {
+  const told = await page.evaluate(async ({ p, first, FAR, NEAR, WAYS, FINE, stands, deck }) => {
     const b = window.__EPHEMERIS_BLOOD, e = b.exports, g = b.game, gl = b.renderer.gl, STRIDE = 112, SCENERY = 16, HULL = [30, 31, 32];
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), unit = (v) => { const n = Math.hypot(...v); return v.map((c) => c / n); };
     const find = () => JSON.parse(b.text(2)).find((q) => q.name === p.name) ?? p, k = Math.min(1, p.radius / 620);
@@ -44,9 +44,11 @@ for (const name of wanted) {
     // one of them by day, and on a Sea where the water stands as usual
     const q0 = find(), star = JSON.parse(b.text(2)).find((x) => x.name === p.star), sun = star ? unit([star.x - q0.x, star.y - q0.y, star.z - q0.z]) : [-0.790231, 0.597492, 0.134917];
     const t = unit(Math.abs(sun[1]) < 0.9 ? [-sun[2], 0, sun[0]] : [0, sun[2], -sun[1]]), u = [sun[1] * t[2] - sun[2] * t[1], sun[2] * t[0] - sun[0] * t[2], sun[0] * t[1] - sun[1] * t[0]];
-    let it = null;
+    let it = null, pole = null;
     if (stands) {
       const q = find(), own = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((w) => { e.eph_warp(g, q.x + w[0] * 4 * p.radius, q.y + w[1] * 4 * p.radius, q.z + w[2] * 4 * p.radius, q.x, q.y, q.z); b.fly(1, [], { each: 1, dt: 0 }); return b.module.planets(g).find((r) => r.seed === p.seed).way; }), out = (d) => own.map((w) => w[0] * d[0] + w[1] * d[1] + w[2] * d[2]), all = stands.map((t) => ({ foot: out(t.at).map((c) => c * k), up: unit(out(t.axes[1])), aft: unit(out(t.axes[2])) })), lit = (t) => unit(t.foot).reduce((a, c, j) => a + c * sun[j], 0);
+      // (each of `own` is a way of the world's in the planet's own frame: so its axis in the world is a column of them)
+      pole = own.map((w) => w[1]);
       const best = all.sort((a, c) => lit(c) - lit(a))[0];
       if (lit(best) > 0.2) it = best;
       e.eph_warp(g, ...[q.x, q.y, q.z].map((c, j) => c + best.foot[j] * 1.1), q.x, q.y, q.z);
@@ -68,7 +70,10 @@ for (const name of wanted) {
     // (from whichever of six sides no other one is in the picture: that would be counted with it)
     let way = Object.values(WAYS)[0], from = it.aft;
     const aside = [it.up[1] * it.aft[2] - it.up[2] * it.aft[1], it.up[2] * it.aft[0] - it.up[0] * it.aft[2], it.up[0] * it.aft[1] - it.up[1] * it.aft[0]], sides = [0, 1, 2, 3, 4, 5].map((i) => it.aft.map((c, j) => c * Math.cos((i * Math.PI) / 3) + aside[j] * Math.sin((i * Math.PI) / 3)));
-    const put = (far) => { const w = way ?? [-far / (2 * Math.max(620, p.radius)), 1], c = find(), on = (y, z) => [c.x, c.y, c.z].map((v, j) => v + it.foot[j] + k * (it.up[j] * y + from[j] * z)); e.eph_warp(g, ...on(far * w[0], far * w[1]), ...on(10, 0)); b.fly(2, [], { dt: 0, each: 1 }); b.step(0); };
+    // (under the clouds: as far under them as the middle of it is, for on one that is spun flat they lie much lower toward its poles)
+    const level = (v) => { const n = unit(v), y = n.reduce((a, c, j) => a + c * pole[j], 0); return [n, k * deck.R * (1 - deck.flat * y * y)]; };
+    const under = (far) => { const [, high] = level(it.foot), deep = high - Math.hypot(...it.foot), [n, there] = level(it.foot.map((v, j) => v + k * from[j] * far)); return n.map((v) => v * (there - deep)); };
+    const put = (far) => { const c = find(), mid = [c.x, c.y, c.z], on = (y, z) => mid.map((v, j) => v + it.foot[j] + k * (it.up[j] * y + from[j] * z)); e.eph_warp(g, ...(way ? on(far * way[0], far * way[1]) : under(far).map((v, j) => v + mid[j])), ...on(10, 0)); b.fly(2, [], { dt: 0, each: 1 }); b.step(0); };
     const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, box = [Math.floor(W * 0.38), Math.floor(H * 0.3), Math.floor(W * 0.24), Math.floor(H * 0.4)], size = box[2] * box[3] * 4;
     const look = () => { const px = new Uint8Array(size); gl.readPixels(...box, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };
     put(FAR);
@@ -108,7 +113,7 @@ for (const name of wanted) {
     }
     b.renderer.render = draw;
     return all;
-  }, { p, first: 2000000 + (p.make % 16 === 7 ? 9 + (p.make >> 4) : p.make % 16) * 2048 + 512 + ((p.make % 16 === 7 || p.make % 16 === 8 ? LONG_FROM : FROM) + Number(model)) * 4, FAR, NEAR, WAYS: pillar ? UNDER : sunk ? { steeply: WAYS.steeply } : WAYS, FINE, stands });
+  }, { p, first: 2000000 + (p.make % 16 === 7 ? 9 + (p.make >> 4) : p.make % 16) * 2048 + 512 + ((p.make % 16 === 7 ? LONG_FROM : p.make % 16 === 8 ? HALL_FROM : FROM) + Number(model)) * 4, FAR, NEAR, WAYS: pillar ? UNDER : sunk ? { steeply: WAYS.steeply } : WAYS, FINE, stands, deck: pillar && (({ R, flat }) => ({ R, flat }))(wellOf(p)) });
   if (!told) { say(false, `${name}: none found by day`); continue; }
   for (const [way, steps] of Object.entries(told)) {
     // (a pillar is taller than what is looked at, so near by only its width grows)

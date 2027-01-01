@@ -11,6 +11,8 @@
 //   water    GLSL, for a sea so deep that one color will not do: `vec3 sunk(vec3 color, float
 //            range, vec3 ray)`, what is seen through it; `vec3 reaching(vec3 from)`, how
 //            much of the day gets down to a point; `bool closed(float range)`, if nothing is seen. Without it: murk and murky
+//   unseen   GLSL: `bool unseen(vec3 at, vec3 eye)`, whether nothing is seen of what stands at a place, both local km in the planet's frame: that
+//            is not drawn at all. For what has a deck of cloud over it, and only an opening to look in by
 //   hall     GLSL, for a deck of cloud with clear air under it: `bool hall_()`, whether this planet has that; `vec3 sunk(vec3
 //            color, float range, vec3 ray)` and `vec3 reaching(vec3 from)` as above, for all heights; `vec4 halled(vec4 sky, vec3 ray)`,
 //            the sky as it is seen from in there; `bool through(vec3 from)`, whether one sees a point of the far side in through an
@@ -355,12 +357,12 @@ vec3 settled() {
     // from afar the flood is part of the shape
     vec3 d = normalize(position);
     vec3 at = MESHED(position);
-    float high = wave(d * stretch);${w.hall ? '\n    float open_ = eyeOf(d);' : ''}${w.eases ? `
+    float high = wave(d * stretch);${w.eases ? `
     // (the corners lie a sixtieth of the radius apart: each has the mean of what is round it, or a crest would be sawn)
     vec3 a = normalize(abs(d.y) < .9 ? vec3(d.z, 0., -d.x) : vec3(0., -d.z, d.y)), b = cross(d, a);
     for (int i = 0; i < 6; i++) { float t = float(i) * 1.0471976; high += wave(normalize(d + (a * cos(t) + b * sin(t)) * .013) * stretch); }
     high /= 7.;` : ''}
-${w.hall ? '    high -= 400. * open_; // (there one sees down to the floor)\n' : ''}    return stuff > .5 ? d * max(length(at), (stretch + level + high) * unit) : at;
+    return stuff > .5 ? d * max(length(at), (stretch + level + high) * unit) : at;
   }
   vec3 d = normalize(position), at = position;
   if (width > 0.) {
@@ -519,12 +521,12 @@ ${w.grown ? `${NOISE} uniform float radius, stretch, under, params[16]; uniform 
 out vec4 leaf, mine; float light_;
 ${w.grown.vertex}
 #define placed() grown()
-vec3 placed_() {` : 'vec3 placed() {'}
+vec3 placed_() {` : `${w.unseen ? `uniform float signals[32], stretch;\n${w.unseen}\n` : ''}vec3 placed() {`}
   if (listed < .5) return (model * vec4(position + vec3(aux.y * position.y * .1 * sin(time * 1.3 + position.x), 0., 0.), 1.)).xyz;
   // each comes in at a distance of its own, a little of it at first. How large it is never
   // changes: what grows as one comes near is seen to grow (checks/still.mjs watches for it)
   float d = length((model * vec4(root, 1.)).xyz - shipAt) / unit;
-  come = 1. - smoothstep(sight * .6, sight * .98, d);
+  come = 1. - smoothstep(sight * .6, sight * .98, d);${w.unseen ? '\n  if (unseen(root / unit, transpose(mat3(model)) * -model[3].xyz / unit)) come = 0.;' : ''}
   come *= inSpace(root, d);
   // and gives way to a coarser likeness of itself, that is there before this one goes
   float likeness = smoothstep(span.x * .87, span.x * .93, d) * (1. - smoothstep(span.y * .93, span.y * .99, d));
@@ -687,7 +689,8 @@ void main() {
 }`, fragment(`${DEPTH}${w.hall ? '\n#define THING\n' : ''} ${kit} ${SHADOW} ${LIGHT(w)}
 in vec3 from, color, own_; in float glow, come_, lot_, foot; uniform float addGlow, samples, foots; uniform vec3 shipAt, stands;${w.grown ? '\nin vec4 leaf, mine;' : ''}${w.grown || w.legs || w.hall ? '\nuniform float params[16];' : ''}${w.legs ? ' in vec3 root_;' : ''}${w.pierces ? `
 ${waves(w)}
-${CLOUDS(w)}` : ''}
+${CLOUDS(w)}` : w.hall ? `
+${waves(w)}` : ''}
 // How much of it is there: it comes in over the last of the way down (\`alpha\`),
 // and lets the eye through to the ship, all of it where the hull is.
 float covered(vec3 from) {
