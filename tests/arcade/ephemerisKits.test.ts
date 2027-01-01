@@ -49,10 +49,13 @@ it('has a piece of a long thing there as much as its planet says, and eases in a
   expect(first(20, 0.6, 0)).toBeLessThan(0.01);
 });
 
-it('knows each piece of a row by its place, so that none goes out when another comes onto the list before it', () => {
-  const mesh = KIT.FIRST + 20 * KIT.ROOM + 512 + 117 * 4;
-  const looks = createLooks(new Map([[mesh, { born: 0, reach: 27, cell: 0 }]]));
-  /** How much is drawn of each that stands so far off, 24 km from one to the next. */
+it.each([
+  ['each piece of a row on a bare planet', KIT.FIRST + 20 * KIT.ROOM + 512 + 117 * 4, 27, [148, 124, 100]],
+  ['each of two like arches on a Sea', KIT.FIRST + SEA * KIT.ROOM + 512 + 124 * 4, 222, [350, 160]],
+  ['each of two like pillars under the clouds of a giant', KIT.FIRST + 8 * KIT.ROOM + 512 + 112 * 4, 130, [180, 90]],
+])('knows %s by its place, so that none goes out when another comes onto the list before it', (_, mesh, reach, stand) => {
+  const looks = createLooks(new Map([[mesh, { born: 0, reach, cell: 0 }]]));
+  /** How much is drawn of each that stands so far off: nearer to each other than one of them reaches. */
   const drawn = (now: number, far: number[]) => {
     const list = new Float32Array(far.length * STRIDE);
     far.forEach((z, i) => {
@@ -64,8 +67,7 @@ it('knows each piece of a row by its place, so that none goes out when another c
     const out = looks.unfold(list, far.length, { now, lens: [1, 1.8, 0, 0], view: [1, 0, 0, 0, 1, 0, 0, 0, 1] }, 1080);
     return Array.from({ length: out.count }, (_, i) => [-out.list[i * STRIDE + HEAD.place + 2], out.list[i * STRIDE + HEAD.alpha]]);
   };
-  for (let i = 0; i <= 60; i++) drawn(10 + i / 60, [124, 100]);
-  const now = new Map(drawn(11 + 1 / 60, [148, 124, 100]) as [number, number][]);
-  expect(now.get(124)).toBeCloseTo(1);
-  expect(now.get(100)).toBeCloseTo(1);
+  for (let i = 0; i <= 60; i++) drawn(10 + i / 60, stand.slice(1));
+  const now = new Map(drawn(11 + 1 / 60, stand) as [number, number][]);
+  for (const z of stand.slice(1)) expect(now.get(z)).toBeCloseTo(1);
 });
