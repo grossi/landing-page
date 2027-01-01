@@ -551,17 +551,38 @@ pub fn Content.shines_on(c: Content, i: u64) -> Option<(math.DVec3, u32)> {
     .None
 }
 
-/// One moon a day has a ground of its own, struck land with no air, and one mountain: the great one that is nearest home of those that go round a giant, or
-/// if there is none so near, round any planet that is alone.
+/// The great moons of planets that are alone have a ground of their own, with no air, each of four sorts with one landmark. Which, goes by the cell: two of
+/// a sort are never nearer each other than three cells and a half. (sort, colors, landmark)
+const MOON_GROUNDS: [(u32, u32, u32); 4] = [(0, 4, PEAK), (1, 1, RIFT), (4, 0, CROWN), (11, 3, TOWER)]
 fn moon_ground(cell: (i64, i64, i64), radius: f64, salt: u32, day: u32) -> Option<(u32, Ground)> {
-    if radius <= 0.0 || moon_form(cell, day, MOON_FORMS) != MOON_GREAT || grounded(day) != .Some(cell) { return .None }
-    // (the first of its numbers that gives it a mountain up where the light falls)
-    for k in 0u32..4000 {
+    if radius <= 0.0 || moon_form(cell, day, MOON_FORMS) != MOON_GREAT { return .None }
+    let (sort, look, mark) = MOON_GROUNDS[(((cell.0 + 2 * cell.1 + cell.2 + day.to_i64() % 4) % 4 + 4) % 4).to_u64()]
+    // (two in five are no balls: from egg to egg and from bite to bite it is as far as between two planets of a sort)
+    let body = [EGG, 0u32, BITE, 0, 0][(((cell.0 + 2 * cell.1 + 3 * cell.2) % 5 + 5) % 5).to_u64()]
+    // (the first of its numbers that has that landmark up where the light falls. A rift is to run toward the planet)
+    for k in 0u32..6000 {
         let seed = salt % 1000000 + k
-        let g = Ground.new(seed, radius, STRANGE_BARE + LOOK_FROM * 4, false)
-        if g.mark.kind == PEAK && g.mark.at.y > 0.70 && g.mark.at.y < 0.88 { return .Some((seed, g)) }
+        let g = Ground.new(seed, radius, STRANGE_BARE + 16 * sort + LOOK_FROM * look + BODY_FROM * body + MOON_FROM, false)
+        let at = mark_place(g)
+        if g.mark.kind != mark || at.y < 0.62 || at.y > 0.88 { continue }
+        if mark == RIFT && planet_from(g).dot(unit(g.mark.at.cross(at))).abs() < 0.92 { continue }
+        return .Some((seed, g))
     }
     .None
+}
+/// The middle of a landmark.
+fn mark_place(g: Ground) -> math.DVec3 { if g.mark.kind == RIFT { g.mark.ahead } else { g.mark.at } }
+/// Where the planet stands in the sky of a moon, in the moon's frame: some 15 degrees over the edge of its landmark.
+fn planet_from(g: Ground) -> math.DVec3 {
+    let at = mark_place(g)
+    let flat = std.f64.hypot(at.x, at.z)
+    let aside = std.f64.clamp(0.27 / std.f64.max(flat, 0.28), -1.0, 1.0).acos()
+    let about = std.f64.atan2(at.z, at.x)
+    let (one, other) = (about + aside, about - aside)
+    let along = g.mark.at.cross(at)
+    let first = g.mark.kind != RIFT || v3(one.cos(), 0.0, one.sin()).dot(along).abs() >= v3(other.cos(), 0.0, other.sin()).dot(along).abs()
+    let a = if first { one } else { other }
+    v3(a.cos(), 0.0, a.sin())
 }
 /// How many cells from home it is looked for, either way.
 const GROUNDED_KNOWN: i64 = 4
@@ -591,8 +612,8 @@ fn grounded(day: u32) -> Option<(i64, i64, i64)> {
 priv fn moon_body(mut c: Content, moon: u64, radius: f64, seed: u32, move g: Ground) -> u64 {
     c.nodes[moon].size = math.DVec3.ONE
     c.nodes[moon].paint = Paint {}
-    // (from the foot of the mountain the planet stands low in the sky)
-    let way = std.f64.atan2(g.mark.at.z, g.mark.at.x) + 1.05
+    let there = planet_from(g)
+    let way = std.f64.atan2(there.z, there.x)
     for m in 0..c.motions.len() { if c.motions[m] is .Orbit { node, r: _, speed, phase, tilt: _ } { if node == moon {
         c.motions.push(.Faces { node: moon, speed, phase, from: way - std.f64.PI })
         break

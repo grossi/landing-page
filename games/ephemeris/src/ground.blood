@@ -117,6 +117,8 @@ pub struct Ground {
     pub form: u32
     /// What a bare planet looks like: its colors, and eight times its sky (`strange_look`).
     pub look: u32
+    /// It is a moon: with no air, nothing that wants air or water, and duller colors (`moon_ground` in src/world.blood).
+    pub moon: bool = false
     /// Numbers of its own, 0..1: how high, how wide and how thick what is on it is.
     pub own: [f64; 6]
     /// What scatters its cells (`cell_of`) otherwise than any other planet's.
@@ -160,7 +162,10 @@ pub fn Ground.new(seed: u32, radius: f64, make: u32, home: bool) -> Ground {
         for p in places_of(kind.to_u64()) { sites.push(Site.at(p.lat, p.lon, p.turn, stretch + p.level)) }
     }
     let g = Ground { kind, sort, other, form, look: make / LOOK_FROM % 64, own: numbers, salt: (seed % 65521).to_i64(), mark: if kind == STRANGE_BARE && !home { if other == ALONE { mark_of(seed, sort, stretch) } else { meet_of(seed, form) } } else { Mark {} }, body: Bulk {}, long: Long {}, home, number: if home { 0 } else { strange_number(seed) }, radius, scale, stretch, offset: mid_point(mut r, far, far, far), sites: move sites }
-    g.body = body_of(g, make / BODY_FROM)
+    g.moon = kind == STRANGE_BARE && make / MOON_FROM % 2 == 1
+    // (from within one is to see that it is a ring)
+    if g.moon && g.mark.kind == CROWN { g.mark.wide *= 0.42 }
+    g.body = body_of(g, make / BODY_FROM % 16)
     g.long = long_of(g, seed)
     g
 }
@@ -168,9 +173,11 @@ pub fn Ground.new(seed: u32, radius: f64, make: u32, home: bool) -> Ground {
 /// Its kind and its sort in one number, which says what stands on it.
 pub fn Ground.make(g: Ground) -> u32 { g.kind + 16 * g.form }
 /// And with its look and its body, as `Ground.new` takes it.
-pub fn Ground.dealt(g: Ground) -> u32 { g.make() + LOOK_FROM * g.look + BODY_FROM * g.body.kind }
+pub fn Ground.dealt(g: Ground) -> u32 { g.make() + LOOK_FROM * g.look + BODY_FROM * g.body.kind + (if g.moon { MOON_FROM } else { 0 }) }
 /// Where the look begins in that number.
 pub const LOOK_FROM: u32 = 1024
+/// And what says that it is a moon.
+pub const MOON_FROM: u32 = 1048576
 
 /// Home world `kind`, as it is every day.
 pub fn Ground.of_home(kind: u32) -> Ground { Ground.new(0, HOME_RADII[kind.to_u64() + 1], kind, true) }
