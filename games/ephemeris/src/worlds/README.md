@@ -77,7 +77,7 @@ Some giants have a hall there (`8_hall.blood`, `HALLS` says which form has which
 - `Skin.bump` takes its slope from one pixel to the next, and a card reads `grain` in 256 steps a lump: where a pixel is finer than such a step, each is a row of dots. `leaning` in `8_giant.js` takes the slope over an eighth of a lump, for four reads instead of one.
 - An outline made of one wave is a star or a square. A well has three, of three, four and five bays, each as deep. `checks/faces.mjs` compares its edge on the card with `Well.off`.
 - From space the ball of a planet is shut over the well, for its corners are too far apart to go down through that: each pixel looks in for itself (`looked_`). And all that stands is drawn nearer there than it is: what is under the deck asks `through` whether it is seen.
-- Lanterns (`8_lanterns.blood`) are all the light in their hall. They hang in rows of rooms, so that the ground can tell for any spot which are near (`lantern_light`), and it has the light in `wear`. A spot may be a little under 0 at the edge of a face: `pow` of that is a black dot.
+- Lanterns (`8_lanterns.blood`) are all the light in their hall. They hang in rows of rooms, so that the ground can tell for any spot which are near (`lantern_light`), and it has the light in `wear`. A spot may be a little under 0 at the edge of a face: `pow` of that is a black dot. What is solid of one are staves close under its skin, and in the wall of a bell (`lantern_hull`); a test asks points all over its faces whether there is a way in.
 - Pillars are limbs, a path and how thick it is, for model and hull alike. They are as large one way as the other: what is solid is reckoned so.
 
 ## The shader side

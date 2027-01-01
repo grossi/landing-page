@@ -47,7 +47,8 @@ for (const name of wanted) {
     let it = null, pole = null;
     if (stands) {
       const q = find(), own = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((w) => { e.eph_warp(g, q.x + w[0] * 4 * p.radius, q.y + w[1] * 4 * p.radius, q.z + w[2] * 4 * p.radius, q.x, q.y, q.z); b.fly(1, [], { each: 1, dt: 0 }); return b.module.planets(g).find((r) => r.seed === p.seed).way; }), out = (d) => own.map((w) => w[0] * d[0] + w[1] * d[1] + w[2] * d[2]), all = stands.map((t) => ({ foot: out(t.at).map((c) => c * k), up: unit(out(t.axes[1])), aft: unit(out(t.axes[2])) })), lit = (t) => unit(t.foot).reduce((a, c, j) => a + c * sun[j], 0);
-      pole = own[1];
+      // (each of `own` is a way of the world's in the planet's own frame: so its axis in the world is a column of them)
+      pole = own.map((w) => w[1]);
       const best = all.sort((a, c) => lit(c) - lit(a))[0];
       if (lit(best) > 0.2) it = best;
       e.eph_warp(g, ...[q.x, q.y, q.z].map((c, j) => c + best.foot[j] * 1.1), q.x, q.y, q.z);
