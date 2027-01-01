@@ -149,14 +149,15 @@ vec3 lowest(vec3 color, float much) {
 // on a mountain that stands out of the air there is less of it: by how high that is over the body (\`lies\` comes after this)
 bool bodied(); float lie(vec3 d);
 float thinned() { return 1. - .8 * smoothstep(14., 40., eyeHigh() - (mark_() > 0 && bodied() ? lie(normalize(eyeHere())) : 0.) - altitude / unit) * (1. - smoothstep(30., 90., altitude / unit)); }
-// three numbers for a whole place, the same on every chip
-vec3 three(vec3 g) {
-  uvec3 v = uvec3(ivec3(g) & 255) * 1664525u + 1013904223u;
+// three numbers for a whole place, the same on every chip (\`three\`); and its two steps, of which the first goes by each of the axes alone
+vec3 mixed(uvec3 v) {
   v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
   v ^= v >> 16u;
   v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
   return vec3(v >> 8u) / 16777216.;
 }
+uvec3 sown(ivec3 g) { return uvec3(g & 255) * 1664525u + 1013904223u; }
+vec3 three(vec3 g) { return mixed(sown(ivec3(g))); }
 // What a lamp that goes along the long thing of a planet (src/worlds/7_long.blood) does to what is at \`q\`, local km from the middle of
 // that: how brightly it is lit. Where there is one says \`tell_lamp\`
 float lamplight(vec3 q) {
@@ -182,20 +183,25 @@ float brink(vec3 p) {
 float thin(float h, vec3 q, float w) { return .6 * mix(.5, grain(vec3(h * 3.1, q.xz * .06)), 1. - smoothstep(.08, .3, w)) + .4 * mix(.5, grain(vec3(h * 7.7, q.zy * .09 + 40.)), 1. - smoothstep(.04, .13, w)); }`,
 
   surface: /* glsl */ `
-// small craters, one to a cell: how high the ground is for them, in cells
-// (in w, and before that its slope; \`on\` is how many whole cells \`p\` leaves out, and \`f\` how many there are to a km)
+// a small crater: how high the ground is for it, in cells, \`off\` from the middle of its own (in w, and before that its slope; there are \`f\` to a km)
+vec4 pit(uvec3 cell, vec3 off, float f) {
+  vec3 a = mixed(cell), to = off - (a.zyx - .5) * .6;
+  float r = .10 + .30 * a.x * a.x, x = length(to) / r, rim = (x - 1.) / .24;
+  if (x >= 1.7) return vec4(0.);
+  // (its wall ends at the rim, and at its floor: within a pixel, and not at a stroke)
+  float w = across_(to * (f / max(x * r * r, 1e-5))), wall = clamp((1. - x) / w + .5, 0., 1.) * clamp((x - .5477) / w + .5, 0., 1.), lip = .12 * exp(-rim * rim);
+  return vec4((.60 * x * wall - 8.3333 * rim * lip) * to / max(x * r, 1e-5), r * ((x < 1. ? max(x * x - 1., -.7) * .30 : 0.) + lip));
+}
+// such craters, one to a cell; \`on\` is how many whole cells \`p\` leaves out. (They are most of what such ground costs. What the eight cells about a point have in common is worked out once; and both loops have their
+// length for good, for one that ends sooner here and there is dearer than all eight)
 vec4 pits(vec3 p, vec3 on, float f) {
-  vec3 c = floor(p - .5);
+  vec3 c = floor(p - .5), off = p - c - .5;
+  ivec3 at = ivec3(c + on);
+  uvec3 low = sown(at), top = sown(at + 1);
   vec4 h = vec4(0.);
-  for (int i = 0; i < 8; i++) {
-    vec3 g = c + vec3(i & 1, (i >> 1) & 1, i >> 2), a = three(g + on), to = p - g - .5 - (a.zyx - .5) * .6;
-    float r = .10 + .30 * a.x * a.x, x = length(to) / r, rim = (x - 1.) / .24;
-    if (x < 1.7) {
-      // (its wall ends at the rim, and at its floor: within a pixel, and not at a stroke)
-      float w = across_(to * (f / max(x * r * r, 1e-5))), wall = clamp((1. - x) / w + .5, 0., 1.) * clamp((x - .5477) / w + .5, 0., 1.), lip = .12 * exp(-rim * rim);
-      h += vec4((.60 * x * wall - 8.3333 * rim * lip) * to / max(x * r, 1e-5), r * ((x < 1. ? max(x * x - 1., -.7) * .30 : 0.) + lip));
-    }
-  }
+  for (int i = 0; i < 4; i++) { bvec2 far = bvec2(i & 1, i >> 1); h += pit(uvec3(far.x ? top.x : low.x, far.y ? top.y : low.y, low.z), off - vec3(far, 0.), f); }
+  // the larger one is, the higher it lies in its cell: none of the upper four reaches farther down than .47
+  if (off.z > .53) for (int i = 0; i < 4; i++) { bvec2 far = bvec2(i & 1, i >> 1); h += pit(uvec3(far.x ? top.x : low.x, far.y ? top.y : low.y, top.z), off - vec3(far, 1.), f); }
   return h;
 }
 // cracks between plates, \`f\` of them to a km: how dark one is here. It goes into the relief, \`deep\` km
