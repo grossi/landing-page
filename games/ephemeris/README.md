@@ -120,6 +120,7 @@ How many moons are on a planet's list, and their names, come from the sector's s
 The great moon of a lone planet has a ground to fly over and land on (`moon_ground`): struck land with a mountain, ice with a rift that runs toward the planet, salt in a ring of peaks, or slabs with a tower. Each has three sets of colors. They are dealt one after another from home on (`moon_rank`), so that the four nearest on a day are four grounds, and of the twelve nearest no two are alike. Two in five are an egg, or have a bite out of them. A bit in the number that a ground is made from says that it is a moon's (`MOON_FROM`): with no air, so the sky is black, nothing hangs in it, no wind is heard, and the sun is hard; its colors are duller for that (`moonlike`).
 - It turns the same side to its planet (`Motion.Faces`), so that stands still in its sky, and goes round in some minutes. That is faster than a ship at rest can follow: `ride_moon` takes along who is within two radii of it, and less and less up to four.
 - By night its planet lights it, in its own color (`tell_planet`, and `beside` in `web/worlds/7_strange.js`), and by day hardly. The two throw no shadow on each other.
+- `checks/moons.mjs` rests over all of a day, and burns down at each: the ship stays where it is, and comes away.
 - A flight that is kept near it says that it is of another version (`KEEP_MOON`), for a game from before would stop on it.
 
 ## A ring from near by
