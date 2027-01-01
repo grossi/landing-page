@@ -2,7 +2,7 @@
 
 /** Which texture lies on which unit, by the name the shaders have for it. (bend.js and
  *  bloom.js use some of them for their own, and bind each when they need it.) */
-export const UNITS = { atlas: 0, skinA: 1, skinB: 2, sunView: 3, gas: 4, sheet: 5, sheetDepth: 6, heavensAt: 7, scene: 8, depthSeen: 9, layer: 10, floodPaint: 11, floodDepth: 12, nearA: 13, nearB: 14, otherAt: 10 };
+export const UNITS = { atlas: 0, skinA: 1, skinB: 2, sunView: 3, gas: 4, sheet: 5, sheetDepth: 6, heavensAt: 7, scene: 8, depthSeen: 9, layer: 10, floodPaint: 11, floodDepth: 12, nearA: 13, nearB: 14, otherAt: 10, layerAway: 15 };
 export const bind = (gl, unit, kind, texture) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(kind, texture); };
 
 /** How a program's color is laid on what is there. A draw asks for one of the first three. LAID

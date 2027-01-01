@@ -290,7 +290,10 @@ void common_(in Site s, int sort, inout Skin k) {
   if (sort == GLACIERS) { float snow = smoothstep(2.5, 6., s.height - lie(s.up) + 3. * (patch_ - .5)) * smoothstep(.62, .84, s.flat_); color = mix(color, ELSE_ * (.8 + .25 * grit), snow); }
   if (signals[12] > 0. && s.grainy < .2) {
     // ripples in what is loose
-    float x = dot(s.q, vec3(1.9, 1.1, -1.5)) + 1.5 * grain(s.q * .8), wave_ = abs(2. * fract(x) - 1.), there = seen(.17, s.grainy) * signals[12] * (sort == 6 ? s.matter : 1. - .5 * s.wear) * (1. - wall);
+    // (from so near every step there is in a number is an edge: not the card's own noise, which goes in 256 of them, and not
+    // from the middle of the planet, for that is good to 6 cm)
+    const vec3 ACROSS = vec3(1.9, 1.1, -1.5);
+    float x = dot(s.p, ACROSS) + fract(dot(anchor, ACROSS)) + 1.5 * smoothly(s.q * .8), wave_ = abs(2. * fract(x) - 1.), there = seen(.17, s.grainy) * signals[12] * (sort == 6 ? s.matter : 1. - .5 * s.wear) * (1. - wall);
     k.bump += .035 * there * wave_ * wave_;
     color *= 1. + .13 * there * (wave_ - .5);
   }
