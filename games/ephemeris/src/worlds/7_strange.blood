@@ -281,7 +281,9 @@ pub fn strange_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land
     if g.other != ALONE { return meeting(g, lat, q, n) }
     let land = sort_land(g.sort, g, lat, q, n)
     // (what steps down it, or has water in it that must lie level, has the body in its own sums)
-    if g.mark.kind == 0 { if g.body.kind == 0 || lies_level(g.sort) { land } else { Land { height: land.height + g.lie(q.scale(1.0 / g.stretch)), ..land } } } else { marked(g, lat, q.scale(1.0 / g.stretch), n, land) }
+    if g.mark.kind != 0 { return marked(g, lat, q.scale(1.0 / g.stretch), n, land) }
+    let all = if g.body.kind == 0 || lies_level(g.sort) { land } else { Land { height: land.height + g.lie(q.scale(1.0 / g.stretch)), ..land } }
+    if g.long.kind == 0 { all } else { long_land(g, lat, q.scale(1.0 / g.stretch), n, all) }
 }
 priv fn lies_level(sort: u32) -> bool { sort == SPRINGS || sort == COLUMNS || sort == SINKS || sort == BURNING || sort == SALT }
 /// How the body lies at `q`; and where `within` is 1 all as it does at the way up `mid`, so that what is there is level.

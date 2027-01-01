@@ -1,26 +1,31 @@
-// The large things of the likes of home worlds (src/worlds/9_likes.blood) are seen from afar, and are there all the way
+// The large things of the likes of home worlds (src/worlds/9_likes.blood), and what stands along the long things of the bare
+// planets (src/worlds/7_long.blood), are seen from afar, and are there all the way
 // as one burns straight at one: from beyond 200 km a list of them is drawn, nearer the world draws each itself.
 //   node checks/likes.mjs [planet:model ...]     KHERHO-4:0 is the first of the models of its world, on the day below
 import { launch, openGame, serve } from '../tools/browser.mjs';
 import { args, finish, say } from '../tools/common.mjs';
+import { longTold } from '../tools/long.mjs';
 import { near } from '../tools/planets.mjs';
 import { turn } from '../tools/turn.mjs';
 
-const DAY = '20261231', FROM = 124; // LIKE_FROM
+const DAY = '20261231', FROM = 124, LONG_FROM = 112; // LIKE_FROM, LONG_FROM
 const FAR = 420, NEAR = 150; // km
 /** What it takes of the picture, each time reckoned to one distance: never less than so much of the most (from afar thin parts
  *  count for more than they are, since each pixel that one touches counts), and over four looks, a tenth of the way, it gains no more than so much. */
 const LEAST = 0.4, GAIN = 1.5;
 /** How one comes in, up and along: steeply, and so low that one is some 50 km up at 200: what goes by the angle it is seen at is gone there. */
 const WAYS = { steeply: [0.6, 0.8], low: [0.1, 0.995] };
-const wanted = args.length ? args : ['KHERHO-4:0', 'KHERHO-4:1', 'RHORHO-2:2', 'CALZEPH-1:3', 'ORADUV-3:0', 'ORADUV-3:1', 'MIRVEL-6:2', 'MIRVEL-6:3', 'ALKSEN-2:0', 'VELIMB-4:1', 'RHOSEN-8:2', 'RHOSEN-8:3', 'KHEDUV-4:0', 'KHEDUV-4:1', 'KHEMIR-3:2', 'KHEMIR-3:3'];
+const wanted = args.length ? args : ['KHERHO-4:0', 'KHERHO-4:1', 'RHORHO-2:2', 'CALZEPH-1:3', 'ORADUV-3:0', 'ORADUV-3:1', 'MIRVEL-6:2', 'MIRVEL-6:3', 'ALKSEN-2:0', 'VELIMB-4:1', 'RHOSEN-8:2', 'RHOSEN-8:3', 'KHEDUV-4:0', 'KHEDUV-4:1', 'KHEMIR-3:2', 'KHEMIR-3:3', 'MIRZEPH-3:0', 'MIRZEPH-3:5', 'CALTAU-1:6', 'TAUIMB-3:7'];
 
 await turn(1);
 const all = near(DAY, 4), browser = await launch(), page = await openGame(browser, await serve(), { size: [1120, 630], seed: DAY });
 await page.addStyleTag({ content: '.eph-flight, .eph-menu, .eph-shade { display: none !important; }' });
 for (const name of wanted) {
   const [planet, model] = name.split(':'), p = all.find((q) => q.name === planet);
-  const told = await page.evaluate(async ({ p, first, FAR, NEAR, WAYS }) => {
+  // (of a long thing it is known where each stands: in the planet's own frame, local km)
+  const stands = p?.make % 16 === 7 ? (longTold(p)?.things ?? []).filter((t) => t.model === Number(model)) : null;
+  if (!p || stands?.length === 0) { say(false, `${name}: ${p ? 'nothing long there has that model' : 'no such planet near home'}`); continue; }
+  const told = await page.evaluate(async ({ p, first, FAR, NEAR, WAYS, stands }) => {
     const b = window.__EPHEMERIS_BLOOD, e = b.exports, g = b.game, gl = b.renderer.gl, STRIDE = 112, SCENERY = 16, HULL = [30, 31, 32];
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)), unit = (v) => { const n = Math.hypot(...v); return v.map((c) => c / n); };
     const find = () => JSON.parse(b.text(2)).find((q) => q.name === p.name) ?? p, k = Math.min(1, p.radius / 620);
@@ -34,7 +39,13 @@ for (const name of wanted) {
     const q0 = find(), star = JSON.parse(b.text(2)).find((x) => x.name === p.star), sun = star ? unit([star.x - q0.x, star.y - q0.y, star.z - q0.z]) : [-0.790231, 0.597492, 0.134917];
     const t = unit(Math.abs(sun[1]) < 0.9 ? [-sun[2], 0, sun[0]] : [0, sun[2], -sun[1]]), u = [sun[1] * t[2] - sun[2] * t[1], sun[2] * t[0] - sun[0] * t[2], sun[0] * t[1] - sun[1] * t[0]];
     let it = null;
-    for (let i = 0; i < 200 && !it; i++) {
+    if (stands) {
+      const q = find(), own = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((w) => { e.eph_warp(g, q.x + w[0] * 4 * p.radius, q.y + w[1] * 4 * p.radius, q.z + w[2] * 4 * p.radius, q.x, q.y, q.z); b.fly(1, [], { each: 1, dt: 0 }); return b.module.planets(g).find((r) => r.seed === p.seed).way; }), out = (d) => own.map((w) => w[0] * d[0] + w[1] * d[1] + w[2] * d[2]), all = stands.map((t) => ({ foot: out(t.at).map((c) => c * k), up: unit(out(t.axes[1])), aft: unit(out(t.axes[2])) })), lit = (t) => unit(t.foot).reduce((a, c, j) => a + c * sun[j], 0);
+      const best = all.sort((a, c) => lit(c) - lit(a))[0];
+      if (lit(best) > 0.2) it = best;
+      e.eph_warp(g, ...[q.x, q.y, q.z].map((c, j) => c + best.foot[j] * 1.1), q.x, q.y, q.z);
+      b.fly(3, [], { each: 1, dt: 0 });
+    } else for (let i = 0; i < 200 && !it; i++) {
       const r = 0.3 + 0.0045 * i, a = i * 2.4, way = unit(sun.map((c, j) => c * Math.cos(r) + (t[j] * Math.cos(a) + u[j] * Math.sin(a)) * Math.sin(r))), q = find();
       e.eph_warp(g, ...[q.x, q.y, q.z].map((c, j) => c + way[j] * (p.radius + 40 * k)), q.x, q.y, q.z);
       b.fly(3, [], { each: 1 });
@@ -91,7 +102,7 @@ for (const name of wanted) {
     }
     b.renderer.render = draw;
     return all;
-  }, { p, first: 2000000 + (p.make % 16) * 2048 + 512 + (FROM + Number(model)) * 4, FAR, NEAR, WAYS });
+  }, { p, first: 2000000 + (p.make % 16 === 7 ? 9 + (p.make >> 4) : p.make % 16) * 2048 + 512 + ((p.make % 16 === 7 ? LONG_FROM : FROM) + Number(model)) * 4, FAR, NEAR, WAYS, stands });
   if (!told) { say(false, `${name}: none found by day`); continue; }
   for (const [way, steps] of Object.entries(told)) {
     const share = steps.map(([far, n]) => [far, n * far * far]), most = [...share].sort((a, b) => a[1] - b[1])[Math.floor(share.length * 0.8)][1], [at, least] = share.reduce((a, c) => (c[1] < a[1] ? c : a));
