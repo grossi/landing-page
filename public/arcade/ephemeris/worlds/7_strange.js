@@ -675,7 +675,7 @@ void glassy(vec3 from_, vec3 faces, vec3 q, float px, inout vec3 color, inout fl
   }
   if (dot(m, eye) < 0.) m = -m;
   round_ = m;
-  float night_ = 1. - dayAt(skyUp), on = max(0., dot(m, eye)), edge = pow(1. - on, 3.), lamp_ = lamplight(q);
+  float night_ = 1. - dayAt(skyUp), on = clamp(dot(m, eye), 0., 1.), edge = pow(1. - on, 3.), lamp_ = lamplight(q);
   if (glow > 2.) {
     // hottest in threads that wind about, duller between them and toward its edges
     float a = 1. - abs(2. * grain(q * .55 + 1.4 * grain(q * .9) + vec3(0., time * .02, 0.)) - 1.), b = 1. - abs(2. * grain(q * 1.7 + 30.) - 1.);
@@ -708,7 +708,7 @@ void glassy(vec3 from_, vec3 faces, vec3 q, float px, inout vec3 color, inout fl
   // (and by night a faint edge of light on every one, so that the next is found from the one before)
   all_ += mix(FIRE, tint, .5) * night_ * (other_ ? .3 : 1.) * (.42 * rim_ + .17 * thin_ * thin_);
   clear_ = vec4(all_, 1.);
-  color = tint; glow = 0.;
+  color = tint; glow = near_ ? -params[0] : 0.;
 }
 void scenery(vec3 from_, inout vec3 color, inout float glow) {
   int sort = sort_();

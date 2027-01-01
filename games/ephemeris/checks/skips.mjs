@@ -1,6 +1,6 @@
 // The skips of the splashed planets (src/worlds/7_skips.blood), without a browser:
 // 1. Every crown stands on the ground all round, its wall has no hole that a ship fits through, and nothing of the plain stands in it. The stone lies in the ground.
-// 2. A ship on the burn leaps from crown to crown, in over the low back of each and out at its front, to the stone and back, and touches nothing.
+// 2. A ship on the burn leaps from crown to crown, in over the low back of each and out at its front, to the stone and back, and grazes a drop now and then at most.
 // 3. Every crown is left by a ship at rest in it, slowly and on the burn, over the rim on any side; and by one that holds one heading nose up, and then goes straight up.
 // 4. Whoever flies into the glass, the arms or the stone gets out again. Neither ship nor camera is in the ground for a frame, and the camera never in glass.
 // 5. A ship comes to rest beside the stone, and leaves.
@@ -31,7 +31,7 @@ for (const p of picked) {
   // Spikes stand on it all round, an odd number: over the back one flies between two of them, and so at `PI / tines` before
   const round = (a) => Math.atan2(Math.sin(a), Math.cos(a) * (Math.cos(a) > 0 ? 1 / 0.76 : 1 / 1.08)), tines = (t) => 15 + 2 * t.model;
   const wall = (t, a) => { const f = 0.5 + 0.5 * Math.cos(a), x = Math.min(1, Math.max(0, (f - 0.8) / 0.13)); return 9.5 * (0.55 + 0.8 * f) * (t.model >= ARMS ? 1 - 0.72 * x * x * (3 - 2 * x) : 1); };
-  const felt = new Map(), feel = (t, a, y) => { const key = `${t.model} ${a.toFixed(3)} ${y.toFixed(2)}`; if (!felt.has(key)) { const d = round(a); let far = 0; for (let x = 14; x < 46 && !far; x += 0.3) if (clear(l, on(t, x * Math.sin(d), y, x * Math.cos(d))) < 0.2) far = x; felt.set(key, far); } return felt.get(key); };
+  const felt = new Map(), feel = (t, a, y) => { const key = `${t.model} ${a.toFixed(3)} ${y.toFixed(2)}`; if (!felt.has(key)) { const d = round(a); let far = 0; const f = 0.5 + 0.5 * Math.cos(a), its = Math.hypot(21.2 * Math.sin(a), (21.2 * Math.cos(a)) / (Math.cos(a) > 0 ? 0.76 : 1.08) + 0.4 * y * f); /* (there, and not an arm before it) */ for (let x = its - 4; x < its + 4 && !far; x += 0.3) if (clear(l, on(t, x * Math.sin(d), y, x * Math.cos(d))) < 0.2) far = x; felt.set(key, far); } return felt.get(key); };
   const rim = (t, a) => [feel(t, a, 0.8 * wall(t, a)), wall(t, a)], by = (t, a, x, y) => on(t, x * Math.sin(round(a)), y, x * Math.cos(round(a)));
   // ---- 1 ----
   if (parts.includes('1')) { let hangs = 0, buried = 0, least_ = 99; const holes = new Set(); for (const t of crowns) for (let i = 0; i < 24; i++) { const a = i * 0.2618, foot = feel(t, a, 1.2), over_ = -high(by(t, a, foot, 0)); hangs = Math.min(hangs, over_); buried = Math.max(buried, over_ / t.size); least_ = Math.min(least_, t.size * wall(t, a) - over_);
@@ -39,6 +39,11 @@ for (const p of picked) {
       for (const f of [0.15, 0.35, 0.55, 0.75, 0.9]) for (const b of [0, 0.03, 0.06, 0.1, 0.14, 0.18, 0.22]) if (!feel(t, a + b, f * wall(t, a + b))) holes.add(`${t.model} ${(a + b).toFixed(2)} ${f}`); }
     if (process.env.SAY && holes.size) console.log('  holes', [...holes].slice(0, 12).join(', '));
     say(!holes.size && hangs > -1 && buried < 2.5, `${name}: ${crowns.length} crowns; ${holes.size} holes in their walls; the ground is ${(-hangs).toFixed(1)} km under a foot at the most, and ${buried.toFixed(1)} over it for one of size 1; the lowest edge is ${least_.toFixed(1)} km over the ground`);
+    // (what is sown round each crown, as it is made for a ship over it: none of it has its foot in the glass, or in the stone)
+    { const k = e.eph_baker(p.seed, p.dealt, 0, p.radius), IN = e.blood_alloc(64, 16) >>> 0, BIG = 12 * 30000, OUT = e.blood_alloc(BIG * 8, 16) >>> 0; let within_ = 0, all_ = 0;
+      for (const t of l.things) { new Float64Array(e.memory.buffer, IN, 3).set(on(t, 0, 10, 0)); const n = e.eph_things(k, p.make, IN, 3, OUT, BIG), v = new Float64Array(e.memory.buffer, OUT, n * 12);
+        for (let j = 0; j < n; j++) { const foot = Array.from(v.slice(j * 12 + 2, j * 12 + 5)), size = Math.max(v[j * 12 + 9], v[j * 12 + 10]); if (size < 1) continue; all_++; if ([0.5, 2, 5].some((y) => clear(l, unit(foot).map((c) => c * (long(foot) + y))) < 0)) { within_++; if (process.env.SAY) console.log('  in the glass:', t.model, t.size.toFixed(2), within(t, foot).map((c) => c.toFixed(1)).join(' '), 'size', size.toFixed(1)); } } }
+      e.eph_baker_free(k); say(!within_ && all_ > 10, `${name}: ${within_} of ${all_} things of the plain that are made for a ship over them stand in the glass or the stone`); }
     const lies = Array.from({ length: 8 }, (_, i) => -high(on(stone, 7 * Math.sin(i * 0.7854), 0, 7 * Math.cos(i * 0.7854)))); say(Math.min(...lies) > -1 && Math.max(...lies) < 5, `${name}: the stone lies ${Math.min(...lies).toFixed(1)} to ${Math.max(...lies).toFixed(1)} km in the ground`); }
   if (parts === '1') { l.free(); continue; }
 

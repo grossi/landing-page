@@ -2,7 +2,8 @@
 /// back. Each is smaller than the one before and nearer to it, leans on toward the next, and has kept a little more of the heat. In the last lies the stone.
 namespace eph
 
-/// How many crowns there are: as many as have room, each three and a half times as far from the next as it is wide.
+/// How many crowns there are: as many as have room if each is three and a half times as far from the next as it is wide, and eleven at most. (`skip_at` then
+/// spreads them over all of its way.)
 pub fn skips_of(g: Ground) -> u64 {
     let s = g.long.runs[0]
     let (sum, r, n) = (0.0f64, SKIP_FIRST, 0u64)
@@ -113,7 +114,7 @@ priv fn glaze(mut t: Thing, a: Glaze, b: Glaze, c: Glaze) {
         t.m.top = std.f64.max(t.m.top, p.at.y)
     }
 }
-/// A round limb along `path`, closed by a cap at its end.
+/// A round limb along `path`. Its ends are open: each is in the ground, in the glass or in a bead.
 priv fn glass_limb(mut t: Thing, path: [math.DVec3], wide: [f64], thin: [f64], n: u64) {
     let last = path.len() - 1
     let (before, side): (Vec<Glaze>, math.DVec3) = ([], v3(1.0, 0.0, 0.0))

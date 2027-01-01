@@ -62,9 +62,9 @@ pub fn long_of(g: Ground, seed: u32) -> Long {
         starts: [r.next() * std.f64.TAU, r.next() * std.f64.TAU], kinks: r.next() < 0.3
     }
     if kind == SKIPS {
-        // (it flew straight)
+        // (it flew straight: on one great circle, which the shader counts on, for crowns far off)
         run.kinks = false
-        run.wide = [0.02, 0.0]
+        run.wide = [0.0, 0.0]
         // (and far enough for some leaps, on a small planet too)
         half = mix(0.85, 1.25, own[11])
         run.from = -half
@@ -232,11 +232,11 @@ const LAMP_ZERO: f64 = 4000.0
 
 /// The lamps themselves, as puffs of light: a heart that is nowhere near as wide as it is high over the ground, and a tail.
 pub fn long_glows(g: Ground, q: math.DVec3, t: f64, mut out: Airs) {
-    // (the stone that skipped is a bright point, from far off as well)
+    // (the stone that skipped is a bright point from far off: on top of it, for within it none would be seen. Near by it shines by itself)
     if g.long.kind == SKIPS {
         let l = skip_lamp(g, t)
         let far = dist(l.at, q)
-        air_puff(mut out.sparks, l.at, 0.9 * (1.0 - smoothstep(far, 3200.0, 5200.0)), 1.5 + 0.0016 * std.f64.min(far, 3000.0))
+        air_puff(mut out.sparks, l.at.scale(1.0 + 6.5 / l.at.length()), 0.9 * smoothstep(far, 180.0, 700.0) * (1.0 - smoothstep(far, 3200.0, 5200.0)), 1.5 + 0.0016 * std.f64.min(far, 3000.0))
         return
     }
     if g.long.kind != VEIN { return }
