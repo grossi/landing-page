@@ -76,7 +76,7 @@ Object.keys(SPOTS).forEach((name, i) => {
   if (out) for (const [what, of] of [['one', mine], ['other', theirs]]) writeFileSync(`${out}/${name.replaceAll(' ', '-')}-${what}.png`, Buffer.from(of[i].url.split(',')[1], 'base64'));
 });
 
-// by the giant's own shader: where its well is, how it lies, how long and how wide it is
+// by the giant's own shader: where its well is, how it lies, how long and how wide it is, and how far out its edge is at 72 places
 const LARGE = 2 ** 23, wells = ['20270317', '20270519', '20270204'].flatMap((day) => near(day, 3).map((p) => ({ ...p, day, well: p.sort === 'giant' && wellOf(p) })).filter((p) => p.well)), told = [];
 for (const day of new Set(wells.map((p) => p.day))) {
   const page = await openGame(browser, url, { size: [320, 180], seed: day });
@@ -88,23 +88,23 @@ for (const day of new Set(wells.map((p) => p.day))) {
     e.eph_start(b.game, -1);
     const { default: giant } = await import('/arcade/ephemeris/worlds/8_giant.js'), well = giant.wave.slice(giant.wave.indexOf('#ifndef WELL'), giant.wave.indexOf('#endif') + 6);
     const c = new OffscreenCanvas(3, 1).getContext('webgl2'), program = c.createProgram(), to = (type, text) => { const s = c.createShader(type); c.shaderSource(s, `#version 300 es\n${text}`); c.compileShader(s); if (!c.getShaderParameter(s, c.COMPILE_STATUS)) throw new Error(c.getShaderInfoLog(s)); c.attachShader(program, s); };
-    to(c.VERTEX_SHADER, `precision highp float; precision highp int; uniform float signals[32], stretch;\n${well}\nout vec4 at_, a_, b_; void main() { wellKnow_(); at_ = vec4(wellAt_, wellIs_.x); a_ = vec4(wellA_, wellIs_.y); b_ = vec4(wellB_, 0.); gl_Position = vec4(0., 0., 0., 1.); }`);
+    to(c.VERTEX_SHADER, `precision highp float; precision highp int; uniform float signals[32], stretch;\n${well}\nout vec4 at_, a_, b_; void main() { wellKnow_(); at_ = vec4(wellAt_, wellIs_.x); a_ = vec4(wellA_, wellIs_.y); float a = float(gl_VertexID) * .0872664626; b_ = vec4(wellB_, 1. / wellOff(normalize(wellAt_ + wellA_ * wellIs_.y * cos(a) * wellIs_.x + wellB_ * wellIs_.y * sin(a) / wellIs_.x))); gl_Position = vec4(0., 0., 0., 1.); }`);
     to(c.FRAGMENT_SHADER, 'precision highp float; out vec4 c; void main() { c = vec4(1.); }');
     c.transformFeedbackVaryings(program, ['at_', 'a_', 'b_'], c.INTERLEAVED_ATTRIBS); c.linkProgram(program); c.useProgram(program);
-    const back = c.createBuffer(), got = new Float32Array(12); c.bindBuffer(c.TRANSFORM_FEEDBACK_BUFFER, back); c.bufferData(c.TRANSFORM_FEEDBACK_BUFFER, 48, c.STREAM_READ); c.bindBufferBase(c.TRANSFORM_FEEDBACK_BUFFER, 0, back); c.enable(c.RASTERIZER_DISCARD);
+    const back = c.createBuffer(), got = new Float32Array(12 * 72); c.bindBuffer(c.TRANSFORM_FEEDBACK_BUFFER, back); c.bufferData(c.TRANSFORM_FEEDBACK_BUFFER, 48 * 72, c.STREAM_READ); c.bindBufferBase(c.TRANSFORM_FEEDBACK_BUFFER, 0, back); c.enable(c.RASTERIZER_DISCARD);
     return all.map((p) => {
       e.eph_warp(b.game, p.x + 3 * p.radius, p.y, p.z, p.x, p.y, p.z);
       let signals = null;
       for (let i = 0; i < 40 && !signals; i++) { b.step(0); for (let at = 0; at < (drawn?.length ?? 0); at += STRIDE) if (drawn[at] === PROGRAM.GROUND && Math.abs(drawn[at + PLANET.radius] - p.radius) < 1 && drawn[at + SIGNALS + 30] > 0) signals = drawn.slice(at + SIGNALS, at + SIGNALS + 32); }
       if (!signals) return null;
       c.uniform1fv(c.getUniformLocation(program, 'signals'), signals); c.uniform1f(c.getUniformLocation(program, 'stretch'), p.well.R);
-      c.beginTransformFeedback(c.POINTS); c.drawArrays(c.POINTS, 0, 1); c.endTransformFeedback(); c.getBufferSubData(c.TRANSFORM_FEEDBACK_BUFFER, 0, got);
+      c.beginTransformFeedback(c.POINTS); c.drawArrays(c.POINTS, 0, 72); c.endTransformFeedback(); c.getBufferSubData(c.TRANSFORM_FEEDBACK_BUFFER, 0, got);
       return { shape: signals[31], got: Array.from(got) };
     });
   }, wells.filter((p) => p.day === day).map(({ x, y, z, radius, well: { R } }) => ({ x, y, z, radius, well: { R } }))));
   await page.context().close();
 }
-const off = told.map((t, i) => { if (!t) return 1e9; const w = wells[i].well, g = t.got; return w.R * Math.max(Math.abs(g[7] - w.wide), Math.abs(g[3] - w.long) * w.wide, ...[0, 1, 2].flatMap((k) => [Math.abs(g[k] - w.at[k]), w.wide * Math.abs(g[4 + k] - w.a[k]), w.wide * Math.abs(g[8 + k] - w.b[k])])); });
+const off = told.map((t, i) => { if (!t) return 1e9; const w = wells[i].well, g = t.got; return w.R * Math.max(Math.abs(g[7] - w.wide), Math.abs(g[3] - w.long) * w.wide, ...[0, 1, 2].flatMap((k) => [Math.abs(g[k] - w.at[k]), w.wide * Math.abs(g[4 + k] - w.a[k]), w.wide * Math.abs(g[8 + k] - w.b[k])]), ...w.edge.map((c, k) => w.wide * Math.abs(g[k * 12 + 11] - c))); });
 const worst = off.indexOf(Math.max(...off)), hard = told.filter((t) => t?.shape > LARGE && t.shape % 2).length;
 if (process.env.SAY) wells.forEach((p, i) => console.log('  ', p.day, p.name, told[i]?.shape, `${(p.well.wide * p.well.R).toFixed(1)} km by the rules, ${told[i] ? (told[i].got[7] * p.well.R).toFixed(1) : '-'} by the card`));
 say(wells.length > 9 && hard > 1 && off[worst] < 1, `the wells of ${wells.length} giants, ${hard} of them odd numbers past 2^23, lie for a card where the rules have them, to ${off[worst].toFixed(2)} km (${wells[worst].name})`);

@@ -248,13 +248,6 @@ vec3 bare(vec3 q, vec3 r, float pale, float grainy, vec3 high) {
   float body = clamp(pale + .34 * (cloud - .5) + .07 * line, 0., 1.);
   vec3 c = mix(mix(vec3(.006, .05, .15), vec3(.05, .31, .5), smoothstep(0., .5, body)), vec3(.52, .86, .94), smoothstep(.4, 1., body));
   return c + vec3(.34, .62, .68) * w * (.35 + .65 * body);
-}
-// Faces broken out of a wall, \`f\` to a km: flat, with an edge between. 0 in the
-// hollows, .5 on the edges.
-float chisel(vec3 q, float f) {
-  vec3 p = q * f;
-  float bend = .55 * even(p * .31);
-  return max(abs(fract(dot(p, vec3(.81, .33, .48)) + bend) - .5), abs(fract(dot(p, vec3(-.32, .51, .36)) - 1.6 * bend) - .5));
 }`;
 
 // What is drawn in the ice round the far places, near and from space: the
@@ -348,7 +341,7 @@ export default {
   // the same sum as choir_wave, and from space the fans too
   wave,
   // (at home it is a ball, as far as these go)
-  lies: cuts,
+  lies: cuts, leans: true,
   // (what stands there beyond home is on the sheet, or came up through what lies on it)
   legs: { where: 'seed != 0.', lies: `${wave}
 float lies(vec3 q, float range) { return wave(q); }` },
@@ -384,7 +377,18 @@ vec3 streak(vec3 p);
 float even(vec3 p);
 float speck(vec3 p, float size, float grainy);
 vec3 bare(vec3 q, vec3 r, float pale, float grainy, vec3 high);
-float chisel(vec3 q, float f);
+vec4 sloped(vec3 p);
+// Faces broken out of a wall, \`f\` to a km: flat, with an edge between, which is as wide as a pixel. Its slope, and itself
+// in w: 0 in the hollows, .5 on the edges.
+vec4 chiseled(vec3 q, float f) {
+  vec3 p = q * f;
+  vec4 bend = sloped(p * .31);
+  const vec3 A = vec3(.81, .33, .48), B = vec3(-.32, .51, .36);
+  vec3 a = f * (A + .1705 * bend.xyz), b = f * (B - .2728 * bend.xyz);
+  vec2 at = fract(vec2(dot(p, A) + .55 * bend.w, dot(p, B) - .88 * bend.w)) - .5, far = abs(at), w = vec2(across_(a), across_(b)), side = clamp(at / w, -1., 1.) * clamp((.5 - far) / w, 0., 1.);
+  float one = clamp((far.x - far.y) / (w.x + w.y) + .5, 0., 1.);
+  return vec4(side.x * one * a + side.y * (1. - one) * b, max(far.x, far.y));
+}
 float pitFar(vec3 d);
 ${oval('northern')}
 ${marks.replace('vec3 marks(', 'vec3 marks_(').replace(/STAR_/g, 'STAR1_').replace(/ORGAN_/g, 'ORGAN1_')}
@@ -455,7 +459,7 @@ void surface(inout Site s, inout Skin k) {
   if (part < .5) s = beside;
   surface_(s, k);
   // (relief is taken along the mesh, and the wall is not there)
-  k.bump *= 1. - drawn_;
+  k.leans *= 1. - drawn_;
   if (part >= .5) k.color *= shade_;
   // a pixel on the brim has some of both, but the other may be plain
   if (part > 0. && part < 1.) {
@@ -469,14 +473,21 @@ void surface_(in Site s, inout Skin k) {
   // a long way off the ground is thin slivers, each paid for in full: there it is plain
   vec3 c = vec3(0.), plain = mix(mix(vec3(.03, .14, .29), vec3(.22, .5, .62), smoothstep(.1, .42, s.matter)), vec3(.86, .88, .91) * mix(.84, 1.04, smoothstep(.74, .96, s.matter)) * mix(.78, 1., pressure()), smoothstep(.42, .66, s.matter));
   if (near_ < 1.) plain *= .9 + .2 * speck(streak(s.q) * .5, 2., s.grainy);
-  if (near_ > 0.) grit = speck(s.p * 16., .0625, s.grainy) * .6 + speck(s.p * 64., .0156, s.grainy) * .4;
+  // how fast noise of so many lumps a km goes, once they are too fine: as in \`speck\`
+#define THERE(size) smoothstep(1.6, 4.5, (size) / max(s.grainy, 1e-6))
+  if (near_ > 0.) grit = leant(s, k, 16., .0018, THERE(.0625)) * .6 + leant(s, k, 64., .0012, THERE(.0156)) * .4;
+  vec3 rises = k.leans / .003; // (how grit goes up)
   float white = smoothstep(.52, .73, s.matter), wall = 1. - smoothstep(.72, .93, s.flat_);
   if (near_ > 0. && wall < 1.) {
     vec3 along = ${STREAKS};
     // rime: ribs that the wind cut, steep on one side
     // (what the light falls across near by is blended to the last bit, or it is terraced)
-    float a = 1. - abs(2. * (s.range < 6. ? even(along * 2. + .4 * grit) : speck(along * 2. + .4 * grit, .5, s.grainy)) - 1.), b = 1. - abs(2. * speck(along * 5., .2, s.grainy) - 1.);
+    // (the wide ones near by are there however flat one looks at them)
+    vec4 wide_ = sloping(along * 2. + .4 * grit, max(THERE(.5), 1. - smoothstep(4.5, 6.5, s.range))), less = sloping(along * 5., THERE(.2));
+    float a = 1. - abs(2. * wide_.w - 1.), b = 1. - abs(2. * less.w - 1.);
     ribs = a * a * .6 + b * b * .4;
+    // (a crest is as wide as a pixel, or it is a dotted line. \`streak\` is the same read either way round)
+    vec3 one = -2.4 * a * clamp((2. * wide_.w - 1.) / across_(4. * streak(wide_.xyz)), -1., 1.) * wide_.xyz, two = -1.6 * b * clamp((2. * less.w - 1.) / across_(10. * streak(less.xyz)), -1., 1.) * less.xyz;
     c = mix(vec3(.66, .77, .88), vec3(.95, .95, .94), smoothstep(.15, .6, ribs)) * mix(.84, 1.04, smoothstep(.74, .96, s.matter)) * mix(.78, 1., pressure());
     if (white < 1.) {
       // where the wind has not covered it yet: broken ice, and rime in its hollows, ragged at the edge
@@ -484,24 +495,25 @@ void surface_(in Site s, inout Skin k) {
       // what is seen is how much of it there is, in long drifts)
       float lie = .62 * speck(along * 3. + 5., .33, s.grainy) + .2 * speck(s.p * 4., .25, s.grainy) + .18 * speck(along * 27., .04, s.grainy), tongues = smoothstep(9., 24., .33 / s.grainy);
       float many = .6 * (s.matter - .5), drifts = .26 * (speck(streak(s.q) * .8 + 9., 1.2, s.grainy) - .5);
-      float bed = s.range < 40. ? chisel(s.q, .9) : .33;
+      vec4 bed = s.range < 40. ? chiseled(s.q, .9) : vec4(0., 0., 0., .33);
       float frost = mix(smoothstep(-.24, .24, many + drifts), smoothstep(-.03, .03, lie - .5 + many), tongues) * (1. - smoothstep(0., .2, under)) * smoothstep(.93, .985, s.flat_);
       vec3 glass = mix(vec3(.015, .08, .2), vec3(.05, .2, .38), smoothstep(0., .22, s.matter));
       vec3 firn = vec3(.17, .46, .58);
       if (s.range < 50. && frost < .98) firn = bare(s.q, normalize(refract(transpose(mat3(model)) * normalize(-eye), s.n, .763)), .42, s.grainy, s.up * s.height);
       c = mix(mix(mix(glass, firn, smoothstep(.1, .3, s.matter)), vec3(.74, .85, .92), frost * smoothstep(.2, .4, s.matter)), c, white);
-      k.bump = .09 * bed * (1. - white); // the same under the frost: a step at its edge would be a dark line
+      k.leans += .09 * bed.xyz * (1. - white) * (1. - wall); // the same under the frost: a step at its edge would be a dark line
     }
+    k.leans += .1 * white * (1. - wall) * (streak(2. * one + 5. * two) + .4 * dot(one, vec3(1.)) * rises);
   }
   if (near_ > 0. && wall > 0.) {
     // walls are bare ice, broken in faces large and small, with faint years across
-    float big = chisel(s.q, .55), small = s.range < 40. ? chisel(s.q + 3., 2.9) : .33;
+    vec4 large = chiseled(s.q, .55), less = s.range < 40. ? chiseled(s.q + 3., 2.9) : vec4(0., 0., 0., .33);
+    float big = large.w, small = less.w;
     // (an edge is whole here and worn away there)
     float edge_ = smoothstep(.43, .5, big) * smoothstep(.52, .7, speck(s.q * .33 + 11., 3., s.grainy)) + .5 * smoothstep(.44, .5, small) * smoothstep(.5, .7, speck(s.q * 1.1 + 2., .9, s.grainy));
     vec3 face = bare(s.q, normalize(refract(transpose(mat3(model)) * normalize(-eye), s.n, .763)), .2 + .34 * big + .2 * edge_ + .1 * bands(s.height * .4 + big), s.grainy, s.up * s.height);
     c = mix(c, face, wall);
-    // (from far off its edges are the pixel's, and would be dotted lines)
-    k.bump = mix(k.bump, .42 * big + .03 * small, wall * (1. - smoothstep(.01, .035, s.grainy)));
+    k.leans += (.42 * large.xyz + .03 * less.xyz) * wall * (1. - smoothstep(.01, .035, s.grainy));
   }
   if (near_ < 1.) {
     if (wall > 0.) plain = mix(plain, mix(vec3(.04, .22, .42), vec3(.42, .76, .9), mix(.3, smoothstep(.3, .7, speck(s.q * .3, 3.3, s.grainy)), .4)), wall);
@@ -511,7 +523,6 @@ void surface_(in Site s, inout Skin k) {
   k.shine = mix(.45, .04, white * (1. - wall));
   k.glow = c * white * .12 * dayAt(skyUp) * pressure(); // light goes in, and some comes out again
   if (under > 0.) k.glow += c * .42 * dayAt(skyUp); // day comes down through the sheet from everywhere at once
-  k.bump += .1 * ribs * white * (1. - wall) + .003 * grit;
   // the light in the cracks, and at the bottom of the pit
   float far_ = pitFar(s.up);
   float lit_ = .32 + .6 * smoothstep(signals[0], signals[0] - 120., far_);

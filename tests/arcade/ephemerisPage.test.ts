@@ -34,6 +34,76 @@ describe('the hands', () => {
     expect(input.held()).toBe(false);
   });
 
+  describe('of a thumb on the buttons', () => {
+    // Burn is at 200 to 292 and Slow at 114 to 178: with the slop of both there are 2 px that are in reach of either
+    const at = (left: number, top: number, wide: number) => ({ getBoundingClientRect: () => ({ left, top, right: left + wide, bottom: top + wide, width: wide }) });
+    const thumbs = () => {
+      const area = document.body.appendChild(document.createElement('div'));
+      const input = createInput(area, { burnZone: at(200, 500, 92), slowZone: at(114, 514, 64), indicator: document.createElement('div'), enabled: () => true, press: () => false, command: () => false });
+      const thumb = (type: string, id = 1, clientX = 0, clientY = 0) =>
+        (type === 'pointerdown' ? area : window).dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { pointerType: 'touch', pointerId: id, button: 0, clientX, clientY }));
+      const held = () => { const [, , , , , x, , burn, slow] = input.read(); return { x, burn, slow }; };
+      return { thumb, held };
+    };
+
+    it('presses the other one when it slides there, and back, and keeps what it holds beside them', () => {
+      const { thumb, held } = thumbs();
+      thumb('pointerdown', 1, 246, 546);
+      expect(held()).toEqual({ x: 0, burn: 1, slow: 0 });
+      thumb('pointermove', 1, 246, 300);
+      expect(held()).toEqual({ x: 0, burn: 1, slow: 0 });
+      thumb('pointermove', 1, 146, 546);
+      expect(held()).toEqual({ x: 0, burn: 0, slow: 1 });
+      thumb('pointermove', 1, 20, 546);
+      expect(held()).toEqual({ x: 0, burn: 0, slow: 1 });
+      thumb('pointermove', 1, 246, 546);
+      expect(held()).toEqual({ x: 0, burn: 1, slow: 0 });
+      thumb('pointerup', 1);
+      expect(held()).toEqual({ x: 0, burn: 0, slow: 0 });
+    });
+
+    it('presses the one whose middle is nearer where both are in reach', () => {
+      const { thumb, held } = thumbs();
+      thumb('pointerdown', 1, 189, 546);
+      expect(held()).toEqual({ x: 0, burn: 0, slow: 1 });
+    });
+
+    it('leaves the thumb on the stick alone, and a stick that crosses a button steers on', () => {
+      const { thumb, held } = thumbs();
+      thumb('pointerdown', 1, 60, 300);
+      thumb('pointermove', 1, 88, 300);
+      thumb('pointerdown', 2, 246, 546);
+      thumb('pointermove', 2, 146, 546);
+      expect(held()).toEqual({ x: 0.5, burn: 0, slow: 1 });
+      thumb('pointerup', 2);
+      expect(held()).toEqual({ x: 0.5, burn: 0, slow: 0 });
+      thumb('pointermove', 1, 246, 546);
+      expect(held()).toEqual({ x: 1, burn: 0, slow: 0 });
+    });
+
+    it('goes on as long as one of two thumbs is on it', () => {
+      const { thumb, held } = thumbs();
+      thumb('pointerdown', 1, 246, 546);
+      thumb('pointerdown', 2, 146, 546);
+      expect(held()).toEqual({ x: 0, burn: 1, slow: 1 });
+      thumb('pointermove', 2, 246, 546);
+      thumb('pointerup', 1);
+      expect(held()).toEqual({ x: 0, burn: 1, slow: 0 });
+      thumb('pointerup', 2);
+      expect(held()).toEqual({ x: 0, burn: 0, slow: 0 });
+    });
+
+    it.each(['blur', 'pointercancel', 'touchcancel'])('holds nothing after %s', (lost) => {
+      const { thumb, held } = thumbs();
+      thumb('pointerdown', 1, 246, 546);
+      thumb('pointermove', 1, 146, 546);
+      window.dispatchEvent(new Event(lost));
+      expect(held()).toEqual({ x: 0, burn: 0, slow: 0 });
+      thumb('pointermove', 1, 246, 546);
+      expect(held()).toEqual({ x: 0, burn: 0, slow: 0 });
+    });
+  });
+
   it('burn with W, slow down with S, and steer with neither', () => {
     const { input, command } = setUp(() => false);
     command.mockReturnValue(false);

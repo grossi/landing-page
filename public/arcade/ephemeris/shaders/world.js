@@ -12,6 +12,8 @@
 //            range, vec3 ray)`, what is seen through it; `vec3 reaching(vec3 from)`, how
 //            much of the day gets down to a point; `bool closed(float range)`, if nothing is seen. Without it: murk and murky
 //   beside   true if `begins` has a `vec3 beside(vec3 n, vec3 up)`: more light on all that is there, of something that stands in its sky
+//   unseen   GLSL: `bool unseen(vec3 at, vec3 eye)`, whether nothing is seen of what stands at a place, both local km in the planet's frame: that
+//            is not drawn at all. For what has a deck of cloud over it, and only an opening to look in by
 //   hall     GLSL, for a deck of cloud with clear air under it: `bool hall_()`, whether this planet has that; `vec3 sunk(vec3
 //            color, float range, vec3 ray)` and `vec3 reaching(vec3 from)` as above, for all heights; `vec4 halled(vec4 sky, vec3 ray)`,
 //            the sky as it is seen from in there; `bool through(vec3 from)`, whether one sees a point of the far side in through an
@@ -72,6 +74,7 @@
 //   tinted   true if `begins` sets CLOUD, the color of its clouds from space too
 //   lies     GLSL: `float lie(vec3 up)`, local km: how high the body lies that all its ground is on, and `bool
 //            bodied()`, whether that is no ball: clouds and the rim of its air follow it. Both may read only stretch and signals
+//   leans    true if `surface` gives the slope of its relief itself (`k.leans`), and no height of it (`k.bump`): see LEANS
 //   thins    a GLSL expression, 0..1: how much of its air there is where the ship is
 //   effects  [{ vertex, fragment, add, soft, over }]: programs for `Show.effect`, first is 1.
 //            `add` is light, laid on what is behind; `over` says that its color is
@@ -136,7 +139,7 @@ struct Skin {
   vec3 color;
   vec3 glow;    // light of its own
   float shine;  // 0 dull .. 1 wet or polished
-  float bump;   // km of relief too fine for the mesh; its slope is taken here
+  float bump;   // km of relief too fine for the mesh; its slope is taken here${w.leans ? '\n  vec3 leans;   // the slope of that itself, km a km in the planet\'s frame (and then `bump` is not asked for)' : ''}
 };
 
 // 1 while waves of \`size\` km can be seen, 0 once they are finer than a pixel
@@ -355,14 +358,14 @@ vec3 settled() {
     // from afar the flood is part of the shape
     vec3 d = normalize(position);
     vec3 at = MESHED(position);
-    float high = wave(d * stretch);${w.hall ? '\n    float open_ = eyeOf(d);' : ''}${w.eases ? `
+    float high = wave(d * stretch);${w.eases ? `
     // (the corners lie a sixtieth of the radius apart: each has the mean of what is round it, or a crest would be sawn)
     vec3 a = normalize(abs(d.y) < .9 ? vec3(d.z, 0., -d.x) : vec3(0., -d.z, d.y)), b = cross(d, a);
     for (int i = 0; i < 6; i++) { float t = float(i) * 1.0471976; high += wave(normalize(d + (a * cos(t) + b * sin(t)) * .013) * stretch); }
     high /= 7.;
     // (from some radii off its edge against the sky would have teeth: there it is smooth, and what it is shaped like is only painted)
     high = mix(high, smooth_(d * stretch), smoothstep(1.7, 3., length(model[3].xyz) / (stretch * unit)));` : ''}
-${w.hall ? '    high -= 400. * open_; // (there one sees down to the floor)\n' : ''}    return stuff > .5 ? d * max(length(at), (stretch + level + high) * unit) : at;
+    return stuff > .5 ? d * max(length(at), (stretch + level + high) * unit) : at;
   }
   vec3 d = normalize(position), at = position;
   if (width > 0.) {
@@ -471,6 +474,31 @@ vec3 bumped(vec3 n, vec3 at, float h) {
   return dot(b, b) > 0. ? normalize(b) : n;
 }`;
 
+/** For a world that says `leans`. A card takes the slope of a number once for two pixels by two: of relief that turns sharply,
+ *  or is fine, it makes little squares, and rows of dots where it has an edge. So each piece of it says its slope itself. */
+const LEANS = `
+// \`grain\` with nothing rounded (the card blends in 256 steps): its slope, and itself in w; less and less as it is \`there\`
+vec4 sloping(vec3 p, float there) {
+  if (there <= 0.) return vec4(0., 0., 0., .5);
+  p += mod(seed * vec3(37., 61., 89.), 256.);
+  vec3 cell = floor(p), f = p - cell, u = f * f * (3. - 2. * f), du = 6. * f * (1. - f);
+  ivec2 at = ivec2(cell.xy + vec2(37., 17.) * cell.z);
+  vec2 a = texelFetch(atlas, at & 255, 0).rg, b = texelFetch(atlas, (at + ivec2(1, 0)) & 255, 0).rg, c = texelFetch(atlas, (at + ivec2(0, 1)) & 255, 0).rg, d = texelFetch(atlas, (at + 1) & 255, 0).rg;
+  vec2 low = mix(a, b, u.x), top = mix(c, d, u.x), all = mix(low, top, u.y), gx = mix(b - a, d - c, u.y) * du.x, gy = (top - low) * du.y;
+  return vec4(vec3(mix(gx.x, gx.y, u.z), mix(gy.x, gy.y, u.z), (all.y - all.x) * du.z) * there, mix(.5, mix(all.x, all.y, u.z), there));
+}
+// Where relief has an edge its slope leaps, and that is a dotted line too, if it is not as wide as a pixel: how much something
+// changes across one that rises by \`g\` a km
+vec3 right_, down_;
+float across_(vec3 g) { return .7 * (abs(dot(g, right_)) + abs(dot(g, down_))) + 1e-6; }
+// \`fine\`, and turned, for its lumps lie in rows that show; it adds to the relief what it is as \`high\` km of that
+float leant(in Site s, inout Skin k, float f, float high, float there) {
+  vec4 n = sloping(TURN * (s.p * f) + mod(TURN * (anchor * f), 256.), there);
+  k.leans += high * f * (n.xyz * TURN);
+  return n.w;
+}
+float leant(in Site s, inout Skin k, float f, float high) { return leant(s, k, f, high, seen(1. / f, s.grainy)); }`;
+
 const SCENERY_VERTEX = (w) => `
 layout(location = 0) in vec3 position; layout(location = 1) in vec4 tint; layout(location = 2) in vec2 aux;
 layout(location = 4) in vec3 root; layout(location = 5) in vec2 size; layout(location = 6) in float sight; layout(location = 7) in vec4 turned; layout(location = 8) in vec4 own;
@@ -496,12 +524,12 @@ ${w.grown ? `${NOISE} uniform float radius, stretch, under, params[16]; uniform 
 out vec4 leaf, mine; float light_;
 ${w.grown.vertex}
 #define placed() grown()
-vec3 placed_() {` : 'vec3 placed() {'}
+vec3 placed_() {` : `${w.unseen ? `uniform float signals[32], stretch;\n${w.unseen}\n` : ''}vec3 placed() {`}
   if (listed < .5) return (model * vec4(position + vec3(aux.y * position.y * .1 * sin(time * 1.3 + position.x), 0., 0.), 1.)).xyz;
   // each comes in at a distance of its own, a little of it at first. How large it is never
   // changes: what grows as one comes near is seen to grow (checks/still.mjs watches for it)
   float d = length((model * vec4(root, 1.)).xyz - shipAt) / unit;
-  come = 1. - smoothstep(sight * .6, sight * .98, d);
+  come = 1. - smoothstep(sight * .6, sight * .98, d);${w.unseen ? '\n  if (unseen(root / unit, transpose(mat3(model)) * -model[3].xyz / unit)) come = 0.;' : ''}
   come *= inSpace(root, d);
   // and gives way to a coarser likeness of itself, that is there before this one goes
   float likeness = smoothstep(span.x * .87, span.x * .93, d) * (1. - smoothstep(span.y * .93, span.y * .99, d));
@@ -553,7 +581,7 @@ export function programsOf(w) {
 ${w.flood || 'vec4 flood(in Site s, vec3 n, vec3 ray, float deep) { return vec4(0.); }'}`;
   const out = {
     // (the flood is in here too, and a shader that writes its depth anywhere must do so everywhere)
-    ground: [vertex(groundMain, groundDecl(w), 'settled()'), fragment(`${w.deepens ? DEPTH_FARTHER : DEPTH} ${kit} ${SHADOW} ${LIGHT(w)} ${siteOf(w)}
+    ground: [vertex(groundMain, groundDecl(w), 'settled()'), fragment(`${w.deepens ? DEPTH_FARTHER : DEPTH} ${kit} ${SHADOW} ${LIGHT(w)} ${siteOf(w)}${w.leans ? LEANS : ''}
 ${w.surface}
 ${w.deepens ? flood : flood.replaceAll('discard;', 'return vec4(0.);') /* a hole in it, and the ground is seen */}
 ${WEATHER(w)}
@@ -566,10 +594,13 @@ ${w.water ? `  // what the water has closed over is water
   pixel_ = s.grainy;
   mat3 turn = mat3(model);
   vec3 up = turn * s.up, from = -eye;
-  Skin k = Skin(vec3(.5), vec3(0.), 0., 0.);
+  Skin k = Skin(vec3(.5), vec3(0.), 0., 0.${w.leans ? ', vec3(0.)' : ''});${w.leans ? '\n  right_ = transpose(mat3(model)) * dFdx(eye) / unit; down_ = transpose(mat3(model)) * dFdy(eye) / unit;' : ''}
   surface(s, k);
 ${w.last ? '  up = turn * s.up; // (it may have looked past what stands there)\n' : ''}  vec3 n = turn * s.n;
-  if (s.range < 40.) n = normalize(mix(n, bumped(n, from / unit, k.bump), 1. - smoothstep(16., 40., s.range)));
+  if (s.range < 40.) ${w.leans ? `{
+    vec3 g = turn * k.leans * (1. - smoothstep(16., 40., s.range));
+    n = normalize(n - g + n * dot(g, n));
+  }` : 'n = normalize(mix(n, bumped(n, from / unit, k.bump), 1. - smoothstep(16., 40., s.range)));'}
   float sunny = tiled > .5 ? ${w.roofed ? 'under > 0. ? 0. : ' : ''}shadow(from, n) : 1.;
   vec3 color = lit(k.color, n, up, k.shine, from, sunny) + k.glow;
   // from afar the flood is painted on. Not on the tiles, from however high up: that was tried.
@@ -661,7 +692,8 @@ void main() {
 }`, fragment(`${DEPTH}${w.hall ? '\n#define THING\n' : ''} ${kit} ${SHADOW} ${LIGHT(w)}
 in vec3 from, color, own_; in float glow, come_, lot_, foot; uniform float addGlow, samples, foots; uniform vec3 shipAt, stands;${w.grown ? '\nin vec4 leaf, mine;' : ''}${w.grown || w.legs || w.hall ? '\nuniform float params[16];' : ''}${w.legs ? ' in vec3 root_;' : ''}${w.pierces ? `
 ${waves(w)}
-${CLOUDS(w)}` : ''}
+${CLOUDS(w)}` : w.hall ? `
+${waves(w)}` : ''}
 // How much of it is there: it comes in over the last of the way down (\`alpha\`),
 // and lets the eye through to the ship, all of it where the hull is.
 float covered(vec3 from) {
@@ -874,7 +906,21 @@ void main() {
 ${w.mist ? '  vec3 light_ = much > 0. ? lights(transpose(turn) * up_, up_) * much * within : vec3(0.);\n  if (a <= 0. && dim <= 0. && light_ == vec3(0.)) { pixel = vec4(0.); return; }\n' : '  if (a <= 0. && dim <= 0.) { pixel = vec4(0.); return; }\n'}  // (multiplied by its cover, so that it can also darken what it does not cover)
   pixel = vec4(aired(clouded(c, up_, ray, range), up_, ray, range) * a${w.mist ? ' + light_' : ''}, 1. - (1. - a) * (1. - dim));
 }`).replace('out vec4 pixel;', 'layout(location = 0) out vec4 pixel; layout(location = 1) out vec4 where_;')];
-  if (w.clouds) out.cloudsLaid = [out.clouds[0], fragment(`${DEPTH} ${laid}`)];
+  // (on a world that may be no ball, by how high they lie where the eye is: far under the height they have over a ball, maybe)
+  if (w.clouds) out.cloudsLaid = w.lies ? [out.clouds[0].replace('void main() {', `flat out float over_;
+// a corner of the shell (mesh.blood cuts it in 160 round and 100 from pole to pole), and how far out its flat faces lie on
+// the way up \`d\`: up to a km from where the clouds would be without them
+vec3 corner(vec2 at) { at *= 3.14159265 / vec2(80., 100.); vec3 d = vec3(-cos(at.x) * sin(at.y), cos(at.y), sin(at.x) * sin(at.y)); return d * (stretch + deckAt(d)); }
+float shellAt(vec3 d) {
+  vec2 at = floor(vec2(fract(atan(d.z, -d.x) * .159154943), acos(clamp(d.y, -1., 1.)) * .318309886) * vec2(160., 100.));
+  vec3 a = corner(at), b = corner(at + vec2(0., 1.)), c = corner(at + vec2(1., 0.)), cut = cross(b, c);
+  if (dot(cut, d) * dot(cut, a) <= 0.) a = corner(at + 1.);
+  vec3 n = cross(b - a, c - a);
+  return dot(n, a) / dot(n, d);
+}
+void main() {
+  over_ = length(model[3].xyz) / unit > shellAt(normalize(transpose(mat3(model)) * -model[3].xyz)) ? 1. : 0.;`),
+  fragment(`${DEPTH} flat in float over_; ${laid.replace('{', '{ if (gl_FrontFacing != (over_ > .5)) discard;')}`)] : [out.clouds[0], fragment(`${DEPTH} ${laid}`)];
   // an effect fades with `alpha` as its world comes near, whatever it paints
   const faded = ({ fragment: text, over }) => `${text.replace('void main()', 'void painted_()')}\nvoid main() { painted_(); pixel${over ? '' : '.a'} *= alpha; }`;
   (w.effects ?? []).forEach((e, i) => {

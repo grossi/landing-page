@@ -186,10 +186,10 @@ button { font: inherit; color: inherit; padding: 0; border: 0; background: none;
   .eph-rule { margin-bottom: 10px; height: 12px; }
   .eph-actions { margin-top: 3vh; }
   .eph-actions button { flex: 1; }
-  .eph-sub { gap: 18px; margin-top: .5vh; font-size: 10px; }
+  .eph-sub { gap: 18px; margin-top: .5vh; }
   .eph-top { top: max(2vh,env(safe-area-inset-top)); }
   .eph-speed { bottom: 10vh; min-width: 92px; }
-  .eph-flight { font-size: 10px; }
+  .eph-flight { font-size: 11px; }
   .eph-burn { bottom: 14vh; }
 }
 @media (max-height: 570px) and (orientation: landscape) {
@@ -232,10 +232,24 @@ html:has(.eph-page) { overflow: hidden; scrollbar-gutter: auto; }
   .eph-burn:not(.eph-slow) { width: 76px; height: 76px; }
   .eph-slow { right: calc(var(--inset) + 76px + 22px); margin-bottom: 6px; }
   .eph-actions { margin-top: 14px; }
-  .eph-actions .eph-primary, .eph-actions .eph-free { padding-inline: 8px; font-size: 10px; }
+  .eph-actions .eph-primary, .eph-actions .eph-free { padding-inline: 8px; }
   .eph-launch .eph-sub button { min-height: 34px; }
-  .eph-sub { font-size: 9px; }
 }
+/* (narrower than this, and the button to slow down would lie over it) */
+@media (orientation: portrait) and (max-width: 392px) {
+  .eph-speed { bottom: max(5vh, env(safe-area-inset-bottom)); }
+}
+/* what a thumb hits is 44 at least, whatever one sees of it */
+.eph-stop::before, .eph-sub button::before, .eph-sound button::before {
+  content: '';
+  position: absolute;
+  top: 50%; left: 50%;
+  width: max(100%, 44px); height: max(100%, 44px);
+  transform: translate(-50%,-50%);
+}
+.eph-sub button, .eph-sound button { position: relative; }
+/* (and not up, where Continue is) */
+.eph-launch .eph-sub button::before { top: 0; transform: translateX(-50%); }
 /* before there is a picture: see loading.js */
 .eph-loading {
   position: absolute;
@@ -250,10 +264,12 @@ html:has(.eph-page) { overflow: hidden; scrollbar-gutter: auto; }
   background: radial-gradient(ellipse at 50% 42%, #0a1a2b, #040c17 62%);
   transition: opacity .6s ease-out, visibility 0s;
 }
-.eph-loading[data-open=false] { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .6s ease-out, visibility 0s .6s; }
+.eph-loading[data-open=false] { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .6s .12s ease-out, visibility 0s .72s; }
 /* what is there in a moment needs no screen that flashes by */
 .eph-loading > * { animation: eph-appear .5s .25s ease-out backwards; }
 @keyframes eph-appear { from { opacity: 0; } }
+/* its title is gone before the one under it is seen */
+.eph-loading[data-open=false] strong { opacity: 0; animation: none; transition: opacity .12s; }
 .eph-loading svg { width: min(620px, 88vw, 96vh); overflow: visible; }
 .eph-loading .sun { fill: var(--gold); filter: drop-shadow(0 0 9px #ffb35c); }
 .eph-loading .way, .eph-loading .made, .eph-loading .ring { fill: none; stroke-width: .6; }

@@ -11,6 +11,7 @@ namespace eph
 
 pub const VEIN: u32 = 1
 pub const WALL: u32 = 2
+pub const COVER: u32 = 3
 
 /// One stretch of it: the circle by three axes, from where to where on it, radians, and how it winds.
 @derive(Copy)
@@ -40,7 +41,7 @@ pub struct Long {
 }
 
 /// Which long thing a sort of planet has, 0 for none.
-pub fn long_kind(sort: u32) -> u32 { if sort == SALT { VEIN } else if sort == SLABS || sort == ARCHES { WALL } else { 0 } }
+pub fn long_kind(sort: u32) -> u32 { if sort == SALT { VEIN } else if sort == SLABS || sort == ARCHES { WALL } else if sort == LAYERED || sort == CANYONS { COVER } else { 0 } }
 
 /// The one of a planet. It lies in the light, as a landmark does (`mark_of`), as far as one can say that of something so
 /// long, and of some places for it the one where the body of the planet is the most level, under both its ends above all.
@@ -64,6 +65,15 @@ pub fn long_of(g: Ground, seed: u32) -> Long {
         run.kinks = false
         run.wide[1] = mix(0.020, 0.034, own[9])
         run.turns[1] = mix(7.5, 10.0, own[10])
+    }
+    // (and a covered way always does, by km: on a large planet too the next bend is some forty km off, and nobody sees all of it at once)
+    if kind == COVER {
+        run.kinks = false
+        run.wide[0] *= 0.6
+        run.wide[1] = mix(13.0, 18.0, own[9]) / g.stretch
+        let (first, each) = cover_first(cover_places(2.0 * half, g.stretch, own[2]))
+        run.turns[1] = std.f64.PI / (2.0 * half * each)
+        run.starts[1] = -run.turns[1] * (2.0 * half * first - half)
     }
     let (best, least) = (run, 1.0e9f64)
     for _ in 0..20 {
@@ -142,17 +152,17 @@ pub fn run_beside(s: Run, d: math.DVec3, stretch: f64, within: f64) -> (f64, f64
 // ---- what each kind has ----
 
 /// The land with the long thing in it: `base` has the body in it already, `d` is the way up and `n` where noise is read.
-pub fn long_land(g: Ground, lat: [f32], d: math.DVec3, n: math.DVec3, base: Land) -> Land { match g.long.kind { VEIN => vein_land(g, lat, d, n, base), WALL => wall_land(g, lat, d, n, base), _ => base } }
+pub fn long_land(g: Ground, lat: [f32], d: math.DVec3, n: math.DVec3, base: Land) -> Land { match g.long.kind { VEIN => vein_land(g, lat, d, n, base), WALL => wall_land(g, lat, d, n, base), COVER => cover_land(g, lat, d, n, base), _ => base } }
 
 /// Whether what else grows there has to keep away from `d`: something `wide` km across, with a hull or only lying about.
-pub fn long_clears(g: Ground, d: math.DVec3, wide: f64, large: bool) -> bool { match g.long.kind { VEIN => vein_clears(g, d, wide, large), WALL => wall_clears(g, d, wide, large), _ => false } }
+pub fn long_clears(g: Ground, d: math.DVec3, wide: f64, large: bool) -> bool { match g.long.kind { VEIN => vein_clears(g, d, wide, large), WALL => wall_clears(g, d, wide, large), COVER => cover_clears(g, d, wide, large), _ => false } }
 
 /// Where its models come among the movers of its form, and how many there may be.
 pub const LONG_FROM: u64 = 112
 pub const LONG_MODELS: u64 = 12
 /// How far any of one goes from its foot, km.
 pub const LONG_REACH: f64 = 44.0
-pub fn long_things(kind: u32) -> Vec<Thing> { match kind { VEIN => vein_things(), WALL => wall_things(), _ => [] } }
+pub fn long_things(kind: u32) -> Vec<Thing> { match kind { VEIN => vein_things(), WALL => wall_things(), COVER => cover_things(), _ => [] } }
 /// The models of a form's long thing, if it may have one.
 pub fn long_models(form: u32) -> Vec<Model> {
     let (sort, other) = lands_of(form)
@@ -161,10 +171,10 @@ pub fn long_models(form: u32) -> Vec<Model> {
     for t in long_things(long_kind(sort)) { out.push(t.m.clone()) }
     out
 }
-pub fn long_stands(g: Ground) -> Vec<Stand> { match g.long.kind { VEIN => vein_stands(g), WALL => wall_stands(g), _ => [] } }
+pub fn long_stands(g: Ground) -> Vec<Stand> { match g.long.kind { VEIN => vein_stands(g), WALL => wall_stands(g), COVER => cover_stands(g), _ => [] } }
 
 /// Which way a ship slips that is caught at `q` under something of it, nose up: none if it is all the same.
-pub fn long_out(g: Ground, q: math.DVec3) -> Option<math.DVec3> { if g.long.kind == WALL { wall_out(g, q) } else { .None } }
+pub fn long_out(g: Ground, q: math.DVec3) -> Option<math.DVec3> { match g.long.kind { WALL => wall_out(g, q), COVER => cover_out(g, q), _ => .None } }
 
 /// A light that goes along it: where it is, local km from the middle of the planet, and how bright.
 @derive(Copy)
@@ -261,7 +271,7 @@ test "only planets with nothing else to go to have a long thing, and its models 
     }
     for kind in 0..9u32 { assert movers_of(kind).len() <= LONG_FROM }
     // nothing of one is farther from its foot than is looked for
-    for kind in [VEIN, WALL] { for t in long_things(kind) {
+    for kind in [VEIN, WALL, COVER] { for t in long_things(kind) {
         for i in 0..t.m.verts.len() / 8 { assert v3(t.m.verts[i * 8].to_f64(), t.m.verts[i * 8 + 1].to_f64(), t.m.verts[i * 8 + 2].to_f64()).length() < LONG_REACH }
     } }
 }
@@ -277,13 +287,15 @@ test "no planet has both a landmark or two lands and a long thing, whatever its 
         assert (g.long.kind != 0) == (!other_ && long_kind(g.sort) != 0)
         if g.long.kind != 0 {
             long += 1
-            // its land is that of the long thing, laid over the ground on the body
-            let d = run_point(g.long.runs[0], 0.0)
-            let q = d.scale(g.stretch)
+            // its land is that of the long thing, laid over the ground on the body: higher or lower, or dyed (at one place it may be as it was)
             let without = Ground { long: Long {}, ..g.clone() }
-            let (its, plain) = (strange_land(g, lat, q, q.add(g.offset)), strange_land(without, lat, q, q.add(g.offset)))
-            // (that under a wall is only level, and dyed)
-            assert g.long.many > 0 && ((its.height - plain.height).abs() > 0.2 || g.long.kind == WALL && (its.matter - plain.matter).abs() + (its.wear - plain.wear).abs() > 0.2)
+            let most = 0.0f64
+            for k in 0..5u64 {
+                let q = run_point(g.long.runs[0], mix(g.long.runs[0].from, g.long.runs[0].to, 0.3 + 0.1 * k.to_f64())).scale(g.stretch)
+                let (its, plain) = (strange_land(g, lat, q, q.add(g.offset)), strange_land(without, lat, q, q.add(g.offset)))
+                most = std.f64.max(most, (its.height - plain.height).abs() + (its.matter - plain.matter).abs() + (its.wear - plain.wear).abs())
+            }
+            assert g.long.many > 0 && most > 0.2
         } else if g.sort == SALT || g.other == SALT { marked_ += 1 }
     } }
     assert long > 10 && marked_ > 20

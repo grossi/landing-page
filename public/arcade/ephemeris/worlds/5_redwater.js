@@ -306,7 +306,7 @@ vec3 strata(float h, float span) {
 }`;
 
 export default {
-  air: [0.9, 0.6, 0.58], night: [0.17, 0.125, 0.22], thick: 0.8,
+  air: [0.9, 0.6, 0.58], night: [0.17, 0.125, 0.22], thick: 0.8, leans: true,
   // the first water in is red with all it has picked up; yesterday's, and what comes later, is clear
   murkAt: 'mix(vec3(.34, .12, .07), vec3(.05, .3, .3), max(smoothstep(54., 50., tide), smoothstep(130., 215., tide)))', murky: 0.12,
 
@@ -415,7 +415,8 @@ void surface(inout Site s, inout Skin k) {
   wall = smoothstep(.95, .7, s.flat_);
   float span = max(climb, px * .05);
 
-  float rough = stone_(s.p, 2., px) * .6 + stone_(s.p, 8., px) * .4, grit = px > .06 ? .5 : fine(s, 16.) * .6 + fine(s, 64.) * .4;
+  float two_ = leant(s, k, 2., .03), eight_ = leant(s, k, 8., .02), least_ = leant(s, k, 16., .01), dust = leant(s, k, 64., .003);
+  float rough = two_ * .6 + eight_ * .4, grit = px > .06 ? .5 : least_ * .6 + dust * .4;
   vec3 c = strata(h + (rough - .5) * .16, span);
   // sand of all the stones together lies on the level, paler in some countries and redder in others
   float land_ = lands_.x, dust_ = lands_.y;
@@ -470,7 +471,6 @@ void surface(inout Site s, inout Skin k) {
   }
   k.color = c * (.8 + .4 * grit);
   k.glow = k.color * vec3(.0, .02, .05) * day_ + far_glow; // the shade is cool
-  k.bump = .05 * rough + .01 * stone_(s.p, 16., px) + .003 * stone_(s.p, 64., px);
   // at night the shells of old shorelines shine: thin level lines, right round the world
   // (as wide on a flat as on a wall: so much along the ground, not so much of height)
   float thick = max(.03, span * 1.1), x = still_ / 1.8 + .42, line = abs(fract(x) - .5) * 1.8 / max(.035, sqrt(1. - s.flat_ * s.flat_)), wide = max(.07, px * 1.3);

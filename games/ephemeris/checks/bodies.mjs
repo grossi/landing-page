@@ -12,6 +12,7 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { args, finish, option, say } from '../tools/common.mjs';
+import { longTold } from '../tools/long.mjs';
 import { near } from '../tools/planets.mjs';
 import { Game, e, numbers } from './core.mjs';
 
@@ -127,8 +128,10 @@ for (const shape of MARKED.includes(part) ? [] : part === CUT ? CUTS : SHAPES) {
   const still = over(), gone = Math.acos(Math.min(1, dot(stood.d, still.d))) * R; say(gone < Math.max(1, 0.4 * (g.debug().altitude / scale)) && g.debug().stands && least > 0.1, `${name}: it stops on the slope, looks about for five seconds, and the eye that swings round it is ${gone.toFixed(2)} km from where it was; ${least.toFixed(2)} km over the ground at the least`);
   // (where the planet has high cliffs of its own a ship on the burn flies off them, on a ball as well)
   // (up the slope and over what is on top of it; and from there down to the lowest place. `over` is where the eye is)
-  for (const [what, from, to, h] of [['up over the edge', mid, steep[1], 5], ['down into the lowest place', steep[1], low, 6]]) {
-    put(from, h, to); let near = 1e9, high = 0, ship = 1e9, way = 0, last = over().d, stuck = 0, held = 0, top = -1e9, fell = 0; for (let i = 0; i < 720; i++) { g.frame(1 / 60, held > 15 ? 0.9 : 0, 0, true); const o = over(), step = Math.acos(Math.min(1, dot(last, o.d))) * R; way += step; if (step < 0.005) stuck++, held++; else if (step > 0.03) held = 0; last = o.d; near = Math.min(near, o.up); high = Math.max(high, o.up); if (i % 10 === 0) { const own = numbers(o.d, 3, (a, c, w, m) => e.eph_land(bare, a, c, w, m))[0]; top = Math.max(top, own); fell = Math.max(fell, top - own); } ship = Math.min(ship, g.debug().altitude / scale); }
+  // (not from within what stands along a long thing, a hall with one door: that is flown by wall.mjs and cover.mjs. From 50 km beside it, then)
+  const stands = longTold(p)?.things ?? [], beside = (d) => { const near_ = stands.map((t) => { const u = unit(t.at); return [Math.acos(Math.min(1, dot(u, d))) * R, t, u]; }).sort((x, y) => x[0] - y[0])[0]; if (!near_ || near_[0] > 40) return d; const [, t, u] = near_, out = unit(t.axes[0]), to = dot(out, d) - dot(out, u) < 0 ? -1 : 1; return unit(d.map((c, i) => c + (to * 50 * out[i]) / R)); };
+  for (const [what, start, to, h] of [['up over the edge', mid, steep[1], 5], ['down into the lowest place', steep[1], low, 6]]) {
+    const from = beside(start); put(from, h, to); let near = 1e9, high = 0, ship = 1e9, way = 0, last = over().d, stuck = 0, held = 0, top = -1e9, fell = 0; for (let i = 0; i < 720; i++) { g.frame(1 / 60, held > 15 ? 0.9 : 0, 0, true); const o = over(), step = Math.acos(Math.min(1, dot(last, o.d))) * R; way += step; if (step < 0.005) stuck++, held++; else if (step > 0.03) held = 0; last = o.d; near = Math.min(near, o.up); high = Math.max(high, o.up); if (i % 10 === 0) { const own = numbers(o.d, 3, (a, c, w, m) => e.eph_land(bare, a, c, w, m))[0]; top = Math.max(top, own); fell = Math.max(fell, top - own); } ship = Math.min(ship, g.debug().altitude / scale); }
     say(near > 0.05 && ship > 0.05 && way > 30 && stuck < 120 && (high < 45 || fell > 25), `${name}: twelve seconds on the burn ${what}, stick at rest: ${way.toFixed(0)} km; the ship ${ship.toFixed(2)} and the eye ${near.toFixed(2)} km over the ground at the least, ${high.toFixed(0)} at the most (its own cliffs go down ${fell.toFixed(0)}); ${stuck} frames without way on`);
   }
   e.eph_free(g.h); e.eph_baker_free(k); e.eph_baker_free(bare);

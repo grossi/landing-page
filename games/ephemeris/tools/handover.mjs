@@ -100,7 +100,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     let { worst, swap } = await descend(page, kind, !!out, beyond), also = '';
     const jumps = () => !swap || swap.jump > SWITCH || worst.jump > JUMP;
     // (pillars are looked at by themselves: checks/likes.mjs)
-    if (jumps() && beyond && wellOf(beyond)?.kind === 'pillars') { also = `, and ${worst.jump.toFixed(1)} at ${worst.k.toFixed(2)} with the pillars that go by`; ({ worst, swap } = await descend(page, kind, !!out, beyond, true)); }
+    if (jumps() && beyond && /^(pillars|lanterns)$/.test(wellOf(beyond)?.kind)) { also = `, and ${worst.jump.toFixed(1)} at ${worst.k.toFixed(2)} with the pillars that go by`; ({ worst, swap } = await descend(page, kind, !!out, beyond, true)); }
     const over = jumps();
     bad += over;
     console.log(`world ${which}: at the switch ${swap?.jump.toFixed(1)}, worst ${worst.jump.toFixed(1)} at ${worst.k.toFixed(2)} radii${also}${over ? '   jumps' : ''}`);

@@ -94,6 +94,8 @@ pub struct Surface {
     /// radians up; and what is left of that from before it went through the water.
     held: f64
     tug: f64
+    /// s it still comes down for, to be under what hangs in its way in a covered way.
+    ducks: f64
     tick: f64
 }
 
@@ -103,7 +105,7 @@ pub fn Surface.new() -> Surface {
         up: UP, dir: UP, q: math.DVec3.ZERO, altitude: std.f64.INFINITY, proximity: 0.0, flood: Flood {}, deep: 0.0, cam_deep: 0.0, sunk: false
         launch_ready: false, gardens: [], crops: [], blocks: [], blocks_of: 99, life: Life.new()
         show: Show { parts: [], movers: [] }, wind: math.DVec3.ZERO, grip: 1.0, shake: 0.0, song: 0.0, wrong: 0.0, hit: 0.0, wake: Wake.new(), lore: Lore.new(), over_sea: false, arm: 1.0, was_deep: false
-        eased: -1.0, seen: 0.0, near: 0.0, last: 0.0, lens_in: false, lens_known: false, apart: 0.0, span: 1.0, held: 0.0, tug: 0.0, tick: 0.0
+        eased: -1.0, seen: 0.0, near: 0.0, last: 0.0, lens_in: false, lens_known: false, apart: 0.0, span: 1.0, held: 0.0, tug: 0.0, ducks: 0.0, tick: 0.0
     }
 }
 
@@ -398,6 +400,15 @@ pub fn Surface.step(
         rig.pos = madd(rig.pos, up, rise * g.scale)
     }
     let q = turn(s.inverse, rig.pos.sub(s.center)).scale(k)
+    // (on its way under what hangs in a covered way: its own way up, and back, is taken off)
+    s.ducks = std.f64.max(0.0, s.ducks - dt)
+    if s.ducks > 0.0 && g.long.kind == COVER && nose.dot(up) > 0.35 && low > 4.5 { if long_out(g, q) is .Some(out) {
+        let to = turn(spin, out)
+        let by = to.scale(5.0 * g.scale + std.f64.max(0.0, -vel.dot(to))).sub(up.scale(9.0 * g.scale + std.f64.max(0.0, vel.dot(up)))).scale(dt)
+        rig.pos = rig.pos.add(by)
+        rig.cam = rig.cam.add(by)
+        q = turn(s.inverse, rig.pos.sub(s.center)).scale(k)
+    } }
     let was = q
     let about = q
     let most = if low < 75.0 && s.clear_things(mut about, HULL_ROOM) { SOFT } else { 1.0 }
@@ -410,7 +421,7 @@ pub fn Surface.step(
             vel = madd(vel, off, into * (1.0 + 0.6 * s.hit))
             // Nose up under one of the beams of a long thing it slips off to one side, and after a while to another: else
             // who goes straight up from in there would be held by it
-            if g.long.kind != 0 && off.dot(up) < -0.5 {
+            if g.long.kind != 0 && off.dot(up) < -0.5 && !(g.long.kind == COVER && nose.dot(up) > 0.35 && long_out(g, q).is_some()) {
                 let way = (clock.age / 1.3).floor() * 2.1
                 let to = if long_out(g, q) is .Some(out) { turn(spin, out) } else { turn(rig.q, v3(way.sin(), way.cos(), 0.0)) }
                 let by = unit(madd(to, up, -to.dot(up))).scale(4.5 * dt * g.scale)
@@ -419,6 +430,35 @@ pub fn Surface.step(
                 q = turn(s.inverse, rig.pos.sub(s.center)).scale(k)
             }
         }
+        // Nose up under the roofs of a covered way it slips along to where there is none, whichever way it heads, and where something hangs lower it
+        // comes down before that
+        if g.long.kind == COVER && nose.dot(up) > 0.35 { if long_out(g, q) is .Some(out) {
+            let to = turn(spin, out)
+            let roof = off.dot(up) < -0.5
+            // (or both at once, in a corner under one; but a roof that only leans is no wall)
+            let face = madd(off, up, -off.dot(up))
+            let against = off.dot(to) < -0.15 && face.length() > 0.4
+            if against && low > 4.5 {
+                // (at the edge of a hole with nothing over it it goes up by itself)
+                against = false
+                for h in [1.2f64, 2.4, 3.6] { let over = madd(q, unit(q), h) ; if clear_blocks(mut s, g, mut over, HULL_ROOM) { against = true } }
+                // (is there room below what is in its way? If not it is a bank, and it goes along that)
+                let below = madd(q, out, 1.5)
+                below = below.scale(1.0 - (low - 4.5) / below.length())
+                if against && !clear_blocks(mut s, g, mut below, HULL_ROOM) { s.ducks = 0.25 }
+            }
+            if s.ducks == 0.0 && (roof || against) {
+                // (along it at its full pace: toward the side on which the way out is)
+                if against {
+                    to = madd(to, unit(face), -to.dot(unit(face)))
+                    if to.length() > 0.03 { to = unit(to) }
+                }
+                let by = to.scale((5.0 * g.scale + std.f64.max(0.0, -vel.dot(to))) * dt)
+                rig.pos = rig.pos.add(by)
+                rig.cam = rig.cam.add(by)
+                q = turn(s.inverse, rig.pos.sub(s.center)).scale(k)
+            }
+        } }
         // Between a beam that leans and a bank that rises, either push puts it into the other: both by turns lead out to
         // the open side, and the ground has the last word
         if g.long.kind != 0 {
@@ -550,9 +590,9 @@ pub fn Surface.chase(mut s: Surface, g: Ground, lat: [f32], anchor: Xf, rig: Rig
     s.arm = if free < s.arm { mix(s.arm, free, 0.35) } else { std.f64.min(free, s.arm + 0.015) }
     if s.arm < 1.0 { p = s.q.lerp(p, s.arm) }
     p = over_ground(g, lat, p, 0.16)
-    // (What stands along a long thing is made of many blocks side by side: out of one it may be in the next, or in the ground. Then once more, and if it finds no room
+    // (What stands along a long thing, or hangs in a hall, is made of many blocks side by side: out of one it may be in the next, or in the ground. Then once more, and if it finds no room
     // at all there it comes in toward the ship, which is in none of them. One that lies against stone as near as it may is free: half the room is asked for)
-    if clear_blocks(mut s, g, mut p, LENS_ROOM) && g.long.kind != 0 {
+    if clear_blocks(mut s, g, mut p, LENS_ROOM) && (g.long.kind != 0 || g.hall() != NO_HALL) {
         let from = p
         for n in 0..13u64 {
             if n > 3 { p = from.lerp(s.q, (n.to_f64() - 3.0) * 0.1) }

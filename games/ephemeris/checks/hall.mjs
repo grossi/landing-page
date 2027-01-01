@@ -1,9 +1,10 @@
 // The halls under the clouds of some giants (src/worlds/8_hall.blood), flown:
 // 1. Down through the eye of the well and up again, at two slopes: the lens does not leap, and neither it nor the ship is ever in the ground.
 // 2. Down through the clouds beside it, along under them, and up: the same.
-// 3. At pillars, into the gaps of a core and along them, on the burn: what one sees is solid, and one comes away from everywhere.
+// 3. At pillars and lanterns, into the gaps of a core and along them, on the burn: what one sees is solid, and one comes away from everywhere.
+//    Up into a bell and out of it again, and through a ring.
 // 4. Brought to a stand under the clouds and low over the floor, and looking about: it stands, and sees.
-//   node checks/hall.mjs [core | pillars] [--planets 2] [--day 20270201]
+//   node checks/hall.mjs [core | pillars | lanterns] [--planets 2] [--day 20270201]
 import { args, finish, option, say } from '../tools/common.mjs';
 import { clearOf, pillarsOf, wellOf } from '../tools/hall.mjs';
 import { frameOf, over, putAt } from '../tools/long.mjs';
@@ -17,10 +18,11 @@ const FAR = 0.25, ASIDE = 0.15;
 
 const all = near(day, 4).filter((p) => p.sort === 'giant').map((p) => ({ p, w: wellOf(p) })).filter((x) => x.w && (!args.length || args.includes(x.w.kind)));
 const kinds = [...new Set(all.map((x) => x.w.kind))];
+if (!kinds.length) say(false, `${args.join(' ') || 'halls'}: no giant near home has that on ${day}`);
 for (const kind of kinds) for (const { p, w } of all.filter((x) => x.w.kind === kind).slice(0, MANY)) {
   const g = over(day, p), k = e.eph_baker(p.seed, p.dealt, 0, p.radius), name = `${p.name}, ${kind}`;
   const land = (d) => w.R + numbers(unit(d), 3, (a, c, o, m) => e.eph_land(k, a, c, o, m))[0], level = (d) => w.R + w.low(unit(d));
-  const pillars = kind === 'pillars' ? pillarsOf(p) : [];
+  const pillars = kind === 'core' ? [] : pillarsOf(p);
   const beside = (a, b) => unit(w.at.map((c, i) => c + a * w.wide * w.long * w.a[i] + (b * w.wide * w.b[i]) / w.long)), at = (d, h) => unit(d).map((c) => c * (level(d) + h));
   /** Flies from `from` past `marks`, each in the planet's own frame, and says what went wrong. `after(i)` may take the stick. */
   const fly = (from, marks, seconds, { burn = true, slow = () => false, look = () => [0, 0], reach = 14 } = {}) => {
@@ -70,7 +72,7 @@ for (const kind of kinds) for (const { p, w } of all.filter((x) => x.w.kind === 
     }
     say(n > 8 && low > 0.05 && eye > 0.02 && out === n && stuck < 30 * n, `${name}: ${n} gaps, six seconds along each: ${(way / n).toFixed(0)} km on average, ${stuck} frames without way on, out of ${out}; ship ${low.toFixed(2)} and lens ${eye.toFixed(2)} km over the ground at the least, the lens ${(far * 100).toFixed(0)}% farther in a frame at most`);
   }
-  if (kind === 'pillars') {
+  if (kind !== 'core') {
     // 3: at one limb after another on the burn, from ever another side and height; and then away from there, to the open side
     let n = 0, met = 0, away = 0, side = 1e9, lens = 1e9, low = 1e9, eye = 1e9, far = 0; const shut = [];
     for (let i = 0; i < 24; i++) {
@@ -82,7 +84,20 @@ for (const kind of kinds) for (const { p, w } of all.filter((x) => x.w.kind === 
       if (gone >= 30) away++; else shut.push(`${t.model}: ${gone.toFixed(0)} km, ${(len(mid) - level(mid)).toFixed(0)} high, ${(len(o.last) - land(o.last)).toFixed(1)} over the ground`);
       side = Math.min(side, o.side); lens = Math.min(lens, o.lens); low = Math.min(low, o.low); eye = Math.min(eye, o.eye); far = Math.max(far, o.far);
     }
-    say(n > 8 && met > n * 0.6 && away === n && side > -0.15 && lens > -0.05 && low > 0.05 && eye > 0.02, `${name}: of ${n} flights at a pillar ${met} met it, ${away} came away${shut.length ? ` (${shut.join('; ')})` : ''}; ship ${side.toFixed(2)} and lens ${lens.toFixed(2)} km beside one at the least, ${low.toFixed(2)} and ${eye.toFixed(2)} over the ground, the lens ${(far * 100).toFixed(0)}% farther in a frame at most`);
+    say(n > 8 && met > n * 0.6 && away === n && side > -0.15 && lens > -0.05 && low > 0.05 && eye > 0.02, `${name}: of ${n} flights at a ${kind.slice(0, -1)} ${met} met it, ${away} came away${shut.length ? ` (${shut.join('; ')})` : ''}; ship ${side.toFixed(2)} and lens ${lens.toFixed(2)} km beside one at the least, ${low.toFixed(2)} and ${eye.toFixed(2)} over the ground, the lens ${(far * 100).toFixed(0)}% farther in a frame at most`);
+  }
+  if (kind === 'lanterns') {
+    const on = (t, x, y, z) => t.at.map((c, i) => c + x * t.axes[0][i] + y * t.axes[1][i] + z * t.axes[2][i]), told = { bell: [0, 0, 1e9, 1e9, 0], ring: [0, 0, 1e9, 1e9, 0] };
+    for (const [what, sort] of [['bell', 2], ['ring', 7]]) for (const t of pillars.filter((t) => t.model % 8 === sort).slice(0, 5)) {
+      const its = told[what]; its[0]++;
+      // (the middle of a ring is that of its first forty rods)
+      const mid = [0, 1, 2].map((i) => t.rods.slice(0, 40).reduce((a, r) => a + r.a[i], 0) / 40), by = (z) => mid.map((c, i) => c + z * t.axes[2][i]);
+      let ways;
+      if (what === 'bell') { const o = fly(on(t, 9, -62, 0), [on(t, 0, -20, 0), on(t, 0, 8, 0)], 20, { reach: 5 }); ways = [o, fly(o.last, [on(t, 2, -30, 0), on(t, 50, -40, 9)], 20, { reach: 6 })]; } else ways = [fly(by(-70), [by(0), by(80)], 8, { reach: 8 })];
+      if (ways.every((o) => o.done === 2)) its[1]++;
+      for (const o of ways) { its[2] = Math.min(its[2], o.side); its[3] = Math.min(its[3], o.lens); its[4] = Math.max(its[4], o.far); }
+    }
+    for (const [what, [all, through, side, lens, far]] of Object.entries(told)) say(all > 2 && through === all && side > -0.15 && lens > -0.05, `${name}: ${through} of ${all} flights ${what === 'bell' ? 'up into a bell, and out of it again' : 'through a ring'}; ship ${side.toFixed(2)} and lens ${lens.toFixed(2)} km beside it at the least, the lens ${(far * 100).toFixed(0)}% farther in a frame at most`);
   }
   e.eph_free(g.h); e.eph_baker_free(k);
 }
