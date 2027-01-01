@@ -23,6 +23,18 @@ it('draws no number of a planet or a star from a sine', () => {
   expect(SPACE.corona[1].replace(/float hash\([^\n]*/, '')).not.toMatch(/\bhash\(/);
 });
 
+// A world that gives the slope of its relief (`leans`) is not asked for its height, and the other way about: whatever
+// were said the wrong way would be gone from the picture, and nothing would tell.
+it('asks the ground of each world for its relief in the way that it gives it', () => {
+  for (const world of worlds as { leans?: boolean; surface: string }[]) {
+    expect(/\bk\.bump\b/.test(world.surface) && !!world.leans).toBe(false);
+    expect(/\bk\.leans \+=|\bleant\(/.test(world.surface)).toBe(!!world.leans);
+    const [, ground] = (programsOf(world) as Record<string, string[]>).ground, main = ground.slice(ground.lastIndexOf('vec3 up = turn * s.up, from = -eye;'));
+    expect(/\bk\.leans\b/.test(main)).toBe(!!world.leans);
+    expect(/\bk\.bump\b/.test(main)).toBe(!world.leans);
+  }
+});
+
 // Phones link a program only if both of its shaders give a uniform the same precision.
 // Desktop drivers let it pass, so nothing on a desk would show it.
 it('reads textures with high precision in every shader of EPHEMERIS', () => {
