@@ -1,5 +1,5 @@
 // The ground does not jump where a tile of it gives way to finer ones, and no crack opens between two.
-//   node checks/ground.mjs [world 0..6, or sort00..sort15, giant, halves, ridge, swells ..., vein, vein-ridge ..., tower/ridge: a landmark on one; 4:deck or giant:deck for what lies over it] [--day 20270104] [--seconds 5] [--root FOLDER]
+//   node checks/ground.mjs [world 0..6, or sort00..sort15, giant, halves, ridge, swells ..., vein, vein-ridge ..., tower/ridge: a landmark on one; like3/2: a like of home in that form; 4:deck or giant:deck for what lies over it] [--day 20270104] [--seconds 5] [--root FOLDER]
 //
 // On the way down, and low, the ground's own shader is run once more for every corner of every tile, and says where it
 // puts it. From one frame to the next nothing but the easing may move a corner: where tiles have traded places, each
@@ -209,7 +209,7 @@ for (const name of asked) {
   const [what, over] = name.split(':');
   const veined = /^vein(-|$)/.test(what), shape = what.slice(5);
   const [mark, body] = what.includes('/') ? what.split('/') : ['none', what];
-  const p = /^\d$/.test(what) ? null : veined ? near(day, 4).find((q) => q.make % 16 === 7 && (!shape || q.body === shape) && longTold(q)) : near(day, body === what ? 4 : 7).find((q) => q.sort === what || (q.body === body && q.mark === mark && q.radius > 300)), steep = veined || p?.body !== body ? null : body === what ? steepest(p) : beside(p);
+  const p = /^\d$/.test(what) ? null : veined ? near(day, 4).find((q) => q.make % 16 === 7 && (!shape || q.body === shape) && longTold(q)) : near(day, body === what ? 4 : 7).find((q) => q.sort === what || `${q.sort}/${q.make >> 4}` === what || (q.body === body && q.mark === mark && q.radius > 300)), steep = veined || p?.body !== body ? null : body === what ? steepest(p) : beside(p);
   if (!p && !/^\d$/.test(what)) { say(false, `${what}: not there`); continue; }
   const vein = veined ? overVein(p) : null;
   for (const [how, [from, to]] of Object.entries(vein?.flights ?? { '': [] })) {

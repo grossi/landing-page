@@ -51,7 +51,11 @@ A sort is a row in five places of `7_strange.blood` (its name, air, colors, `STR
 
 ## Another form of a like of home
 
-Kinds 1, 2, 3 and 6 have likes beyond home in four forms: `g.form`, which is 0 at home. Each `X_land` says what a form does to its land, and the shader has the form in `signals[31]` (on a like of the Dial that is how much more sand there is, for `dial_dunes` and `dunes` add up the same). Whatever is done for a form has to leave 0 as it is, to the pixel. Which form a planet has is how many likes of its world stand nearer home (`like_form`), so the first four that one meets differ. The forms cost most where they give more room to what grows: `X_plant` goes by `matter`.
+Kinds 1, 2, 3 and 6 have likes beyond home in four forms: `g.form`, which is 0 at home. Each `X_land` says what a form does to its land, and the shader has the form in `signals[31]` (on a like of the Dial that is how much more sand there is, for `dial_dunes` and `dunes` add up the same). Whatever is done for a form has to leave 0 as it is, to the pixel. Which form a planet has goes by how many likes of its world stand nearer home (`like_form`): the first three have the forms 1 to 3, in an order that goes by the day, and only the fourth is as at home. The forms cost most where they give more room to what grows: `X_plant` goes by `matter`.
+
+A like of the Choir has another cut of its gem for each form (`CUTS`, in `3_choir.blood` and again in `3_choir.js`: change both). Such a cut is to it what a body is to a bare planet: it only ever goes down from the level, `Ground.lie` tells how far, and `Ground.shaped` asks for either. The blades and the pit stand on one facet each there, as flat models of their own (`choir_flat`); a new cut has to be turned so that all sixteen have room, clear of the edges and of each other, and the tests say whether they have. `node checks/bodies.mjs cut` flies over its edges.
+
+A deep Sea (form 1) has ice about its poles: floes, and leads between them that one can fly along. Nothing grows on it (`sea_bare`).
 
 ## What the likes have that home has not
 

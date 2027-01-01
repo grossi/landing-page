@@ -56,17 +56,44 @@ struct Facet {
     face: math.DVec3
 }
 
-priv fn facet_at(d: math.DVec3) -> Facet {
-    let x = d.dot(GEM_X)
-    let y = d.dot(GEM_Y)
-    let z = d.dot(GEM_Z)
+/// Beyond home the gem is cut otherwise, by the form of the planet: 1 has twelve sides of five corners, 2 is a long
+/// crystal with a point at each end, 3 a flat stone with a table. Such a cut only goes down from the level, as the body of
+/// a bare planet does, and `Ground.lie` tells how far: clouds, air, and all that is seen from afar follow it.
+/// Each is turned so that the fans and the pit have a whole facet under them, clear of its edges. The same numbers are in
+/// web/worlds/3_choir.js.
+const GEMS: [[math.DVec3; 3]; 3] = [
+    [math.DVec3 { x: -0.381404, y: -0.034298, z: 0.923772 }, math.DVec3 { x: -0.059616, y: -0.996319, z: -0.061606 }, math.DVec3 { x: 0.922484, y: -0.078568, z: 0.377956 }]
+    [math.DVec3 { x: -0.304183, y: 0.494887, z: 0.813978 }, math.DVec3 { x: -0.939145, y: -0.298966, z: -0.16919 }, math.DVec3 { x: 0.159622, y: -0.815908, z: 0.555711 }]
+    [math.DVec3 { x: -0.307743, y: -0.030968, z: 0.950965 }, math.DVec3 { x: -0.945808, y: -0.098917, z: -0.309295 }, math.DVec3 { x: 0.103645, y: -0.994614, z: 0.001151 }]
+]
+const CUTS: [[math.DVec3; 4]; 3] = [
+    [math.DVec3 { x: 0.0, y: 0.661547, z: 1.070405 }, math.DVec3 { x: 0.661547, y: 1.070405, z: 0.0 }, math.DVec3 { x: 1.070405, y: 0.0, z: 0.661547 }, math.DVec3 { x: 0.0, y: 0.0, z: 0.0 }]
+    [math.DVec3 { x: 1.351351, y: 0.0, z: 0.0 }, math.DVec3 { x: 0.675676, y: 0.0, z: 1.170305 }, math.DVec3 { x: 0.6486, y: 1.0, z: 0.0 }, math.DVec3 { x: 0.3243, y: 1.0, z: 0.561704 }]
+    [math.DVec3 { x: 0.0, y: 1.388889, z: 0.0 }, math.DVec3 { x: 1.0823, y: 0.4269, z: 0.0 }, math.DVec3 { x: 0.765302, y: 0.4269, z: 0.765302 }, math.DVec3 { x: 0.0, y: 0.4269, z: 1.0823 }]
+]
+/// The most that any of them goes down, as a share of the radius.
+pub const CUT_DEEP: f64 = 0.28
+
+/// How high the ice of such a planet lies at the way up `d`, before all that lies on it, and which way its facet looks.
+pub fn choir_cut(g: Ground, d: math.DVec3) -> (f64, math.DVec3) {
+    let f = facet_at(g.form, d)
+    (f.high * g.stretch / CHOIR_R, unit(f.face))
+}
+
+priv fn facet_at(form: u32, d: math.DVec3) -> Facet { if form == 0 { facet_of(d, GEM_X, GEM_Y, GEM_Z, FACETS) } else { let k = (form - 1).to_u64()
+    facet_of(d, GEMS[k][0], GEMS[k][1], GEMS[k][2], CUTS[k]) } }
+
+priv fn facet_of(d: math.DVec3, gem_x: math.DVec3, gem_y: math.DVec3, gem_z: math.DVec3, facets: [math.DVec3]) -> Facet {
+    let x = d.dot(gem_x)
+    let y = d.dot(gem_y)
+    let z = d.dot(gem_z)
     let f = math.DVec3.new(x.abs(), y.abs(), z.abs())
     let best = -1.0
     let next = -1.0
     let id: u64 = 0
     let other: u64 = 0
-    for i in 0..12u64 {
-        let v = f.x * FACETS[i].x + f.y * FACETS[i].y + f.z * FACETS[i].z
+    for i in 0..facets.len() {
+        let v = f.x * facets[i].x + f.y * facets[i].y + f.z * facets[i].z
         if v > best {
             next = best
             other = id
@@ -77,23 +104,23 @@ priv fn facet_at(d: math.DVec3) -> Facet {
             other = i
         }
     }
-    let edge = (best - next) * CHOIR_R / dist(FACETS[id], FACETS[other])
+    let edge = (best - next) * CHOIR_R / dist(facets[id], facets[other])
     // its own mirror images count too, and are facets with a number of their own
     let own = id.to_f64()
-    if FACETS[id].x > 0.0 {
+    if facets[id].x > 0.0 {
         edge = std.f64.min(edge, f.x * CHOIR_R)
         if x < 0.0 { own += 12.0 }
     }
-    if FACETS[id].y > 0.0 {
+    if facets[id].y > 0.0 {
         edge = std.f64.min(edge, f.y * CHOIR_R)
         if y < 0.0 { own += 24.0 }
     }
-    if FACETS[id].z > 0.0 {
+    if facets[id].z > 0.0 {
         edge = std.f64.min(edge, f.z * CHOIR_R)
         if z < 0.0 { own += 48.0 }
     }
-    let m = FACETS[id]
-    let face = GEM_X.scale(if x < 0.0 { -m.x } else { m.x }).add(GEM_Y.scale(if y < 0.0 { -m.y } else { m.y })).add(GEM_Z.scale(if z < 0.0 { -m.z } else { m.z }))
+    let m = facets[id]
+    let face = gem_x.scale(if x < 0.0 { -m.x } else { m.x }).add(gem_y.scale(if y < 0.0 { -m.y } else { m.y })).add(gem_z.scale(if z < 0.0 { -m.z } else { m.z }))
     Facet { high: CHOIR_R * (1.0 / best - 1.0), edge, id: own, face }
 }
 
@@ -130,6 +157,100 @@ const FANS: [[math.DVec3; 2]; 15] = [
     [math.DVec3 { x: 0.23545, y: -0.92857, z: 0.28691 }, math.DVec3 { x: -0.96484, y: -0.18786, z: 0.18381 }]
 ]
 const FAN_LONG: f64 = 104.0
+/// The same beyond home, by form: each on one facet, and the first two beside the pit as they are at home.
+const CUT_FANS: [[[math.DVec3; 2]; 15]; 3] = [
+    [
+        [math.DVec3 { x: -0.012256, y: 0.695807, z: 0.718124 }, math.DVec3 { x: -0.984722, y: -0.174035, z: -0.005865 }]
+        [math.DVec3 { x: 0.04104, y: 0.801881, z: 0.596073 }, math.DVec3 { x: -0.706599, y: 0.290833, z: -0.645084 }]
+        [math.DVec3 { x: 0.01921, y: 0.606931, z: 0.794522 }, math.DVec3 { x: -0.538916, y: -0.524758, z: 0.658938 }]
+        [math.DVec3 { x: -0.579292, y: 0.785713, z: -0.216971 }, math.DVec3 { x: -0.619062, y: -0.488703, z: 0.614761 }]
+        [math.DVec3 { x: 0.71041, y: 0.64286, z: -0.28644 }, math.DVec3 { x: -0.944342, y: 0.120972, z: -0.305916 }]
+        [math.DVec3 { x: -0.272211, y: 0.357142, z: -0.893505 }, math.DVec3 { x: 0.588274, y: 0.807764, z: -0.038097 }]
+        [math.DVec3 { x: 0.841059, y: 0.21429, z: 0.496689 }, math.DVec3 { x: 0.573349, y: -0.562698, z: -0.595518 }]
+        [math.DVec3 { x: -0.975908, y: 0.07143, z: 0.20616 }, math.DVec3 { x: 0.447969, y: 0.659189, z: 0.603981 }]
+        [math.DVec3 { x: 0.580349, y: -0.07143, z: -0.811229 }, math.DVec3 { x: -0.375855, y: -0.778873, z: -0.502086 }]
+        [math.DVec3 { x: 0.11756, y: -0.21429, z: 0.96967 }, math.DVec3 { x: 0.696826, y: 0.714514, z: -0.062474 }]
+        [math.DVec3 { x: -0.709248, y: -0.357139, z: -0.607798 }, math.DVec3 { x: 0.258137, y: -0.835998, z: 0.484224 }]
+        [math.DVec3 { x: 0.865551, y: -0.5, z: -0.02867 }, math.DVec3 { x: 0.391577, y: 0.756137, z: 0.524332 }]
+        [math.DVec3 { x: -0.547378, y: -0.642858, z: 0.535828 }, math.DVec3 { x: -0.784897, y: -0.079755, z: -0.614472 }]
+        [math.DVec3 { x: 0.03365, y: -0.785714, z: -0.617673 }, math.DVec3 { x: -0.661525, y: -0.488536, z: 0.568962 }]
+        [math.DVec3 { x: 0.23545, y: -0.928572, z: 0.286911 }, math.DVec3 { x: -0.963843, y: 0.264789, z: -0.029904 }]
+    ]
+    [
+        [math.DVec3 { x: -0.013358, y: 0.68683, z: 0.726696 }, math.DVec3 { x: -0.946858, y: -0.250858, z: -0.201321 }]
+        [math.DVec3 { x: 0.030734, y: 0.79433, z: 0.606709 }, math.DVec3 { x: -0.726657, y: 0.431984, z: -0.534191 }]
+        [math.DVec3 { x: 0.01921, y: 0.606931, z: 0.794522 }, math.DVec3 { x: -0.434894, y: -0.832371, z: 0.34355 }]
+        [math.DVec3 { x: -0.579292, y: 0.785713, z: -0.216971 }, math.DVec3 { x: -0.806355, y: -0.202115, z: 0.555825 }]
+        [math.DVec3 { x: 0.71041, y: 0.64286, z: -0.28644 }, math.DVec3 { x: -0.603325, y: 0.601416, z: -0.523734 }]
+        [math.DVec3 { x: -0.272211, y: 0.357142, z: -0.893505 }, math.DVec3 { x: 0.623916, y: 0.690213, z: 0.366517 }]
+        [math.DVec3 { x: 0.841059, y: 0.21429, z: 0.496689 }, math.DVec3 { x: 0.504063, y: -0.592737, z: -0.628159 }]
+        [math.DVec3 { x: -0.975908, y: 0.07143, z: 0.20616 }, math.DVec3 { x: 0.243473, y: 0.636064, z: 0.732219 }]
+        [math.DVec3 { x: 0.580349, y: -0.07143, z: -0.811229 }, math.DVec3 { x: -0.8083, y: -0.586254, z: 0.054373 }]
+        [math.DVec3 { x: 0.11756, y: -0.21429, z: 0.96967 }, math.DVec3 { x: 0.735553, y: 0.597068, z: 0.32011 }]
+        [math.DVec3 { x: -0.709248, y: -0.357139, z: -0.607798 }, math.DVec3 { x: 0.210136, y: -0.830871, z: 0.515263 }]
+        [math.DVec3 { x: 0.865551, y: -0.5, z: -0.02867 }, math.DVec3 { x: 0.142824, y: 0.849108, z: 0.508544 }]
+        [math.DVec3 { x: -0.547378, y: -0.642858, z: 0.535828 }, math.DVec3 { x: -0.504526, y: 0.235083, z: -0.830776 }]
+        [math.DVec3 { x: 0.03365, y: -0.785714, z: -0.617673 }, math.DVec3 { x: -0.58947, y: -0.769015, z: 0.247266 }]
+        [math.DVec3 { x: 0.23545, y: -0.928572, z: 0.286911 }, math.DVec3 { x: -0.94311, y: -0.272131, z: 0.191018 }]
+    ]
+    [
+        [math.DVec3 { x: -0.023779, y: 0.699221, z: 0.71451 }, math.DVec3 { x: -0.991933, y: -0.023985, z: 0.124473 }]
+        [math.DVec3 { x: 0.024806, y: 0.799449, z: 0.600221 }, math.DVec3 { x: -0.719371, y: 0.549765, z: -0.424576 }]
+        [math.DVec3 { x: 0.01921, y: 0.606931, z: 0.794522 }, math.DVec3 { x: -0.491451, y: -0.618918, z: 0.612713 }]
+        [math.DVec3 { x: -0.579292, y: 0.785713, z: -0.216971 }, math.DVec3 { x: -0.772383, y: -0.31417, z: 0.552016 }]
+        [math.DVec3 { x: 0.71041, y: 0.64286, z: -0.28644 }, math.DVec3 { x: -0.873894, y: 0.343573, z: -0.343898 }]
+        [math.DVec3 { x: -0.272211, y: 0.357142, z: -0.893505 }, math.DVec3 { x: 0.692711, y: 0.632516, z: 0.346518 }]
+        [math.DVec3 { x: 0.841059, y: 0.21429, z: 0.496689 }, math.DVec3 { x: 0.299385, y: -0.634505, z: -0.712581 }]
+        [math.DVec3 { x: -0.975908, y: 0.07143, z: 0.20616 }, math.DVec3 { x: -0.292544, y: 0.672972, z: 0.679358 }]
+        [math.DVec3 { x: 0.580349, y: -0.07143, z: -0.811229 }, math.DVec3 { x: -0.479088, y: -0.749574, z: -0.456742 }]
+        [math.DVec3 { x: 0.11756, y: -0.21429, z: 0.96967 }, math.DVec3 { x: 0.709682, y: 0.702853, z: -0.048476 }]
+        [math.DVec3 { x: -0.709248, y: -0.357139, z: -0.607798 }, math.DVec3 { x: -0.024771, y: -0.927723, z: 0.372447 }]
+        [math.DVec3 { x: 0.865551, y: -0.5, z: -0.02867 }, math.DVec3 { x: -0.236166, y: 0.863262, z: 0.4461 }]
+        [math.DVec3 { x: -0.547378, y: -0.642858, z: 0.535828 }, math.DVec3 { x: -0.752349, y: 0.034827, z: -0.657843 }]
+        [math.DVec3 { x: 0.03365, y: -0.785714, z: -0.617673 }, math.DVec3 { x: -0.667879, y: -0.51536, z: 0.536974 }]
+        [math.DVec3 { x: 0.23545, y: -0.928572, z: 0.286911 }, math.DVec3 { x: -0.884301, y: -0.413094, z: 0.217634 }]
+    ]
+]
+
+/// A frame that lies on a facet: its middle, and its axes, of which `y` is the way the facet looks.
+@derive(Copy)
+struct Lying { at: math.DVec3, x: math.DVec3, y: math.DVec3, z: math.DVec3 }
+/// The one of a facet of such a planet, under the way up `root`, and turned to `ahead`; on a world of home's size.
+priv fn lying(form: u32, root: math.DVec3, ahead: math.DVec3) -> Lying {
+    let f = facet_at(form, root)
+    let y = unit(f.face)
+    let z = unit(madd(ahead, y, -ahead.dot(y)))
+    Lying { at: root.scale(CHOIR_R + f.high), x: y.cross(z), y, z }
+}
+priv fn Lying.frame(l: Lying, k: f64) -> Xf { Xf { x: l.x.scale(k), y: l.y.scale(k), z: l.z.scale(k), t: l.at.scale(k) } }
+/// Where the pit has its middle, and north of it.
+priv fn pit_lying(form: u32) -> Lying { lying(form, PIT, unit(UP.cross(PIT)).cross(PIT)) }
+
+/// A place as fan `i` has it: how far aside of its middle and how far ahead, and how high over the ice; and its two ways
+/// along the ground. `near` is false for what is nowhere near it.
+@derive(Copy)
+struct FanSpot { near: bool = false, x: f64 = 0.0, y: f64 = 0.0, h: f64 = 0.0, side: math.DVec3 = UP, open: math.DVec3 = UP }
+/// `h` is how high the place is over the ice right under it.
+priv fn fan_spot(form: u32, i: u64, d: math.DVec3, h: f64) -> FanSpot {
+    if form == 0 {
+        if d.dot(FANS[i][0]) < 0.984 { return FanSpot {} }
+        let open = FANS[i][1]
+        let side = FANS[i][0].cross(open)
+        return FanSpot { near: true, x: d.dot(side) * CHOIR_R, y: d.dot(open) * CHOIR_R, h, side, open }
+    }
+    let fan = CUT_FANS[(form - 1).to_u64()][i]
+    if d.dot(fan[0]) < 0.97 { return FanSpot {} }
+    let l = lying(form, fan[0], fan[1])
+    let p = d.scale(CHOIR_R + facet_at(form, d).high + h).sub(l.at)
+    FanSpot { near: true, x: p.dot(l.x), y: p.dot(l.z), h: p.dot(l.y), side: l.x, open: l.z }
+}
+/// How far from the middle of the pit a place on the ice is, km; very far if it is nowhere near.
+priv fn pit_far(form: u32, d: math.DVec3) -> f64 {
+    if form == 0 { return if d.dot(PIT) > 0.99 { dist(d, PIT) * CHOIR_R } else { 999.0 } }
+    if d.dot(PIT) < 0.98 { return 999.0 }
+    let (here, mid) = (facet_at(form, d), facet_at(form, PIT))
+    dist(d.scale(CHOIR_R + here.high), PIT.scale(CHOIR_R + mid.high))
+}
 /// Between one blade of a fan and the next, radians.
 const FAN_STEP: f64 = 0.24
 
@@ -169,19 +290,19 @@ priv fn blade_cut(v: f64) -> f64 {
 @derive(Copy)
 struct Blade { off: f64 = 999.0, out: math.DVec3 = math.DVec3.ZERO, tall: f64 = 0.0 }
 
-priv fn blade_near(d: math.DVec3, h: f64) -> Blade {
+priv fn blade_near(form: u32, d: math.DVec3, over_: f64) -> Blade {
     for i in 0..15u64 {
-        if d.dot(FANS[i][0]) < 0.984 { continue }
-        let open = FANS[i][1]
-        let side = FANS[i][0].cross(open)
-        let y = d.dot(open) * CHOIR_R
-        let x = d.dot(side) * CHOIR_R
+        let s = fan_spot(form, i, d, over_)
+        if !s.near { continue }
+        let (x, y, h, side, open) = (s.x, s.y, s.h, s.side, s.open)
         let a = std.f64.atan2(x, y)
         let k = std.f64.clamp((a / FAN_STEP).round(), -3.0, 3.0)
         let turned = k * FAN_STEP
         let along = x * turned.sin() + y * turned.cos()
         let aside = x * turned.cos() - y * turned.sin()
         let long = blade_reach(i, k)
+        // (on a gem that is cut otherwise two fans may be as near as this: then it is the other's)
+        if form != 0 && (along < 5.0 || along > long + 4.0 || aside.abs() > 12.0) { continue }
         if along < 5.0 || along > long + 4.0 { return Blade {} }
         let tall = blade_high(i, k) * clamp01(along / long)
         // the ends lean out over the ice
@@ -193,12 +314,22 @@ priv fn blade_near(d: math.DVec3, h: f64) -> Blade {
         if end < -off { return Blade { off: -end, out: side.scale(turned.sin()).add(open.scale(turned.cos())), tall } }
         return Blade { off, out: if aside < 0.0 { way.neg() } else { way }, tall }
     }
-    if d.dot(PIT) > 0.996 {
+    if d.dot(PIT) > (if form == 0 { 0.996 } else { 0.98 }) {
         let r = dist(d, PIT) * CHOIR_R
+        let h = over_
+        let east = unit(UP.cross(PIT))
+        let north = east.cross(PIT)
+        let at = std.f64.atan2(d.dot(east), d.dot(north))
+        if form != 0 {
+            let l = pit_lying(form)
+            let p = d.scale(CHOIR_R + facet_at(form, d).high + h).sub(l.at)
+            east = l.x
+            north = l.z
+            h = p.dot(l.y)
+            r = std.f64.hypot(p.dot(east), p.dot(north))
+            at = std.f64.atan2(p.dot(east), p.dot(north))
+        }
         if r > 10.0 && r < PIT_WIDE {
-            let east = unit(UP.cross(PIT))
-            let north = east.cross(PIT)
-            let at = std.f64.atan2(d.dot(east), d.dot(north))
             let u = (at + r * PIT_TWIST) * PIT_BLADES.to_f64() / std.f64.TAU
             let aside = (u - u.round()) * std.f64.TAU / PIT_BLADES.to_f64() * r
             let tall = iris_tall(r)
@@ -214,22 +345,25 @@ priv fn blade_near(d: math.DVec3, h: f64) -> Blade {
 
 /// How much the ice is broken up here by a blade of a fan that came through
 /// it, 0..1.
-priv fn fan_apron(d: math.DVec3) -> f64 { 1.0 - smoothstep(fan_gap(d), 0.8, 4.0) }
+priv fn fan_apron(form: u32, d: math.DVec3) -> f64 { 1.0 - smoothstep(fan_gap(form, d), 0.8, 4.0) }
 /// How far the nearest blade of a fan is, local km along the ground; very far if there is no fan about.
-priv fn fan_gap(d: math.DVec3) -> f64 {
+priv fn fan_gap(form: u32, d: math.DVec3) -> f64 {
+    let least = 1.0e6
     for i in 0..15u64 {
-        if d.dot(FANS[i][0]) < 0.984 { continue }
-        let y = d.dot(FANS[i][1]) * CHOIR_R
-        let x = d.dot(FANS[i][0].cross(FANS[i][1])) * CHOIR_R
+        let s = fan_spot(form, i, d, 0.0)
+        if !s.near { continue }
+        let (x, y) = (s.x, s.y)
         let a = std.f64.atan2(x, y)
         let k = std.f64.clamp((a / FAN_STEP).round(), -3.0, 3.0)
         let along = x * (k * FAN_STEP).sin() + y * (k * FAN_STEP).cos()
         let aside = (x * (k * FAN_STEP).cos() - y * (k * FAN_STEP).sin()).abs()
         let long = blade_reach(i, k)
         let past = std.f64.max(0.0, std.f64.max(4.0 - along, along - long))
-        return std.f64.hypot(std.f64.max(0.0, aside - blade_wide(std.f64.clamp(along, 0.0, long))), past)
+        least = std.f64.min(least, std.f64.hypot(std.f64.max(0.0, aside - blade_wide(std.f64.clamp(along, 0.0, long))), past))
+        // (at home no two are so near each other)
+        if form == 0 { return least }
     }
-    1.0e6
+    least
 }
 
 /// The floor of the pit `r` km from its middle, over the facet's plane. It
@@ -425,10 +559,10 @@ priv fn organ_land(p: math.DVec3, rough: f64, mut h: f64, mut matter: f64, mut w
 const WIND: math.DVec3 = math.DVec3 { x: 0.990269, y: 0.0, z: -0.139169 }
 
 pub fn choir_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.DVec3) -> Land {
-    let f = facet_at(d)
+    let f = facet_at(g.form, d)
     let high = f.high * g.stretch / CHOIR_R
     // the pit is cut round, across whatever facets it meets
-    let pit = if d.dot(PIT) > 0.99 { dist(d, PIT) * CHOIR_R } else { 999.0 }
+    let pit = pit_far(g.form, d)
     if pit < PIT_WIDE - 2.0 {
         let heart = clamp01(1.0 - pit / 30.0)
         let wall = smoothstep(pit, PIT_WIDE - 10.0, PIT_WIDE - 3.0)
@@ -448,7 +582,7 @@ pub fn choir_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.D
     let wear = 0.0
     // where two plates were pushed together a ridge of broken ice stands up between them
     // (not at the pit, nor about the great blades: those stand on the sheet as it is at home)
-    let own = if g.form > 1 { smoothstep(pit, PIT_WIDE + 5.0, PIT_WIDE + 19.0) * smoothstep(fan_gap(d), 5.0, 15.0) } else { 0.0 }
+    let own = if g.form > 1 { smoothstep(pit, PIT_WIDE + 5.0, PIT_WIDE + 19.0) * smoothstep(fan_gap(g.form, d), 5.0, 15.0) } else { 0.0 }
     if g.form == 3 {
         let up = smoothstep(plate.id, 0.52, 1.0) * own
         h = std.f64.max(h, -0.5) + 15.0 * up * smoothstep(plate.edge, 0.3, 1.1)
@@ -496,7 +630,7 @@ pub fn choir_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.D
         h = std.f64.max(h, mix(-3.0, 2.6, lip))
         matter = mix(matter, 0.5, smoothstep(lip, 0.3, 0.6))
     }
-    let apron = fan_apron(d)
+    let apron = fan_apron(g.form, d)
     if apron > 0.0 {
         h = std.f64.max(h, mix(-3.0, 0.8, apron))
         matter = mix(matter, 0.46, smoothstep(apron, 0.5, 0.9))
@@ -520,10 +654,10 @@ pub fn choir_flood(t: f64) -> Flood { Flood { stuff: .Solid, level: -2.0 * smoot
 
 /// The ice lies flat on every facet, and falls away into the cracks and the
 /// holes. The same sum is in web/worlds/3_choir.js.
-pub fn choir_wave(q: math.DVec3, t: f64, age: f64) -> f64 {
+pub fn choir_wave(form: u32, q: math.DVec3, t: f64, age: f64) -> f64 {
     let d = unit(q)
-    let f = facet_at(d)
-    let gone = if d.dot(PIT) > 0.99 { 1.0 - smoothstep(dist(d, PIT) * CHOIR_R, PIT_WIDE - 2.0, PIT_WIDE - 1.0) } else { 0.0 }
+    let f = facet_at(form, d)
+    let gone = 1.0 - smoothstep(pit_far(form, d), PIT_WIDE - 2.0, PIT_WIDE - 1.0)
     // (what is there is only at home, which is known by its size)
     if d.dot(STAR_UP) > 0.999 && (q.length() - CHOIR_R).abs() < 0.5 { gone = std.f64.max(gone, 1.0 - smoothstep(dist(d, STAR_UP) * CHOIR_R, STAR_LIP - 2.0, STAR_LIP - 1.0)) }
     if f.edge < 6.0 {
@@ -711,13 +845,20 @@ priv fn cluster(mut m: Model, at: math.DVec3, wide: f64, tall: f64, count: u64, 
 /// The ground under the great blades: flat on the sheet of paper, bent over the
 /// facets when it is laid out. In the frame of its middle, at the datum.
 @derive(Copy)
-struct GemLay { up: math.DVec3, x: math.DVec3, z: math.DVec3 }
+struct GemLay {
+    up: math.DVec3
+    x: math.DVec3
+    z: math.DVec3
+    /// On one facet, for a planet that is cut otherwise: nothing to bend over.
+    flat: bool = false
+}
 
 /// `h` km over the facet's plane, `x` and `z` km from the middle.
 priv fn GemLay.at(l: GemLay, x: f64, h: f64, z: f64) -> math.DVec3 {
+    if l.flat { return v3(x, h, z) }
     let far = std.f64.min(0.5, (x * x + z * z) / (CHOIR_R * CHOIR_R))
     let d = l.up.scale((1.0 - far).sqrt()).add(l.x.scale(x / CHOIR_R)).add(l.z.scale(z / CHOIR_R))
-    let p = d.scale(CHOIR_R + facet_at(d).high + h)
+    let p = d.scale(CHOIR_R + facet_at(0, d).high + h)
     math.DVec3.new(p.dot(l.x), p.dot(l.up) - CHOIR_R, p.dot(l.z))
 }
 /// Its frame on a world of radius `stretch`.
@@ -805,9 +946,9 @@ priv fn upthrust(mut m: Model, at: math.DVec3, size: f64, away: f64) {
 }
 
 /// A fan: seven blades from one root, each with others grown against it.
-priv fn fan_model(i: u64) -> Model {
+priv fn fan_model(i: u64, flat: bool) -> Model {
     let m = Model.new(330 + i.to_u32())
-    let l = fan_lay(i)
+    let l = GemLay { flat, ..fan_lay(i) }
     for b in 0..7u64 {
         let k = b.to_f64() - 3.0
         let a = k * FAN_STEP
@@ -857,9 +998,9 @@ priv fn fan_model(i: u64) -> Model {
 
 /// The iris of the pit: blades that turn as they come in to the light, the
 /// broken lip of the sheet all round, and what the light is.
-priv fn pit_model() -> Model {
+priv fn pit_model(flat: bool) -> Model {
     let m = Model.new(350)
-    let l = pit_lay()
+    let l = GemLay { flat, ..pit_lay() }
     for b in 0..PIT_BLADES {
         let ribs: Vec<Rib> = []
         let light = 0.3 + 0.7 * m.rand()
@@ -1791,12 +1932,17 @@ pub fn choir_movers() -> Vec<Model> {
         note.arc(0.0, std.f64.TAU, 0.2, 0.3, 12)
     }
     let out: Vec<Model> = [move lamp, move note]
-    for i in 0..15u64 { out.push(fan_model(i)) }
-    out.push(pit_model())
+    for i in 0..15u64 { out.push(fan_model(i, false)) }
+    out.push(pit_model(false))
     for i in 0..PIECES { out.push(piece_model(i)) }
     out.push(pipes_model())
     out
 }
+
+/// The great blades and the pit as they are where one facet is under all of each: the two fans beside the pit, one for
+/// all others, and the pit. They come with what the likes have that home has not, and have the numbers before it.
+pub const FLAT_FROM: u64 = 120
+pub fn choir_flat() -> Vec<Model> { [fan_model(0, true), fan_model(1, true), fan_model(2, true), pit_model(true)] }
 
 /// What is too large for a place, and is there on wild worlds of this kind too.
 priv fn show_great(g: Ground, e: Env, mut show: Show) {
@@ -1813,6 +1959,13 @@ priv fn show_great(g: Ground, e: Env, mut show: Show) {
 }
 /// All of it, for whoever sees it from farther off than it is drawn here.
 pub fn choir_stands(g: Ground) -> Vec<Stand> {
+    if g.form != 0 {
+        let k = g.stretch / CHOIR_R
+        let fans = CUT_FANS[(g.form - 1).to_u64()]
+        let out = [Stand { model: FLAT_FROM + std.num.min(i, 2), at: lying(g.form, fans[i][0], fans[i][1]).frame(k), size: 100.0 } for i in 0..15u64]
+        out.push(Stand { model: FLAT_FROM + 3, at: pit_lying(g.form).frame(k), size: 120.0 })
+        return out
+    }
     let out = [Stand { model: MOVER_FAN + i, at: fan_lay(i).frame(g.stretch), size: 100.0 } for i in 0..15u64]
     out.push(Stand { model: MOVER_PIT, at: pit_lay().frame(g.stretch), size: 120.0 })
     out
@@ -1949,8 +2102,8 @@ priv fn sheet_frame(at: math.DVec3) -> Xf { Xf { x: SHEET_E, y: GEM_Y, z: SHEET_
 /// edges of the cracks and of the pit. No noise in it, so no lattice needed.
 priv fn wall_at(q: math.DVec3) -> f64 {
     let d = unit(q)
-    let f = facet_at(d)
-    let blade = blade_near(d, 2.0)
+    let f = facet_at(0, d)
+    let blade = blade_near(0, d, 2.0)
     if blade.off < 0.0 { return f.high + blade.tall }
     let half = crack_at(d)
     if half > 0.5 && f.edge < half { return -1000.0 }
@@ -1972,7 +2125,7 @@ priv fn part_from(e: Env, off: f64, way: math.DVec3, mut out: Push) {
 priv fn keep_off(g: Ground, e: Env, mut out: Push) {
     let d = unit(e.q)
     let k = CHOIR_R / g.stretch
-    let b = blade_near(d, (e.q.length() - g.stretch) * k - facet_at(d).high)
+    let b = blade_near(g.form, d, (e.q.length() - g.stretch) * k - facet_at(g.form, d).high)
     let room = 0.45 + 2.0 * e.dt * e.vel.length()
     if b.off > room { return }
     part_from(e, b.off, b.out, mut out)
@@ -2259,7 +2412,7 @@ priv fn plumes(e: Env, mut show: Show) {
             let k = 2.0 * i.to_f64() - 2.0
             let r = blade_reach(n, k) + 0.12 * blade_high(n, k)
             let at = unit(f[0].add(f[1].scale((k * 0.24).cos() * r / CHOIR_R)).add(f[0].cross(f[1]).scale((k * 0.24).sin() * r / CHOIR_R)))
-            let high = facet_at(at).high + 0.96 * blade_high(n, k)
+            let high = facet_at(0, at).high + 0.96 * blade_high(n, k)
             let down = unit(madd(WIND, at, -WIND.dot(at)))
             show.effect(4, M_SHEET, Xf { x: down, y: at, z: down.cross(at), t: at.scale(CHOIR_R + high) }, params([3.0, 2.0, k]))
         }
@@ -2337,6 +2490,55 @@ test "a facet is flat, and its edges are where two of them meet" {
     for x in [-30.0f64, 0.0, 25.0] {
         let q = s.planet(on_ice(s, x, 0.0, 10.0))
         assert (q.dot(GEM_Y) - CHOIR_R).abs() < 1.0e-9
-        assert (facet_at(unit(q)).high - (q.length() - CHOIR_R)).abs() < 1.0e-6
+        assert (facet_at(0, unit(q)).high - (q.length() - CHOIR_R)).abs() < 1.0e-6
+    }
+}
+
+test "on a gem that is cut otherwise the blades and the pit stand on one facet each, with their feet in the ice" {
+    let lat = make_lattice()
+    for form in 1u32..4 { for seed in [77u32, 4001] {
+        let g = Ground.new(seed, 400.0, 3 + 16 * form, false)
+        let all = choir_stands(g)
+        assert all.len() == 16
+        for i in 0..15u64 {
+            let t = all[i].at
+            for b in 0..7u64 { for u in [0.05f64, 0.3, 0.6, 0.9, 1.0] {
+                let k = b.to_f64() - 3.0
+                let r = u * blade_reach(i, k)
+                let foot = t.at(v3((k * FAN_STEP).sin() * r, -3.0, (k * FAN_STEP).cos() * r))
+                let d = unit(foot)
+                // the same facet as its root, clear of the cracks and the steps at its edge
+                assert choir_cut(g, d).1.dot(choir_cut(g, unit(t.t)).1) > 0.999999 && facet_at(form, d).edge > 20.0
+                let under = g.stretch + g.probe(lat, d).land.height - foot.length()
+                // (the ice is broken about a blade, and lies over its foot; the blade comes out of it)
+                assert under > 1.0 && (u < 0.2 || under < 3.0 + blade_high(i, k) * u)
+                // and what the ship meets is there
+                if u > 0.2 && u < 0.95 { assert blade_near(form, unit(t.at(v3((k * FAN_STEP).sin() * r, 0.0, (k * FAN_STEP).cos() * r))), 0.5).off < -0.5 }
+            } }
+        }
+        // the pit: its floor, and its light, where the model has them
+        let p = all[15].at
+        for a in 0..24u64 { for r in [0.0f64, 20.0, 40.0, 54.0, 75.0] {
+            let d = unit(p.at(v3(r * ring_at(a, 24).cos(), 0.0, r * ring_at(a, 24).sin())))
+            assert choir_cut(g, d).1.dot(choir_cut(g, PIT).1) > 0.999999
+            assert (pit_far(form, d) - r).abs() < 1.0e-6
+            if r < 55.0 { assert (g.probe(lat, d).land.height - choir_cut(g, d).0 - pit_floor(r)).abs() < 1.0e-6 }
+        } }
+    } }
+}
+
+test "a cut only goes down, as far as it says, and its plants stand on its facets" {
+    for form in 1u32..4 {
+        let g = Ground.new(91, 500.0, 3 + 16 * form, false)
+        let (least, most) = (0.0f64, -1.0e9f64)
+        let r = Rng.new(3)
+        for _ in 0..4000 {
+            let d = unit(v3(r.mid(), r.mid(), r.mid()))
+            let h = g.lie(d)
+            least = std.f64.min(least, h)
+            most = std.f64.max(most, h)
+            assert (g.evened(d.scale(g.stretch + h + 9.0)).length() - g.stretch - 9.0).abs() < 1.0e-6
+        }
+        assert most <= 0.0 && most > -0.04 * g.stretch && least > -CUT_DEEP * g.stretch && least < -0.18 * g.stretch
     }
 }

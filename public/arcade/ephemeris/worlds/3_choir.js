@@ -3,6 +3,25 @@
 // The gem: the same numbers as in src/worlds/3_choir.blood.
 // The root of each fan of blades, then the way it opens.
 const FANS = [[-.03659, .70593, .70733], [-.9944, -.09595, .04432], [.00682, .79489, .60672], [-.72164, .42392, -.54729], [.01921, .60693, .79452], [-.49668, -.68389, .53443], [-.57929, .78571, -.21697], [-.73333, -.38615, .55956], [.71041, .64286, -.28644], [-.68647, .54323, -.48338], [-.27221, .35714, -.8935], [.60693, .78429, .12858], [.84106, .21429, .49669], [.51616, -.59265, -.61834], [-.97591, .07143, .20616], [.20375, .63628, .74406], [.58035, -.07143, -.81123], [-.5665, -.75104, -.33914], [.11756, -.21429, .96967], [.71193, .69894, .06815], [-.70925, -.35714, -.6078], [.10387, -.9057, .41099], [.86555, -.5, -.02867], [.43431, .72087, .54011], [-.54738, -.64286, .53583], [-.73398, .06117, -.67641], [.03365, -.78571, -.61767], [-.66303, -.47999, .57446], [.23545, -.92857, .28691], [-.96484, -.18786, .18381]];
+// The cuts of its likes, by their form, 1 to 3: the axes of each gem, its facets, and its fans as above. The same numbers as
+// GEMS, CUTS and CUT_FANS there.
+const CUTS = [
+  {
+    gem: [[-0.381404, -0.034298, 0.923772], [-0.059616, -0.996319, -0.061606], [0.922484, -0.078568, 0.377956]],
+    facets: [[0.0, 0.661547, 1.070405], [0.661547, 1.070405, 0.0], [1.070405, 0.0, 0.661547]],
+    fans: [[-0.012256, 0.695807, 0.718124], [-0.984722, -0.174035, -0.005865], [0.04104, 0.801881, 0.596073], [-0.706599, 0.290833, -0.645084], [0.01921, 0.606931, 0.794522], [-0.538916, -0.524758, 0.658938], [-0.579292, 0.785713, -0.216971], [-0.619062, -0.488703, 0.614761], [0.71041, 0.64286, -0.28644], [-0.944342, 0.120972, -0.305916], [-0.272211, 0.357142, -0.893505], [0.588274, 0.807764, -0.038097], [0.841059, 0.21429, 0.496689], [0.573349, -0.562698, -0.595518], [-0.975908, 0.07143, 0.20616], [0.447969, 0.659189, 0.603981], [0.580349, -0.07143, -0.811229], [-0.375855, -0.778873, -0.502086], [0.11756, -0.21429, 0.96967], [0.696826, 0.714514, -0.062474], [-0.709248, -0.357139, -0.607798], [0.258137, -0.835998, 0.484224], [0.865551, -0.5, -0.02867], [0.391577, 0.756137, 0.524332], [-0.547378, -0.642858, 0.535828], [-0.784897, -0.079755, -0.614472], [0.03365, -0.785714, -0.617673], [-0.661525, -0.488536, 0.568962], [0.23545, -0.928572, 0.286911], [-0.963843, 0.264789, -0.029904]],
+  },
+  {
+    gem: [[-0.304183, 0.494887, 0.813978], [-0.939145, -0.298966, -0.16919], [0.159622, -0.815908, 0.555711]],
+    facets: [[1.351351, 0.0, 0.0], [0.675676, 0.0, 1.170305], [0.6486, 1.0, 0.0], [0.3243, 1.0, 0.561704]],
+    fans: [[-0.013358, 0.68683, 0.726696], [-0.946858, -0.250858, -0.201321], [0.030734, 0.79433, 0.606709], [-0.726657, 0.431984, -0.534191], [0.01921, 0.606931, 0.794522], [-0.434894, -0.832371, 0.34355], [-0.579292, 0.785713, -0.216971], [-0.806355, -0.202115, 0.555825], [0.71041, 0.64286, -0.28644], [-0.603325, 0.601416, -0.523734], [-0.272211, 0.357142, -0.893505], [0.623916, 0.690213, 0.366517], [0.841059, 0.21429, 0.496689], [0.504063, -0.592737, -0.628159], [-0.975908, 0.07143, 0.20616], [0.243473, 0.636064, 0.732219], [0.580349, -0.07143, -0.811229], [-0.8083, -0.586254, 0.054373], [0.11756, -0.21429, 0.96967], [0.735553, 0.597068, 0.32011], [-0.709248, -0.357139, -0.607798], [0.210136, -0.830871, 0.515263], [0.865551, -0.5, -0.02867], [0.142824, 0.849108, 0.508544], [-0.547378, -0.642858, 0.535828], [-0.504526, 0.235083, -0.830776], [0.03365, -0.785714, -0.617673], [-0.58947, -0.769015, 0.247266], [0.23545, -0.928572, 0.286911], [-0.94311, -0.272131, 0.191018]],
+  },
+  {
+    gem: [[-0.307743, -0.030968, 0.950965], [-0.945808, -0.098917, -0.309295], [0.103645, -0.994614, 0.001151]],
+    facets: [[0.0, 1.388889, 0.0], [1.0823, 0.4269, 0.0], [0.765302, 0.4269, 0.765302], [0.0, 0.4269, 1.0823]],
+    fans: [[-0.023779, 0.699221, 0.71451], [-0.991933, -0.023985, 0.124473], [0.024806, 0.799449, 0.600221], [-0.719371, 0.549765, -0.424576], [0.01921, 0.606931, 0.794522], [-0.491451, -0.618918, 0.612713], [-0.579292, 0.785713, -0.216971], [-0.772383, -0.31417, 0.552016], [0.71041, 0.64286, -0.28644], [-0.873894, 0.343573, -0.343898], [-0.272211, 0.357142, -0.893505], [0.692711, 0.632516, 0.346518], [0.841059, 0.21429, 0.496689], [0.299385, -0.634505, -0.712581], [-0.975908, 0.07143, 0.20616], [-0.292544, 0.672972, 0.679358], [0.580349, -0.07143, -0.811229], [-0.479088, -0.749574, -0.456742], [0.11756, -0.21429, 0.96967], [0.709682, 0.702853, -0.048476], [-0.709248, -0.357139, -0.607798], [-0.024771, -0.927723, 0.372447], [0.865551, -0.5, -0.02867], [-0.236166, 0.863262, 0.4461], [-0.547378, -0.642858, 0.535828], [-0.752349, 0.034827, -0.657843], [0.03365, -0.785714, -0.617673], [-0.667879, -0.51536, 0.536974], [0.23545, -0.928572, 0.286911], [-0.884301, -0.413094, 0.217634]],
+  },
+];
 const list = (v) => v.map(([x, y, z]) => `vec3(${x.toFixed(5)}, ${y.toFixed(5)}, ${z.toFixed(5)})`).join(', ');
 // The frame of a far place, as Site.at in src/ground.blood has it.
 const frameOf = (name, lat, lon, turn) => {
@@ -17,11 +36,16 @@ const frameOf = (name, lat, lon, turn) => {
 const FLAT_FROM = 5, FLAT_TO = 12;
 // The ground at the brim of a crack, km over its facet.
 const BRIM = 3.05;
-const gem = /* glsl */ `
-const mat3 GEM = mat3(.32932, .64086, -.69344, .09841, .70711, .70023, .93908, -.29884, .16979);
-const vec3 PIT = vec3(-.14158, .75475, .64055), STAR = vec3(-.534053, -.093761, .840236);
-const vec3 ROOTS[15] = vec3[15](${list(FANS.filter((_, i) => i % 2 === 0))});
-const vec3 OPENS[15] = vec3[15](${list(FANS.filter((_, i) => i % 2 === 1))});
+/** One answer for each form, home's first. */
+const byForm = (of) => `GEM_CUT < .5 ? ${of(0)} : GEM_CUT < 1.5 ? ${of(1)} : GEM_CUT < 2.5 ? ${of(2)} : ${of(3)}`;
+// (on its own, for it is a part of the air's and the sky's programs as well, which have no fans)
+const cuts = /* glsl */ `
+#ifndef GEM_CUT
+#define GEM_CUT signals[31]
+const mat3 GEM0 = mat3(.32932, .64086, -.69344, .09841, .70711, .70023, .93908, -.29884, .16979);
+${CUTS.map((c, i) => `const mat3 GEM${i + 1} = mat3(${c.gem.flat().map((x) => x.toFixed(6)).join(', ')});`).join('\n')}
+mat3 gem_() { return ${byForm((i) => `GEM${i}`)}; }
+#define GEM gem_()
 // keeps the two facets that cut deepest, each with how deep in w
 void cut(vec3 f, vec3 m, inout vec4 a, inout vec4 b) {
   float v = dot(f, m);
@@ -34,6 +58,7 @@ vec2 facetAt(vec3 d) {
   vec3 f = abs(d * GEM);
   vec4 a = vec4(-1.), b = a;
   if (cutKnown) { cut(f, cutA.xyz, a, b); cut(f, cutB.xyz, a, b); }
+${CUTS.map((c, i) => `  else if (GEM_CUT > ${i + .5} && GEM_CUT < ${i + 1.5}) { ${c.facets.map((m) => `cut(f, ${list([m])}, a, b);`).join(' ')} cutKnown = true; }`).join('\n')}
   else {
     cut(f, vec3(0., 1., 0.), a, b); cut(f, vec3(.55293, .85144, 0.), a, b); cut(f, vec3(0., .84166, .56771), a, b);
     cut(f, vec3(.42555, .79864, .42555), a, b); cut(f, vec3(.83112, .47662, .33579), a, b); cut(f, vec3(.35525, .46326, .83691), a, b);
@@ -46,6 +71,29 @@ vec2 facetAt(vec3 d) {
   // its own mirror images count too
   vec3 own = mix(vec3(1e6), f * 660., step(1e-4, a.xyz));
   return vec2(stretch * (1. / a.w - 1.), min(edge, min(own.x, min(own.y, own.z))));
+}
+// How high the gem lies as a whole, as \`Ground.lie\` in Blood: clouds and the rim of its air follow that.
+bool bodied() { return GEM_CUT > .5; }
+float lie(vec3 up) {
+  if (GEM_CUT < .5) return 0.;
+  // (not of the last two facets, as \`facetAt\`: the rim of the air is asked for far from where the eye looks)
+  vec3 f = abs(up * GEM);
+  float most = ${byForm((i) => (i ? CUTS[i - 1].facets.map((m) => `dot(f, ${list([m])})`).reduce((a, b) => `max(${a}, ${b})`) : '1.'))};
+  return stretch * (1. / most - 1.);
+}
+#endif`;
+const gem = /* glsl */ `
+${cuts}
+const vec3 PIT = vec3(-.14158, .75475, .64055), STAR = vec3(-.534053, -.093761, .840236);
+const vec3 ROOTS[15] = vec3[15](${list(FANS.filter((_, i) => i % 2 === 0))});
+const vec3 OPENS[15] = vec3[15](${list(FANS.filter((_, i) => i % 2 === 1))});
+${CUTS.map((c, i) => `const vec3 ROOTS${i + 1}[15] = vec3[15](${list(c.fans.filter((_, k) => k % 2 === 0))});
+const vec3 OPENS${i + 1}[15] = vec3[15](${list(c.fans.filter((_, k) => k % 2 === 1))});`).join('\n')}
+// Km to the middle of the pit, along the ice. (Elsewhere on a gem that is cut otherwise it is only known to be far)
+float pitFar(vec3 d) {
+  if (GEM_CUT < .5) return distance(d, PIT) * 660.;
+  if (dot(d, PIT) < .95) return 999.;
+  return distance(d * (1. + lie(d) / stretch), PIT * (1. + lie(PIT) / stretch)) * 660.;
 }
 // which way the facet looks that the last point asked for is on
 vec3 facing(vec3 d) { return normalize(GEM * (cutA.xyz * (step(0., d * GEM) * 2. - 1.))); }
@@ -62,7 +110,8 @@ float stepAt(vec3 d) {
   const vec3 CUTS[12] = vec3[12](vec3(0., 1., 0.), vec3(.55293, .85144, 0.), vec3(0., .84166, .56771), vec3(.42555, .79864, .42555), vec3(.83112, .47662, .33579), vec3(.35525, .46326, .83691),
     vec3(.70079, .64828, .25507), vec3(1.01523, 0., 0.), vec3(.71787, 0., .71787), vec3(0., 0., 1.01523), vec3(.87821, 0., .36377), vec3(.36446, 0., .87989));
   float id = 0.;
-  for (int i = 0; i < 12; i++) if (distance(CUTS[i], cutA.xyz) < 1e-3) id = float(i);
+  if (GEM_CUT < .5) { for (int i = 0; i < 12; i++) if (distance(CUTS[i], cutA.xyz) < 1e-3) id = float(i); }
+${CUTS.map((c, i) => `  else ${i < 2 ? `if (GEM_CUT < ${i + 1.5}) ` : ''}{ ${c.facets.map((m, k) => (k ? `if (distance(${list([m])}, cutA.xyz) < 1e-3) id = ${k}.;` : '')).join(' ')} }`).join('\n')}
   id += dot((1. - step(0., d * GEM)) * step(1e-4, cutA.xyz), vec3(12., 24., 48.));
   return 13. + 7. * fract(id * .618);
 }
@@ -72,9 +121,16 @@ vec4 bladeAt(vec3 d) {
   // (nearer than this the models stand there: choir_stands in Blood)
   if (length(model[3].xyz) < 5. * stretch * unit) return vec4(d, 0.);
   for (int i = 0; i < 15; i++) {
-    if (dot(d, ROOTS[i]) < .984) continue;
-    vec3 side = cross(ROOTS[i], OPENS[i]);
-    vec2 p = vec2(dot(d, side), dot(d, OPENS[i])) * 660.;
+    vec3 root = ${byForm((i) => `ROOTS${i || ''}[i]`)};
+    if (dot(d, root) < (GEM_CUT < .5 ? .984 : .97)) continue;
+    vec3 open = ${byForm((i) => `OPENS${i || ''}[i]`)}, side = cross(root, open);
+    vec2 p = vec2(dot(d, side), dot(d, open)) * 660.;
+    if (GEM_CUT > .5) {
+      // (both are on one facet, whose plane is in \`cutA\`)
+      facetAt(d);
+      vec3 m = GEM * (cutA.xyz * (step(0., d * GEM) * 2. - 1.)), at = (d / dot(d, m) - root / dot(root, m)) * 660.;
+      side = cross(normalize(m), open); p = vec2(dot(at, side), dot(at, open));
+    }
     float k = clamp(round(atan(p.x, p.y) / .24), -3., 3.), c = cos(k * .24), s = sin(k * .24);
     float along = p.x * s + p.y * c, aside = p.x * c - p.y * s;
     float long_ = 104. - 11. * abs(k) - 12. * abs(sin(k * 2.3)), tall = 34. - 4.4 * abs(k);
@@ -85,10 +141,10 @@ vec4 bladeAt(vec3 d) {
       tall *= min(1., .25 + long_ / 90.);
     }
     float over = abs(aside) / (1.2 + .036 * along);
-    if (along < 5. || along > long_ + 3. || over > 1.) return vec4(d, 0.);
+    if (along < 5. || along > long_ + 3. || over > 1.) { if (GEM_CUT > .5) continue; return vec4(d, 0.); } // (there two may be as near as this)
     float rise = over > .802 ? (1. - over) / .36 : over > .34 ? .55 + (.802 - over) / 1.25 : .92 + (.34 - over) / 3.6;
     float lean = over > .802 ? 2.4 : over > .34 ? .8 : .28;
-    vec3 out_ = (side * c - OPENS[i] * s) * sign(aside) * lean - (side * s + OPENS[i] * c) * .3;
+    vec3 out_ = (side * c - open * s) * sign(aside) * lean - (side * s + open * c) * .3;
     return vec4(normalize(d + out_), tall * along / long_ * rise);
   }
   return vec4(d, 0.);
@@ -270,7 +326,7 @@ float wave(vec3 q) {
   vec3 d = normalize(q);
   if (calm) return stretch * (1. / dot(abs(d * GEM), cutA.xyz) - 1.);
   vec2 f = facetAt(d);
-  float gone = 1. - smoothstep(56., 57., distance(d, PIT) * 660.);
+  float gone = 1. - smoothstep(56., 57., pitFar(d));
   if (abs(stretch - 660.) < .5) gone = max(gone, 1. - smoothstep(16., 17., distance(d, STAR) * 660.)); // only at home
 #ifndef MESH
   // (a mesh is too coarse to follow a crack down: the sheet is cut out along it, pixel by pixel)
@@ -281,7 +337,7 @@ float wave(vec3 q) {
 #endif
   float high = f.x - 60. * gone;
   if (tiled < .5) return high + bladeAt(d).w;
-  calm = f.y > 8. && gone <= 0. && min(distance(d, PIT), distance(d, STAR)) * 660. > 60.;
+  calm = f.y > 8. && gone <= 0. && min(pitFar(d), distance(d, STAR) * 660.) > 60.;
   return high;
 }`;
 
@@ -291,6 +347,8 @@ export default {
 
   // the same sum as choir_wave, and from space the fans too
   wave,
+  // (at home it is a ball, as far as these go)
+  lies: cuts,
   // (what stands there beyond home is on the sheet, or came up through what lies on it)
   legs: { where: 'seed != 0.', lies: `${wave}
 float lies(vec3 q, float range) { return wave(q); }` },
@@ -304,7 +362,7 @@ vec3 meshed(vec3 at, float range) {
   vec3 d = normalize(at);
   vec2 f = facetAt(d);
   // (the pit is cut across whatever facets it meets)
-  if (f.y > 22. || distance(d, PIT) * 660. < 62.) return at;
+  if (f.y > 22. || pitFar(d) < 62.) return at;
   // and the steps of the cut, further off, are one slope
   float cut_ = stepAt(d) + 2., slope = smoothstep(16., 36., range) * smoothstep(cut_, cut_ - 1., f.y), high = length(at);
   vec3 brim = d * (stretch + f.x + (f.y < 6. ? ${BRIM} : 1.4)) * unit;
@@ -327,7 +385,7 @@ float even(vec3 p);
 float speck(vec3 p, float size, float grainy);
 vec3 bare(vec3 q, vec3 r, float pale, float grainy, vec3 high);
 float chisel(vec3 q, float f);
-const vec3 HEART = vec3(-.14158, .75475, .64055); // PIT, which comes after this
+float pitFar(vec3 d);
 ${oval('northern')}
 ${marks.replace('vec3 marks(', 'vec3 marks_(').replace(/STAR_/g, 'STAR1_').replace(/ORGAN_/g, 'ORGAN1_')}
 // Along the edges of the facets, where mesh and skin are too coarse: the steps of the
@@ -336,7 +394,7 @@ ${marks.replace('vec3 marks(', 'vec3 marks_(').replace(/STAR_/g, 'STAR1_').repla
 float sunk(inout Site s, out Site level_, out float shade_, out float drawn_) {
   level_ = s; shade_ = 1.; drawn_ = 0.;
   float drawn = smoothstep(${FLAT_FROM - 2}., ${FLAT_FROM}., s.range);
-  if (drawn <= 0. || under > 0. || distance(s.up, HEART) * 660. < 62.) return 0.;
+  if (drawn <= 0. || under > 0. || pitFar(s.up) < 62.) return 0.;
   vec2 f = facetAt(s.up);
   if (f.y > 26.) return 0.;
   mat3 back = transpose(mat3(model));
@@ -381,7 +439,9 @@ float sunk(inout Site s, out Site level_, out float shade_, out float drawn_) {
 void surface_(in Site s, inout Skin k);
 void surface(inout Site s, inout Skin k) {
   // most of it lies under the sheet, where nobody sees it (a hall, and what is under a lid, has some wear).
-  if (tiled > .5 && under <= 0. && s.wear < .01 && s.height < level + wave(s.up * stretch) - .4 && calmHere()) {
+  if (tiled > .5 && under <= 0. && s.wear < .01 && s.height < level + wave(s.up * stretch) - .4 && calmHere()
+    // (at the foot of a high plate the skin is too coarse to tell: there the wall itself says how high it is)
+    && (GEM_CUT < .5 || length(eye + model[3].xyz) / unit - stretch < level + wave(s.up * stretch) - .1)) {
     // far off the two meshes do not meet exactly, and a hole would show the sky
     if (s.range < 20.) discard;
     // it is painted as the sheet that ought to be there, by day and by night
@@ -453,7 +513,7 @@ void surface_(in Site s, inout Skin k) {
   if (under > 0.) k.glow += c * .42 * dayAt(skyUp); // day comes down through the sheet from everywhere at once
   k.bump += .1 * ribs * white * (1. - wall) + .003 * grit;
   // the light in the cracks, and at the bottom of the pit
-  float far_ = distance(s.up, HEART) * 660.;
+  float far_ = pitFar(s.up);
   float lit_ = .32 + .6 * smoothstep(signals[0], signals[0] - 120., far_);
   float wear = s.wear;
   if (wear > .01) {
@@ -583,7 +643,7 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
     c += (vec3(.42, .74, .8) * light + vec3(.015, .16, .2) * (1. - day)) * min(w, 1.2) * smoothstep(.1, .6, deep);
   }
   // the facet's rim is lit from within, as thick glass is
-  c += vec3(.02, .3, .46) * exp(-edge * .035) * (.2 + .5 * smoothstep(signals[0], signals[0] - 160., distance(s.up, PIT) * 660.));
+  c += vec3(.02, .3, .46) * exp(-edge * .035) * (.2 + .5 * smoothstep(signals[0], signals[0] - 160., pitFar(s.up)));
   // by night every plate has a glow of its own, deep down
   c += mix(vec3(.004, .045, .1), vec3(.008, .09, .165), tone) * (1. - day);
   if (pressure() < 1.) c += northern_(s.up);

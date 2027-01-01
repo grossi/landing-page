@@ -431,7 +431,7 @@ pub fn Surface.step(
 
     // low flight follows the horizon; the pilot can still tip out of it
     // (on the slope of a body it follows that: the ground would else go away under it, or come up)
-    let level = if g.body.kind == 0 { up } else { turn(spin, unit(s.dir.add(g.falls(s.dir)))) }
+    let level = if !g.shaped() { up } else { turn(spin, unit(s.dir.add(g.falls(s.dir)))) }
     let inward = -nose.dot(level)
     let coast = pitch.abs() < 0.08 && inward > -0.35 && s.deep == 0.0
     let lift = 1.0 - smoothstep(clear, 0.4, 1.4 + std.f64.max(0.0, inward) * 3.6)

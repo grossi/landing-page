@@ -8,6 +8,7 @@
 // 6. A landmark, and the border of two lands, on each of the shapes: water in it lies level and things have their feet in the ground
 //    as they do on a ball, a tower is level on top, a ship on the burn gets into it, over it and out of it, and is never in the ground.
 //   node checks/bodies.mjs [sort or landmark ...]      each sort in a process of its own, three at a time (JOBS=n: so many)
+// The likes of the Choir beyond home, whose gem is cut otherwise by their form, are looked at in the same way (`cut`).
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { args, finish, option, say } from '../tools/common.mjs';
@@ -15,9 +16,9 @@ import { near } from '../tools/planets.mjs';
 import { Game, e, numbers } from './core.mjs';
 
 // what share of them has a foot in the air on a planet that is a ball, somewhat rounded up (ice: shards that lean count, and stand; shafts: their towers stand over the rims)
-const HANG = { 0: 0.04, 1: 0.22, 2: 0.02, 3: 0.15, 4: 0.02, 5: 0.02, 6: 0.02, 7: 0.22, 8: 0.02, 9: 0.02, 11: 0.02, 12: 0.58, 13: 0.48, 14: 0.02, 15: 0.03 };
-const DAY = '20270101', MARKED = ['rift', 'meet', 'basin', 'peak', 'half', 'crown', 'tower'], SHAPES = ['halves', 'ridge', 'swells', 'waist', 'die', 'corners', 'egg', 'bite'];
-const part = option('--part', null), all = near(DAY, MARKED.includes(part) ? 7 : 5), sorts = args.length ? args : [...MARKED, 5, 3, 0, 1, 2, 4, 6, 7, 8, 9, 11, 12, 13, 14, 15];
+const HANG = { 0: 0.04, 1: 0.22, 2: 0.02, 3: 0.15, 4: 0.02, 5: 0.02, 6: 0.02, 7: 0.22, 8: 0.02, 9: 0.02, 11: 0.02, 12: 0.58, 13: 0.48, 14: 0.02, 15: 0.03, cut: 0.02 };
+const DAY = '20270101', MARKED = ['rift', 'meet', 'basin', 'peak', 'half', 'crown', 'tower'], SHAPES = ['halves', 'ridge', 'swells', 'waist', 'die', 'corners', 'egg', 'bite'], CUT = 'cut', CUTS = ['twelve sides', 'long', 'flat'];
+const part = option('--part', null), all = near(DAY, MARKED.includes(part) ? 7 : 5), sorts = args.length ? args : [...MARKED, CUT, 5, 3, 0, 1, 2, 4, 6, 7, 8, 9, 11, 12, 13, 14, 15];
 if (part === null) {
   const self = fileURLToPath(import.meta.url), run = (sort) => new Promise((done) => {
     const child = spawn(process.execPath, [self, '--part', sort], { stdio: ['ignore', 'pipe', 'inherit'] }); let out = '';
@@ -93,9 +94,9 @@ function landmark(p) {
 }
 
 let met = 0;
-for (const shape of MARKED.includes(part) ? [] : SHAPES) {
-  const sort = Number(part);
-  const p = all.find((q) => q.make === 7 + 16 * sort && q.body === shape && q.mark === 'none'); if (!p) continue;
+for (const shape of MARKED.includes(part) ? [] : part === CUT ? CUTS : SHAPES) {
+  const sort = part === CUT ? CUT : Number(part);
+  const p = all.find((q) => (part === CUT ? q.make === 3 + 16 * (1 + CUTS.indexOf(shape)) : q.make === 7 + 16 * sort && q.body === shape && q.mark === 'none')); if (!p) continue;
   met++;
   const planet = ground(p), { k, scale, R, land, about } = planet;
   // where it is steepest over some 60 km, and where it lies lowest
@@ -137,5 +138,5 @@ for (const shape of MARKED.includes(part) ? SHAPES : []) {
   const flat = (q) => ['sort05', 'more03', 'sort04', 'more08'].includes(q.sort), its = all.filter((q) => q.mark === part && q.body === shape);
   for (const p of [...its.filter(flat), ...its.filter((q) => !flat(q))].slice(0, Number(process.env.EACH ?? 1))) { met++; landmark(p); }
 }
-say(met > 0, `${MARKED.includes(part) ? '' : 'sort '}${part}: ${met} planets, of eight shapes`);
+say(part === CUT ? met === 3 : met > 0, `${MARKED.includes(part) ? '' : 'sort '}${part}: ${met} planets, of ${part === CUT ? 'three cuts' : 'eight shapes'}`);
 finish();

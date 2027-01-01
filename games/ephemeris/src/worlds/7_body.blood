@@ -183,8 +183,15 @@ priv fn body_patch(s: Bulk, d: math.DVec3) -> f64 {
     smoothstep(if s.kind == HALVES { halved(s, d) } else { body_low(s, d) }, BULKS[k][2], BULKS[k][3])
 }
 
+/// Whether a planet is no ball: a bare one with a body, or a like of the Choir, whose cut is as large as that.
+pub fn Ground.shaped(g: Ground) -> bool { g.body.kind != 0 || g.is_cut() }
+pub fn Ground.is_cut(g: Ground) -> bool { g.kind == 3 && g.form != 0 }
+/// The most that it goes down, as a share of the radius.
+pub fn Ground.deepest(g: Ground) -> f64 { if g.is_cut() { CUT_DEEP } else { g.body.deep } }
+
 /// How high the body lies at the way up `d`, local km over the level of the planet: never over it.
 pub fn Ground.lie(g: Ground, d: math.DVec3) -> f64 {
+    if g.is_cut() { return choir_cut(g, d).0 }
     if g.body.kind == 0 { return 0.0 }
     let low = body_low(g.body, d)
     // (a tower stands level: under it the body is all as it is in the middle)
@@ -200,8 +207,14 @@ pub fn Ground.drawn(g: Ground, d: math.DVec3) -> f64 { 1.0 + g.lie(d) / g.stretc
 
 /// The way down on it at `d`, as long as it is steep: its tangent. None on a planet without one.
 pub fn Ground.falls(g: Ground, d: math.DVec3) -> math.DVec3 {
-    if g.body.kind == 0 { return math.DVec3.ZERO }
+    if !g.shaped() { return math.DVec3.ZERO }
     let (u, v) = sides(d)
+    // (from one facet of a gem to the next it turns bit by bit: a ship that follows it is not thrown over the edge)
+    if g.is_cut() {
+        let e = 0.045
+        let (s, t) = (g.lie(unit(madd(d, u, e))) - g.lie(unit(madd(d, u, -e))), g.lie(unit(madd(d, v, e))) - g.lie(unit(madd(d, v, -e))))
+        return u.scale(-s / (2.0 * e * g.stretch)).add(v.scale(-t / (2.0 * e * g.stretch)))
+    }
     let e = 0.004
     let here = g.lie(d)
     let (s, t) = (g.lie(unit(madd(d, u, e))) - here, g.lie(unit(madd(d, v, e))) - here)
@@ -211,7 +224,7 @@ pub fn Ground.falls(g: Ground, d: math.DVec3) -> math.DVec3 {
 /// A place over it as it would be over a planet without one: as high over the level as it is over the body.
 /// What is sought by its place on the ball has to be sought from there.
 pub fn Ground.evened(g: Ground, q: math.DVec3) -> math.DVec3 {
-    if g.body.kind == 0 { return q }
+    if !g.shaped() { return q }
     let far = q.length()
     q.scale((far - g.lie(q.scale(1.0 / far))) / far)
 }
@@ -219,9 +232,9 @@ pub fn Ground.evened(g: Ground, q: math.DVec3) -> math.DVec3 {
 /// How much higher than `q` the ground of a bare planet may be round about, within some three hundred km: by the body,
 /// and by how deep `q` is under the level, in a gorge or a basin. So much more is seen past the edge that a ball would have.
 pub fn Ground.rises(g: Ground, q: math.DVec3) -> f64 {
-    if g.kind != STRANGE_BARE { return 0.0 }
+    if g.kind != STRANGE_BARE && !g.is_cut() { return 0.0 }
     let sunk = std.f64.max(0.0, g.stretch - g.evened(q).length())
-    if g.body.kind == 0 { return sunk }
+    if !g.shaped() { return sunk }
     let d = unit(q)
     let (u, v) = sides(d)
     let (here, most) = (g.lie(d), 0.0f64)
