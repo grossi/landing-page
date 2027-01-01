@@ -30,6 +30,8 @@
 //   eases    true if its flood has a shape of its own that is as fine as the tiles are: each takes it up from its
 //            parent's bit by bit, at the price of two more `wave` for most corners
 //   yields   true if its flood does that where its tiles are, and is on the ball as it was
+//   rounds   true if its `scenery` may say which way a point of a round thing faces, `round_`, and what comes of glass in all,
+//            `clear_`, where its w is over 0: that is neither lit nor does it glow after
 //   pierces  GLSL, a condition: where it holds, what stands up through the clouds meets them softly
 //   legs     { where, lies, flood }, if what its likes have that is large stands down in its flood. GLSL, a condition:
 //            where it holds; `float lies(vec3 q, float range)`: `wave`, as coarse as it is drawn from `range` local km; and how

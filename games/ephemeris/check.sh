@@ -45,6 +45,9 @@ run 5-cover-b node checks/cover.mjs swells waist
 run 5-cover-c node checks/cover.mjs die corners
 run 5-cover-d node checks/cover.mjs egg bite
 run 5-cover-e node checks/cover.mjs every --still --day 20261231
+run 5-skips-a node checks/skips.mjs --part 12b56
+run 5-skips-b node checks/skips.mjs --part 34
+run 5-skips-c node checks/skips.mjs --most 99 --part 1 --day 20261231
 run 5-along-e node checks/along.mjs every --lie --day 20261231
 run 5-hall-a node checks/hall.mjs core
 run 5-hall-b node checks/hall.mjs pillars

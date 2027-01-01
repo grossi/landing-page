@@ -382,7 +382,7 @@ pub fn Scatter.stand(mut s: Scatter, g: Ground, lat: [f32], mut depot: Depot) {
         s.likes = long_stands(g)
         s.solid = [t.hull.clone() for t in long_things(g.long.kind)]
         s.solid_from = LONG_FROM
-        s.reach = LONG_REACH
+        s.reach = long_reach(g.long.kind)
     }
     let all = stands_of(g)
     for t in s.likes { all.push(t.clone()) }

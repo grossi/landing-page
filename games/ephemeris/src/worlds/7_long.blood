@@ -172,6 +172,8 @@ pub const LONG_FROM: u64 = 112
 pub const LONG_MODELS: u64 = 12
 /// How far any of one goes from its foot, km.
 pub const LONG_REACH: f64 = 44.0
+/// (the crowns with what was thrown ahead of them are longer than all else)
+pub fn long_reach(kind: u32) -> f64 { if kind == SKIPS { 66.0 } else { LONG_REACH } }
 pub fn long_things(kind: u32) -> Vec<Thing> { match kind { VEIN => vein_things(), WALL => wall_things(), COVER => cover_things(), SKIPS => skip_things(), _ => [] } }
 /// The models of a form's long thing, if it may have one.
 pub fn long_models(form: u32) -> Vec<Model> {
@@ -254,7 +256,7 @@ pub fn long_frees(g: Ground, lat: [f32], q: math.DVec3) -> Option<math.DVec3> {
     let ground = g.stretch + g.probe(lat, up).land.height
     let hulls = [t.hull.clone() for t in long_things(g.long.kind)]
     let near: Vec<Stand> = []
-    for t in long_stands(g) { if dist(t.at.t, q) < LONG_REACH * 2.0 { near.push(t.clone()) } }
+    for t in long_stands(g) { if dist(t.at.t, q) < long_reach(g.long.kind) * 2.0 { near.push(t.clone()) } }
     let low = q.length() < ground
     if !low && !in_things(near, hulls, q, 0.0) { return .None }
     let p = if low { up.scale(ground + 1.0) } else { q }
@@ -288,8 +290,8 @@ test "only planets with nothing else to go to have a long thing, and its models 
     }
     for kind in 0..9u32 { assert movers_of(kind).len() <= LONG_FROM }
     // nothing of one is farther from its foot than is looked for
-    for kind in [VEIN, WALL, COVER] { for t in long_things(kind) {
-        for i in 0..t.m.verts.len() / 8 { assert v3(t.m.verts[i * 8].to_f64(), t.m.verts[i * 8 + 1].to_f64(), t.m.verts[i * 8 + 2].to_f64()).length() < LONG_REACH }
+    for kind in [VEIN, WALL, COVER, SKIPS] { for t in long_things(kind) {
+        for i in 0..t.m.verts.len() / 8 { assert v3(t.m.verts[i * 8].to_f64(), t.m.verts[i * 8 + 1].to_f64(), t.m.verts[i * 8 + 2].to_f64()).length() < long_reach(kind) }
     } }
 }
 

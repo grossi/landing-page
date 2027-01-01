@@ -341,8 +341,10 @@ void common_(in Site s, int sort, inout Skin k) {
       // (and its rings are brighter than those of all other crowns: from orbit they are one wake)
       // (from low down they are waves with light on them, and little more)
       wake *= mix(.22, 1., smoothstep(.12, 1.1, s.grainy));
-      color = mix(color, MARKS * (.8 + .4 * broad), wake * .85);
-      k.glow += FIRE * wake * (.07 + .17 * dark_);
+      // (on black ground they are lighter than its clouds, or one would take them for those)
+      float black_ = 1. - smoothstep(.03, .10, dot(MOST, vec3(.35, .5, .15)));
+      color = mix(color, mix(MARKS, vec3(1.), .6 * black_) * (.8 + .4 * broad), wake * mix(.85, 1., black_));
+      k.glow += (FIRE * (.07 + .17 * dark_) + .16 * black_ * (1. - dark_)) * wake;
       k.glow += FIRE * (heat * heat * .34 * (.35 + .65 * dark_) + lamplight(s.q) * (.10 + 1.1 * color) * (.35 + .65 * dark_));
     }
   }
@@ -650,7 +652,9 @@ vec4 clear_ = vec4(0.);
 vec3 about(vec3 ray, float day, float soft) {
   float up = dot(ray, skyUp);
   vec3 ground_ = mix(MOST, ELSE_, .35) * (.05 + .55 * day) * (.55 + .45 * smoothstep(-.9, -.05, up));
-  return mix(ground_, horizon(normalize(ray + skyUp * max(0., .02 - up))), smoothstep(-soft, soft, up));
+  // (bright along the horizon alone: over that there are the stars, and glass is as dark as they are)
+  vec3 sky_ = horizon(normalize(ray + skyUp * max(0., .02 - up))) * mix(1.15, .10, smoothstep(0., .42 + soft, up));
+  return mix(ground_, sky_, smoothstep(-soft, soft, up));
 }
 // What the stone left that skipped (src/worlds/7_skips.blood): \`faces\` is the way a corner faces, and its light how thin the glass is there, or 1.5 and 2.5
 // for the plates of the stone and what is hot under them. \`addGlow\` is how hot this one is still: it comes on top of \`glow\`, and is taken off here
@@ -677,17 +681,17 @@ void glassy(vec3 from_, vec3 faces, vec3 q, float px, inout vec3 color, inout fl
   }
   float thin_ = clamp(glow, 0., 1.), heat = near_ ? params[0] : lot_ < 1. ? .02 + .34 * lot_ * lot_ : 0., day = dayAt(skyUp), sunlit = smoothstep(-.1, .15, dot(skyUp, sun));
   // what it mirrors, more toward its edges
-  float mirror = .07 + .93 * pow(1. - on, 3.5);
-  vec3 seen_ = about(reflect(-eye, m), day, .05);
+  float mirror = .05 + .95 * pow(1. - on, 4.);
+  vec3 seen_ = about(reflect(-eye, m), day, .03);
   // and what comes through, bent: the deeper the glass, the more of it is lost, the light colors last
-  vec3 tint = mix(MARKS, vec3(1.), .18), left_ = exp(-(1.06 - tint) * mix(8., .45, smoothstep(0., .95, thin_))), through_ = about(normalize(mix(-eye, -m, .45)), day, .45) * left_;
+  vec3 tint = mix(MARKS, vec3(1.), .18), left_ = exp(-(1.06 - tint) * mix(9., .9, smoothstep(.1, 1., thin_)) * (.55 + .45 / (on + .3))), through_ = about(normalize(mix(-eye, -m, .45)), day, .16) * left_;
   // the sun in it: some that is scattered within, all that one sees through a thin edge against it, and a sharp point
   float wrap = .5 + .5 * dot(m, sun), against = pow(max(0., dot(-eye, sun)), 4.), glint = max(0., dot(reflect(-sun, m), eye));
-  vec3 sun_ = vec3(1.18, 1.10, .98) * sunlit, within = mix(MOST, tint, .15 + .85 * thin_) * mix(.05, .30, thin_ * thin_) * (wrap * wrap * sun_ + .10 * (1. - .6 * night_));
-  vec3 all_ = mix(through_ + within, seen_ * 1.25, mirror) + sun_ * (pow(glint, 700.) * 7. + .30 * pow(glint, 60.)) + tint * sun_ * against * thin_ * 1.1;
+  vec3 sun_ = vec3(1.18, 1.10, .98) * sunlit, within = mix(MOST, tint, .15 + .85 * thin_) * mix(.035, .12, thin_ * thin_) * (wrap * wrap * sun_ + .10 * (1. - .6 * night_));
+  vec3 all_ = mix(through_ + within, seen_ * 1.25, mirror) + sun_ * (pow(glint, 500.) * 8. + .35 * pow(glint, 50.)) + tint * sun_ * against * thin_ * (.25 + .9 * (1. - on));
   // its own heat, which shows along its edges and where it is thin, and the light of the stone
-  float own = heat * (.25 + .75 * night_) * (.45 + 1.9 * (1. - on) * (1. - on) + .7 * thin_);
-  all_ += FIRE * own * 1.5 + FIRE * tint * lamp_ * .10 * (.4 + .6 * night_);
+  float rim_ = (1. - on) * (1. - on), own = heat * (.25 + .75 * night_) * (.12 + 2.3 * rim_ + .45 * thin_ * thin_);
+  all_ += FIRE * own * 1.5 + FIRE * tint * min(lamp_, 3.) * (.015 + .13 * rim_ + .05 * thin_ * thin_) * (.4 + .6 * night_);
   clear_ = vec4(all_, 1.);
   color = tint; glow = 0.;
 }
