@@ -907,6 +907,12 @@ priv fn Bed.eye(b: Bed, g: Ground, flood: Flood, q: math.DVec3) -> math.DVec3 {
     q.scale((if b.crop.wet { (g.stretch + std.f64.max(0.0, q.length() - g.stretch - flood.level)) / q.length() } else { 1.0 }) / b.crop.spacing)
 }
 
+/// How much there is, 0..1, of a plant that is so far `away`, of a band that goes as `far`, local km: by its size, and by how all of them thin out
+/// (`come` and `inSpace` in web/shaders/world.js).
+priv fn in_sight(g: Ground, away: f64, far: f64) -> f64 {
+    (1.0 - smoothstep(away, 0.6 * far, 0.98 * far)) * (1.0 - smoothstep(1.0 + (1.2 * away / (THINS * g.stretch)).ln() / 5.0f64.ln(), 0.0, 1.0))
+}
+
 /// Brings what grows up to date with the ship at `q`, local km, by so many tries.
 /// Answers how many of them are left.
 pub fn Scatter.step(mut s: Scatter, g: Ground, lat: [f32], flood: Flood, q: math.DVec3, age: f64, tries: u64, mut depot: Depot) -> u64 {
@@ -931,14 +937,17 @@ pub fn Scatter.step(mut s: Scatter, g: Ground, lat: [f32], flood: Flood, q: math
             if plan(mut s.beds[i].bands[k], g, its.wide, g.stretch / spacing, std.f64.min(its.far, THINS * g.stretch) / spacing, edge / spacing, s.beds[i].eye(g, flood, q), tallest / spacing) && wet { s.beds[i].stale = true }
         }
     }
-    // first whatever is the farthest within its sight, of all the crops
+    // first that of which the most is to be seen from here, of all the crops, and of two alike in that whatever is the farthest within its sight. (By the latter alone, trees
+    // that had thinned out to nothing were sown before others that one saw come, half drawn: on the burn down to a large world there is no time for both)
     while left > 0 {
         let first = 1.0e9
         let at: (u64, u64) = (0, 0)
         for i in 0..s.beds.len() { for k in 0..s.beds[i].bands.len() {
             let n = s.beds[i].bands[k].due.len()
             if n == 0 { continue }
-            let off = -s.beds[i].bands[k].due[n - 1].0 * s.beds[i].crop.spacing / s.beds[i].crop.bands[k].far
+            let (away, far) = (-s.beds[i].bands[k].due[n - 1].0 * s.beds[i].crop.spacing, s.beds[i].crop.bands[k].far)
+            let there = in_sight(g, away, far)
+            let off = if there > 0.0 { 0.01 * away / far - there } else { away / far }
             if off < first {
                 first = off
                 at = (i, k)
