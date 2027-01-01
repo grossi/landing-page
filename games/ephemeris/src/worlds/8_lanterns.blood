@@ -184,10 +184,58 @@ priv fn Pod.fits(p: Pod, x: f64, y: f64) -> f64 {
     }
     least
 }
-/// How wide it is at a height.
-priv fn Pod.wide_at(p: Pod, y: f64) -> f64 {
-    for k in 1..p.line.len() { let (a, b) = (p.line[k - 1], p.line[k])
-        if y <= a.1 && y >= b.1 { return mix(a.0, b.0, (a.1 - y) / std.f64.max(1.0e-9, a.1 - b.1)) } }
+/// Its outline in pieces of `STAVE_LONG` about: where each begins, and the last ends.
+priv fn Pod.cuts(p: Pod) -> Vec<f64> {
+    let far: Vec<f64> = [0.0]
+    let was = std.f64.HALF_PI
+    for k in 1..p.line.len() {
+        let (dr, dy) = (p.line[k].0 - p.line[k - 1].0, p.line[k].1 - p.line[k - 1].1)
+        // (and shorter ones where it bends)
+        let way = std.f64.atan2(dr, -dy)
+        far.push(far[k - 1] + std.f64.hypot(dr, dy) + STAVE_BENDS * (way - was).abs())
+        was = way
+    }
+    let last = p.line.len() - 1
+    let many = 2 + (far[last] / STAVE_LONG).to_u64()
+    let out: Vec<f64> = [0.0]
+    let k: u64 = 1
+    for j in 1..many {
+        let at = far[last] * j.to_f64() / many.to_f64()
+        while k < last && far[k] < at { k += 1 }
+        out.push((k.to_f64() - (far[k] - at) / std.f64.max(1.0e-9, far[k] - far[k - 1])) / last.to_f64())
+    }
+    out.push(1.0)
+    move out
+}
+/// How wide it is at `t` along its outline, where no rib pulls it in.
+priv fn Pod.out_at(p: Pod, t: f64) -> f64 {
+    let x = clamp01(t) * (p.line.len() - 1).to_f64()
+    let i = std.num.min(x.to_u64(), p.line.len() - 2)
+    mix(p.line[i].0, p.line[i + 1].0, x - i.to_f64())
+}
+/// Its skin at `t` and `a`, and so far under that.
+priv fn Pod.within(p: Pod, t: f64, a: f64, under: f64) -> math.DVec3 {
+    let n = p.point(t - 0.02, a).sub(p.point(t + 0.02, a)).cross(p.point(t, a + 0.05).sub(p.point(t, a - 0.05)))
+    let way = if n.length() < 1.0e-5 { v3(0.0, if t < 0.5 { 1.0 } else { -1.0 }, 0.0) } else { unit(n) }
+    madd(p.point(t, a), way, -under)
+}
+/// The largest ball that touches its outline at `t` from within, up to `STAVE_THICK`.
+priv fn Pod.under(p: Pod, t: f64) -> f64 {
+    let x = clamp01(t) * (p.line.len() - 1).to_f64()
+    let i = std.num.min(x.to_u64(), p.line.len() - 2)
+    let f = x - i.to_f64()
+    let (r, y) = (mix(p.line[i].0, p.line[i + 1].0, f), mix(p.line[i].1, p.line[i + 1].1, f))
+    let (dr, dy) = (p.line[i + 1].0 - p.line[i].0, p.line[i + 1].1 - p.line[i].1)
+    let long = std.f64.max(1.0e-9, std.f64.hypot(dr, dy))
+    // (where its ribs are deep a thick one would stand out between them)
+    let most = STAVE_THICK * (1.0 - 2.0 * p.deep)
+    for k in 0..24u64 {
+        let size = most * (1.0 - k.to_f64() / 24.0)
+        // (the outline goes down, so within is to its left)
+        // (at its two ends it stands on the axis)
+        let (cx, cy) = if t <= 0.0 { (0.0f64, y - size) } else if t >= 1.0 { (0.0f64, y + size) } else { (r + dy / long * size, y - dr / long * size) }
+        if cx >= 0.0 && p.fits(cx, cy) > 0.9 * size { return size }
+    }
     0.0
 }
 /// That point, `a` round, where it leans.
@@ -331,6 +379,14 @@ priv fn lantern_made(i: u64) -> Lantern {
     Lantern { pods: [Pod { at: p.at.add(up), line: p.line.clone(), lobes: p.lobes, deep: p.deep, sharp: p.sharp, wound: p.wound, lean: p.lean } for p in pods], limbs: [([q.add(up) for q in l.0], l.1.clone(), l.2) for l in limbs] }
 }
 const BELL_WALL: f64 = 4.4
+/// Staves round the lip of a bell: as many as shut it where it is widest, and every second one where that is enough.
+const STAVES: u64 = 50
+/// Those under any other skin: how thick at the most, how long about, and how far apart, in parts of how thick they are.
+const STAVE_THICK: f64 = 7.0
+const STAVE_LONG: f64 = 9.0
+const STAVE_APART: f64 = 1.15
+/// How much length it counts as that an outline turns by one radian.
+const STAVE_BENDS: f64 = 9.0
 /// How wide a bell is: round on top, straight, and out again at its lip.
 priv fn bell(t: f64, wide: f64) -> f64 { wide * (0.74 * (1.0 - (1.0 - std.f64.min(1.0, t * 1.5)) * (1.0 - std.f64.min(1.0, t * 1.5))).sqrt() + 0.10 * t + 0.16 * power(t, 5.0)) }
 
@@ -355,48 +411,50 @@ pub fn lantern_models() -> Vec<Model> {
 pub fn lantern_hull(i: u64) -> Vec<Block> {
     let out: Vec<Block> = []
     let made = lantern_made(i)
-    for (path, r, _) in made.limbs { for k in 1..path.len() {
+    for (path, r, lit) in made.limbs { for k in 1..path.len() {
         let n = 1 + ((r[k] - r[k - 1]).abs() * 0.5).to_u64()
         for j in 0..n {
             let (u, v) = (j.to_f64() / n.to_f64(), (j + 1).to_f64() / n.to_f64())
-            out.push(Block.Rod { a: path[k - 1].lerp(path[k], u), b: path[k - 1].lerp(path[k], v), r: 0.9 * mix(r[k - 1], r[k], (u + v) * 0.5) })
+            out.push(Block.Rod { a: path[k - 1].lerp(path[k], u), b: path[k - 1].lerp(path[k], v), r: (if lit > 0.8 { 0.98 } else { 0.9 }) * mix(r[k - 1], r[k], (u + v) * 0.5) })
         }
     } }
     for p in made.pods {
         if i % 8 == 2 {
-            // (its wall: staves side by side, and one may fly between them nowhere)
+            // (its wall: staves side by side, from the middle of its crown down to its lip. How many stand round it goes by how wide it is there: no two have room between them)
             let n = (p.line.len() - 3) / 2
-            for k in 0..44u64 {
-                let a = ring_at(k, 44)
-                for j in [1u64, 2, 4, 7, 11] { if j < 4 && k % 3 != 0 { continue }
-                    out.push(Block.Rod { a: p.stave(j, a), b: p.stave(if j == 1 { 2 } else if j == 2 { 4 } else if j == 4 { 7 } else if j == 7 { 11 } else { n }, a), r: 0.5 * BELL_WALL }) }
+            for (j, next) in [(0u64, 1u64), (1, 2), (2, 4), (4, 7), (7, 11), (11, 13), (13, n)] {
+                let end = p.stave(next, 0.0).sub(p.at)
+                let step: u64 = if 2.0 * end.x * (std.f64.TAU / STAVES.to_f64()).sin() < BELL_WALL { 2 } else { 1 }
+                for k in 0..STAVES { if k % step == 0 { out.push(Block.Rod { a: p.stave(j, ring_at(k, STAVES)), b: p.stave(next, ring_at(k, STAVES)).sub(v3(0.0, if next == n { 0.1 * BELL_WALL } else { 0.0 }, 0.0)), r: 0.5 * BELL_WALL }) } }
             }
             continue
         }
-        // Balls that just fit into its outline, along its axis; and where it is wider than high, on rings about that
+        // Balls that just fit into its outline, along its axis
         let (top, foot) = (p.line[0].1, p.line[p.line.len() - 1].1)
-        // (the ribs pull it in by so much)
-        let in_ = 1.0 - 0.5 * p.deep
         let n: u64 = 14
         for k in 1..n { let y = mix(top, foot, k.to_f64() / n.to_f64())
             let r = p.fits(0.0, y)
-            if r > 0.8 { out.push(Block.Ball { at: p.bent(0.0, y, 0.0), r: r * in_ }) } }
+            // (the ribs pull it in by so much)
+            if r > 0.8 { out.push(Block.Ball { at: p.bent(0.0, y, 0.0), r: r * (1.0 - 0.5 * p.deep) }) } }
         // (where it is thin it is a limb)
         for k in 1..p.line.len() {
             let (a, b) = (p.line[k - 1], p.line[k])
             let r = 0.9 * std.f64.min(a.0, b.0)
             if r > 0.3 && r < 5.0 { out.push(Block.Rod { a: p.bent(0.0, a.1, 0.0), b: p.bent(0.0, b.1, 0.0), r }) }
         }
-        // (and where it is wider than such a ball is, more of them on rings about the axis)
-        for k in 1..12u64 { let y = mix(top, foot, k.to_f64() / 12.0)
-            let edge = p.wide_at(y)
-            let had = p.fits(0.0, y)
-            for x in [0.45f64, 0.66, 0.84] {
-                let r = p.fits(x * edge, y)
-                if r < 1.2 || x * edge + r < had + 1.6 { continue }
-                had = x * edge + r
-                for h in 0..14u64 { out.push(Block.Rod { a: p.bent(x * edge * in_, y, ring_at(h, 14)), b: p.bent(x * edge * in_, y, ring_at(h + 1, 14)), r: r * in_ }) }
-            } }
+        // and under its skin, from top to foot, staves so near each other that there is no way in between two
+        let cuts = p.cuts()
+        for j in 1..cuts.len() {
+            let (t, u) = (cuts[j - 1], cuts[j])
+            let r = std.f64.min(p.under(t), p.under(u))
+            if r < 0.3 { continue }
+            let wide = std.f64.max(p.out_at(t), p.out_at(u))
+            // (so many to each field between two ribs, and wound as those are: one is where it stands out the most)
+            let fields = p.lobes.to_u64()
+            let many = fields * std.num.max(1, (std.f64.TAU * wide / (STAVE_APART * r * p.lobes)).ceil().to_u64())
+            for k in 0..many { let a = ring_at(k, many) + std.f64.PI / p.lobes
+                out.push(Block.Rod { a: p.within(t, a - p.wound * t / p.lobes, r), b: p.within(u, a - p.wound * u / p.lobes, r), r }) }
+        }
     }
     out
 }
@@ -432,6 +490,64 @@ test "every corner of a lantern faces out, and what one sees of it is as far as 
         assert far * 10 < all
         assert out_ * 8 < all
     }
+}
+
+test "through the skin of a lantern there is no way in" {
+    // Points all over its faces, and not at their corners only: a ship that goes straight in there is stopped within a kilometer and a half, on the largest.
+    // What is open on purpose is no skin, and so not asked: the mouth of a bell, the middle of a ring, the room between fingers and between those of a bunch. Left
+    // out is only the root of the stalk, that is in the clouds
+    for i in 0..LANTERN_MODELS {
+        let hull = lantern_hull(i)
+        let made = lantern_made(i)
+        let parts: Vec<Model> = []
+        for p in made.pods { let m = Model.new(1)
+            m.whole()
+            pod_skin(mut m, p)
+            parts.push(move m) }
+        for (path, thick, _) in made.limbs { let m = Model.new(1)
+            m.whole()
+            pillar_rock(mut m, path, thick, if thick[0] > 3.0 { 14 } else { 8 }, i.to_f64())
+            parts.push(move m) }
+        let (all, open) = (0u64, 0u64)
+        for m in parts { for t in 0..m.verts.len() / 24 {
+            let o = t * 24
+            let (a, b, c) = (three(m, o), three(m, o + 8), three(m, o + 16))
+            if b.sub(a).cross(c.sub(a)).length() < 1.0e-3 { continue }
+            // (the way its corners face, for a few slivers are turned)
+            let in_ = unit(v3(3.0, 3.0, 3.0).sub(three(m, o + 3).add(three(m, o + 11)).add(three(m, o + 19)).scale(2.0)))
+            for (f, g) in [(0.34f64, 0.33f64), (0.1, 0.1), (0.8, 0.1), (0.1, 0.8)] {
+                let p = a.add(b.sub(a).scale(f)).add(c.sub(a).scale(g))
+                if p.y > 70.0 { continue }
+                all += 1
+                let free = true
+                for h in hull { for k in 0..7u64 { let q = madd(p, in_, WAY_IN * k.to_f64() / 6.0)
+                    if h.clear(mut q, 0.2) { free = false
+                        break } }
+                    if !free { break } }
+                if free && through_skin(m, p, in_) > WAY_IN { open += 1 }
+            }
+        } }
+        assert all > 800
+        assert open == 0
+    }
+}
+/// A kilometer and a half on the largest of them.
+const WAY_IN: f64 = 1.5 / 1.04
+/// How far from `p` along `way` it is to the far side of the same skin, if that is near.
+fn through_skin(m: Model, p: math.DVec3, way: math.DVec3) -> f64 {
+    let least = 9.0f64
+    for t in 0..m.verts.len() / 24 {
+        let a = three(m, t * 24)
+        let (e, f) = (three(m, t * 24 + 8).sub(a), three(m, t * 24 + 16).sub(a))
+        let h = way.cross(f)
+        let d = e.dot(h)
+        if d.abs() < 1.0e-9 { continue }
+        let s = p.sub(a)
+        let q = s.cross(e)
+        let (u, v, far) = (s.dot(h) / d, way.dot(q) / d, f.dot(q) / d)
+        if u > -0.001 && v > -0.001 && u + v < 1.001 && far > 0.02 { least = std.f64.min(least, far) }
+    }
+    least
 }
 
 test "lanterns hang in the light of no other hall, none in the eye, clear of the floor, and light it" {
