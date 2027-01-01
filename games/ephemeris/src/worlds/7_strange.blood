@@ -300,8 +300,15 @@ pub fn strange_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land
         return Land { height: mix(high, land.height, smoothstep(its.wear, 0.0, 0.3)), matter: land.matter * its.matter, wear: land.wear * its.wear }
     }
     let (its, low) = over_body(g.sort, g, lat, q, n)
-    let land = marked(g, lat, d, n, its)
-    Land { height: land.height + low, ..land }
+    if !lies_level(g.sort) {
+        let land = marked(g, lat, d, n, its)
+        return Land { height: land.height + low, ..land }
+    }
+    // (where a landmark leaves nothing of the land, no water has to lie level, and it lies on the body as it is there: `left`
+    // is how much it leaves. Else a set sea would have the pans in it that were there, each as high as its own middle)
+    let land = marked(g, lat, d, n, Land { matter: 1.0, ..its })
+    let left = land.matter
+    Land { height: land.height + mix(g.lie(d), low, smoothstep(left, 0.3, 0.7)), matter: its.matter * left, ..land }
 }
 /// A land with its height counted from the body, and how high the body is there: for water, all over a pool as in the middle of it.
 pub fn over_body(sort: u32, g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> (Land, f64) {
@@ -838,4 +845,29 @@ test "each sort has ground of its own, and stands clear of the clouds" {
         }
         assert hi - lo > 0.4 && hi - lo < 130.0
     } }
+}
+
+test "a set sea is as smooth on a body as on a ball, and so is the bed of a rift, whatever lies level round them" {
+    let lat = make_lattice()
+    let (seas, beds, worst, worst_bed) = (0u64, 0u64, 0.0f64, 0.0f64)
+    for seed in 0u32..900 { for sort in [BURNING, SALT, SPRINGS, SINKS, COLUMNS, FROZEN] {
+        let make = STRANGE_BARE + 16 * sort
+        let g = Ground.new(seed * 31 + 7, 300.0 + seed.to_f64(), make + BODY_FROM * (1 + seed % 8), false)
+        if g.mark.kind != HALF && g.mark.kind != RIFT { continue }
+        let ball = Ground.new(seed * 31 + 7, 300.0 + seed.to_f64(), make, false)
+        let (u, v) = sides(g.mark.ahead)
+        for k in 0..300u64 {
+            let far = (k.to_f64() / 300.0).sqrt() * (if g.mark.kind == HALF { 0.9 } else { 0.25 })
+            let d = unit(g.mark.ahead.add(u.scale(far * (2.39996 * k.to_f64()).cos())).add(v.scale(far * (2.39996 * k.to_f64()).sin())))
+            let q = d.scale(g.stretch)
+            let was = strange_land(ball, lat, q, q.add(ball.offset))
+            // (where the landmark has left nothing of the land it is in; the heads of columns are steps of 0.8)
+            if marked(ball, lat, d, q.add(ball.offset), Land { matter: 1.0 }).matter > 0.01 { continue }
+            let off = (strange_land(g, lat, q, q.add(g.offset)).height - g.lie(d) - was.height).abs()
+            if g.mark.kind == HALF { seas += 1
+                worst = std.f64.max(worst, off) } else { beds += 1
+                worst_bed = std.f64.max(worst_bed, off) }
+        }
+    } }
+    assert seas > 2000 && beds > 100 && worst < 0.1 && worst_bed < 0.8
 }

@@ -26,6 +26,7 @@ run 4-gates-shut node checks/gates.mjs --without
 run 4-keep node checks/keep.mjs
 run 4-sown node checks/sown.mjs
 run 4-turns node checks/turns.mjs
+run 4-lens node checks/lens.mjs
 run 4-away node checks/away.mjs
 run 5-bodies node checks/bodies.mjs
 run 5-along-a node checks/along.mjs halves

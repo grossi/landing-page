@@ -247,6 +247,8 @@ priv fn hidden(g: Ground, cell: f64, eye: math.DVec3, mid: math.DVec3, wide: f64
     let far = 0.55 * wide / ball
     let room = std.f64.max(rough(g.sort), if g.other == ALONE { 0.0 } else { rough(g.other) }) / cell
     let marked_ = g.mark.kind != 0
+    // (a pan of salt lies level in its slope, some km lower at its upper edge than the body is: one sees over that too)
+    if marked_ && (g.sort == SALT || g.other == SALT) { room += 4.0 / cell }
     for side in 0..5u64 {
         let d = if side == 0 { up } else { unit(madd(up, if side < 3 { u } else { v }, if side % 2 == 0 { far } else { -far })) }
         // (the middle of the cube may be well over or under the ground in it)
@@ -742,17 +744,20 @@ pub fn Scatter.step(mut s: Scatter, g: Ground, lat: [f32], flood: Flood, q: math
     let at_once = s.fresh
     let left = if at_once { AT_ONCE } else { tries }
     // (as far as the horizon, and what stands up from behind it)
-    let reach = sees(g, q, OVER_EDGE)
-    let seen = std.f64.max(seen_edge(g, q), reach)
-    for i in 0..s.beds.len() { for k in 0..s.beds[i].bands.len() {
-        let its = s.beds[i].crop.bands[k]
+    let level = seen_edge(g, q)
+    for i in 0..s.beds.len() {
         let spacing = s.beds[i].crop.spacing
         let wet = s.beds[i].crop.wet
+        // (each crop by the tallest it has: its tip shows from farther)
         let tallest = OVER_EDGE
         for size in s.beds[i].crop.sizes { tallest = std.f64.max(tallest, 1.6 * size) }
-        let edge = std.f64.min(std.f64.max(past_edge(g, q, tallest), reach), seen + tallest)
-        if plan(mut s.beds[i].bands[k], g, its.wide, g.stretch / spacing, std.f64.min(its.far, THINS * g.stretch) / spacing, edge / spacing, s.beds[i].eye(g, flood, q), tallest / spacing) && wet { s.beds[i].stale = true }
-    } }
+        let reach = sees(g, q, tallest)
+        let edge = std.f64.min(std.f64.max(past_edge(g, q, tallest), reach), std.f64.max(level, reach) + tallest)
+        for k in 0..s.beds[i].bands.len() {
+            let its = s.beds[i].crop.bands[k]
+            if plan(mut s.beds[i].bands[k], g, its.wide, g.stretch / spacing, std.f64.min(its.far, THINS * g.stretch) / spacing, edge / spacing, s.beds[i].eye(g, flood, q), tallest / spacing) && wet { s.beds[i].stale = true }
+        }
+    }
     // first whatever is the farthest within its sight, of all the crops
     while left > 0 {
         let first = 1.0e9

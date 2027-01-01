@@ -76,6 +76,25 @@ pub struct Surface {
     /// comes between it and the ship.
     arm: f64
     was_deep: bool
+    /// What the view goes by instead of the height, where that leaps: under a deck of cloud it is all at once counted
+    /// to the next one, 50 km down. `eased` is for how long the view has been on its way there, s, and below 0 in all other
+    /// flight; `seen` where it has got to, local km; `near` the proximity by it, and `last` the height a frame ago, 0 if
+    /// there is none. (This and what follows is kept by `Surface.lens_pages`)
+    eased: f64
+    seen: f64
+    near: f64
+    last: f64
+    /// Whether the lens is under the flood, whether that is known, and for how long the ship has been on the other side of it.
+    lens_in: bool
+    lens_known: bool
+    apart: f64
+    /// How much of its arm a deck of cloud leaves it.
+    span: f64
+    /// How far water holds it from where it would be, km up, or how far it has swung round the ship under a deck of cloud,
+    /// radians up; and what is left of that from before it went through the water.
+    held: f64
+    tug: f64
+    tick: f64
 }
 
 pub fn Surface.new() -> Surface {
@@ -84,6 +103,7 @@ pub fn Surface.new() -> Surface {
         up: UP, dir: UP, q: math.DVec3.ZERO, altitude: std.f64.INFINITY, proximity: 0.0, flood: Flood {}, deep: 0.0, cam_deep: 0.0, sunk: false
         launch_ready: false, gardens: [], crops: [], blocks: [], blocks_of: 99, life: Life.new()
         show: Show { parts: [], movers: [] }, wind: math.DVec3.ZERO, grip: 1.0, shake: 0.0, song: 0.0, wrong: 0.0, hit: 0.0, wake: Wake.new(), lore: Lore.new(), over_sea: false, arm: 1.0, was_deep: false
+        eased: -1.0, seen: 0.0, near: 0.0, last: 0.0, lens_in: false, lens_known: false, apart: 0.0, span: 1.0, held: 0.0, tug: 0.0, tick: 0.0
     }
 }
 
@@ -106,6 +126,14 @@ pub fn Surface.reset(mut s: Surface, mut depot: Depot) {
     s.hit = 0.0
     s.arm = 1.0
     s.blocks_of = 99
+    s.eased = -1.0
+    s.near = 0.0
+    s.last = 0.0
+    s.lens_known = false
+    s.apart = 0.0
+    s.span = 1.0
+    s.held = 0.0
+    s.tug = 0.0
 }
 
 pub fn spin_of(m: Xf) -> math.DQuat { from_basis(m.x, m.y, m.z) }
@@ -280,6 +308,7 @@ pub fn Surface.step(
 
     // the world has its way with the ship first
     let k = 1.0 / g.scale
+    let came = s.q
     s.q = turn(s.inverse, rig.pos.sub(s.center)).scale(k)
     let env = Env { q: s.q, vel: turn(s.inverse, vel).scale(k), up: unit(s.q), alt: s.altitude * k, deep: s.deep, stands, ..clock }
     s.show.parts.clear()
@@ -342,7 +371,11 @@ pub fn Surface.step(
     s.altitude = std.f64.max(above, CLEARANCE) * g.scale
     let low = s.altitude * k
     s.proximity = 1.0 - smoothstep(low, 32.0, 112.0)
-    rig.size = mix(LOCAL_SIZE * g.scale, 1.0, smoothstep(low, 1.8, 80.0))
+    s.tick = dt
+    s.view_height(low, vel.length() * k * dt, dist(s.q, came))
+    let seen = s.seen
+    s.near = if seen == low { s.proximity } else { 1.0 - smoothstep(seen, 32.0, 112.0) }
+    rig.size = mix(LOCAL_SIZE * g.scale, 1.0, smoothstep(seen, 1.8, 80.0))
     if height < floor + CLEARANCE {
         // off the slope, not straight up it like a lift: only what goes into
         // the ground is taken from the ship, and a hard blow gives some back
@@ -448,14 +481,56 @@ priv fn open_way(s: Surface, g: Ground, lat: [f32], to: math.DVec3) -> f64 {
     1.0
 }
 
+/// Brings the height that the view goes by up to date, for a ship that is `low` over what is under it, local km. It has
+/// flown `flown` km in this frame and is `moved` from where it was: more than that, and it was put there.
+priv fn Surface.view_height(mut s: Surface, low: f64, flown: f64, moved: f64) {
+    if s.last > 0.0 && moved < 3.0 * flown + 1.0 {
+        // (no ground is so steep that a ship gets nearer to it by four times what it flies)
+        if (low - s.last).abs() > 0.1 + 4.0 * flown && (low / s.last).ln().abs() > 0.25 && s.eased < 0.0 { s.eased = 0.0 }
+    } else { s.eased = -1.0 }
+    s.last = low
+    if s.eased >= 0.0 {
+        // (by so much of the way at most, or the start of it would be a leap as well; and the longer it takes the more surely)
+        s.eased += s.tick
+        let way = (low / s.seen).ln()
+        s.seen *= (std.f64.max(-3.5, std.f64.min(3.5, (3.0 + 5.0 * s.eased * s.eased) * way)) * s.tick).exp()
+        if way.abs() < 0.01 { s.eased = -1.0 }
+    }
+    if s.eased < 0.0 { s.seen = low }
+}
+
+/// So long, s, the lens may be on the other side of a flood than the ship before it is drawn after it, and as long again
+/// that takes.
+const PARTED: f64 = 0.1
+/// Which side of the flood at `top` the lens is on, that would be `r` from the middle of the world: that of the ship, but
+/// not before its own way has taken it through. Gives how much it is to be drawn over to the ship's side meanwhile, 0..1.
+priv fn Surface.lens_side(mut s: Surface, ship_in: bool, r: f64, top: f64) -> f64 {
+    if !s.lens_known {
+        s.lens_known = true
+        s.lens_in = ship_in
+    }
+    if s.lens_in == ship_in {
+        s.apart = 0.0
+        return 0.0
+    }
+    s.apart += s.tick
+    if (if ship_in { r < top - 0.05 } else { r > top + 0.05 }) {
+        s.lens_in = ship_in
+        s.apart = 0.0
+        return 0.0
+    }
+    smoothstep(s.apart, PARTED, 2.0 * PARTED)
+}
+
 /// Where the camera goes: close in behind the shrunken ship, tipped down
 /// toward the ground, and never under it.
 pub fn Surface.chase(mut s: Surface, g: Ground, lat: [f32], anchor: Xf, rig: Rig, t: f64, age: f64) -> (math.DVec3, math.DQuat) {
-    let cam = rig.pos.lerp(rig.cam, rig.size * (1.0 + 0.33 * s.proximity))
+    let cam = rig.pos.lerp(rig.cam, rig.size * (1.0 + 0.33 * s.near))
     s.cam_deep = 0.0
-    if s.proximity == 0.0 { return (cam, rig.cam_q) }
+    if s.near == 0.0 { return (cam, rig.cam_q) }
     let k = 1.0 / g.scale
-    let look = s.proximity * (1.0 - smoothstep(s.altitude * k, 2.0, 36.0)) * (1.0 - (if s.flood.stuff == .Vapor { 0.0 } else { 0.7 }) * clamp01(s.deep))
+    let seen = if s.eased < 0.0 { s.altitude * k } else { s.seen }
+    let look = s.near * (1.0 - smoothstep(seen, 2.0, 36.0)) * (1.0 - (if s.flood.stuff == .Vapor { 0.0 } else { 0.7 }) * clamp01(s.deep))
     cam = madd(cam, s.up, 1.6 * rig.size * look)
     let q = rig.cam_q.mul(math.DQuat.from_rotation_x(-0.16 * look))
     let spin = spin_of(anchor)
@@ -468,14 +543,75 @@ pub fn Surface.chase(mut s: Surface, g: Ground, lat: [f32], anchor: Xf, rig: Rig
     p = over_ground(g, lat, p, 0.16)
     if clear_blocks(mut s, g, mut p, LENS_ROOM) && g.long.kind != 0 { p = over_ground(g, lat, p, 0.16) }
     if s.flood.stuff == .Liquid {
-        // never half in: the lens keeps to the side of the surface the ship is on
+        // never half in: the picture is drawn as from over the water or as from under it, all of it. The lens goes
+        // through where its own way does, and is not put on the other side as soon as the ship is there
         let top = g.stretch + surface_at(g, s.flood, p, t, age)
-        let r = p.length()
-        if s.deep > 0.15 && r > top - 0.05 { p = p.scale((top - 0.05) / r) }
-        if s.deep == 0.0 && r < top + 0.05 { p = p.scale((top + 0.05) / r) }
+        let own = p.length()
+        let was_in = s.lens_in
+        // (a ship that just wets itself is on neither side: whatever the lens was about, it stays at that)
+        let skims = s.lens_known && s.deep > 0.0 && s.deep <= 0.15
+        let drawn = if skims { smoothstep(s.apart, PARTED, 2.0 * PARTED) } else { s.lens_side(s.deep > 0.0, own, top) }
+        // (let go of by and by: held at the surface until it went through, it would leap from there to where it is by itself)
+        if s.lens_in != was_in { s.tug = s.held }
+        s.tug *= (-6.0 * s.tick).exp()
+        let r = mix(own + s.tug, if s.lens_in { top + 0.06 } else { top - 0.06 }, drawn)
+        if drawn > 0.0 && (if s.lens_in { r > top + 0.05 } else { r < top - 0.05 }) {
+            s.lens_in = !s.lens_in
+            s.tug = r - own
+        }
+        r = if s.lens_in { std.f64.min(r, top - 0.05) } else { std.f64.max(r, top + 0.05) }
+        s.held = r - own
+        p = p.scale(r / own)
         s.cam_deep = std.f64.max(0.0, top - p.length())
     }
-    if s.flood.stuff == .Vapor { s.cam_deep = std.f64.max(0.0, g.stretch + surface_at(g, s.flood, p, t, age) - p.length()) }
+    if s.flood.stuff == .Vapor {
+        // the same through a deck of cloud; and once it is through, its arm reaches no farther than the deck
+        let top = g.stretch + surface_at(g, s.flood, p, t, age)
+        let drawn = s.lens_side(s.deep > 0.0, p.length(), top)
+        let reach = 1.0
+        if drawn > 0.0 || s.lens_in == (s.deep > 0.0) {
+            let (own, r) = (s.q.length(), p.length())
+            let edge = if s.deep > 0.0 { top - 0.15 } else { top + 0.15 }
+            // (nearer than a third there is nothing to see but the ship)
+            if (if s.deep > 0.0 { r > edge } else { r < edge }) && (r - own).abs() > 1.0e-6 { reach = std.f64.max(0.34, clamp01((edge - own) / (r - own))) }
+        }
+        let quick = 1.0 - (-8.0 * s.tick).exp()
+        s.span = if reach < s.span { mix(s.span, reach, quick) } else { std.f64.min(reach, s.span + 1.5 * s.tick) }
+        if s.span < 1.0 { p = s.q.lerp(p, s.span) }
+        // and where that is not enough, for a ship that stays just inside, the lens swings round the ship to its side, as
+        // far from it as it was, and the view with it: the ship stays where it is in the picture. (Where that
+        // would be more than 60 degrees it is left alone: who looks straight down from there has the deck between, but looks
+        // down. And no faster than the eye can follow)
+        let (up, arm) = (unit(s.q), p.sub(s.q))
+        let far = arm.length()
+        if far > 1.0e-3 {
+            // (about what lies level across the picture: that does not turn round where the lens passes over the ship)
+            let across = turn(spin.conjugate().mul(q), math.DVec3.X).scale(-1.0)
+            let axis = unit(madd(across, up, -across.dot(up)))
+            let there = s.q.add(turn(math.DQuat.from_axis_angle(axis, s.held), arm))
+            top = g.stretch + surface_at(g, s.flood, there, t, age)
+            // (how high the lens may be over the ship, and whether it is beyond that: in the middle of a loop it hangs the
+            // other way up, and is where it should be all the same)
+            let edge = (if s.deep > 0.0 { top - 0.3 } else { top + 0.3 }) - s.q.length()
+            let beyond = if s.deep > 0.0 { arm.dot(up) > edge } else { arm.dot(up) < edge }
+            let wants = 0.0
+            if beyond && (drawn > 0.0 || s.lens_in == (s.deep > 0.0)) {
+                wants = std.num.clamp(edge / far, -1.0, 1.0).asin() - std.f64.atan2(arm.dot(up), arm.dot(up.cross(axis)))
+                wants *= 1.0 - smoothstep(wants.abs(), 0.95, 1.25)
+            }
+            let most = 2.5 * s.tick
+            s.held += std.f64.max(-most, std.f64.min(most, (wants - s.held) * quick))
+            if s.held.abs() > 1.0e-4 {
+                let swing = math.DQuat.from_axis_angle(axis, s.held)
+                p = s.q.add(turn(swing, arm))
+                q = spin.mul(swing).mul(spin.conjugate()).mul(q)
+                let _ = clear_blocks(mut s, g, mut p, LENS_ROOM)
+                p = over_ground(g, lat, p, 0.16)
+            }
+        }
+        top = g.stretch + surface_at(g, s.flood, p, t, age)
+        s.cam_deep = std.f64.max(0.0, top - p.length())
+    }
     if s.flood.stuff == .Solid || s.flood.stuff == .Fire {
         let top = g.stretch + surface_at(g, s.flood, p, t, age)
         let r = p.length()
@@ -505,4 +641,44 @@ test "the camera comes in to the near side of a wall, and goes back out" {
     let d = unit(s.q)
     s.q = d.scale(g.probe(lat, d).height / g.scale + 1.0)
     assert open_way(s, g, lat, d.scale(s.q.length() - 3.0)) < 0.7
+}
+
+test "the view eases over where the height leaps, and goes by it bit for bit in all other flight" {
+    let s = Surface.new()
+    s.tick = 1.0 / 60.0
+    let low: f64 = 9.0
+    for i in 0..60 {
+        low -= 0.1
+        s.view_height(low, 0.12, 0.1)
+        assert s.seen == low
+    }
+    // under a deck: all at once it is counted to the next one
+    let before = s.seen
+    s.view_height(50.0, 0.12, 0.1)
+    assert s.seen > before && s.seen < 1.1 * before
+    let frames: u64 = 1
+    while s.seen != 50.0 && frames < 200 {
+        let last = s.seen
+        s.view_height(50.0, 0.12, 0.1)
+        assert s.seen >= last && s.seen < 1.1 * last
+        frames += 1
+    }
+    assert frames > 20 && frames < 100
+    // but one that was put elsewhere is there at once
+    s.view_height(2.0, 0.12, 900.0)
+    assert s.seen == 2.0
+}
+
+test "the lens goes under where its own way does, or is drawn after the ship before long" {
+    let s = Surface.new()
+    s.tick = 1.0 / 60.0
+    let top = 500.0
+    assert s.lens_side(false, 501.0, top) == 0.0 && !s.lens_in
+    // the ship is in: not yet the lens, that is over the water still
+    assert s.lens_side(true, 500.5, top) == 0.0 && !s.lens_in
+    assert s.lens_side(true, 499.9, top) == 0.0 && s.lens_in
+    // out again, and the lens does not come by itself
+    let frames: u64 = 0
+    while s.lens_side(false, 499.0, top) < 1.0 && frames < 60 { frames += 1 }
+    assert frames > 6 && frames < 15
 }
