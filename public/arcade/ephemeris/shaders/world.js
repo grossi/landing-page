@@ -61,7 +61,7 @@
 //   fuller   which of the `signals` is over 0 for a planet that has something others of its kind
 //            have not: its ground then has a program of its own, where FULLER is defined, and the
 //            others need not pay for it
-//   meets    what that number is for a planet with two lands. Its ground is drawn once for each
+//   meets    what that number is, in its last four bits, for a planet with two lands. Its ground is drawn once for each
 //            (gl.js), in a program where MEETS is defined, and `surface` leaves out what is the other's
 //   tinted   true if `begins` sets CLOUD, the color of its clouds from space too
 //   lies     GLSL: `float lie(vec3 up)`, local km: how high the body lies that all its ground is on, and `bool

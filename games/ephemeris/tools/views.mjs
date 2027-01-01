@@ -80,6 +80,9 @@ export const stand = (page, p, view) => page.evaluate(([p, view]) => {
     let aside = cross(m, sun);
     const k = Math.hypot(...aside);
     aside = aside.map((v) => v / k);
+    // (how high the ground is there, on whatever body it lies)
+    const ground = (d) => { const k = e.eph_baker(p.seed, p.dealt, 0, p.radius), f = b.module.take(24), o = b.module.take(24), l = Math.hypot(...d); b.module.f64(f, 3).set(d.map((v) => v / l)); e.eph_land(k, f, 3, o, 3); const h = b.module.f64(o, 3)[0]; e.eph_baker_free(k); return h * scale; };
+    const inside = (w) => own.reduce((s, o, i) => s.map((v, j) => v + o[j] * w[i]), [0, 0, 0]);
     if (view === 'cliff') {
       if (p.mark !== 'meet') return null;
       // over the border at two places, some way from each other: where the land climbs the most over 12 km
@@ -121,9 +124,9 @@ export const stand = (page, p, view) => page.evaluate(([p, view]) => {
       b.fly(110, [0, 0], { each: 10 });
       q = find();
       there();
-    } else if (view === 'marked') { const from = aside.map((v, i) => v * 0.82 + m[i] * 0.57); e.eph_warp(g, ...at(from, 1.7 * q.radius), ...at(m, q.radius)); } else if (view === 'marklow') {
-      const wide = Math.max(p.wide, 0.05), a = Math.min(0.5, wide * 1.6 + 0.05), way = m.map((v, i) => v * Math.cos(a) + aside[i] * Math.sin(a)), h = 1 + (8 * scale) / q.radius;
-      const there = () => e.eph_warp(g, ...at(way, q.radius * h), ...at(m, q.radius * (1 + (p.tall * 0.3 * scale) / q.radius)));
+    } else if (view === 'marked') { const from = aside.map((v, i) => v * 0.82 + m[i] * 0.57); e.eph_warp(g, ...at(from, 1.7 * q.radius), ...at(m, q.radius + ground(p.way))); } else if (view === 'marklow') {
+      const wide = Math.max(p.wide, 0.05), a = Math.min(0.5, wide * 1.6 + 0.05), way = m.map((v, i) => v * Math.cos(a) + aside[i] * Math.sin(a)), low = ground(inside(way)), foot = ground(p.way);
+      const there = () => e.eph_warp(g, ...at(way, q.radius + low + 8 * scale), ...at(m, q.radius + foot - p.tall * 0.4 * scale));
       // (once to be level, and once more to look)
       there();
       b.fly(110, [0, 0], { each: 10 });

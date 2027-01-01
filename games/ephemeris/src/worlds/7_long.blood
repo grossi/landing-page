@@ -243,6 +243,27 @@ test "only planets with nothing else to go to have a long thing, and its models 
     }
 }
 
+test "no planet has both a landmark or two lands and a long thing, whatever its body, and each has its own land" {
+    let lat = make_lattice()
+    let (long, marked_) = (0u64, 0u64)
+    // (all sorts, all pairs, and the second families)
+    for form in strange_forms() { for seed in 0u32..24 {
+        let g = Ground.new(seed * 193 + form, 260.0 + 9.0 * seed.to_f64(), STRANGE_BARE + 16 * form + BODY_FROM * (seed % 9), false)
+        let other_ = g.mark.kind != 0 || g.other != ALONE
+        assert !(g.long.kind != 0 && other_)
+        assert (g.long.kind != 0) == (!other_ && long_kind(g.sort) != 0)
+        if g.long.kind != 0 {
+            long += 1
+            // its land is that of the long thing, laid over the ground on the body
+            let d = run_point(g.long.runs[0], 0.0)
+            let q = d.scale(g.stretch)
+            let without = Ground { long: Long {}, ..g.clone() }
+            assert g.long.many > 0 && (strange_land(g, lat, q, q.add(g.offset)).height - strange_land(without, lat, q, q.add(g.offset)).height).abs() > 0.2
+        } else if g.sort == SALT || g.other == SALT { marked_ += 1 }
+    } }
+    assert long > 10 && marked_ > 20
+}
+
 test "a ship that was left in the ground or in what stands there now is lifted out of it" {
     let lat = make_lattice()
     let g = Ground.new(9 * 131 + 1, 300.0, STRANGE_BARE + 16 * SALT + BODY_FROM, false)

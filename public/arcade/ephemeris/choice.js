@@ -57,7 +57,8 @@ export function createChoice(programs) {
     const deep = ROWS[id]?.own && d[at + PLANET.under] > 0 && nameOf(id, kind, DEEP);
     const usual = id === GROUND && d[at + PLANET.tiled] > 0 ? NEAR : USUAL, fuller = id === GROUND ? worlds[kind].fuller : undefined;
     const has = fuller === undefined ? 0 : d[at + SIGNALS + fuller];
-    return deep || nameOf(id, kind, has > 0 ? (has === worlds[kind].meets ? MEETS : FULLER) + usual : usual);
+    // (above its last four bits that number tells of more)
+    return deep || nameOf(id, kind, has > 0 ? ((has & 15) === worlds[kind].meets ? MEETS : FULLER) + usual : usual);
   }
   /** The program for a draw, or null while it is not ready. */
   const find = (d, at) => programs.get(keyOf(d, at));

@@ -1,5 +1,5 @@
 // The ground does not jump where a tile of it gives way to finer ones, and no crack opens between two.
-//   node checks/ground.mjs [world 0..6, or sort00..sort15, giant, halves, ridge, swells ..., vein, vein-ridge ...; 4:deck or giant:deck for what lies over it] [--day 20270104] [--seconds 5] [--root FOLDER]
+//   node checks/ground.mjs [world 0..6, or sort00..sort15, giant, halves, ridge, swells ..., vein, vein-ridge ..., tower/ridge: a landmark on one; 4:deck or giant:deck for what lies over it] [--day 20270104] [--seconds 5] [--root FOLDER]
 //
 // On the way down, and low, the ground's own shader is run once more for every corner of every tile, and says where it
 // puts it. From one frame to the next nothing but the easing may move a corner: where tiles have traded places, each
@@ -36,6 +36,14 @@ function steepest(p) {
   }
   e.eph_baker_free(baker);
   return best;
+}
+
+/** Beside its landmark, over the wall of it: how high the ground is there, and how steep it is from there to the middle, degrees. */
+function beside(p) {
+  const baker = e.eph_baker(p.seed, p.dealt, 0, p.radius), stretch = Math.max(p.radius, 620), out = [1, -1].flatMap((s) => [0, 1, 2].map((k) => { const v = p.way.map((c, i) => c + (i === k ? s : 0) * p.wide * 1.1), n = Math.hypot(...v); return v.map((c) => c / n); }));
+  const high = (ways) => numbers(ways.flat(), ways.length * 3, (a, n, o, m) => e.eph_land(baker, a, n, o, m)).filter((_, i) => i % 3 === 0), top = high([p.way])[0], its = high(out), off = (w) => Math.acos(Math.min(1, w.reduce((s, c, i) => s + c * p.way[i], 0))) * stretch, k = out.map((w, i) => [Math.atan(Math.abs(its[i] - top) / Math.max(1, off(w))) * 57.3, i]).sort((a, c) => c[0] - a[0])[0];
+  e.eph_baker_free(baker);
+  return { steep: k[0], way: out[k[1]], low: its[k[1]] / stretch };
 }
 
 /** Two ways over the vein of a planet, from where to where in its own frame, radii: down to its steepest place, and low along it there. `off` is how far
@@ -200,7 +208,8 @@ await page.evaluate(() => { const b = window.__EPHEMERIS_BLOOD; b.stop(); b.pin(
 for (const name of asked) {
   const [what, over] = name.split(':');
   const veined = /^vein(-|$)/.test(what), shape = what.slice(5);
-  const p = /^\d$/.test(what) ? null : veined ? near(day, 4).find((q) => q.make % 16 === 7 && (!shape || q.body === shape) && longTold(q)) : near(day, 4).find((q) => q.sort === what || (q.body === what && q.radius > 300)), steep = p?.body === what ? steepest(p) : null;
+  const [mark, body] = what.includes('/') ? what.split('/') : ['none', what];
+  const p = /^\d$/.test(what) ? null : veined ? near(day, 4).find((q) => q.make % 16 === 7 && (!shape || q.body === shape) && longTold(q)) : near(day, body === what ? 4 : 7).find((q) => q.sort === what || (q.body === body && q.mark === mark && q.radius > 300)), steep = veined || p?.body !== body ? null : body === what ? steepest(p) : beside(p);
   if (!p && !/^\d$/.test(what)) { say(false, `${what}: not there`); continue; }
   const vein = veined ? overVein(p) : null;
   for (const [how, [from, to]] of Object.entries(vein?.flights ?? { '': [] })) {

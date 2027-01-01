@@ -238,27 +238,58 @@ priv fn past_edge(g: Ground, q: math.DVec3, tall: f64) -> f64 {
 /// How far the land of a sort may lie under the body it is on, local km: through there one sees past it.
 priv fn rough(sort: u32) -> f64 { match sort { 3 => 18.0, 0 | 2 | 7 | 8 | 9 | 13 | 15 => 12.0, 4 | 5 => 2.5, _ => 5.0 } }
 /// Whether the body of a planet hides a patch from the eye: its middle and its four sides, `tall` over the ground.
-/// In cells, `cell` km each. What is near by is never asked for.
+/// In cells, `cell` km each. What is near by is never asked for. A landmark goes far deeper than the land of any sort,
+/// and stands higher: a ship at the bottom of a basin sees what stands there, and from afar one sees what stands on a tower.
 priv fn hidden(g: Ground, cell: f64, eye: math.DVec3, mid: math.DVec3, wide: f64, tall: f64) -> bool {
     let (up, ball) = (unit(mid), g.stretch / cell)
     if dist(mid, eye) * cell < 30.0 + wide * cell { return false }
     let (u, v) = sides(up)
     let far = 0.55 * wide / ball
-    let room = rough(g.sort) / cell
+    let room = std.f64.max(rough(g.sort), if g.other == ALONE { 0.0 } else { rough(g.other) }) / cell
+    let marked_ = g.mark.kind != 0
+    // (a pan of salt lies level in its slope, some km lower at its upper edge than the body is: one sees over that too)
+    if marked_ && (g.sort == SALT || g.other == SALT) { room += 4.0 / cell }
     for side in 0..5u64 {
         let d = if side == 0 { up } else { unit(madd(up, if side < 3 { u } else { v }, if side % 2 == 0 { far } else { -far })) }
         // (the middle of the cube may be well over or under the ground in it)
-        let to = d.scale(ball * g.drawn(d) + tall).sub(eye)
+        let to = d.scale(ball * g.drawn(d) + tall + (if marked_ { mark_room(g, d).1 / cell } else { 0.0 })).sub(eye)
         let free = true
         for k in 1..10u64 {
             if !free { continue }
             let p = madd(eye, to, k.to_f64() / 10.0)
             let r = p.length()
-            free = r >= ball * g.drawn(p.scale(1.0 / r)) - room
+            let under = p.scale(1.0 / r)
+            free = r >= ball * g.drawn(under) - room - (if marked_ { mark_room(g, under).0 / cell } else { 0.0 })
         }
         if free { return false }
     }
     true
+}
+
+/// How far off the farthest is that one sees from `q` on a body with a landmark, local km: what is `tall` there, over all that lies
+/// between, in eight directions. From a peak on a corner one looks down along whole sides, which are flatter than a ball is, and
+/// from the rim of a rift over all the low half of a planet. 0 for any other planet, and from high up (`ASLANT`).
+priv fn sees(g: Ground, q: math.DVec3, tall: f64) -> f64 {
+    let low = 1.0 - smoothstep((g.evened(q).length() - g.stretch) / g.stretch, ASLANT_FROM[0], ASLANT_FROM[1])
+    if g.body.kind == 0 || g.mark.kind == 0 || low <= 0.0 { return 0.0 }
+    let up = unit(q)
+    let (u, v) = sides(up)
+    let most = 0.0f64
+    for k in 0..8u64 {
+        let w = ring_at(k, 8)
+        let on = u.scale(w.cos()).add(v.scale(w.sin()))
+        let high = -1.0e9f64
+        for i in 1..15u64 {
+            let a = i.to_f64() * 0.05
+            let d = up.scale(a.cos()).add(on.scale(a.sin()))
+            let (_, rise) = mark_room(g, d)
+            let ground = g.stretch + g.lie(d)
+            let (x, y) = (ground * a.sin(), ground * a.cos() - q.length())
+            if (y + (tall + rise) * a.cos()) / x >= high { most = std.f64.max(most, (x * x + y * y).sqrt()) }
+            high = std.f64.max(high, (y - rough(g.sort)) / x)
+        }
+    }
+    most * low
 }
 
 /// How far off what grows is still drawn from high up: see `ASLANT`.
@@ -713,15 +744,20 @@ pub fn Scatter.step(mut s: Scatter, g: Ground, lat: [f32], flood: Flood, q: math
     let at_once = s.fresh
     let left = if at_once { AT_ONCE } else { tries }
     // (as far as the horizon, and what stands up from behind it)
-    for i in 0..s.beds.len() { for k in 0..s.beds[i].bands.len() {
-        let its = s.beds[i].crop.bands[k]
+    let level = seen_edge(g, q)
+    for i in 0..s.beds.len() {
         let spacing = s.beds[i].crop.spacing
         let wet = s.beds[i].crop.wet
+        // (each crop by the tallest it has: its tip shows from farther)
         let tallest = OVER_EDGE
         for size in s.beds[i].crop.sizes { tallest = std.f64.max(tallest, 1.6 * size) }
-        let edge = std.f64.min(past_edge(g, q, tallest), seen_edge(g, q) + tallest)
-        if plan(mut s.beds[i].bands[k], g, its.wide, g.stretch / spacing, std.f64.min(its.far, THINS * g.stretch) / spacing, edge / spacing, s.beds[i].eye(g, flood, q), tallest / spacing) && wet { s.beds[i].stale = true }
-    } }
+        let reach = sees(g, q, tallest)
+        let edge = std.f64.min(std.f64.max(past_edge(g, q, tallest), reach), std.f64.max(level, reach) + tallest)
+        for k in 0..s.beds[i].bands.len() {
+            let its = s.beds[i].crop.bands[k]
+            if plan(mut s.beds[i].bands[k], g, its.wide, g.stretch / spacing, std.f64.min(its.far, THINS * g.stretch) / spacing, edge / spacing, s.beds[i].eye(g, flood, q), tallest / spacing) && wet { s.beds[i].stale = true }
+        }
+    }
     // first whatever is the farthest within its sight, of all the crops
     while left > 0 {
         let first = 1.0e9

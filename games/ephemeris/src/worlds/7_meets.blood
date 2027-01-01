@@ -70,24 +70,24 @@ pub fn border(m: Mark, d: math.DVec3) -> f64 {
     d.dot(m.at) + 0.085 * (4.1 * x + n).sin() + 0.045 * (11.3 * y + 2.1 * n).sin() + 0.017 * (27.0 * z + 3.3 * n).sin() + 0.007 * (61.0 * x + n).sin() + 0.0025 * (147.0 * y).sin()
 }
 
-/// The land of a planet with two of them.
-pub fn meeting(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land {
+/// The land of a planet with two of them, and how high the body is there: its height is counted from that.
+pub fn meeting(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> (Land, f64) {
     let off = border(g.mark, q.scale(1.0 / g.stretch)) * g.stretch
     if off <= -CLIFF {
-        let l = sort_land(g.sort, g, lat, q, n)
-        return Land { side: if off < -CLIFF - 1.5 { 0.0 } else { 0.5 }, ..l }
+        let (l, low) = over_body(g.sort, g, lat, q, n)
+        return (Land { side: if off < -CLIFF - 1.5 { 0.0 } else { 0.5 }, ..l }, low)
     }
-    let up = sort_land(g.other, g, lat, q, n)
-    if off >= CLIFF { return Land { height: up.height + g.mark.tall, side: if off > CLIFF + 1.5 { 1.0 } else { 0.5 }, ..up } }
-    let low = sort_land(g.sort, g, lat, q, n)
+    let (up, lies_up) = over_body(g.other, g, lat, q, n)
+    if off >= CLIFF { return (Land { height: up.height + g.mark.tall, side: if off > CLIFF + 1.5 { 1.0 } else { 0.5 }, ..up }, lies_up) }
+    let (low, lies) = over_body(g.sort, g, lat, q, n)
     let t = smoothstep(off, -CLIFF, CLIFF)
     // (what glows, or is water, or a drift of sand, is of one land: it ends at the cliff)
-    Land {
+    (Land {
         height: mix(low.height, up.height, t) + g.mark.tall * slumped((off + CLIFF) / (2.0 * CLIFF))
         matter: if off < 0.0 { low.matter } else { up.matter }
         wear: if off < 0.0 { low.wear } else { up.wear }
         side: 0.5
-    }
+    }, mix(lies, lies_up, t))
 }
 
 /// On which side crop `c` stands: 0 or 1, as `Land.side` has it.
