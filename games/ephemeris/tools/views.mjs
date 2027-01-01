@@ -8,7 +8,7 @@ const STRANGERS = Object.fromEntries(near('20261127', 4).reverse().map((p) => [p
 export const VIEWS = {
   space: { start: -1 }, 'the Eyelet': { eyelet: 5 }, 'the Eyelet, far': { eyelet: 16 }, 'the Eyelet, the edge': { eyelet: 2.6 }, 'the Eyelet, inside': { eyelet: 2.6, fly: 150 },
   ...Object.fromEntries(WORLDS.flatMap((name, k) => [[`world ${k} glide`, { start: k, fly: 60 }], [`world ${k} place`, { start: k, fly: 420, down: 1 }], [`world ${k} high`, { over: name }]])),
-  'world 5 flood': { start: 5, fly: 60, at: 75 }, 'world 4 tornado': { park: [4, -10.4, -28.6, 6, 90, 0] }, 'world 4 heads': { start: 4, at: 62, park: [4, -7.02, -30.34, 13.7, -48, -14] },
+  'world 5 flood': { start: 5, fly: 60, at: 75 }, 'world 5 night': { start: 5, park: [5, 35, 147.5, 3, 30, -14] }, 'world 5 night, high': { start: 5, park: [5, 20, 115, 25, 30, -20] }, 'world 4 tornado': { park: [4, -10.4, -28.6, 6, 90, 0] }, 'world 4 heads': { start: 4, at: 62, park: [4, -7.02, -30.34, 13.7, -48, -14] },
   'world 0 mouth': { start: 0, at: 24, park: [0, 8, 18, 20, -80, -20] }, 'world 0 stopped': { start: 0, at: 57, park: [0, -14, -171, 22, 28, -8] }, 'world 0 patience': { start: 0, at: 63, park: [0, 11, -62.2, 2.4, 287, 14] },
   'world 6 listener': { start: 6, at: 107, park: [6, -15.5, 153.5, 16, -40, -14] }, 'world 6 hall': { start: 6, at: 112, park: [6, -14, 152.2, 2.5, -84, 2] }, 'world 6 ear': { start: 6, at: 5, park: [6, 13.2, -72.3, 8, 15, -10] }, 'world 6 night': { start: 6, at: 5, park: [6, -5, 170, 60, 0, -20] },
   // under it: on the reef, among grass and in the kelp, over the edge, at the bottom, and by night

@@ -37,6 +37,7 @@ const watch = async ({ legs, each, most, film = [] }) => {
   const { read } = await import('/arcade/ephemeris/state.js');
   b.stop();
   b.pin(1);
+  b.step(0); // (the picture is as large as it will be only from the next one on)
   gl.invalidateFramebuffer = () => {};
   const names = Object.fromEntries(Object.entries(PROGRAM).map(([k, v]) => [v, k.toLowerCase()]));
   const sub = (a, c) => a.map((v, i) => v - c[i]), add = (a, c, k = 1) => a.map((v, i) => v + c[i] * k), dot = (a, c) => a[0] * c[0] + a[1] * c[1] + a[2] * c[2], len = (a) => Math.hypot(...a), unit = (a) => { const n = len(a) || 1; return a.map((v) => v / n); };
