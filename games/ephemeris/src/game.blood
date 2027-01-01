@@ -769,7 +769,7 @@ priv fn title_view(g: Game, width: f64, height: f64) -> (math.DVec3, math.DQuat)
 /// The radius of a world where its middle is `out` from: less than it is told to be over what lies low on its body.
 priv fn radius_at(c: Content, body: u64, out: math.DVec3) -> f64 {
     let b = c.bodies[body]
-    if b.ground is .Some(gr) { if gr.body.kind != 0 { return gr.radius + gr.scale * gr.lie(turn(spin_of(c.nodes[b.node].world).conjugate(), unit(out))) } }
+    if b.ground is .Some(gr) { if gr.shaped() { return gr.radius + gr.scale * gr.lie(turn(spin_of(c.nodes[b.node].world).conjugate(), unit(out))) } }
     b.radius
 }
 

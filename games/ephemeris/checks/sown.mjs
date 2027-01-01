@@ -51,7 +51,7 @@ function watch(name, g, whole, hands, seconds) {
     let seen = 0;
     for (const p of list) {
       // (the planet turns, but in one picture no tree gets nearer to where the next one was)
-      const off = (k) => len(sub(k.middle, p.middle)) + Math.abs(k.tall - p.tall), was = known.reduce((best, k) => (off(k) < Math.min(0.15, best ? off(best) : 1) ? k : best), null);
+      const off = (k) => len(sub(k.middle, p.middle)) + Math.abs(k.tall - p.tall) + Math.abs(k.wide - p.wide), was = known.reduce((best, k) => (off(k) < Math.min(0.15, best ? off(best) : 1) ? k : best), null);
       if (was) known.splice(known.indexOf(was), 1);
       const shown = inView(p, now);
       seen += shown;

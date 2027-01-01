@@ -69,7 +69,8 @@ pub fn like_stands(g: Ground, lat: [f32]) -> Vec<Stand> {
         let model = if r.next() < 0.5 { one } else { two }
         let turned = std.f64.TAU * r.next()
         let size = 0.8 + 0.5 * r.next()
-        let at = upright(d, d.scale(g.stretch + like_floor(g, lat, d))).mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(turned), math.DVec3.splat(size)))
+        // (on a Choir that is cut otherwise, straight up from its facet)
+        let at = upright(if g.is_cut() { choir_cut(g, d).1 } else { d }, d.scale(g.stretch + like_floor(g, lat, d))).mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(turned), math.DVec3.splat(size)))
         if r.next() < 0.15 { continue }
         if !like_holds(g, lat, at, feet[model], model) {
             // (in a Library and on a Choir what cannot stand there gives way to the other)
@@ -100,7 +101,7 @@ priv fn like_floor(g: Ground, lat: [f32], d: math.DVec3) -> f64 {
 
 /// How high the sand of a Dial or the sheet of a Choir is there, with its waves, `t` s after the flood.
 priv fn like_flood(g: Ground, d: math.DVec3, t: f64) -> f64 {
-    if g.kind == 3 { choir_flood(t).level + choir_wave(d.scale(g.stretch), 0.0, 0.0) } else { dial_flood(t).level + dial_wave_of(d.scale(g.stretch), g.form) }
+    if g.kind == 3 { choir_flood(t).level + choir_wave(g.form, d.scale(g.stretch), 0.0, 0.0) } else { dial_flood(t).level + dial_wave_of(d.scale(g.stretch), g.form) }
 }
 
 /// How far a point on one of those is over the ground when the flood stands the lowest.
@@ -121,8 +122,9 @@ priv fn like_holds(g: Ground, lat: [f32], at: Xf, feet: [math.DVec3], model: u64
         for f in feet { if ices_under(g, lat, at.at(f)) > ICES_PLATE { return false } }
     }
     if g.kind == 1 || g.kind == 3 {
-        let here = at.t.length() - g.stretch
-        for (x, z) in [(26.0f64, 0.0f64), (-26.0, 0.0), (0.0, 14.0), (0.0, -14.0)] { if (like_floor(g, lat, unit(at.at(v3(x, 0.0, z)))) - here).abs() > 6.0 { return false } }
+        let here = at.t.length() - g.stretch - g.lie(unit(at.t))
+        for (x, z) in [(26.0f64, 0.0f64), (-26.0, 0.0), (0.0, 14.0), (0.0, -14.0)] { let d = unit(at.at(v3(x, 0.0, z)))
+            if (like_floor(g, lat, d) - g.lie(d) - here).abs() > 6.0 { return false } }
         // (the middle of an end, and all round it: it may be in a rock, and that have an edge)
         for f in feet {
             if works_over(g, lat, at.at(f)) > -3.0 { return false }

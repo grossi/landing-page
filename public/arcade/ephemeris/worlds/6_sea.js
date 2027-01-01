@@ -213,12 +213,19 @@ void surface(in Site s, inout Skin k) {
     reef = mix(reef, alive, smoothstep(-.4, -2.2, dry) * .85);
     c = mix(c, reef, smoothstep(.52, .66, s.matter) * smoothstep(-13., -7., s.height) * smoothstep(.45, .75, s.flat_));
   }
+  // the ice about the poles of a deep one beyond home: snow on the floes, drawn out by the wind, and blue walls in beds
+  float ice = smoothstep(.82, .9, s.matter);
+  if (ice > 0.) {
+    float lies_ = smoothstep(.6, .85, s.flat_), drift = smoothstep(.35, .7, wide.r * .6 + rough * .4);
+    vec3 snow = mix(vec3(.62, .74, .86), vec3(.94, .95, .96), drift), blue = mix(vec3(.10, .30, .46), vec3(.48, .74, .84), smoothstep(-.5, 4.5, dry + 1.5 * (wide.g - .5)) * (.55 + .45 * bands(s.height * .9 + wide.r * 1.2)));
+    c = mix(c, mix(blue, snow, lies_), ice);
+  }
   // green where rain falls, a dark wet band where the tide has been
   float wet = 0.;
   if (dry > -.5) {
-    float green = smoothstep(1.35, 1.9, s.height + rough * .5) * smoothstep(.62, .88, s.flat_);
+    float green = smoothstep(1.35, 1.9, s.height + rough * .5) * smoothstep(.62, .88, s.flat_) * (1. - ice);
     c = mix(c, mix(vec3(.12, .3, .2), vec3(.36, .52, .24), rough), green);
-    wet = (1. - smoothstep(.0, 1.6, s.height - 1.)) * smoothstep(-.4, .1, dry);
+    wet = (1. - smoothstep(.0, 1.6, s.height - 1.)) * smoothstep(-.4, .1, dry) * (1. - ice);
     c = mix(c, c * vec3(.45, .5, .5) + vec3(.0, .03, .03), wet * .75 * smoothstep(.35, .6, mid.a + .2));
   }
   k.color = c * (.7 + .6 * grit) * mix(1., .45 + 1.5 * ledges, steep * .85);
@@ -447,15 +454,10 @@ float cover(vec3 q) {
   float c = drift_(torn, .016), wisps = drift_(torn + 40., .06);
   float body = broad * .62 + c * .3 + wisps * .16;
   float veils = smoothstep(.5, .72, body) * (.35 + .65 * smoothstep(.36, .62, c * .6 + wisps * .4));
-  // beyond home, by its form (signals[31]): a deep one has all its weather in one storm, about its pole;
-  // over a shallow one, and one with land, the sky is clear enough to see it
+  // beyond home, by its form (signals[31]): over a deep one, whose poles are ice, a shallow one, and one with land, the sky is clear enough to see it
   if (signals[31] > 2.5) veils *= .45;
   else if (signals[31] > 1.5) veils *= .12, storm = 0.;
-  else if (signals[31] > .5) {
-    float far = 1. - smoothstep(.45, .95, r), wound = .5 + .5 * sin(a * 2. - log(r + .02) * 9. - time * .04);
-    storm = south * far * smoothstep(.05, .10, r) * smoothstep(.15, .6, wound * .75 + drift_(q, .02) * .55);
-    veils *= .3;
-  }
+  else if (signals[31] > .5) veils *= .5 * smoothstep(.25, .6, r), storm = 0.;
   return clamp(max(veils, storm), 0., 1.) * open_;
 }`,
 

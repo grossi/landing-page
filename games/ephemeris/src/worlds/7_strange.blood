@@ -78,7 +78,7 @@ priv fn strange_look(day: u32, cell: (i64, i64, i64), i: u64) -> u32 {
 
 /// Which of four forms the like of a home world has: as many as there are likes of the same
 /// world nearer home, so that the first four of it that one can meet are all different. 0 is much
-/// as at home; what the others are is in the land of each: `dial_land`, `library_land`, `choir_land`, `sea_land`.
+/// as at home, and comes last; what the others are is in the land of each: `dial_land`, `library_land`, `choir_land`, `sea_land`.
 priv fn like_form(day: u32, cell: (i64, i64, i64), i: u64) -> u32 {
     let (x, y, z) = cell
     // (so far out nobody has seen them all, and place alone may say)
@@ -95,7 +95,9 @@ priv fn like_form(day: u32, cell: (i64, i64, i64), i: u64) -> u32 {
         if large && (a + b + c + (day % 3).to_i64() + 3000).to_u64() % 3 == 0 { continue }
         for n in first..first + many { if strange_seat(other, n) == seat && !(other == cell && n >= i) { nearer += 1 } }
     } } }
-    nearer % 4
+    // (the nearest is never as at home, and which of the others it is goes by the day)
+    let n = nearer % 4
+    if n == 3 { 0 } else { 1 + (n + day % 3 + seat.to_u32()) % 3 }
 }
 const LIKES_KNOWN: i64 = 3
 
@@ -813,22 +815,32 @@ test "what stands on a planet is seen against its ground, and no two of its sets
     } }
 }
 
-test "the first likes of a world that one meets are all of different forms" {
-    for day in [20261231u32, 20270109, 20270404] {
-        // by the world and by how many of it are nearer home
-        let met: [[u64; 4]; 16] = [[0; 4]; 16]
-        for x in -2..3i64 { for y in -2..3i64 { for z in -2..3i64 {
+test "the first three likes of a world that one meets are none of them as at home, and no two alike" {
+    let firsts: [u64; 4] = [0; 4]
+    for day in [20261231u32, 20270109, 20270404, 20270405, 20270406] {
+        // by the world: how far off each is, and its form
+        let met: Vec<Vec<(f64, u64)>> = [[] for _ in 0..16u64]
+        for x in -LIKES_KNOWN..LIKES_KNOWN + 1 { for y in -LIKES_KNOWN..LIKES_KNOWN + 1 { for z in -LIKES_KNOWN..LIKES_KNOWN + 1 {
             if is_kept((x, y, z)) { continue }
-            let (many, first, _) = planets_in(day, (x, y, z), 1.0e12)
+            let (many, first, large) = planets_in(day, (x, y, z), 1.0e12)
+            let from = cell_stream((x, y, z), day)
+            let far = draw_header(mut from, (x, y, z)).at.length()
             for i in first..first + many {
-                let make = strange_make(day, (x, y, z), i, 200.0)
-                if make % 16 != 7 { met[(make % 16).to_u64()][(make / 16).to_u64()] += 1 }
+                let make = strange_make(day, (x, y, z), i, if large { 700.0 } else { 200.0 })
+                if make % 16 < 7 { met[(make % 16).to_u64()].push((far + 1.0e-3 * i.to_f64(), (make / 16).to_u64())) }
             }
         } } }
-        for k in [1u64, 2, 3, 6] { for f in 0..3u64 { assert met[k][f] + 1 >= met[k][f + 1] || met[k][f] > 2 } }
-        // (a second one of a form comes only once each form is there)
-        for k in [1u64, 2, 3, 6] { if met[k][0] > 2 { for f in 1..4u64 { assert met[k][f] > 0 } } }
+        for k in [1u64, 2, 3, 6] {
+            met[k].sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } }
+            if met[k].len() < 4 { continue }
+            let of: [u64; 4] = [0; 4]
+            for n in 0..4u64 { of[met[k][n].1] += 1 }
+            assert of == [1u64, 1, 1, 1] && met[k][3].1 == 0
+            firsts[met[k][0].1] += 1
+        }
     }
+    // (and which comes first goes by the day)
+    assert firsts[0] == 0 && firsts[1] > 1 && firsts[2] > 1 && firsts[3] > 1
 }
 
 test "each sort has ground of its own, and stands clear of the clouds" {

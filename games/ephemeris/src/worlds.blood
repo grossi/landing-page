@@ -286,7 +286,7 @@ pub fn wave_of(kind: u32, form: u32, q: math.DVec3, t: f64, age: f64) -> f64 {
         0 => cinder_wave(q, t, age)
         1 => dial_wave_of(q, form)
         2 => library_wave(q, t, age)
-        3 => choir_wave(q, t, age)
+        3 => choir_wave(form, q, t, age)
         4 => storm_wave(q, t, age)
         5 => redwater_wave(q, t, age)
         7 => 0.0
@@ -351,7 +351,7 @@ pub fn plant_of(g: Ground, c: u64, id: f64, land: Land, flood: Flood, mut r: Rng
         5 => redwater_plant(c, land, flood, mut r)
         7 => form_plant(g, c, id, land, mut r)
         8 => .None
-        _ => sea_plant(c, land, flood, mut r)
+        _ => if sea_bare(g, land) { .None } else { sea_plant(c, land, flood, mut r) }
     }
 }
 

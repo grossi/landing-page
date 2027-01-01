@@ -101,11 +101,17 @@ priv fn sea_vent(lat: [f32], home: bool, n: math.DVec3) -> Option<math.DVec3> {
     .Some(math.DVec3.new(cx + 0.5 + 0.2 * grid(lat, k), cy + 0.5 + 0.2 * grid(lat, k + 9001), cz + 0.5 + 0.2 * grid(lat, k + 27011)).scale(VENTS))
 }
 
+/// Where the ice of a deep one begins, by how near the pole it is, and what the ground is made of there.
+const CAP_FROM: f64 = 0.60
+const CAP_ICE: f64 = 0.95
+/// Nothing grows on that.
+pub fn sea_bare(g: Ground, land: Land) -> bool { g.form == 1 && land.matter > 0.86 }
+
 pub fn sea_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.DVec3) -> Land {
     let deep = fbm(lat, n, 0.0045, 3)
     // buttresses and gullies all along the walls
     let rise = deep - 0.02 + 0.028 * noise(lat, n, 0.037)
-    // (beyond home: 1 is deep almost everywhere, 2 shallow almost everywhere, 3 has land)
+    // (beyond home: 1 is deep almost everywhere, with ice about its poles, 2 shallow almost everywhere, 3 has land)
     if g.form == 1 { rise -= 0.11 }
     if g.form == 2 { rise += 0.13 }
     if g.form == 3 { rise += 0.05 }
@@ -212,6 +218,23 @@ pub fn sea_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.DVe
         let hill = -2.0 + 7.0 * up + 9.0 * up * ridges(lat, n, 0.02, 3) + 1.2 * rough
         h = mix(h, std.f64.max(h, hill), smoothstep(rise, 0.12, 0.14))
         matter = mix(matter, 0.75, up)
+    }
+    if g.form == 1 {
+        let out = d.y.abs() + 0.15 * noise(lat, n, 0.0051) + 0.05 * noise(lat, n, 0.019) - CAP_FROM
+        if out > -0.07 {
+            // the ice goes down out of sight at its rim; on it lie floes, and between them one can fly, low over open water
+            h = mix(h, std.f64.max(h, -14.0 + 1.5 * rough), smoothstep(out, -0.07, -0.015))
+            matter = mix(matter, CAP_ICE, smoothstep(out, -0.068, -0.06))
+            wear *= 1.0 - smoothstep(out, -0.07, -0.05)
+            let f = cell(lat, n, 0.0165)
+            let edge = 30.0 * (f.next - f.near) + 1.3 * noise(lat, n, 0.07) + 0.5 * noise(lat, n, 0.31)
+            // the leads are some km wide, and the floes farther apart the nearer the open sea
+            let lead = 2.3 + 1.2 * noise(lat, n, 0.013) + 13.0 * (1.0 - smoothstep(out, 0.0, 0.10)) + (if f.id < 0.07 { 30.0 } else { 0.0 })
+            let up = smoothstep(edge, lead, lead + 0.9)
+            // no two as high, and where they were pushed together a low rim of broken ice
+            let top = 2.8 + 4.6 * f.id + 0.9 * rough + 1.3 * (1.0 - smoothstep(edge - lead, 1.0, 4.5)) * smoothstep(noise(lat, n, 0.11), -0.1, 0.3)
+            h = mix(h, std.f64.max(h, top), up * smoothstep(out, -0.015, 0.0))
+        }
     }
     if !home { return Land { height: h, matter: clamp01(matter), wear } }
     // the reef round the Ear

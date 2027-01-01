@@ -1,7 +1,7 @@
 // The clouds of a world are a shell with no thickness, and the ship flies some km ahead of the eye: they close over it bit
 // by bit, as it goes on behind them, and never at a stroke; flames and trails with it. Nobody sees that the ship is drawn
 // by itself for that: the picture round it is the same to the last point, with no halo and no hole in the clouds.
-//   node checks/clouds.mjs [2 | 5 | 6 | sort14 | like2 | storm | halves ...] [--root FOLDER] [--day 20270105] [--out DIR]
+//   node checks/clouds.mjs [2 | 5 | 6 | sort14 | like2 | like3/2, in that form | storm | halves ...] [--root FOLDER] [--day 20270105] [--out DIR]
 //
 // In the page: where the clouds are thickest it goes up through them and down, on the burn and a little at a time, and
 // stops inside. Each moment is drawn with the ship as it is, without it, and as if no cloud could be over it.
@@ -19,7 +19,7 @@ const STROKE = 0.35, STEP = 0.35, STILL = 0.02;
 const CLOSES = 0.3, THICK = 30, AHEAD = 3, ROUNDED = 3;
 if (out) mkdirSync(out, { recursive: true });
 const all = near(day, 4).filter((p) => p.radius > 90), cloudy = all.filter((p) => p.make % 16 === 7 && p.sky !== 'clear');
-const found = (word) => (/^\d$/.test(word) ? { name: `home world ${word}`, home: Number(word) } : all.find((p) => p.sort === word && (!/^sort|^more|^pair/.test(word) || p.sky !== 'clear')) ?? cloudy.find((p) => p.sky === word || p.body === word));
+const found = (word) => (/^\d$/.test(word) ? { name: `home world ${word}`, home: Number(word) } : all.find((p) => (p.sort === word || `${p.sort}/${p.make >> 4}` === word) && (!/^sort|^more|^pair/.test(word) || p.sky !== 'clear')) ?? cloudy.find((p) => p.sky === word || p.body === word));
 const wanted = (args.length ? args : ['2', '5', '6', 'like2', 'storm', 'puffs', 'halves']).map((word) => [word, found(word)]);
 
 async function look([p, W, H, keep]) {
