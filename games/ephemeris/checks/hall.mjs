@@ -17,6 +17,7 @@ const FAR = 0.25, ASIDE = 0.15;
 
 const all = near(day, 4).filter((p) => p.sort === 'giant').map((p) => ({ p, w: wellOf(p) })).filter((x) => x.w && (!args.length || args.includes(x.w.kind)));
 const kinds = [...new Set(all.map((x) => x.w.kind))];
+if (!kinds.length) say(false, `${args.join(' ') || 'halls'}: no giant near home has that on ${day}`);
 for (const kind of kinds) for (const { p, w } of all.filter((x) => x.w.kind === kind).slice(0, MANY)) {
   const g = over(day, p), k = e.eph_baker(p.seed, p.dealt, 0, p.radius), name = `${p.name}, ${kind}`;
   const land = (d) => w.R + numbers(unit(d), 3, (a, c, o, m) => e.eph_land(k, a, c, o, m))[0], level = (d) => w.R + w.low(unit(d));

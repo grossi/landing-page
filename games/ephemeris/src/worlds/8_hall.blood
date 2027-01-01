@@ -232,22 +232,30 @@ priv fn pillar_rock(mut m: Model, path: [math.DVec3], thick: [f64], n: u64, seed
             let along = unit(path[i].sub(path[i - 1]))
             let leans = (thick[i - 1] - thick[i]) / std.f64.max(0.1, dist(path[i], path[i - 1]))
             for j in 0..(m.verts.len() - from) / 8 {
-                let o = from + j * 8
-                let p = v3(m.verts[o].to_f64(), m.verts[o + 1].to_f64(), m.verts[o + 2].to_f64())
                 // (of a quad's two faces these corners are from the ring before)
                 let mid = if j == 0 || j == 1 || j == 3 { path[i - 1] } else { path[i] }
-                let way = unit(madd(unit(p.sub(mid)), along, leans)).scale(0.5)
-                m.verts[o + 3] = (way.x + 0.5).to_f32()
-                m.verts[o + 4] = (way.y + 0.5).to_f32()
-                m.verts[o + 5] = (way.z + 0.5).to_f32()
+                faces(mut m, from + j * 8, mid, along, leans)
             }
         } }
         before = move ring
     }
+    // (its end is blunt: from the way its last ring faces to the way the limb goes, which is down for one that hangs)
+    let last = path.len() - 1
+    let along = unit(cap.sub(path[last - 1]))
+    let leans = (thick[last - 1] - thick[last]) / std.f64.max(0.1, dist(cap, path[last - 1]))
     for k in 0..n {
-        m.paint(0x80ff80)
-        m.tri(before[k], before[(k + 1) % n], madd(cap, unit(cap.sub(path[path.len() - 2])), 0.5 * thick[thick.len() - 1]))
+        let from = m.verts.len()
+        m.tri(before[k], before[(k + 1) % n], madd(cap, along, 0.5 * thick[last]))
+        for j in 0..(m.verts.len() - from) / 8 { faces(mut m, from + j * 8, cap, along, leans) }
     }
+}
+/// Writes the way a corner faces for its color: out from `mid`, the middle of its ring, and some of the way `along` the limb.
+priv fn faces(mut m: Model, o: u64, mid: math.DVec3, along: math.DVec3, leans: f64) {
+    let p = v3(m.verts[o].to_f64(), m.verts[o + 1].to_f64(), m.verts[o + 2].to_f64())
+    let way = unit(madd(unit(p.sub(mid)), along, leans)).scale(0.5)
+    m.verts[o + 3] = (way.x + 0.5).to_f32()
+    m.verts[o + 4] = (way.y + 0.5).to_f32()
+    m.verts[o + 5] = (way.z + 0.5).to_f32()
 }
 const PILLAR_ROUGH: f64 = 0.16
 
@@ -479,4 +487,19 @@ test "a flight that was left where a pillar or a plate is now is moved out of it
         let d = well_of(g).at
         assert hall_frees(g, lat, d.scale(g.stretch - 60.0)).is_none()
     }
+}
+
+/// Three numbers of a model, from `o` on: a corner, or the way it faces.
+priv fn three(m: Model, o: u64) -> math.DVec3 { v3(m.verts[o].to_f64(), m.verts[o + 1].to_f64(), m.verts[o + 2].to_f64()) }
+
+test "every corner of a pillar faces out of it, at the end of one that hangs as well" {
+    let least = 9.0f64
+    for m in pillar_models() { for t in 0..m.verts.len() / 24 {
+        let o = t * 24
+        let a = three(m, o)
+        let out = three(m, o + 8).sub(a).cross(three(m, o + 16).sub(a))
+        if out.length() < 1.0e-6 { continue }
+        for j in 0..3u64 { least = std.f64.min(least, three(m, o + j * 8 + 3).scale(2.0).sub(v3(1.0, 1.0, 1.0)).dot(unit(out))) }
+    } }
+    assert least > 0.3
 }
