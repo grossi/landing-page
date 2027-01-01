@@ -271,7 +271,7 @@ test "only planets with nothing else to go to have a long thing, and its models 
     }
     for kind in 0..9u32 { assert movers_of(kind).len() <= LONG_FROM }
     // nothing of one is farther from its foot than is looked for
-    for kind in [VEIN, WALL] { for t in long_things(kind) {
+    for kind in [VEIN, WALL, COVER] { for t in long_things(kind) {
         for i in 0..t.m.verts.len() / 8 { assert v3(t.m.verts[i * 8].to_f64(), t.m.verts[i * 8 + 1].to_f64(), t.m.verts[i * 8 + 2].to_f64()).length() < LONG_REACH }
     } }
 }

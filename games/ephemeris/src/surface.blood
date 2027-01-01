@@ -435,7 +435,9 @@ pub fn Surface.step(
         if g.long.kind == COVER && nose.dot(up) > 0.35 { if long_out(g, q) is .Some(out) {
             let to = turn(spin, out)
             let roof = off.dot(up) < -0.5
-            let against = !roof && off.dot(to) < -0.15
+            // (or both at once, in a corner under one; but a roof that only leans is no wall)
+            let face = madd(off, up, -off.dot(up))
+            let against = off.dot(to) < -0.15 && face.length() > 0.4
             if against && low > 4.5 {
                 // (at the edge of a hole with nothing over it it goes up by itself)
                 against = false
@@ -447,7 +449,10 @@ pub fn Surface.step(
             }
             if s.ducks == 0.0 && (roof || against) {
                 // (along it at its full pace: toward the side on which the way out is)
-                if against { to = madd(to, off, -to.dot(off)) ; if to.length() > 0.03 { to = unit(to) } }
+                if against {
+                    to = madd(to, unit(face), -to.dot(unit(face)))
+                    if to.length() > 0.03 { to = unit(to) }
+                }
                 let by = to.scale((5.0 * g.scale + std.f64.max(0.0, -vel.dot(to))) * dt)
                 rig.pos = rig.pos.add(by)
                 rig.cam = rig.cam.add(by)

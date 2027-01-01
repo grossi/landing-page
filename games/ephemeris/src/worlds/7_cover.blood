@@ -50,7 +50,10 @@ pub fn cover_first(places: u64) -> (f64, f64) { (0.85 / (places.to_f64() + 0.75)
 priv fn cover_size(g: Ground, u: f64) -> f64 {
     let o = g.long.own
     let x = u * g.stretch
-    mix(0.88, 1.12, o[0]) * (1.0 + 0.17 * (x / mix(38.0, 62.0, o[5]) + 9.0 * o[6]).sin() + 0.07 * (x / 21.0 + 7.0 * o[7]).sin())
+    let size = mix(0.88, 1.12, o[0]) * (1.0 + 0.17 * (x / mix(38.0, 62.0, o[5]) + 9.0 * o[6]).sin() + 0.07 * (x / 21.0 + 7.0 * o[7]).sin())
+    // (its two ends are all of one size, and the floor under them has to be as deep as theirs)
+    let s = g.long.runs[0]
+    mix(1.0, size, smoothstep(std.f64.min(u - s.from, s.to - u) * g.stretch, 8.0, 64.0))
 }
 /// The `k`th place along it: where, what is there, and on which side.
 priv fn cover_place(g: Ground, k: u64) -> (f64, u64, f64) {
@@ -100,8 +103,8 @@ pub fn cover_land(g: Ground, lat: [f32], d: math.DVec3, n: math.DVec3, base: Lan
     }
     let (from, to) = (dist(d, run_point(s, s.from)) * k, dist(d, run_point(s, s.to)) * k)
     off = std.f64.min(off, std.f64.min(from - SOURCE_WIDE + 2.0, to - SINK_WIDE + 3.0))
-    // the body may slope across it, and it lies level there
-    let low = mix(g.lie(d), g.lie(run_point(s, on)), 1.0 - smoothstep(off, 8.0, 42.0))
+    // the body may slope across it, and it lies level there. Along it it goes as the body does, past its ends as well
+    let low = mix(g.lie(d), g.lie(run_point(s, std.f64.clamp(u, s.from - 60.0 / k, s.to + 60.0 / k))), 1.0 - smoothstep(off, 8.0, 42.0))
     let own = base.height - g.lie(d)
     // On both sides the land is a plateau as high as its rim, torn at its edges; what is higher breaks off some km before it
     let torn = noise(lat, n, 0.035) + 0.5 * noise(lat, n, 0.09)
@@ -276,7 +279,11 @@ priv fn roof(mut t: Thing, from: f64, to: f64, mids: [f64], wides: [f64], gone: 
         let low = COVER_DEEP - 1.1 - 1.5 * m * m
         let (lo, hi) = (std.f64.min(roof_x(mids, wides, j, k), roof_x(mids, wides, j + 1, k)), std.f64.max(roof_x(mids, wides, j, k + 1), roof_x(mids, wides, j + 1, k + 1)))
         t.hull.push(Block.Slab { at: v3(0.5 * (lo + hi), 0.5 * (low + COVER_DEEP + 0.95), from + long * (j.to_f64() + 0.5)), half: v3(0.5 * (hi - lo), 0.5 * (COVER_DEEP + 0.95 - low), 0.5 * long), turn: 0.0 })
-        if t.m.rand() < 0.13 { crystals(mut t, a.add(c).scale(0.5).add(v3(0.0, 0.1, 0.0)), v3(0.0, -1.0, 0.0), 1.1) }
+        // (nobody is held by one of these: between it, the roof and a bank a ship would be wedged)
+        if t.m.rand() < 0.13 {
+            crystals(mut t, a.add(c).scale(0.5).add(v3(0.0, 0.1, 0.0)), v3(0.0, -1.0, 0.0), 1.1)
+            let _ = t.hull.pop() ?? Block.Ball { at: a, r: 0.0 }
+        }
     } }
     // (and one block across all that hangs together in a row, above its lowest edge: who is pressed into it where two of them meet is let out up or down, not into the next)
     for j in 0..n { for k in 0..6u64 {
@@ -607,7 +614,7 @@ priv fn cover_end(g: Ground, u: f64, door: f64, ahead: f64, model: u64, own: f64
     // (and it lies as the ground does under both its sides)
     let e = (if model >= C_SINK { SINK_WIDE } else { SOURCE_WIDE }) / (g.stretch * g.drawn(d))
     let (behind, before) = (g.lie(unit(madd(d, on, -e))), g.lie(unit(madd(d, on, e))))
-    let turned = math.DQuat.from_rotation_x(-0.5 * std.f64.atan2(before - behind, 2.0 * e * g.stretch))
+    let turned = math.DQuat.from_rotation_x(-std.f64.atan2(before - behind, 2.0 * e * g.stretch * g.drawn(d)))
     Stand { model: LONG_FROM + model, at: Xf.of(d.scale(g.stretch + g.lie(d) - COVER_DEEP), from_basis(d.cross(on), d, on).mul(turned), math.DVec3.ONE), size: 66.0, own }
 }
 priv fn cover_stand(g: Ground, u: f64, long: f64, size: f64, back: bool, model: u64, own: f64) -> Stand {
@@ -639,12 +646,25 @@ priv fn cover_gaps(model: u64, x: f64, z: f64) -> Vec<(f64, f64)> {
     }
 }
 priv fn for_arch(k: u64) -> (f64, f64) { let a = 1.025 + 1.047 * k.to_f64() ; (11.0 * a.sin(), 11.0 * a.cos()) }
+/// Whether a piece of the way has its roof over `p`.
+priv fn roofed_by(t: Stand, p: math.DVec3) -> bool {
+    let model = t.model - LONG_FROM
+    if model < C_ROOF || model > C_SPANS { return false }
+    let size = t.at.x.length()
+    let off = p.sub(t.at.t).scale(1.0 / (size * size))
+    let z = off.dot(t.at.z)
+    if off.dot(t.at.x).abs() > COVER_HALF + 2.5 || z.abs() > 0.5 * COVER_PIECE + 2.0 { return false }
+    // (from where to where it is open)
+    let (from, to): (f64, f64) = if model == C_HOLE { (-3.0, 5.0) } else if model == C_SPANS { (-1.2, 3.4) } else { (1.0, 0.0) }
+    z < from || z > to
+}
 /// Which way out it is for a ship at `q` that is caught under a roof: to the nearest place where there is none, and not through stone. None for one that is in none of it.
 pub fn cover_out(g: Ground, q: math.DVec3) -> Option<math.DVec3> {
     let (_, across) = run_beside(g.long.runs[0], unit(q), g.stretch, 50.0)
     if across.abs() > 60.0 { return .None }
     let (best, least, inside) = (math.DVec3.ZERO, 90.0f64, false)
-    for t in cover_stands(g) {
+    let near = [t.clone() for t in cover_stands(g) if dist(t.at.t, q) < 150.0]
+    for t in near {
         if dist(t.at.t, q) > 120.0 { continue }
         let size = t.at.x.length()
         let off = q.sub(t.at.t).scale(1.0 / (size * size))
@@ -658,7 +678,10 @@ pub fn cover_out(g: Ground, q: math.DVec3) -> Option<math.DVec3> {
             } else if x.abs() < COVER_HALF + 2.5 && z.abs() < (if model == C_FORK { FORK_LONG } else { 0.5 * COVER_PIECE }) { inside = true }
         }
         for p in cover_gaps(model, x, z) {
-            let to = t.at.at(v3(p.0, COVER_DEEP * 0.6, p.1)).sub(q)
+            let there = t.at.at(v3(p.0, COVER_DEEP * 0.6, p.1))
+            // (the end of the next piece may lie over it)
+            if near.any(|n| roofed_by(n, there) && dist(n.at.t, t.at.t) > 1.0) { continue }
+            let to = there.sub(q)
             let level = madd(to, unit(q), -to.dot(unit(q)))
             // (who is in a room of its own goes by that alone)
             let far = if hall || side { 0.01 * level.length() } else { level.length() }
@@ -740,6 +763,29 @@ test "there is no step in the ground of a covered way, past its ends and round t
         }
     } }
     assert walked > 50000 && joints > 500 && steps == 0
+}
+
+test "both ends of a covered way stand on the ground, and every piece of it does" {
+    let lat = make_lattice()
+    let (ends, pieces) = (0u64, 0u64)
+    for seed in 0u32..14 { for kind in 1u32..9 {
+        let g = Ground.new(seed * 131 + kind, 150.0 + 90.0 * seed.to_f64(), STRANGE_BARE + 16 * (if seed % 2 == 0 { LAYERED } else { CANYONS }) + BODY_FROM * kind, false)
+        if g.long.kind == 0 { continue }
+        for t in cover_stands(g) {
+            let model = t.model - LONG_FROM
+            if model > 1 && model < C_SOURCE { continue }
+            // (the floor of the stair goes down in the middle)
+            let r = if model >= C_SINK { 18.0 } else if model >= C_SOURCE { 15.0 } else { 3.0 }
+            let off = 0.0f64
+            for k in 0..4u64 {
+                let q = t.at.at(polar(ring_at(k, 4), r, 0.0))
+                off += 0.25 * (g.stretch + g.probe(lat, unit(q)).land.height - q.length())
+            }
+            assert off.abs() < 1.0
+            if model >= C_SOURCE { ends += 1 } else { pieces += 1 }
+        }
+    } }
+    assert ends > 100 && pieces > 500
 }
 
 test "what one sees of a covered way is solid" {

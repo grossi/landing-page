@@ -693,6 +693,8 @@ void scenery(vec3 from_, inout vec3 color, inout float glow) {
       float patch_ = .64 * mix(.5, grain(l), seen(16.7, px)) + .36 * mix(.5, grain(TURN * l * 2.3 + 13.), seen(7.2, px));
       stone = MARKS * (.58 + .52 * grit + .30 * (patch_ - .5));
     }
+    // (and the grain that the ground has near by, which is relief there and is only painted here)
+    stone *= 1. + .20 * (mix(.5, grain(TURN * q * 2.), seen(.5, px)) - .5) + .26 * (mix(.5, grain(q * 6.), seen(.167, px)) - .5) + .26 * (mix(.5, grain(TURN * q * 28.), seen(.036, px)) - .5);
     vec3 o = q * .011;
     if (bodied()) stone = lowest(stone, d, .64 * mix(.5, grain(o), seen(91., px)) + .36 * mix(.5, grain(TURN * o * 2.3 + 13.), seen(39., px)));
   }
