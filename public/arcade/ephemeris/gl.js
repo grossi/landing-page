@@ -19,11 +19,11 @@ import { createShadows } from './shadows.js';
 import { createSkinMaps } from './skinmaps.js';
 import { createSmall } from './small.js';
 import { ROWS, effectOf, isSmall, isSoft, mixOf } from './table.js';
-import { inView } from './vectors.js';
+import { apart, inView } from './vectors.js';
 import { wallOf, worldsBehind } from './wall.js';
 import { worlds } from './worlds/index.js';
 
-const { HOLE, GROUND, FLOOD, AIR, SKY, DOTS, WEATHER, CLOUDS, STAR, SCENERY, MOTES, PIECE, SHIP, STREAM } = PROGRAM;
+const { NEBULA, HOLE, GROUND, FLOOD, AIR, SKY, DOTS, WEATHER, CLOUDS, STAR, SCENERY, MOTES, PIECE, SHIP, STREAM } = PROGRAM;
 const FAR = 1000000, NEAR = 0.008; // planet km; without EXT_clip_control nothing is seen past the first
 // Samples to a pixel. It never changes: every shader would have to be made again for it.
 const SAMPLES = 4;
@@ -134,6 +134,17 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     if (u.depthBy) gl.uniform1f(u.depthBy, by * (out ? 0.1 : 0.9));
     if (u.depthFrom) gl.uniform1f(u.depthFrom, out ? 0.9 : by * 0.9 * Math.log2(1 - nearer));
   }
+  /** The world whose air the ship comes down to, from 300 km up to 200; null if there is none. Under that all that is out in space is behind
+   *  it (`under_sky` in src/draw.blood, `SKY_TOP`), and a veil of gas that lay over half of it may not go there at a stroke: so here it goes
+   *  by and by, `much` of it, 0 to 1, if it is `beyond` it. `reach` is its middle, and how far its highest spires stand from that. */
+  function sinking(d, count, s) {
+    const k = s.ground ? 3 - s.ground.altitude / s.ground.scale / 100 : 0;
+    if (k > 0 && k <= 1) for (let at = 0; at < count * STRIDE; at += STRIDE) if (d[at] === GROUND && d[at + PLANET.tiled] > 0) {
+      const place = d.slice(at + HEAD.place, at + HEAD.place + 3), radius = d[at + PLANET.radius];
+      return { much: k * k * (3 - 2 * k), reach: [...place, radius * 1.3], beyond: (it) => apart(place, d.subarray(it + HEAD.place, it + HEAD.place + 3)) > radius + 160 * s.ground.scale };
+    }
+    return null;
+  }
   function drawUniforms(p, d, at, s) {
     const u = p.at, id = d[at], out = d[at + HEAD.mode] >= 8;
     // one look of the ground laid over the other stands a little in front of it
@@ -203,6 +214,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     const wall = wallOf(d, count);
     heavens.paint(d, count, s, wall);
     gl.disable(gl.BLEND);
+    s.below = sinking(d, count, s);
     const tiles = small.paintSheet(d, count, s);
     sun.use();
     small.paintFlood(d, count, s);
@@ -296,8 +308,18 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       cover(id === SCENERY || id === PIECE);
       if (id === HOLE) bend.tell(p.at, d, at);
       if (tile !== undefined) small.tellTile(p.at, tile, d, at);
+      const gone = id === NEBULA && d[at + HEAD.mode] < 8 && s.below?.beyond(at) ? s.below.much : 0;
+      if (gone) {
+        gl.uniform1f(p.at.gone, -gone);
+        gl.uniform4fv(p.at.past, s.below.reach);
+        meshes.draw(d, at);
+        gl.uniform4f(p.at.past, 0, 0, 0, 0);
+        gl.uniform1f(p.at.gone, gone);
+      }
       if (p.at.whose) drawLands(p.at, d, at);
       else meshes.draw(d, at, id === MOTES ? forSort(worlds[d[at + PLANET.kind]].motes?.count, d, at) ?? 0 : undefined);
+      // (the sky is painted with the same program)
+      if (gone) gl.uniform1f(p.at.gone, 0);
     }
     gl.bindVertexArray(null);
     gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
