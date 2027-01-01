@@ -521,8 +521,6 @@ priv fn cover_sink(form: u64) -> Thing {
         let down = if form == 0 { 2.5 } else { 5.6 }
         let (out, inn) = (SINK_WIDE - wide * s.to_f64() + 2.0, SINK_WIDE - wide * (s + 1).to_f64() + 2.0)
         let (top, low) = (COVER_DEEP + 0.8 - down * s.to_f64(), COVER_DEEP + 0.8 - down * (s + 1).to_f64())
-        // (the lowest goes down into the ground, which is not quite level there)
-        let foot = if s + 1 == steps { low - 5.0 } else { low - 1.0 }
         // (and the outermost slopes into the plain, which bends away under it)
         let edge = if s == 0 { top - STEP_SLOPE } else { top }
         for i in 0..n {
@@ -530,6 +528,8 @@ priv fn cover_sink(form: u64) -> Thing {
             let way = 0.5 * (a + b)
             if step_open(i, n, inn) { continue }
             t.m.paint(if s == 0 { SANDY } else if (i + s) % 7 == 0 { OTHER } else { STONE })
+            // (where no step is before it, it goes down into the ground, which is not quite level there: all round the lowest, and beside the way, which is wider farther in)
+            let foot = if s + 1 == steps || step_open(i, n, inn - wide) { -6.7 } else { low - 1.0 }
             // (and at the way its corners go down into the sand, or they would stand out of it)
             let (ends, starts) = (step_open(i + 1, n, inn), i > 0 && step_open(i - 1, n, inn))
             let (at, bt) = (if s == 0 && starts { 2.4f64 } else { 0.0 }, if s == 0 && ends { 2.4f64 } else { 0.0 })
@@ -538,7 +538,7 @@ priv fn cover_sink(form: u64) -> Thing {
             t.m.quad(polar(a, inn, top + 0.15 - at), polar(b, inn, top + 0.15 - bt), polar(b, inn - 0.4, foot), polar(a, inn - 0.4, foot))
             for h in 0..(if s == 0 { 3u64 } else { 1 }) {
                 let (deep, parts) = (out - inn, if s == 0 { 3.0f64 } else { 1.0 })
-                let high = mix(top, edge, (h.to_f64() + 0.5) / parts)
+                let high = mix(top, edge, (h.to_f64() + 0.5) / parts) - 0.65 * (at + bt)
                 t.hull.push(Block.Slab { at: polar(way, inn + deep * (h.to_f64() + 0.5) / parts, 0.5 * (high - 4.0)), half: v3(out * std.f64.PI / n.to_f64() + 0.2, 0.5 * (high + 4.0), 0.5 * deep / parts), turn: way })
             }
             // (it is stone all through: where the way cuts in it has sides, and the outermost a back, down into the ground)
@@ -853,7 +853,7 @@ test "the steps of a last hall stand in the ground all round, and it lies over n
                             if g.stretch + g.probe(lat, unit(brim)).land.height < brim.length() - 0.6 { low += 1 }
                         }
                     }
-                    if s + 1 == steps { deep.push(polar(a, inn - 0.4, top - down - 5.0)) }
+                    if s + 1 == steps || step_open(i, n, inn - wide) { deep.push(polar(a, inn - 0.4, -6.7)) }
                     if step_open(i + 1, n, inn) { for r in [inn, out] { deep.push(polar(ring_at(i + 1, n), r, -5.0)) } }
                     if i > 0 && step_open(i - 1, n, inn) { for r in [inn, out] { deep.push(polar(ring_at(i, n), r, -5.0)) } }
                     for p in deep {
