@@ -510,15 +510,15 @@ pub fn way_clear(c: Content, body: u64, r: f64, tilt: f64, size: f64) -> f64 {
     } }
     low
 }
-/// How far the nearest star of the cells about one is from the middle of that, km. Nothing is built for it.
-priv fn next_star(cell: (i64, i64, i64), day: u32) -> f64 {
+/// How far from the middle of a cell an open moon may go, km: not near the stars of the cells about it, nor into the reach of the hole. Nothing is built for it.
+priv fn way_free(cell: (i64, i64, i64), day: u32) -> f64 {
     let here = draw_header(mut cell_stream(cell, day), cell).at
-    let near = 1.0e9
+    let near = dist(here, HOLE_HOME) - HOLE_REACH * MOUTH_HOME
     for x in -1i64..2 { for y in -1i64..2 { for z in -1i64..2 {
         let c = (cell.0 + x, cell.1 + y, cell.2 + z)
         if c == cell || is_kept(c) { continue }
         let head = draw_header(mut cell_stream(c, day), c)
-        if head.kind == SUN_KIND || head.kind == PAIR_KIND || head.kind == PULSAR_KIND { near = std.f64.min(near, dist(head.at, here)) }
+        if head.kind == SUN_KIND || head.kind == PAIR_KIND || head.kind == PULSAR_KIND { near = std.f64.min(near, dist(head.at, here) - STAR_CLEAR) }
     } } }
     near
 }
@@ -700,7 +700,7 @@ priv fn rogue_planet(mut r: Rng, mut c: Content, day: u32, deal: Deal) {
     let form = moon_form(c.cell, day, MOON_FORMS)
     if moons.len() < 2 && form != MOON_SWARM && (moons.len() == 0 || form != MOON_GREAT) {
         let from = if moons.len() == 0 { 2.95 } else { 4.4 }
-        let _ = new_hollow(mut c, b, from * radius, std.f64.min((from + 0.9) * radius, next_star(c.cell, day) - STAR_CLEAR), deal.of(c.cell, 0))
+        let _ = new_hollow(mut c, b, from * radius, std.f64.min((from + 0.9) * radius, way_free(c.cell, day)), deal.of(c.cell, 0))
     }
     place(mut c, name.clone(), planet, radius, true, true, .Some(b))
     let ground = moon_ground(c.cell, if moons.len() > 0 { c.nodes[moons[0]].size.y } else { 0.0 }, c.salt, day)
