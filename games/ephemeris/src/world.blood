@@ -560,7 +560,7 @@ fn moon_ground(cell: (i64, i64, i64), radius: f64, salt: u32, day: u32) -> Optio
     // (the first of its numbers that has that landmark up where the light falls. A rift is to run toward the planet)
     for k in 0u32..6000 {
         let seed = salt % 1000000 + k
-        let g = Ground.new(seed, radius, STRANGE_BARE + 16 * sort + LOOK_FROM * look, false)
+        let g = Ground.new(seed, radius, STRANGE_BARE + 16 * sort + LOOK_FROM * look + MOON_FROM, false)
         let at = mark_place(g)
         if g.mark.kind != mark || at.y < 0.62 || at.y > 0.88 { continue }
         if mark == RIFT && planet_from(g).dot(unit(g.mark.at.cross(at))).abs() < 0.92 { continue }

@@ -112,7 +112,7 @@ pub fn strange_lean(seed: u32, make: u32) -> math.DVec3 {
 
 /// How much air it has, 1 as much as a home world.
 const STRANGE_AIR: [f64; 16] = [0.0, 0.35, 0.6, 1.0, 0.55, 0.9, 0.8, 0.75, 0.9, 1.0, 0.15, 0.7, 0.9, 0.6, 0.45, 0.7]
-pub fn strange_air(g: Ground) -> f64 { if g.kind != STRANGE_BARE { 1.0 } else { STRANGE_AIR[g.sort.to_u64()] } }
+pub fn strange_air(g: Ground) -> f64 { if g.kind != STRANGE_BARE { 1.0 } else if g.moon { 0.0 } else { STRANGE_AIR[g.sort.to_u64()] } }
 
 // ---- its colors ----
 
@@ -225,6 +225,7 @@ priv fn apart(a: u32, b: u32) -> i64 {
 priv fn colors_of(g: Ground, second: bool) -> [u32; 6] {
     let set = (g.look % 8).to_u64()
     let first = STRANGE_COLORS[g.sort.to_u64()][set]
+    if g.moon { return moonlike(first) }
     if !second { return first }
     // the other land: one of the other seven that stands out from it
     let best = first
@@ -240,6 +241,22 @@ priv fn colors_of(g: Ground, second: bool) -> [u32; 6] {
     }
     best
 }
+
+/// The same with no air over it, that would soften the sun: what most of it is no brighter than the grey of struck land is, the rest with it, and nothing that the
+/// light falls on much brighter than that. What glows of itself stays.
+priv fn moonlike(all: [u32; 6]) -> [u32; 6] {
+    let out = all
+    let less = std.f64.min(1.0, MOON_BRIGHT / bright_of(all[0]))
+    for i in 0..4u64 {
+        let k = less * std.f64.min(1.0, 1.25 * MOON_BRIGHT / (less * bright_of(all[i])))
+        let c: u32 = 0
+        for shift in [16u32, 8, 0] { c = c | ((((all[i] >> shift) & 255).to_f64() * k).round().to_u32() << shift) }
+        out[i] = c
+    }
+    out
+}
+const MOON_BRIGHT: f64 = 0.53
+priv fn bright_of(c: u32) -> f64 { (0.3 * ((c >> 16) & 255).to_f64() + 0.59 * ((c >> 8) & 255).to_f64() + 0.11 * (c & 255).to_f64()) / 255.0 }
 
 /// What its shaders are told: its sort and air, six colors, each in one number, `STRANGE_SKIN`,
 /// and then its landmark and its weather (`tell_marks`).

@@ -107,8 +107,10 @@ vec3 beside(vec3 n, vec3 up) {
   if (signals[28] >= 0.) return vec3(0.);
   vec3 to = vec3(signals[29], signals[30], signals[31]);
   vec3 tone_ = unpacked(signals[26]);
-  // (by day the sun outdoes it, and pale ground would burn out)
-  return tone_ * sqrt(tone_) * 1.7 * mix(1., .15, smoothstep(-.05, .2, dot(up, sun))) * (.5 - .5 * dot(sun, to)) * smoothstep(-.29, .29, dot(up, to)) * max(0., (dot(n, to) + .29) / 1.29);
+  // (by day the sun outdoes it. And as there is no air to soften that, a wall that faces it would burn out: some of it is taken back, and most of what the sky gives. Less on struck land, which is dull enough)
+  float day = smoothstep(-.05, .2, dot(up, sun));
+  return tone_ * sqrt(tone_) * 1.7 * mix(1., .15, day) * (.5 - .5 * dot(sun, to)) * smoothstep(-.29, .29, dot(up, to)) * max(0., (dot(n, to) + .29) / 1.29)
+    - day * (signals[0] < .5 ? .3 : 1.) * (.42 * max(0., dot(n, sun)) + vec3(.5, .6, .9) * .45 * max(0., .4 + .6 * dot(n, vec3(-.79, .6, .13))));
 }
 // on a mountain that stands out of the air there is less of it: by how high that is over the body (\`lies\` comes after this)
 bool bodied(); float lie(vec3 d);
@@ -609,6 +611,7 @@ vec3 heaven(vec3 ray, vec3 up, float day) {
     drift: (sort) => ({ 2: [0.16, 0.10], 6: [0.9, 0.02], 8: [1.5, 0.03], 15: [0.22, -0.16], 1: [0.12, -0.05], 9: [0.05, 0.14] })[sort] ?? [0, 0],
     glsl: /* glsl */ `
 vec4 mote(float id, float day) {
+  if (signals[28] < 0.) return vec4(0.); // (a moon: nothing hangs where there is no air)
   int sort = sort_();
   float light = .22 + .78 * day, low = 1. - smoothstep(4., 14., altitude / unit);
   if (sort == BURNING) { float hot = step(.72, id); return vec4(mix(vec3(.20, .17, .17) * (.4 + .6 * day), FIRE, hot), low * mix(.42, .9 * (.5 + .5 * sin(time * 5. + id * 90.)), hot)); }
