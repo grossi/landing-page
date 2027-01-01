@@ -51,16 +51,18 @@ async function look([p, W, H, keep]) {
     const from = at.map((v, i) => v + d[i] * (R + high * u)), side = unit(cross(d, [0.31, 0.83, 0.46])), to = from.map((v, i) => v + 1e4 * (side[i] * Math.cos(tilt) + d[i] * Math.sin(tilt)));
     e.eph_warp(game, ...from, ...to);
   };
-  // (planets turn behind the title for as long as that is up, and a start does not turn them back: to a whole minute of it, or the check
-  // would be over other ground, in other light, each time)
-  for (let left = 60 - (b.module.debug(game).age % 60); left > 1e-6; left -= 0.05) b.fly(1, [], { dt: Math.min(0.05, left) });
+  e.eph_start(game, -1);
+  // (planets turn behind the title for as long as that is up, and a start does not turn them back: the check would be over other ground, in
+  // other light, each time. One that is left far behind is made anew)
+  e.eph_warp(game, 4e6, 0, 0, 0, 0, 0);
+  b.fly(20);
   e.eph_start(game, -1);
   b.fly(2);
   if (p.home === undefined) { e.eph_warp(game, p.x + p.radius * 3, p.y, p.z, p.x, p.y, p.z); b.fly(2); }
   const measure = () => {
     list();
-    // (without what stands on the ground: a tree before the ship is no cloud, and it is there once it has been made)
-    const world = (row) => !its(row) && row[0] !== PROGRAM.SCENERY, bare = only(world), ship = [...Array(last.n).keys()].map((i) => last.d.subarray(i * STRIDE, (i + 1) * STRIDE)).filter(hull);
+    // (without what stands on the ground, and the specks in the air: they are no cloud, and by night a few of them before a dark ship are 6% of it)
+    const world = (row) => !its(row) && row[0] !== PROGRAM.SCENERY && row[0] !== PROGRAM.MOTES, bare = only(world), ship = [...Array(last.n).keys()].map((i) => last.d.subarray(i * STRIDE, (i + 1) * STRIDE)).filter(hull);
     const none = picture(bare), as = picture(only((row) => world(row) || hull(row))), over = picture(only(world, ship));
     let sum = 0, clear = 0, points = 0, round = 0; const mask = new Uint8Array(W * H);
     for (let i = 0; i < W * H; i++) { const a = apart(over, none, i * 4); if (a > 0) mask[i] = 1; if (a > 24) { clear += a; sum += apart(as, none, i * 4); points++; } }
