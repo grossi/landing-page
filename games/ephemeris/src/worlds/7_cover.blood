@@ -78,6 +78,12 @@ priv fn beside_place(s: Run, mid: f64, d: math.DVec3, k: f64) -> (f64, f64) {
     let left = c.cross(on)
     (d.sub(c).dot(on) * k, d.sub(c).dot(left) * k * (if left.dot(s.at) < 0.0 { -1.0 } else { 1.0 }))
 }
+/// How high the body lies under the way beside `d`: along it that goes as the body does, past its ends as well, and across it is level.
+priv fn cover_low(g: Ground, d: math.DVec3) -> f64 {
+    let s = g.long.runs[0]
+    let k = g.stretch * g.drawn(d)
+    g.lie(run_point(s, std.f64.clamp(run_beside(s, d, g.stretch, 168.0 / g.drawn(d)).0, s.from - 60.0 / k, s.to + 60.0 / k)))
+}
 pub fn cover_land(g: Ground, lat: [f32], d: math.DVec3, n: math.DVec3, base: Land) -> Land {
     let s = g.long.runs[0]
     let broad = std.f64.clamp(g.stretch / 620.0, 1.0, 2.0)
@@ -524,9 +530,12 @@ priv fn cover_sink(form: u64) -> Thing {
             let way = 0.5 * (a + b)
             if step_open(i, n, inn) { continue }
             t.m.paint(if s == 0 { SANDY } else if (i + s) % 7 == 0 { OTHER } else { STONE })
-            t.m.quad(polar(a, out, edge), polar(b, out, edge), polar(b, inn, top + 0.15), polar(a, inn, top + 0.15))
+            // (and at the way its corners go down into the sand, or they would stand out of it)
+            let (ends, starts) = (step_open(i + 1, n, inn), i > 0 && step_open(i - 1, n, inn))
+            let (at, bt) = (if s == 0 && starts { 2.4f64 } else { 0.0 }, if s == 0 && ends { 2.4f64 } else { 0.0 })
+            t.m.quad(polar(a, out, edge - at), polar(b, out, edge - bt), polar(b, inn, top + 0.15 - bt), polar(a, inn, top + 0.15 - at))
             t.m.paint(if s % 2 == 0 { OTHER } else { DIM })
-            t.m.quad(polar(a, inn, top + 0.15), polar(b, inn, top + 0.15), polar(b, inn - 0.4, foot), polar(a, inn - 0.4, foot))
+            t.m.quad(polar(a, inn, top + 0.15 - at), polar(b, inn, top + 0.15 - bt), polar(b, inn - 0.4, foot), polar(a, inn - 0.4, foot))
             for h in 0..(if s == 0 { 3u64 } else { 1 }) {
                 let (deep, parts) = (out - inn, if s == 0 { 3.0f64 } else { 1.0 })
                 let high = mix(top, edge, (h.to_f64() + 0.5) / parts)
@@ -534,9 +543,9 @@ priv fn cover_sink(form: u64) -> Thing {
             }
             // (it is stone all through: where the way cuts in it has sides, and the outermost a back, down into the ground)
             t.m.paint(SANDY)
-            if step_open(i + 1, n, inn) { t.m.quad(polar(b, out, -5.0), polar(b, inn - 0.4, -5.0), polar(b, inn, top + 0.15), polar(b, out, edge)) }
-            if i > 0 && step_open(i - 1, n, inn) { t.m.quad(polar(a, inn - 0.4, -5.0), polar(a, out, -5.0), polar(a, out, edge), polar(a, inn, top + 0.15)) }
-            if s == 0 { t.m.quad(polar(b, out, edge), polar(a, out, edge), polar(a, out + 0.5, -5.0), polar(b, out + 0.5, -5.0)) }
+            if ends { t.m.quad(polar(b, out, -5.0), polar(b, inn - 0.4, -5.0), polar(b, inn, top + 0.15 - bt), polar(b, out, edge - bt)) }
+            if starts { t.m.quad(polar(a, inn - 0.4, -5.0), polar(a, out, -5.0), polar(a, out, edge - at), polar(a, inn, top + 0.15 - at)) }
+            if s == 0 { t.m.quad(polar(b, out, edge - bt), polar(a, out, edge - at), polar(a, out + 0.5, -5.0), polar(b, out + 0.5, -5.0)) }
         }
     }
     if form == 0 {
@@ -634,6 +643,11 @@ priv fn cover_end(g: Ground, u: f64, door: f64, ahead: f64, model: u64, own: f64
     let e = (if model >= C_SINK { SINK_WIDE } else { SOURCE_WIDE }) / (g.stretch * g.drawn(d))
     let (behind, before) = (g.lie(unit(madd(d, on, -e))), g.lie(unit(madd(d, on, e))))
     let turned = math.DQuat.from_rotation_x(-std.f64.atan2(before - behind, 2.0 * e * g.stretch * g.drawn(d)))
+    // (the last also sideways: the way bends into it, and so the land under it, which goes as the body does along that, may fall to one side)
+    if model >= C_SINK {
+        let aside = d.cross(on)
+        turned = turned.mul(math.DQuat.from_rotation_z(std.f64.atan2(cover_low(g, unit(madd(d, aside, e))) - cover_low(g, unit(madd(d, aside, -e))), 2.0 * e * g.stretch * g.drawn(d))))
+    }
     Stand { model: LONG_FROM + model, at: Xf.of(d.scale(g.stretch + g.lie(d) - COVER_DEEP), from_basis(d.cross(on), d, on).mul(turned), math.DVec3.ONE), size: 66.0, own }
 }
 priv fn cover_stand(g: Ground, u: f64, long: f64, size: f64, back: bool, model: u64, own: f64) -> Stand {
