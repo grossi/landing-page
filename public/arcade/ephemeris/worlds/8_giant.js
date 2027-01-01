@@ -146,8 +146,10 @@ vec3 reaching(vec3 from) {
 }
 // Whether the eye's way to a point far behind goes in through the well: where it comes down to the deck
 bool through(vec3 from) {
-  vec3 e = eyePlace(), r = normalize(placeOf(from) - e); float b = dot(e, r), high = stretch - 18., d = b * b - dot(e, e) + high * high;
-  return d > 0. && wellOff(normalize(e + r * max(0., -b - sqrt(d)))) < 1.5;
+  vec3 e = eyePlace(), r = placeOf(from) - e; float far = length(r); r /= far; float b = dot(e, r), high = stretch - 18., d = b * b - dot(e, e) + high * high;
+  if (d <= 0.) return false;
+  float to = max(0., -b - sqrt(d));
+  return to < far - 5. && wellOff(normalize(e + r * to)) < 1.5;
 }
 vec4 halled(vec4 sky, vec3 ray) {
   if (!hall_() || under <= 0.) return sky;
@@ -216,7 +218,7 @@ void scenery(vec3 from, inout vec3 color, inout float glow) {
     mat3 stands_ = mat3(params[4], params[5], params[6], params[7], params[8], params[9], params[10], params[11], params[12]); vec3 base = vec3(params[13], params[14], params[15]);
     at_ = base + stands_ * off; eye_ = base + stands_ * back; sun_ = stands_ * to;
   }
-  int i = set_() * 4; float low = overDeck(at_), bed = grain(vec3(low * .085 + 1.6 * grain(at_ * .045), 3.5, 7.5)), far = length(from) / unit, fine_ = mix(.5, .7 * grain(at_ * .5) + .3 * grain(at_ * 2.3), smoothstep(400., 60., far)), pale = color.r;
+  int i = set_() * 4; float low = overDeck(at_), bed = grain(vec3(low * .085 + 1.6 * grain(at_ * .045), 3.5, 7.5)), far = length(from) / unit, fine_ = far < 260. ? mix(.5, .7 * grain(at_ * .5) + .3 * (far < 90. ? grain(at_ * 2.3) : .5), smoothstep(260., 60., far)) : .5, pale = color.r;
   color = mix(BANDS[i + 1] * .5, BANDS[i] * .95, smoothstep(.28, .72, bed + .5 * (pale - .55))) * (.6 + .65 * fine_);
   glow = smoothstep(-90., -200., low) * .55 + .04;
 }`,
@@ -359,9 +361,13 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   // Light comes up through the well. And from below it is a ceiling: lit by the floor, and a little of the day comes through
   // (its rim is ragged, and as sharp as a pixel: what is half clear would still hide what is behind it)
   float off_ = wellOff(s.up), rim = off_ - 1. + .10 * (h - .55), soft_ = max(1e-4, fwidth(rim));
-  if (off_ > 3. && dot(ray, up) <= 0.) return vec4(lit_, 1.);
-  if (dot(ray, up) > 0.) {
+  // (the card knows which side of it is seen: a ceiling from below. By the way of the gaze it cannot be told, for the far wall
+  // of the well is higher than the eye, and faces it)
+  bool below_ = !gl_FrontFacing;
+  if (off_ > 3. && !below_) return vec4(lit_, 1.);
+  if (below_) {
     vec3 tone = mix(glowing(), BANDS[set], .35);
+    above_ = 0.; // (the way there is under the deck, wherever the eye is: no air of the open sky lies on it)
     lit_ = tone * (.20 + .60 * h) * (.75 + .55 * drift_(q, .02)) * (1. - .35 * clamp(rel / 30., -1., 1.)) + c * day * .10;
     lit_ = mix(lit_, hazed(dot(ray, skyUp)), 1. - exp(-s.range * .0042));
   } else lit_ += mix(BANDS[set + 3], LIGHTS[set / 4], .45) * .95 * exp(-max(0., off_ - 1.) * 2.6) * (.5 + .8 * h) * smoothstep(2.6, 1.7, off_);

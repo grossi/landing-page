@@ -88,7 +88,7 @@
 //
 // Units are local km (see src/ground.blood). `time` is the age of the flight,
 // `tide` the clock floods follow, `signals[32]` what the world's Blood sends.
-import { DEPTH, DEPTH_FARTHER, DEPTH_SEEN, NOISE, fragment, vertex } from './common.js';
+import { CLOUDS_AWAY, DEPTH, DEPTH_FARTHER, DEPTH_SEEN, NOISE, fragment, vertex } from './common.js';
 
 // two planets of a kind do not share their noise. A wave is left alone: the game
 // adds up the same one, and knows nothing of this
@@ -232,13 +232,19 @@ const drowned = (w, color, range, ray) => (w.water ? `(under > 0. ? sunk(${color
 /** What the air does to all that is seen from over it. */
 const AIRED = `
 // a color seen through the air: the lit rim of a world, and its haze
+#ifdef HALL
+// (in the eye of a well the open air is left behind by and by; all else in there says by above_ that it has none of it)
+#define INSIDE (hall_() ? smoothstep(0., 45., under) : smoothstep(0., .2, under))
+#else
+#define INSIDE smoothstep(0., .2, under)
+#endif
 vec3 aired(vec3 color, vec3 up, vec3 ray, float range) {
 #ifdef HALL
   range *= above_;
 #endif
   float rim = 1. - clamp(-dot(up, ray), 0., 1.);
   color += AIR * (.12 * rim * rim + .7 * pow(rim, 4.)) * (.05 + .95 * dayAt(up)) * (1. - pressure());
-  return mix(color, horizon(ray), veil(range) * (1. - smoothstep(0., .2, under)));
+  return mix(color, horizon(ray), veil(range) * (1. - INSIDE));
 }
 // the light a flood has at night, seen from space
 vec3 nightly(vec3 up) { return (AIR * .1 + vec3(.02, .03, .05)) * (1. - dayAt(up)) * (1. - pressure()); }`;
@@ -849,6 +855,9 @@ void main() {
   float along = dot(model[3].xyz, ray), off = length(model[3].xyz - ray * along) / unit;
   if (along > 0. && off < stretch${w.lies ? ' + edge_(ray)' : ''} && length(eye) > along) discard;
   float range = length(eye) / unit;
+  float away = min(1., (reach - 1.) / unit / ${CLOUDS_AWAY}) * 255.;
+  // (a flat look from over them goes through them twice, and it is the nearer that counts)
+  where_ = length(eye) > along && 2. * along > length(eye) ? vec4(0.) : vec4(floor(away) / 255., fract(away), 0., 1.);
   pixel_ = max(length(dFdx(eye)), length(dFdy(eye))) / unit;
   float much = painted();${w.tinted ? '\n  // (this is painted at half size, and the ball it takes over from is not: as fine as that, from space)\n  pixel_ *= mix(1., .5, much);' : ''}
   float c = cover(up * (stretch + ALOFT));
@@ -861,7 +870,7 @@ void main() {
   float a = c * smoothstep(.3, 3., range) * .9, dim = much > 0. ? shaded_(c, up_, transpose(turn)) * within : 0.;
 ${w.mist ? '  vec3 light_ = much > 0. ? lights(transpose(turn) * up_, up_) * much * within : vec3(0.);\n  if (a <= 0. && dim <= 0. && light_ == vec3(0.)) { pixel = vec4(0.); return; }\n' : '  if (a <= 0. && dim <= 0.) { pixel = vec4(0.); return; }\n'}  // (multiplied by its cover, so that it can also darken what it does not cover)
   pixel = vec4(aired(clouded(c, up_, ray, range), up_, ray, range) * a${w.mist ? ' + light_' : ''}, 1. - (1. - a) * (1. - dim));
-}`)];
+}`).replace('out vec4 pixel;', 'layout(location = 0) out vec4 pixel; layout(location = 1) out vec4 where_;')];
   if (w.clouds) out.cloudsLaid = [out.clouds[0], fragment(`${DEPTH} ${laid}`)];
   // an effect fades with `alpha` as its world comes near, whatever it paints
   const faded = ({ fragment: text, over }) => `${text.replace('void main()', 'void painted_()')}\nvoid main() { painted_(); pixel${over ? '' : '.a'} *= alpha; }`;

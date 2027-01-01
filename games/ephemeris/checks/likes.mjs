@@ -17,7 +17,7 @@ const LEAST = 0.4, GAIN = 1.5;
 const FINE = 10;
 /** How one comes in, up and along: steeply, and so low that one is some 50 km up at 200: what goes by the angle it is seen at is gone there. */
 const WAYS = { steeply: [0.6, 0.8], low: [0.1, 0.995] };
-const wanted = args.length ? args : ['KHERHO-4:0', 'KHERHO-4:1', 'RHORHO-2:2', 'CALZEPH-1:3', 'ORADUV-3:0', 'ORADUV-3:1', 'MIRVEL-6:2', 'MIRVEL-6:3', 'ALKSEN-2:0', 'VELIMB-4:1', 'RHOSEN-8:2', 'RHOSEN-8:3', 'KHEDUV-4:0', 'KHEDUV-4:1', 'KHEMIR-3:2', 'KHEMIR-3:3', 'MIRZEPH-3:0', 'MIRZEPH-3:5', 'CALTAU-1:6', 'TAUIMB-3:7'];
+const wanted = args.length ? args : ['KHERHO-4:0', 'KHERHO-4:1', 'RHORHO-2:2', 'CALZEPH-1:3', 'ORADUV-3:0', 'ORADUV-3:1', 'MIRVEL-6:2', 'MIRVEL-6:3', 'ALKSEN-2:0', 'VELIMB-4:1', 'RHOSEN-8:2', 'RHOSEN-8:3', 'KHEDUV-4:0', 'KHEDUV-4:1', 'KHEMIR-3:2', 'KHEMIR-3:3', 'MIRZEPH-3:0', 'MIRZEPH-3:5', 'CALTAU-1:6', 'TAUIMB-3:7', 'CALVEL-1:3', 'CALVEL-1:9', 'CALZEPH-6:5', 'CALVEL-1:10', 'ORADUV-7:11'];
 
 await turn(1);
 const all = near(DAY, 4), browser = await launch(), page = await openGame(browser, await serve(), { size: [1120, 630], seed: DAY });
@@ -107,6 +107,7 @@ for (const name of wanted) {
   }, { p, first: 2000000 + (p.make % 16 === 7 ? 9 + (p.make >> 4) : p.make % 16) * 2048 + 512 + ((p.make % 16 === 7 ? LONG_FROM : FROM) + Number(model)) * 4, FAR, NEAR, WAYS, FINE, stands });
   if (!told) { say(false, `${name}: none found by day`); continue; }
   for (const [way, steps] of Object.entries(told)) {
+    if (process.env.SAY) console.log('  ', way, steps.map(([far, n]) => `${far.toFixed(0)}:${n}`).join(' '));
     const share = steps.map(([far, n]) => [far, n * far * far]), most = [...share].sort((a, b) => a[1] - b[1])[Math.floor(share.length * 0.8)][1], [at, least] = share.reduce((a, c) => (c[1] < a[1] ? c : a));
     const gains = share.slice(0, -3).map(([far, v], i) => [far, Math.max(...share.slice(i + 1, i + 4).map((w) => w[1])) / Math.max(v, 1)]), [from, gain] = gains.reduce((a, c) => (c[1] > a[1] ? c : a));
     say(most > 0 && least > LEAST * most && gain < GAIN, `${name}, ${way}: ${steps[0][1]} pixels of it from ${FAR} km, ${steps.at(-1)[1]} from ${steps.at(-1)[0].toFixed(0)}; at ${steps.length} looks on the way never less than ${((100 * least) / (most || 1)).toFixed(0)}% of what it should take (${at.toFixed(0)} km), and gains ${gain > 99 ? 'all' : `${((gain - 1) * 100).toFixed(0)}%`} at most in four (${from.toFixed(0)} km)`);

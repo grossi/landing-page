@@ -37,6 +37,8 @@ pub struct Tiles {
     patterns: Map<u64, Vec<u32>>
     eye: math.DVec3
     pub min_width: f64
+    /// How far past the horizon of a ball one sees: in a hall, over its floor and up at its ceiling.
+    pub beyond: f64
     /// Slots the host has yet to upload.
     pub fresh_tiles: Vec<u32>
     pub fresh_index: Vec<u32>
@@ -51,7 +53,7 @@ pub fn Tiles.new() -> Tiles {
         empty: [TILE_SLOTS - 1 - i for i in 0..TILE_SLOTS]
         corners: Vec.filled<i64>(TILE_SLOTS * 4, 0)
         masks: Vec.filled<u64>(TILE_SLOTS, 999)
-        patterns: [], eye: UP, min_width: 0.0, fresh_tiles: [], fresh_index: [], count: 0
+        patterns: [], eye: UP, min_width: 0.0, beyond: 0.0, fresh_tiles: [], fresh_index: [], count: 0
     }
 }
 
@@ -182,7 +184,7 @@ priv fn visit(mut t: Tiles, face: u64, key: u64, u: f64, v: f64, width: f64) {
     let r = d.length_sq().sqrt()
     let dot = t.eye.dot(d) / r
     // the far side is under the horizon
-    if dot < -0.74 * width { return }
+    if dot < -0.74 * width - t.beyond { return }
     let span = width / r
     let near = 1.45 * span
     if width > 0.5 || (span > t.min_width && 2.0 - 2.0 * dot < near * near) {

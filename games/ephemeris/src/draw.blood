@@ -217,7 +217,9 @@ priv fn draw_world(g: Game, gr: Ground, m: Xf, extra: [f32; 52], signals: [f32; 
         out.push(Draw { program: P_FLOOD, mesh: M_TERRAIN, blend: if liquid { ALPHA } else { OPAQUE }, cull: if s.flood.stuff == .Solid && s.cam_deep == 0.0 { CULL_BACK } else { CULL_NONE }, model: m, layer, extra, signals })
     }
     // the sky, its clouds, and what the air carries
-    let dome = Xf { x: m.x.scale(gr.radius * 0.65), y: m.y.scale(gr.radius * 0.65), z: m.z.scale(gr.radius * 0.65), t: math.DVec3.ZERO }
+    // (what is farther off than that is behind the sky: no ground is, but the floor of a hall, seen from under its deck. A ring begins farther out)
+    let far = gr.radius * (if gr.hall() == NO_HALL { 0.65 } else { 0.98 })
+    let dome = Xf { x: m.x.scale(far), y: m.y.scale(far), z: m.z.scale(far), t: math.DVec3.ZERO }
     if low < SKY_TOP { out.push(Draw { program: P_WEATHER, mesh: M_SPHERE, blend: ALPHA, cull: CULL_FRONT, model: dome, layer: L_SKY, extra, signals }) }
     if s.cam_deep == 0.0 && (gr.kind != STRANGE_BARE || strange_sky(gr)) {
         let deck = gr.radius + 16.0 * gr.scale
@@ -240,11 +242,17 @@ priv fn draw_events(mut g: Game, at: (u64, u64), anchor: Xf, mut out: Vec<Draw>)
     let lists: [Vec<f32>; 4] = [[], [], [], []]
     let lines: Vec<f32> = []
     let (colors, day): ([u32; 4], f64) = ([0, 0, 0, 0], 0.0)
+    // (sand that runs out of a wall: in the dark there is less of it to see, and it is not blacker than the air before it)
+    let (thin, least) = (1.0f64, 0.0f64)
     if g.places[at.0].bodies[at.1].ground is .Some(gr) {
         if gr.kind != STRANGE_BARE { return }
         let a = happen(gr, g.lat, mut g.surface.lore, q, t, 2)
         colors = [event_dust(gr, false), event_dust(gr, gr.other != ALONE), 0xf3f6f9, event_glow(gr)]
         day = 0.20 + 0.80 * smoothstep(unit(cam.sub(anchor.t)).dot(sun), -0.2, 0.3)
+        if gr.long.kind == WALL {
+            thin = smoothstep(day, 0.24, 0.75)
+            least = 0.5
+        }
         lines = std.mem.take(mut a.lines)
         lists = [std.mem.take(mut a.dust), std.mem.take(mut a.other), std.mem.take(mut a.steam), std.mem.take(mut a.sparks)]
     }
@@ -270,7 +278,7 @@ priv fn draw_events(mut g: Game, at: (u64, u64), anchor: Xf, mut out: Vec<Draw>)
             let p = anchor.at(v3(there[k * 5].to_f64(), there[k * 5 + 1].to_f64(), there[k * 5 + 2].to_f64()).scale(scale)).sub(cam)
             let wide = there[k * 5 + 4].to_f64() * scale
             // (one that the camera is about to fly through is gone before it does)
-            let solid = there[k * 5 + 3] * smoothstep(p.length() / wide, 0.5, 2.2).to_f32()
+            let solid = there[k * 5 + 3] * smoothstep(p.length() / wide, 0.5, 2.2).to_f32() * (if i == 0 { thin.to_f32() } else { 1.0f32 })
             if solid <= 0.0f32 { continue }
             for corner in [1.0f32, 2.0, 3.0, 1.0, 3.0, 4.0] {
                 push3(mut drawn, p)
@@ -282,7 +290,7 @@ priv fn draw_events(mut g: Game, at: (u64, u64), anchor: Xf, mut out: Vec<Draw>)
         let mesh = [M_ASH, M_ASH_TWO, M_STEAM, M_SPARKS][i]
         g.depot.put(mesh, 5, move drawn, [])
         // (what glows is as bright by night as by day)
-        out.push(Draw { program: P_PUFFS, mesh, blend: ALPHA, color: colors[i], alpha: if i == 3 { 1.7 } else if i == 2 { std.f64.max(day, 0.36) } else { day }, layer: L_EFFECT })
+        out.push(Draw { program: P_PUFFS, mesh, blend: ALPHA, color: colors[i], alpha: if i == 3 { 1.7 } else if i == 2 { std.f64.max(day, 0.36) } else { std.f64.max(day, least) }, layer: L_EFFECT })
     }
 }
 

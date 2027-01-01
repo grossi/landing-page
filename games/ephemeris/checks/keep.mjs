@@ -65,7 +65,7 @@ const MOMENTS = {
 
 // (a flight that a star has is not kept: then neither is)
 /** One planet of the day that has a long thing, or null. */
-const VEINED = firstLong(near(DAY, 4));
+const VEINED = firstLong(near(DAY, 4), 1);
 MOMENTS['in a vein of salt'] = (g) => { const { p, l } = VEINED, a = l.on(0, 0.1), up = a.d.map((c) => c * (l.R + l.land([a.d])[0][0] + 3)); g.start(-1); e.eph_warp(g.h, p.x + p.radius * 1.6, p.y, p.z, p.x, p.y, p.z); run(g, 3, () => [0, 0, false]); putAt(g, p, up, up.map((c, i) => c + 20 * a.way[i])); run(g, 200, low); };
 /** Against a pillar under the clouds of a giant, on the burn; and down in a gap of a core. */
 const halled = (kind, at) => (g) => { const p = near(DAY, 6).find((q) => wellOf(q)?.kind === kind), w = wellOf(p), [from, to] = at(p, w); g.start(-1); e.eph_warp(g.h, p.x + p.radius * 1.6, p.y, p.z, p.x, p.y, p.z); run(g, 3, () => [0, 0, false]); putAt(g, p, from, to); run(g, 240, () => [0, 0, true]); };

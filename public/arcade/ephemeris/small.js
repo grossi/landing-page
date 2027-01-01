@@ -40,7 +40,7 @@ export function createSmall(gl, { canvas, picture, depth, programs, choice, mesh
   const veil = { depth: gl.createTexture(), depthTo: gl.createFramebuffer(), paint: gl.createTexture(), into: gl.createFramebuffer(), size: '', w: 0, h: 0 };
   // painted with four samples to a texel, so that its edges have a slope to them
   const flood = { paint: gl.createTexture(), depth: gl.createTexture(), into: gl.createFramebuffer(), colors: gl.createRenderbuffer(), depths: gl.createRenderbuffer(), many: gl.createFramebuffer(), w: 0, h: 0 };
-  const haze = { into: gl.createFramebuffer(), of: new Map([[WEATHER, gl.createTexture()], [CLOUDS, gl.createTexture()]]), w: 0, h: 0 };
+  const haze = { into: gl.createFramebuffer(), of: new Map([[WEATHER, gl.createTexture()], [CLOUDS, gl.createTexture()]]), cloudy: gl.createFramebuffer(), away: gl.createTexture(), w: 0, h: 0 };
   const sheet = { paint: gl.createTexture(), far: gl.createTexture(), into: gl.createFramebuffer(), w: 0, h: 0 };
   return {
     /** Paints every soft effect in the list, and lays them over the picture. */
@@ -155,17 +155,25 @@ export function createSmall(gl, { canvas, picture, depth, programs, choice, mesh
           gl.bindTexture(FLAT, t);
           canvasOf(gl, gl.RGBA8, w, h, gl.LINEAR);
         }
+        bind(gl, UNITS.layerAway, FLAT, haze.away);
+        canvasOf(gl, gl.RGBA8, w, h, gl.NEAREST);
+        gl.bindFramebuffer(INTO, haze.cloudy);
+        [haze.of.get(CLOUDS), haze.away].forEach((t, k) => gl.framebufferTexture2D(INTO, gl.COLOR_ATTACHMENT0 + k, FLAT, t, 0));
+        gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+        gl.activeTexture(gl.TEXTURE0 + UNITS.layer);
       }
       for (let at = 0; at < count * STRIDE; at += STRIDE) {
         const t = haze.of.get(d[at]), p = t && choice.find(d, at);
         if (!p) continue;
-        gl.bindTexture(FLAT, null);
-        gl.bindFramebuffer(INTO, haze.into);
-        gl.framebufferTexture2D(INTO, gl.COLOR_ATTACHMENT0, FLAT, t, 0);
+        bind(gl, UNITS.layer, FLAT, null);
+        gl.bindFramebuffer(INTO, d[at] === CLOUDS ? haze.cloudy : haze.into);
+        if (d[at] !== CLOUDS) gl.framebufferTexture2D(INTO, gl.COLOR_ATTACHMENT0, FLAT, t, 0);
         gl.viewport(0, 0, w, h);
         gl.disable(gl.DEPTH_TEST);
         clearToNothing(gl);
-        drawnAs(p, 'plain', MIX.LAID);
+        // (where there are none they are as far off as can be)
+        if (d[at] === CLOUDS) gl.clearBufferfv(gl.COLOR, 1, [1, 1, 1, 1]);
+        drawnAs(p, d[at] === CLOUDS ? 'pair' : 'plain', MIX.LAID);
         blend(gl, MIX.LAID);
         cull(gl, d[at + HEAD.cull]);
         begin(p, s);
@@ -188,6 +196,12 @@ export function createSmall(gl, { canvas, picture, depth, programs, choice, mesh
       tell(p, d, at, s);
       gl.uniform2f(p.at.across, canvas.width, canvas.height);
       meshes.draw(d, at);
+    },
+
+    /** Gives a program the clouds, and how far off they are. */
+    lendClouds() {
+      bind(gl, UNITS.layer, FLAT, haze.of.get(CLOUDS));
+      bind(gl, UNITS.layerAway, FLAT, haze.away);
     },
 
     /** Paints the nearest volumes. Returns the tile of each, by its place in the list. */

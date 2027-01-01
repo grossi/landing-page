@@ -6,14 +6,20 @@ import { near } from './planets.mjs';
 /** The nearest planet beyond home of each sort on the day that the tools use. */
 const STRANGERS = Object.fromEntries(near('20261127', 4).reverse().map((p) => [p.sort, p]));
 
-/** Places along the long thing (src/worlds/7_long.blood) of the nearest planet of that day that has one, by both its numbers of km from its beginning or, less than nothing,
+/** Places along the long things (src/worlds/7_long.blood): of the nearest planet of that day that has one of a kind, by both its numbers of km from its beginning or, less than nothing,
  *  from its end: from where, so high over the ground, to where. They are told in the planet's own frame, so that a build without it can be put there too. */
-const LONG = firstLong(near('20261127', 4)), ALONG = {};
-if (LONG) for (const [name, at, high, to, over, aside = 0] of [['in it', 200, 3, 240, 4], ['its well', -60, 20, 0, 8, 24], ['its lake', 4, 5, 60, 0], ['its last', -52, 8, -0.01, 13, 5], ['high', 260, 60, 460, 0, 20]]) {
-  const { l, p } = LONG, [from, end] = l.runs[0], spot = (km, up, x) => { const { d, way } = l.on(0, km < 0 && name !== 'its well' ? end + km / l.R : from + km / l.R), side = [d[1] * way[2] - d[2] * way[1], d[2] * way[0] - d[0] * way[2], d[0] * way[1] - d[1] * way[0]], h = l.land([d])[0][0]; return d.map((c, i) => c * (l.R + h + up) + side[i] * x); };
-  ALONG[`vein, ${name}`] = { beyond: p, view: { from: spot(at, high, aside), to: spot(to, over, 0) } };
+const ALONG = {}, LONGS = {
+  vein: [1, [['in it', 200, 3, 240, 4], ['its well', -60, 20, 0, 8, 24], ['its lake', 4, 5, 60, 0], ['its last', -52, 8, -0.01, 13, 5], ['high', 260, 60, 460, 0, 20]]],
+  wall: [2, [['in its lane', 300, 12.5, 340, 11.5], ['beside it', 300, 7, 330, 8, 22], ['its neck', 75, 22, 0.01, 10, 9], ['its end', -150, 16, -20, 3], ['in the last', -24, 4.4, -0.01, 4.4], ['high', 260, 60, 460, 0, 20]]],
+};
+for (const [what, [kind, spots]] of Object.entries(LONGS)) {
+  const its = firstLong(near('20261127', 4), kind); if (!its) continue;
+  for (const [name, at, high, to, over, aside = 0] of spots) {
+    const { l, p } = its, [from, end] = l.runs[0], spot = (km, up, x) => { const { d, way } = l.on(0, km < 0 && name !== 'its well' ? end + km / l.R : from + km / l.R), side = [d[1] * way[2] - d[2] * way[1], d[2] * way[0] - d[0] * way[2], d[0] * way[1] - d[1] * way[0]], h = l.land([d])[0][0]; return d.map((c, i) => c * (l.R + h + up) + side[i] * x); };
+    ALONG[`${what}, ${name}`] = { beyond: p, view: { from: spot(at, high, aside), to: spot(to, over, 0) } };
+  }
+  its.l.free();
 }
-LONG?.l.free();
 
 export const VIEWS = {
   ...ALONG,

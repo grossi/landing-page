@@ -412,7 +412,7 @@ pub fn Surface.step(
             // who goes straight up from in there would be held by it
             if g.long.kind != 0 && off.dot(up) < -0.5 {
                 let way = (clock.age / 1.3).floor() * 2.1
-                let to = turn(rig.q, v3(way.sin(), way.cos(), 0.0))
+                let to = if long_out(g, q) is .Some(out) { turn(spin, out) } else { turn(rig.q, v3(way.sin(), way.cos(), 0.0)) }
                 let by = unit(madd(to, up, -to.dot(up))).scale(4.5 * dt * g.scale)
                 rig.pos = rig.pos.add(by)
                 rig.cam = rig.cam.add(by)
@@ -465,6 +465,8 @@ pub fn Surface.step(
     let below = if s.over_sea { (height - top).abs() } else { height - floor }
     let splash = if through { clamp01(vel.length() * k / 8.0) } else { s.hit * 0.6 }
     s.wake.step(dt, s.q, turn(s.inverse, vel).scale(k), turn(s.inverse, turn(rig.q, math.DVec3.X)), below, splash)
+    // (who is in a hall, or about its well)
+    s.tiles.beyond = if g.hall() != NO_HALL && (s.deep > 0.0 || well_of(g).off(s.dir) < 2.0) { 0.27 } else { 0.0 }
     let _ = s.tiles.update(spot.key(), g, lat, s.dir, s.altitude, -1)
     push
 }

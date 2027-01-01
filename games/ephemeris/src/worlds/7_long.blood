@@ -1,6 +1,6 @@
 /// One long thing on a bare planet that has nothing else one goes there for, no landmark, room or event: it is seen
 /// from orbit as a line, followed low, and has something at each end that is found nowhere else on the planet. Which
-/// sorts have one is `long_kind`; what it is like is in a file of its own (7_vein.blood).
+/// sorts have one is `long_kind`; what it is like is in a file of its own (7_vein.blood, 7_wall.blood).
 ///
 /// It runs along a circle round the planet and wanders to both sides of that by a sum of the way along alone
 /// (`wander`), so that the land, what stands on it and what moves along it all agree on where it is. It may have
@@ -10,6 +10,7 @@
 namespace eph
 
 pub const VEIN: u32 = 1
+pub const WALL: u32 = 2
 
 /// One stretch of it: the circle by three axes, from where to where on it, radians, and how it winds.
 @derive(Copy)
@@ -39,7 +40,7 @@ pub struct Long {
 }
 
 /// Which long thing a sort of planet has, 0 for none.
-pub fn long_kind(sort: u32) -> u32 { if sort == SALT { VEIN } else { 0 } }
+pub fn long_kind(sort: u32) -> u32 { if sort == SALT { VEIN } else if sort == SLABS || sort == ARCHES { WALL } else { 0 } }
 
 /// The one of a planet. It lies in the light, as a landmark does (`mark_of`), as far as one can say that of something so
 /// long, and of some places for it the one where the body of the planet is the most level, under both its ends above all.
@@ -58,6 +59,12 @@ pub fn long_of(g: Ground, seed: u32) -> Long {
         from: -half, to: half, wide: [wide, mix(0.003, 0.010, r.next())], turns: [mix(2.2, 0.36 / wide, r.next() * 0.8), mix(9.0, 15.0, r.next())]
         starts: [r.next() * std.f64.TAU, r.next() * std.f64.TAU], kinks: r.next() < 0.3
     }
+    // (a wall winds on two planets in five, more than it bends)
+    if kind == WALL && own[8] < 0.4 {
+        run.kinks = false
+        run.wide[1] = mix(0.020, 0.034, own[9])
+        run.turns[1] = mix(7.5, 10.0, own[10])
+    }
     let (best, least) = (run, 1.0e9f64)
     for _ in 0..20 {
         let spot = unit(madd(pole, unit(v3(r.mid(), r.mid(), r.mid())), 0.62))
@@ -73,7 +80,7 @@ pub fn long_of(g: Ground, seed: u32) -> Long {
     }
     let out = Long { kind, many: 1, runs: [best, Run {}], own }
     // an arm, on one in three
-    if r.next() < 0.36 {
+    if kind == VEIN && r.next() < 0.36 {
         let joint = mix(-0.45, 0.35, r.next()) * half
         let from = run_point(best, joint)
         let on = run_way(best, joint)
@@ -119,20 +126,33 @@ pub fn run_at(s: Run, d: math.DVec3, stretch: f64, within: f64) -> (f64, f64) {
     (u, (std.f64.asin(y) - w).abs() / (1.0 + slope * slope).sqrt() * stretch)
 }
 
+/// The same for what has two sides: how far along `d` is, and how far across, km, more than nothing toward the pole of its circle. Past an end it goes on
+/// as if the line did, so nothing leaps there from one side to the other. 1e6 where it is farther than `within` from all of it.
+pub fn run_beside(s: Run, d: math.DVec3, stretch: f64, within: f64) -> (f64, f64) {
+    let y = d.dot(s.at)
+    let room = within / stretch
+    if y.abs() > s.wide[0] * 1.1 + s.wide[1] + room { return (0.0, 1.0e6) }
+    let u = std.f64.atan2(d.dot(s.side), d.dot(s.ahead))
+    if u < s.from - room || u > s.to + room { return (u, 1.0e6) }
+    let w = wander(s, u)
+    let slope = (wander(s, u + 0.002) - w) / 0.002
+    (u, (std.f64.asin(y) - w) / (1.0 + slope * slope).sqrt() * stretch)
+}
+
 // ---- what each kind has ----
 
 /// The land with the long thing in it: `base` has the body in it already, `d` is the way up and `n` where noise is read.
-pub fn long_land(g: Ground, lat: [f32], d: math.DVec3, n: math.DVec3, base: Land) -> Land { if g.long.kind == VEIN { vein_land(g, lat, d, n, base) } else { base } }
+pub fn long_land(g: Ground, lat: [f32], d: math.DVec3, n: math.DVec3, base: Land) -> Land { match g.long.kind { VEIN => vein_land(g, lat, d, n, base), WALL => wall_land(g, lat, d, n, base), _ => base } }
 
 /// Whether what else grows there has to keep away from `d`: something `wide` km across, with a hull or only lying about.
-pub fn long_clears(g: Ground, d: math.DVec3, wide: f64, large: bool) -> bool { g.long.kind == VEIN && vein_clears(g, d, wide, large) }
+pub fn long_clears(g: Ground, d: math.DVec3, wide: f64, large: bool) -> bool { match g.long.kind { VEIN => vein_clears(g, d, wide, large), WALL => wall_clears(g, d, wide, large), _ => false } }
 
 /// Where its models come among the movers of its form, and how many there may be.
 pub const LONG_FROM: u64 = 112
 pub const LONG_MODELS: u64 = 12
 /// How far any of one goes from its foot, km.
 pub const LONG_REACH: f64 = 44.0
-pub fn long_things(kind: u32) -> Vec<Thing> { if kind == VEIN { vein_things() } else { [] } }
+pub fn long_things(kind: u32) -> Vec<Thing> { match kind { VEIN => vein_things(), WALL => wall_things(), _ => [] } }
 /// The models of a form's long thing, if it may have one.
 pub fn long_models(form: u32) -> Vec<Model> {
     let (sort, other) = lands_of(form)
@@ -141,7 +161,10 @@ pub fn long_models(form: u32) -> Vec<Model> {
     for t in long_things(long_kind(sort)) { out.push(t.m.clone()) }
     out
 }
-pub fn long_stands(g: Ground) -> Vec<Stand> { if g.long.kind == VEIN { vein_stands(g) } else { [] } }
+pub fn long_stands(g: Ground) -> Vec<Stand> { match g.long.kind { VEIN => vein_stands(g), WALL => wall_stands(g), _ => [] } }
+
+/// Which way a ship slips that is caught at `q` under something of it, nose up: none if it is all the same.
+pub fn long_out(g: Ground, q: math.DVec3) -> Option<math.DVec3> { if g.long.kind == WALL { wall_out(g, q) } else { .None } }
 
 /// A light that goes along it: where it is, local km from the middle of the planet, and how bright.
 @derive(Copy)
@@ -172,7 +195,7 @@ pub const LAMPS_CLOSE: f64 = 24.0
 /// ripples or craters, whose signals these are else: `signals[12]`, less than 0 where there may be one, has its height, 9 and 13 where it is, and
 /// 16, less than 0 too, how bright it is.
 pub fn tell_lamp(g: Ground, q: math.DVec3, t: f64, mut out: [f32; 32]) {
-    if g.long.kind == 0 { return }
+    if g.long.kind != VEIN { return }
     let l = lamps_light(g, q, t)
     let r = l.at.length()
     out[9] = std.f64.atan2(l.at.x, l.at.z).to_f32()
@@ -187,7 +210,7 @@ const LAMP_ZERO: f64 = 4000.0
 
 /// The lamps themselves, as puffs of light: a heart that is nowhere near as wide as it is high over the ground, and a tail.
 pub fn long_glows(g: Ground, q: math.DVec3, t: f64, mut out: Airs) {
-    if g.long.kind == 0 { return }
+    if g.long.kind != VEIN { return }
     for back in 0..7u64 { for l in long_lamps(g, t - 0.09 * back.to_f64()) {
         let far = dist(l.at, q)
         if l.bright <= 0.0 || far > 900.0 { continue }
@@ -238,9 +261,9 @@ test "only planets with nothing else to go to have a long thing, and its models 
     }
     for kind in 0..9u32 { assert movers_of(kind).len() <= LONG_FROM }
     // nothing of one is farther from its foot than is looked for
-    for t in long_things(VEIN) {
+    for kind in [VEIN, WALL] { for t in long_things(kind) {
         for i in 0..t.m.verts.len() / 8 { assert v3(t.m.verts[i * 8].to_f64(), t.m.verts[i * 8 + 1].to_f64(), t.m.verts[i * 8 + 2].to_f64()).length() < LONG_REACH }
-    }
+    } }
 }
 
 test "no planet has both a landmark or two lands and a long thing, whatever its body, and each has its own land" {
@@ -258,7 +281,9 @@ test "no planet has both a landmark or two lands and a long thing, whatever its 
             let d = run_point(g.long.runs[0], 0.0)
             let q = d.scale(g.stretch)
             let without = Ground { long: Long {}, ..g.clone() }
-            assert g.long.many > 0 && (strange_land(g, lat, q, q.add(g.offset)).height - strange_land(without, lat, q, q.add(g.offset)).height).abs() > 0.2
+            let (its, plain) = (strange_land(g, lat, q, q.add(g.offset)), strange_land(without, lat, q, q.add(g.offset)))
+            // (that under a wall is only level, and dyed)
+            assert g.long.many > 0 && ((its.height - plain.height).abs() > 0.2 || g.long.kind == WALL && (its.matter - plain.matter).abs() + (its.wear - plain.wear).abs() > 0.2)
         } else if g.sort == SALT || g.other == SALT { marked_ += 1 }
     } }
     assert long > 10 && marked_ > 20

@@ -1,5 +1,5 @@
 // The ground does not jump where a tile of it gives way to finer ones, and no crack opens between two.
-//   node checks/ground.mjs [world 0..6, or sort00..sort15, giant, halves, ridge, swells ..., vein, vein-ridge ..., tower/ridge: a landmark on one; like3/2: a like of home in that form; 4:deck or giant:deck for what lies over it] [--day 20270104] [--seconds 5] [--root FOLDER]
+//   node checks/ground.mjs [world 0..6, or sort00..sort15, giant, halves, ridge, swells ..., vein, vein-ridge, wall, wall-die ..., tower/ridge: a landmark on one; like3/2: a like of home in that form; 4:deck or giant:deck for what lies over it] [--day 20270104] [--seconds 5] [--root FOLDER]
 //
 // On the way down, and low, the ground's own shader is run once more for every corner of every tile, and says where it
 // puts it. From one frame to the next nothing but the easing may move a corner: where tiles have traded places, each
@@ -7,8 +7,8 @@
 // a flood. (Dunes and cliffs once changed their shape at a stroke, five to nine times a second on the way down.)
 // Then two more: a corner that two tiles share is in one place for both; and near the ship the ground is where it is
 // for the ship: over places of a home world, 0.4, 1 and 2 km up, what is drawn within half a km of it.
-// A vein (src/worlds/7_vein.blood) is flown over twice, on a body of the shape that is asked for: down to where it is
-// steepest, and low along it there.
+// A vein or a wall (src/worlds/7_long.blood) is flown over twice, on a body of the shape that is asked for: down to where it is
+// steepest, and low along it there, along the lane of a wall.
 import { launch, openGame, serve } from '../tools/browser.mjs';
 import { args, finish, option, say } from '../tools/common.mjs';
 import { longOf, longTold } from '../tools/long.mjs';
@@ -16,7 +16,7 @@ import { near } from '../tools/planets.mjs';
 import { e, numbers } from './core.mjs';
 import { turn } from '../tools/turn.mjs';
 
-const root = option('--root'), day = option('--day', '20270104'), seconds = Number(option('--seconds', 5)), asked = args.length ? args : ['0', '3', '5', 'sort00', 'sort07', 'halves', 'ridge', 'giant:deck', 'vein-die'];
+const root = option('--root'), day = option('--day', '20270104'), seconds = Number(option('--seconds', 5)), asked = args.length ? args : ['0', '3', '5', 'sort00', 'sort07', 'halves', 'ridge', 'giant:deck', 'vein-die', 'wall-die'];
 /** So many moments of such a flight may have a shift of 8 pixels or more, and none one of so many; and so far may two tiles be apart. */
 const LARGE = 1, MOST = 14, CRACK = 0.5;
 /** So far, m, may the ground that is drawn within half a km of a ship be from the game's own, at nine places of ten and at the worst, from 0.4 and
@@ -53,7 +53,7 @@ function overVein(p) {
   let at = 0, best = -1; const steep = (i) => Math.atan(Math.abs(high[i + W] - high[i - W]) / (2 * W * ((end - from) / n) * l.R)) * 57.3;
   for (let i = W; i < n - W; i++) if (us[i] > from + 20 / l.R && us[i] < end - 90 / l.R && steep(i) > best) { best = steep(i); at = i; }
   const spot = (u, up) => { const { d } = l.on(0, u), h = l.land([d])[0][0]; return d.map((c) => c * (1 + (h + up) / l.R)); }, back = us[at] - from > 0.45 ? -0.45 : 0.45;
-  const off = (d) => Math.min(...ways.map((w) => Math.hypot(...w.map((c, i) => c - d[i])) * l.R)), flights = { 'down to': [spot(us[at] + back, 0.2 * l.R), spot(us[at], 0)], 'low along': [spot(us[at] - 15 / l.R, 5), spot(us[at] + 25 / l.R, 3)] };
+  const off = (d) => Math.min(...ways.map((w) => Math.hypot(...w.map((c, i) => c - d[i])) * l.R)), flights = { 'down to': [spot(us[at] + back, 0.2 * l.R), spot(us[at], 0)], 'low along': l.kind === 2 ? [spot(us[at] - 15 / l.R, 15), spot(us[at] + 25 / l.R, 14)] : [spot(us[at] - 15 / l.R, 5), spot(us[at] + 25 / l.R, 3)] };
   l.free();
   return { steep: best, off, flights };
 }
@@ -207,9 +207,9 @@ const browser = await launch(), page = await openGame(browser, await serve(root)
 await page.evaluate(() => { const b = window.__EPHEMERIS_BLOOD; b.stop(); b.pin(1); });
 for (const name of asked) {
   const [what, over] = name.split(':');
-  const veined = /^vein(-|$)/.test(what), shape = what.slice(5);
+  const veined = /^(vein|wall)(-|$)/.test(what), shape = what.slice(5);
   const [mark, body] = what.includes('/') ? what.split('/') : ['none', what];
-  const p = /^\d$/.test(what) ? null : veined ? near(day, 4).find((q) => q.make % 16 === 7 && (!shape || q.body === shape) && longTold(q)) : near(day, body === what ? 4 : 7).find((q) => q.sort === what || `${q.sort}/${q.make >> 4}` === what || (q.body === body && q.mark === mark && q.radius > 300)), steep = veined || p?.body !== body ? null : body === what ? steepest(p) : beside(p);
+  const p = /^\d$/.test(what) ? null : veined ? near(day, 4).find((q) => q.make % 16 === 7 && (!shape || q.body === shape) && longTold(q)?.kind === (what.startsWith('wall') ? 2 : 1)) : near(day, body === what ? 4 : 7).find((q) => q.sort === what || `${q.sort}/${q.make >> 4}` === what || (q.body === body && q.mark === mark && q.radius > 300)), steep = veined || p?.body !== body ? null : body === what ? steepest(p) : beside(p);
   if (!p && !/^\d$/.test(what)) { say(false, `${what}: not there`); continue; }
   const vein = veined ? overVein(p) : null;
   for (const [how, [from, to]] of Object.entries(vein?.flights ?? { '': [] })) {
@@ -217,7 +217,7 @@ for (const name of asked) {
     const n = (lo, hi) => moments.filter((v) => v >= lo && v < hi).length, worst = Math.max(0, ...moments);
     // (so much of the flight it was no further than that from the middle of the vein, which is 11 km wide with its banks)
     const near_ = vein && track.filter((d) => vein.off(d) < 12).length / track.length;
-    say((!vein || near_ > (how === 'low along' ? 0.6 : 0.1)) && !error && s > seconds * 0.6 && trades > 50 && n(8, Infinity) <= LARGE && worst < MOST && crack < CRACK && under.every(([up, all]) => up > 1 || !UNDER[what] || (all[Math.floor(all.length * 0.9)] < UNDER[what][0] && all.at(-1) < UNDER[what][1])), `${name}${steep ? ` (${p.name}, ${p.sort}, ${steep.steep.toFixed(0)} degrees steep there)` : ''}${vein ? ` (${how} the vein of ${p.name}, ${p.body}, ${vein.steep.toFixed(0)} degrees steep there; over it for ${(100 * near_).toFixed(0)}%)` : ''}: ${s.toFixed(1)} s over it, ${trades} tiles; moments with a shift of 1 to 3 pixels ${n(1, 3)}, 3 to 8 ${n(3, 8)}, 8 and more ${n(8, Infinity)}, at worst ${worst.toFixed(1)}; two tiles apart by ${crack.toFixed(2)} at most${under.length ? `; the ground drawn under a ship is off by, at nine places of ten and at the worst: ${under.map(([up, all]) => `${all[Math.floor(all.length * 0.9)].toFixed(0)} and ${all.at(-1).toFixed(0)} m from ${up} km up`).join(', ')}` : ''}`);
+    say((!vein || near_ > (how !== 'low along' ? 0.1 : what.startsWith('wall') ? 0.4 : 0.6)) && !error && s > seconds * 0.6 && trades > 50 && n(8, Infinity) <= LARGE && worst < MOST && crack < CRACK && under.every(([up, all]) => up > 1 || !UNDER[what] || (all[Math.floor(all.length * 0.9)] < UNDER[what][0] && all.at(-1) < UNDER[what][1])), `${name}${steep ? ` (${p.name}, ${p.sort}, ${steep.steep.toFixed(0)} degrees steep there)` : ''}${vein ? ` (${how} the ${what.slice(0, 4)} of ${p.name}, ${p.body}, ${vein.steep.toFixed(0)} degrees steep there; over it for ${(100 * near_).toFixed(0)}%)` : ''}: ${s.toFixed(1)} s over it, ${trades} tiles; moments with a shift of 1 to 3 pixels ${n(1, 3)}, 3 to 8 ${n(3, 8)}, 8 and more ${n(8, Infinity)}, at worst ${worst.toFixed(1)}; two tiles apart by ${crack.toFixed(2)} at most${under.length ? `; the ground drawn under a ship is off by, at nine places of ten and at the worst: ${under.map(([up, all]) => `${all[Math.floor(all.length * 0.9)].toFixed(0)} and ${all.at(-1).toFixed(0)} m from ${up} km up`).join(', ')}` : ''}`);
   }
 }
 await browser.close();
