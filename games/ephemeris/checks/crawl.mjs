@@ -27,6 +27,8 @@ const LEAST = 0.1, SMOOTH = { sort03: 0.06 };
 const STEPS = [4, 16, 60];
 /** Where a home world is looked at, if not where a flight from its start comes down: on the Choir that is bare ice, and this is its snow. */
 const PLACES = { 3: [5, -80, 0.6, 0, -18] };
+/** Which planet of a sort is looked at, if not the nearest: at that one a crystal stands right before the lens. */
+const OTHER = { sort01: 1 };
 const asked = args.length ? args : ['sort01', 'sort00', 'sort03', 'sort07', 'sort08', 'sort09', '5', '3', '1'];
 if (out) mkdirSync(out, { recursive: true });
 
@@ -152,7 +154,7 @@ for (const what of asked) {
   if (/^\d$/.test(what)) await page.evaluate(([k, place]) => { const b = window.__EPHEMERIS_BLOOD; b.exports.eph_start(b.game, k); if (place) { b.fly(300, [0, 0.3]); b.exports.eph_park(b.game, k, ...place); } else b.fly(420, [0, -0.06], { each: 10 }); }, [Number(what), PLACES[what]]);
   else {
     const hall = /^(core|pillars|lanterns)$/.test(what) ? strangers.find((q) => wellOf(q)?.kind === what) : null;
-    const p = hall ?? strangers.find((q) => q.sort === what && !q.star) ?? strangers.find((q) => q.sort === what);
+    const all = strangers.filter((q) => q.sort === what), p = hall ?? [...all.filter((q) => !q.star), ...all.filter((q) => q.star)][OTHER[what] ?? 0];
     if (!p || !(await stand(page, p, hall ? closeTo(hall) : 'near'))) { say(false, `${what}: not there`); continue; }
   }
   await ripe(page);

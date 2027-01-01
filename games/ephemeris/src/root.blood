@@ -515,6 +515,13 @@ pub fn eph_things(h: u64, make: u32, x: [f64], mut out: [f64]) -> u32 { things_a
 /// The same of all that stands there, with a hull or without (`Scatter.footed`).
 @export("eph_footed")
 pub fn eph_footed(h: u64, make: u32, x: [f64], mut out: [f64]) -> u32 { things_about(h, make, x, true, mut out) }
+/// Where a model of a crop has its feet (`feet_shares`): twelve numbers.
+@export("eph_feet")
+pub fn eph_feet(make: u32, crop: u32, model: u32, mut out: [f64]) -> u32 {
+    let all = feet_shares(make, crop.to_u64(), model.to_u64())
+    for k in 0..12u64 { out[k] = all[k] }
+    12
+}
 priv fn things_about(h: u64, make: u32, x: [f64], footed: bool, mut out: [f64]) -> u32 {
     let k = std.hot.box_take<Baker>(h)
     let depot = Depot.new()
