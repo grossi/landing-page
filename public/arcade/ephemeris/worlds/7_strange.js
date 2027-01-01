@@ -11,7 +11,7 @@ export const palettes = (name, sets) => `const vec3 ${name}[${sets.flat().length
 const SORTS = { STRUCK: 0, FROZEN: 1, BURNING: 2, LAYERED: 3, SALT: 4, ARCHES: 6, CANYONS: 7, SPRINGS: 9, SPLASHED: 10, SLABS: 11, SINKS: 12, COLUMNS: 13, BALLS: 14, GLACIERS: 15 };
 
 export default {
-  air: [0.6, 0.6, 0.6], night: [0.17, 0.18, 0.23], thick: 0.8, steep: true, leans: true, tinted: true, thins: 'thinned()', fuller: 18, meets: 7,
+  air: [0.6, 0.6, 0.6], night: [0.17, 0.18, 0.23], thick: 0.8, steep: true, leans: true, rounds: true, tinted: true, thins: 'thinned()', fuller: 18, meets: 7,
 
   // The body of a planet that has one, by three axes of its own: the same sums as `Ground.lie` in
   // src/worlds/7_body.blood.
@@ -333,12 +333,14 @@ void common_(in Site s, int sort, inout Skin k) {
   if (sort == SPLASHED) {
     // it is as black as it is deep, and the rings are thin enough for light to go through
     color = mix(MOST * (.7 + .5 * broad), ELSE_, s.wear * .8);
-    color = mix(color, MARKS, s.matter * s.matter * .55);
+    color = mix(color, MARKS, s.matter * s.matter * .55 * (signals[12] < 0. ? mix(.3, 1., smoothstep(.12, 1.1, s.grainy)) : 1.));
     k.glow += FIRE * (.10 * s.matter * s.matter + .05 * s.wear) * (.35 + .65 * (1. - dayAt(normalize(mat3(model) * s.up))));
     // where a stone skipped it is hotter from crown to crown, and the stone lights all about it (src/worlds/7_skips.blood)
     if (signals[12] < 0.) {
       float dark_ = 1. - dayAt(normalize(mat3(model) * s.up)), heat = smoothstep(.5, 1., s.matter), wake = smoothstep(.46, 1., s.wear);
       // (and its rings are brighter than those of all other crowns: from orbit they are one wake)
+      // (from low down they are waves with light on them, and little more)
+      wake *= mix(.22, 1., smoothstep(.12, 1.1, s.grainy));
       color = mix(color, MARKS * (.8 + .4 * broad), wake * .85);
       k.glow += FIRE * wake * (.07 + .17 * dark_);
       k.glow += FIRE * (heat * heat * .34 * (.35 + .65 * dark_) + lamplight(s.q) * (.10 + 1.1 * color) * (.35 + .65 * dark_));
@@ -642,12 +644,60 @@ vec4 mote(float id, float day) {
   // else it is made of: src/worlds/7_things.blood
   scenery: /* glsl */ `
 uniform float params[16];
+vec3 round_ = vec3(0.);
+vec4 clear_ = vec4(0.);
+// what is about a thing of glass, as it would mirror it: sky over the horizon, and the ground under it
+vec3 about(vec3 ray, float day, float soft) {
+  float up = dot(ray, skyUp);
+  vec3 ground_ = mix(MOST, ELSE_, .35) * (.05 + .55 * day) * (.55 + .45 * smoothstep(-.9, -.05, up));
+  return mix(ground_, horizon(normalize(ray + skyUp * max(0., .02 - up))), smoothstep(-soft, soft, up));
+}
+// What the stone left that skipped (src/worlds/7_skips.blood): \`faces\` is the way a corner faces, and its light how thin the glass is there, or 1.5 and 2.5
+// for the plates of the stone and what is hot under them. \`addGlow\` is how hot this one is still: it comes on top of \`glow\`, and is taken off here
+void glassy(vec3 from_, vec3 faces, vec3 q, float px, inout vec3 color, inout float glow) {
+  // (in the list of those far off each is turned in its own way: there it has the faces that it is drawn with)
+  bool near_ = params[2] > .5;
+  vec3 m = near_ ? normalize(mat3(model) * (faces * 2. - 1.)) : normalize(cross(dFdx(from_), dFdy(from_))), eye = -normalize(from_);
+  if (dot(m, eye) < 0.) m = -m;
+  round_ = m;
+  float night_ = 1. - dayAt(skyUp), on = max(0., dot(m, eye)), edge = pow(1. - on, 3.), lamp_ = lamplight(q);
+  if (glow > 2.) {
+    // hottest in threads that wind about, duller between them and toward its edges
+    float a = 1. - abs(2. * grain(q * .55 + 1.4 * grain(q * .9) + vec3(0., time * .02, 0.)) - 1.), b = 1. - abs(2. * grain(q * 1.7 + 30.) - 1.);
+    float heat = clamp(.18 + .75 * pow(a, 3.) + .35 * pow(b, 4.) - .35 * edge, 0., 1.);
+    color = mix(mix(FIRE * FIRE * .35, FIRE, smoothstep(.1, .55, heat)), mix(FIRE, vec3(1., .96, .86), .8), smoothstep(.55, 1., heat));
+    glow = .55 + 1.1 * heat;
+    return;
+  }
+  if (glow > 1.2) {
+    color = STONE * (.35 + .5 * grain(q * 1.1) + .3 * (mix(.5, grain(q * 4.7), seen(.2, px)) - .5));
+    // (what is hot below lights their sides)
+    glow = FIRE.r * .5 * pow(max(0., 1. - abs(dot(m, skyUp))), 2.) * (.10 + .22 * night_) * grain(q * .8);
+    return;
+  }
+  float thin_ = clamp(glow, 0., 1.), heat = near_ ? params[0] : lot_ < 1. ? .02 + .34 * lot_ * lot_ : 0., day = dayAt(skyUp), sunlit = smoothstep(-.1, .15, dot(skyUp, sun));
+  // what it mirrors, more toward its edges
+  float mirror = .07 + .93 * pow(1. - on, 3.5);
+  vec3 seen_ = about(reflect(-eye, m), day, .05);
+  // and what comes through, bent: the deeper the glass, the more of it is lost, the light colors last
+  vec3 tint = mix(MARKS, vec3(1.), .18), left_ = exp(-(1.06 - tint) * mix(8., .45, smoothstep(0., .95, thin_))), through_ = about(normalize(mix(-eye, -m, .45)), day, .45) * left_;
+  // the sun in it: some that is scattered within, all that one sees through a thin edge against it, and a sharp point
+  float wrap = .5 + .5 * dot(m, sun), against = pow(max(0., dot(-eye, sun)), 4.), glint = max(0., dot(reflect(-sun, m), eye));
+  vec3 sun_ = vec3(1.18, 1.10, .98) * sunlit, within = mix(MOST, tint, .15 + .85 * thin_) * mix(.05, .30, thin_ * thin_) * (wrap * wrap * sun_ + .10 * (1. - .6 * night_));
+  vec3 all_ = mix(through_ + within, seen_ * 1.25, mirror) + sun_ * (pow(glint, 700.) * 7. + .30 * pow(glint, 60.)) + tint * sun_ * against * thin_ * 1.1;
+  // its own heat, which shows along its edges and where it is thin, and the light of the stone
+  float own = heat * (.25 + .75 * night_) * (.45 + 1.9 * (1. - on) * (1. - on) + .7 * thin_);
+  all_ += FIRE * own * 1.5 + FIRE * tint * lamp_ * .10 * (.4 + .6 * night_);
+  clear_ = vec4(all_, 1.);
+  color = tint; glow = 0.;
+}
 void scenery(vec3 from_, inout vec3 color, inout float glow) {
   int sort = sort_();
   vec3 q = transpose(mat3(model)) * (from_ - model[3].xyz) / unit;
   // (what stands along a long thing is drawn by itself near by, and says where it is: \`stands_where\` in src/scatter.blood)
   if ((signals[12] < 0. || sort == ARCHES || sort == SLABS || sort == LAYERED || sort == CANYONS) && params[2] > .5) q = vec3(params[4], params[5], params[6]) * spot.x + vec3(params[7], params[8], params[9]) * spot.y + vec3(params[10], params[11], params[12]) * spot.z + vec3(params[13], params[14], params[15]);
   float px = max(length(dFdx(from_)), length(dFdy(from_))) / unit, other, pale;
+  if (glow > 3.5) { glow -= 4.; glassy(from_, own_.x > 0. ? color / own_ : color, q, px, color, glow); return; }
   // (each thing has a tint of its own by now)
   vec3 made = color / max(own_, .01);
   other = step(.25, made.b - made.r); pale = other > .5 ? color.b : color.g;
@@ -719,11 +769,7 @@ void scenery(vec3 from_, inout vec3 color, inout float glow) {
     if (sort == FROZEN || sort == SALT || sort == SPLASHED || sort == GLACIERS) glow += (.10 + .35 * other) * shine * (sort == GLACIERS ? 3. * other : 1.) * (.3 + .7 * pow(max(0., dot(-eye, sun)), 2.));
   }
   if (signals[12] < 0.) {
-    bool here = sort == SPLASHED && params[2] > .5, stone_ = here && params[1] > .2;
-    // (glass that is hot has the color of that; the stone is dark over what is hot in it)
-    // (by day one sees its shape, and less of its light: \`addGlow\` comes on top of what is given here)
-    if (here) { float dim = .15 + .85 * (1. - dayAt(skyUp)); color = glow > 1. ? FIRE : mix(color, FIRE, .8 * dim * smoothstep(.0, .36, params[0])); if (glow < 1.) glow -= params[0] * (1. - dim); }
-    glow += lamplight(q) * (.7 + 1.1 * (1. - dayAt(skyUp))) * (stone_ ? .05 : sort == SPLASHED ? .5 : 1.);
+    glow += lamplight(q) * (.7 + 1.1 * (1. - dayAt(skyUp))) * (sort == SPLASHED ? .5 : 1.);
   }
 }`,
 };

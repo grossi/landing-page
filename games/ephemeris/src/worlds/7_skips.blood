@@ -64,15 +64,22 @@ pub fn skip_land(g: Ground, lat: [f32], d: math.DVec3, n: math.DVec3, base: Land
         let x = if a > 0.0 { a * 0.76 } else { a * 1.08 }
         let t = (x * x + b * b).sqrt() / r
         let left = (1.0 - smoothstep(t, 0.6 * out, out)) * (-(std.f64.max(0.0, t - 1.0)) / (0.46 * out)).exp() * std.f64.max(inside, 1.0 - smoothstep(t, 1.6, 2.6))
-        let wave = ((t - 1.0) * std.f64.TAU / (0.14 * out)).cos()
-        let tall = 0.075 * r
-        h += if t > 1.0 { tall * left * wave } else { tall * smoothstep(t, 0.6, 1.0) - 2.0 * tall * (1.0 - smoothstep(t, 0.3, 1.0)) }
+        let wave = ((t - 1.0 + 0.035 * out * noise(lat, n, 1.1 / r) * smoothstep(t, 1.5, 2.4)) * std.f64.TAU / (0.14 * out)).cos()
+        let tall = 0.085 * r
+        // (each ring is as wide as it happened to be, and on some stretch it was torn or has worn off)
+        let ring = std.f64.max(0.0, ((t - 1.0) / (0.14 * out)).round())
+        let round_ = unit(to).scale(2.2).add(math.DVec3.splat(3.7 * ring + 11.0 * k.to_f64()))
+        let worn = if t > 1.0 { smoothstep(noise(lat, round_, 1.0) + 0.35 * noise(lat, round_, 3.1), -0.42, 0.22) } else { 1.0 }
+        // (close about the crown they are all whole: it stands in them)
+        let much = mix(1.0, mix(0.12, 1.0, worn), smoothstep(t, 1.6, 2.2))
+        // (what is worn off is its crest, for two rings meet in the trough between them)
+        h += if t > 1.0 { tall * left * ((1.0 + wave) * much - 1.0) } else { tall * smoothstep(t, 0.6, 1.0) - 2.0 * tall * (1.0 - smoothstep(t, 0.3, 1.0)) }
         // (soft on both its sides, and fainter from ring to ring)
-        let bright = left * smoothstep(wave, -0.35, 1.0) * smoothstep(t, 0.7, 1.0)
+        let bright = left * much * smoothstep(wave, -0.35, 1.0) * smoothstep(t, 0.7, 1.0)
         crest = std.f64.max(crest, 0.5 * smoothstep(bright, 0.0, 0.10) + 0.5 * bright)
         // and how hot it is still, more from one to the next; the last lies in its own light
         let (last, heat) = (k == many, mix(0.56, 1.0, k.to_f64() / many.to_f64()))
-        hot = std.f64.max(hot, heat * (1.0 - smoothstep(t, if last { 1.2 } else { 0.9 }, if last { 3.2 } else { 1.5 })))
+        hot = std.f64.max(hot, heat * (1.0 - smoothstep(t, if last { 1.0 } else { 0.15 }, if last { 3.2 } else { 1.2 })))
     }
     Land { height: h, matter: clamp01(hot), wear: clamp01(crest), side: base.side }
 }
@@ -91,120 +98,184 @@ pub fn skip_clears(g: Ground, d: math.DVec3, wide: f64, large: bool) -> bool {
 }
 pub fn skip_things() -> Vec<Thing> { [skip_crown(0, false), skip_crown(1, false), skip_crown(2, true), skip_crown(3, true), skip_stone()] }
 
-/// A crown that leans on toward +Z: low behind, high before. With a hood, what was thrown on ahead has closed over the way out, and set as it stood.
-priv fn skip_crown(seed: u32, hood: bool) -> Thing {
+// ---- of glass: what a corner has for its color is the way it faces, each of the three from 0 to 1, as in 8_hall.blood, and for its light how thin the glass is
+// there, 0 to 1, and 4 more, which nothing else has. Over that 1 it is the stone: 1.5 a plate, 2.5 what is hot under them. The colors are made in the shader ----
+
+@derive(Copy)
+struct Glaze { at: math.DVec3, faces: math.DVec3, thin: f64 }
+priv fn glaze(mut t: Thing, a: Glaze, b: Glaze, c: Glaze) {
+    for p in [a, b, c] {
+        let n = unit(p.faces).scale(0.5).add(v3(0.5, 0.5, 0.5))
+        push3(mut t.m.verts, p.at)
+        push3(mut t.m.verts, n)
+        t.m.verts.push((4.0 + p.thin).to_f32())
+        t.m.verts.push(0.0f32)
+        t.m.top = std.f64.max(t.m.top, p.at.y)
+    }
+}
+/// A round limb along `path`, closed by a cap at its end.
+priv fn glass_limb(mut t: Thing, path: [math.DVec3], wide: [f64], thin: [f64], n: u64) {
+    let last = path.len() - 1
+    let (before, side): (Vec<Glaze>, math.DVec3) = ([], v3(1.0, 0.0, 0.0))
+    for k in 0..last + 1 {
+        let on = unit(path[std.num.min(last, k + 1)].sub(path[if k == 0 { 0 } else { k - 1 }]))
+        side = unit(madd(side, on, -side.dot(on)))
+        let other = on.cross(side)
+        let ring: Vec<Glaze> = []
+        for i in 0..n {
+            let a = ring_at(i, n)
+            let out = side.scale(a.cos()).add(other.scale(a.sin()))
+            ring.push(Glaze { at: madd(path[k], out, wide[k]), faces: out, thin: thin[k] })
+        }
+        if k > 0 { for i in 0..n {
+            let j = (i + 1) % n
+            glaze(mut t, before[i], before[j], ring[j])
+            glaze(mut t, before[i], ring[j], ring[i])
+        } }
+        before = move ring
+    }
+}
+priv fn bead_spot(at: math.DVec3, size: math.DVec3, thin: f64, b: f64, a: f64) -> Glaze {
+    let d = v3(b.sin() * a.cos(), b.cos(), b.sin() * a.sin())
+    Glaze { at: at.add(v3(d.x * size.x, d.y * size.y, d.z * size.z)), faces: v3(d.x / size.x, d.y / size.y, d.z / size.z), thin }
+}
+priv fn glass_bead(mut t: Thing, at: math.DVec3, size: math.DVec3, thin: f64) {
+    // (the larger it is, the rounder)
+    let (rows, n) = if size.x > 1.6 { (14u64, 26u64) } else { (9u64, 15u64) }
+    for r in 0..rows { for i in 0..n {
+        let (b, c) = (std.f64.PI * r.to_f64() / rows.to_f64(), std.f64.PI * (r + 1).to_f64() / rows.to_f64())
+        let (p, q) = (ring_at(i, n), ring_at(i + 1, n))
+        if r > 0 { glaze(mut t, bead_spot(at, size, thin, b, p), bead_spot(at, size, thin, b, q), bead_spot(at, size, thin, c, q)) }
+        if r + 1 < rows { glaze(mut t, bead_spot(at, size, thin, b, p), bead_spot(at, size, thin, c, q), bead_spot(at, size, thin, c, p)) }
+    } }
+    t.hull.push(Block.Ball { at, r: 0.9 * std.f64.min(size.x, std.f64.min(size.y, size.z)) })
+}
+/// As the land under it, longer the way it went: see `skip_land`.
+priv fn drawn_out(p: math.DVec3) -> math.DVec3 { v3(p.x, p.y, p.z * (if p.z > 0.0 { 1.0 / 0.76 } else { 1.0 / 1.08 })) }
+
+/// How high its wall is at `a` round it: where arms spring from it it is low, for one flies out over that.
+priv fn skip_high(a: f64, arms: bool) -> f64 {
+    let on = 0.5 + 0.5 * a.cos()
+    mix(0.55, 1.35, on) * (if arms { 1.0 - 0.72 * smoothstep(on, 0.80, 0.93) } else { 1.0 })
+}
+/// A crown that leans on toward +Z: low behind, high before. With arms, what was thrown farthest came down again ahead of it, and set as it stood.
+priv fn skip_crown(seed: u32, arms: bool) -> Thing {
     let t = Thing.new(9900 + seed)
     let tines = 15 + 2 * seed.to_u64()
-    let n = tines * 4
+    let n = tines * 6
     let w = SKIP_WIDE
-    let rings: [(f64, f64); 6] = [(0.90, -0.14), (0.93, 0.06), (0.99, 0.17), (1.05, 0.27), (1.13, 0.36), (1.22, 0.43)]
-    let tall = [t.m.span(0.6, 1.3) for _ in 0..tines]
-    let (at, inner): (Vec<math.DVec3>, Vec<math.DVec3>) = ([], [])
-    for j in 0..6u64 { for k in 0..n + 1 {
-        let a = ring_at(k % n, n)
-        let on = 0.5 + 0.5 * a.cos()
+    let tall = [t.m.span(0.55, 1.35) for _ in 0..tines]
+    // its wall from the foot, where it flows out of the ground, up to its edge, and down again within: how far out, how high, how thin
+    let line = [(1.50f64, -0.30f64, 0.0f64), (1.24, -0.11, 0.0), (1.10, 0.03, 0.05), (1.03, 0.17, 0.18), (1.04, 0.29, 0.38), (1.10, 0.40, 0.66), (1.17, 0.475, 0.95)
+        (1.135, 0.475, 0.95), (1.055, 0.395, 0.66), (0.985, 0.285, 0.38), (0.955, 0.16, 0.18), (0.90, 0.04, 0.05), (0.76, -0.06, 0.0), (0.50, -0.20, 0.0)]
+    let (edge, rows) = (6u64, line.len())
+    let at: Vec<math.DVec3> = []
+    for j in 0..rows { for k in 0..n {
+        let a = ring_at(k, n)
+        let (x, y, thin) = line[j]
         let near = 0.5 + 0.5 * (a * tines.to_f64()).cos()
-        let one = tall[((k % n + 2) / 4) % tines]
-        let up = if j < 2 { 0.0 } else { (j.to_f64() - 1.0) / 4.0 }
-        let high = mix(0.55, 1.35, on)
-        // (where the hood is its wall stays low: one flies out over it)
-        let gate = if hood { smoothstep(on, 0.86, 0.95) } else { 0.0 }
-        let y = (rings[j].1 + 0.15 * up * up * near * near * one) * (if rings[j].1 > 0.0 { mix(high, 0.25, gate) } else { 1.0 })
-        let p = polar(a, w * (rings[j].0 + 0.04 * up * near * one), w * y)
-        let q = v3(p.x, p.y, p.z + 0.42 * std.f64.max(0.0, p.y) * on)
-        at.push(q)
-        inner.push(if j == 5 { q } else { v3(q.x * 0.965, q.y, q.z * 0.965) })
+        let one = tall[((k + 3) / 6) % tines]
+        // its edge is drawn up into the tines
+        let up = thin * thin * (near * near * one * 0.20 + 0.03 * (3.0 * a + seed.to_f64()).sin())
+        let lifts = if y > 0.0 { (y + up) * skip_high(a, arms) } else { y }
+        let p = polar(a, w * (x + 0.03 * thin * near * one), w * lifts)
+        at.push(drawn_out(p).add(v3(0.0, 0.0, 0.40 * std.f64.max(0.0, p.y) * (0.5 + 0.5 * a.cos()))))
     } }
-    let row = n + 1
-    for j in 0..5u64 { for k in 0..n {
-        t.m.paint(if j >= 4 { OTHER } else { STONE })
-        let o = j * row + k
-        t.m.quad(at[o], at[o + 1], at[o + row + 1], at[o + row])
-        t.m.quad(inner[o + 1], inner[o], inner[o + row], inner[o + row + 1])
+    let faces: Vec<math.DVec3> = []
+    for j in 0..rows { for k in 0..n {
+        let along = at[j * n + (k + 1) % n].sub(at[j * n + (k + n - 1) % n])
+        let over = at[std.num.min(rows - 1, j + 1) * n + k].sub(at[(if j == 0 { 0 } else { j - 1 }) * n + k])
+        faces.push(unit(over.cross(along)).neg())
     } }
-    for k in 0..n { t.hull.push(Block.Rod { a: at[k], b: at[5 * row + k], r: 0.05 * w }) }
+    for j in 0..rows - 1 { for k in 0..n {
+        let all: Vec<Glaze> = []
+        for (a, b) in [(j, k), (j, (k + 1) % n), (j + 1, (k + 1) % n), (j + 1, k)] { all.push(Glaze { at: at[a * n + b], faces: faces[a * n + b], thin: line[a].2 }) }
+        glaze(mut t, all[0], all[1], all[2])
+        glaze(mut t, all[0], all[2], all[3])
+    } }
+    for k in 0..n / 2 { t.hull.push(Block.Rod { a: at[2 * n + 2 * k], b: at[edge * n + 2 * k], r: 0.045 * w }) }
     for k in 0..tines {
-        let a = ring_at(k * 4, n)
+        let a = ring_at(k * 6, n)
         let on = 0.5 + 0.5 * a.cos()
-        if hood && on > 0.86 { continue }
-        let foot = at[5 * row + k * 4]
+        if arms && on > 0.80 { continue }
+        let foot = at[edge * n + k * 6].lerp(at[(edge + 1) * n + k * 6], 0.5)
         let out = unit(v3(foot.x, 0.0, foot.z))
-        let long = w * (0.14 * tall[k] + 0.06) * mix(0.7, 1.5, on)
-        let tip = foot.add(out.scale(long * 0.35)).add(v3(0.0, long, 0.55 * long * on))
-        t.m.paint(OTHER)
-        t.limb([madd(foot, UP, -0.08 * w), foot.lerp(tip, 0.25), tip], [0.065 * w, 0.034 * w, 0.016 * w], 5, 0.05)
-        t.m.put(tip.add(v3(0.0, 0.02 * w, 0.0)), v3(tall[k], k.to_f64(), 0.0), math.DVec3.splat(w * (0.03 + 0.02 * tall[k])))
-        t.m.ball()
-        t.m.whole()
+        let long = w * (0.15 * tall[k] + 0.06) * mix(0.7, 1.5, on)
+        let path = [foot.sub(v3(0.0, 0.10 * w, 0.0)), foot.sub(v3(0.0, 0.035 * w, 0.0)), foot.add(v3(0.0, 0.18 * long, 0.02 * long)), foot.add(out.scale(0.10 * long)).add(v3(0.0, 0.48 * long, 0.16 * long * on)), foot.add(out.scale(0.24 * long)).add(v3(0.0, 0.78 * long, 0.36 * long * on)), foot.add(out.scale(0.36 * long)).add(v3(0.0, long, 0.55 * long * on))]
+        glass_limb(mut t, path, [0.012 * w, 0.032 * w, 0.040 * w, 0.025 * w, 0.017 * w, 0.014 * w], [0.80, 0.86, 0.92, 0.95, 1.0, 1.0], 10)
+        let size = w * (0.028 + 0.020 * tall[k])
+        glass_bead(mut t, path[5].add(v3(0.0, 0.7 * size, 0.0)), v3(size, 1.12 * size, size), 1.0)
         // (a few drops had left it already, and hang on threads before it)
-        if on > 0.55 && k % 2 == 0 {
-            let far = tip.add(v3(0.05 * long, 0.55 * long, 1.1 * long))
-            t.limb([tip, tip.lerp(far, 0.5).add(v3(0.0, 0.16 * long, 0.0)), far], [0.010 * w, 0.005 * w, 0.007 * w], 4, 0.0)
-            t.m.put(far, v3(1.0, tall[k], 0.0), math.DVec3.splat(w * 0.034))
-            t.m.ball()
-            t.m.whole()
+        if on > 0.5 && k % 2 == 0 {
+            let tip = path[5].add(v3(0.0, size, 0.0))
+            let far = tip.add(v3(0.06 * long, 0.55 * long, 1.15 * long))
+            glass_limb(mut t, [tip, tip.lerp(far, 0.35).add(v3(0.0, 0.13 * long, 0.0)), tip.lerp(far, 0.7).add(v3(0.0, 0.14 * long, 0.0)), far], [0.009 * w, 0.005 * w, 0.004 * w, 0.006 * w], [1.0, 1.0, 1.0, 1.0], 5)
+            glass_bead(mut t, far, v3(0.030 * w, 0.030 * w, 0.036 * w), 1.0)
         }
     }
-    if hood {
-        // what was thrown farthest came down again ahead of it, and set so: arms that spring from the wall, some joined at their roots, each to where it fell.
-        // One flies out under them, or between
-        let arms: u64 = 4
-        for i in 0..arms {
-            let side = [-1.0f64, -0.5, 0.55, 1.05][i]
-            let a = 0.66 * side + t.m.span(-0.04, 0.04)
-            let (long, high, thick) = (w * t.m.span(0.85, 1.55), w * t.m.span(0.72, 1.12) * (1.0 - 0.22 * side.abs()), w * t.m.span(0.045, 0.075))
-            let root = v3(1.02 * w * a.sin(), 0.04 * w, 1.02 * w * a.cos())
-            let way = unit(v3(0.5 * side + t.m.span(-0.08, 0.08), 0.0, 1.0))
-            let path: Vec<math.DVec3> = []
-            let wide: Vec<f64> = []
-            for k in 0..10u64 {
-                let f = k.to_f64() / 9.0
-                path.push(root.add(way.scale(long * (0.25 * f + 0.75 * f * f.sqrt()))).add(v3(0.0, high * 4.0 * f * (1.0 - f) * (1.0 - 0.25 * f) - 0.10 * w * f, 0.0)))
-                // thick where it left, then thin, with a swelling here and there where it was about to break up into drops
-                wide.push(thick * (if f < 0.15 { 2.1 - 6.0 * f } else { 1.2 - 0.65 * f + 0.35 * std.f64.max(0.0, (17.0 * f + 2.0 * side).sin()) * f }))
+    if arms {
+        // arms that spring from its wall, each to where it fell. One flies out under them, or between
+        for i in 0..4u64 {
+            let side = [-1.0f64, -0.46, 0.50, 1.06][i]
+            let a = 0.60 * side + t.m.span(-0.04, 0.04)
+            let (long, top, thick) = (w * t.m.span(0.9, 1.6), w * t.m.span(0.74, 1.12) * (1.0 - 0.20 * side.abs()), w * t.m.span(0.042, 0.062))
+            let root = drawn_out(polar(a, 1.06 * w, 0.0))
+            let way = unit(v3(0.55 * side + t.m.span(-0.10, 0.10), 0.0, 1.0))
+            let (path, wide, thin): (Vec<math.DVec3>, Vec<f64>, Vec<f64>) = ([], [], [])
+            for k in 0..19u64 {
+                let f = k.to_f64() / 18.0
+                path.push(root.add(way.scale(long * (0.25 * f + 0.75 * f * f.sqrt()))).add(v3(0.0, top * 4.0 * f * (1.0 - f) * (1.0 - 0.25 * f) - 0.34 * w * f * f - 0.26 * w * (1.0 - smoothstep(f, 0.0, 0.12)), 0.0)))
+                // thick where it left, then thin, and where it was about to break up into drops it swells
+                let drops = 0.5 + 0.5 * (26.0 * f + 2.0 * side).sin()
+                wide.push(thick * (0.72 + 2.2 * (1.0 - smoothstep(f, 0.0, 0.16)) + 0.55 * drops * smoothstep(f, 0.3, 0.75) * (1.0 - smoothstep(f, 0.9, 1.0)) + 1.6 * smoothstep(f, 0.90, 1.0)))
+                thin.push(0.10 + 0.62 * smoothstep(f, 0.03, 0.35) * (1.0 - 0.55 * drops * smoothstep(f, 0.3, 0.75)) * (1.0 - smoothstep(f, 0.88, 1.0)))
             }
-            t.m.paint(if i % 2 == 0 { STONE } else { OTHER })
-            t.limb(path, wide, 7, 0.10)
-            for k in 0..9u64 { t.hull.push(Block.Rod { a: path[k], b: path[k + 1], r: 0.8 * wide[k] }) }
-            // where it fell
-            t.m.paint(OTHER)
-            t.m.put(path[9].add(v3(0.0, 0.05 * w, 0.0)), v3(0.0, side, 0.0), v3(0.16 * w, 0.07 * w, 0.20 * w))
-            t.m.dome()
-            t.m.whole()
-            // and a skin of glass from one to the next, near their roots
+            glass_limb(mut t, path, wide, thin, 12)
+            for k in 0..9u64 { t.hull.push(Block.Rod { a: path[2 * k], b: path[2 * k + 2], r: 0.8 * wide[2 * k + 1] }) }
         }
     } else if seed == 1 {
         // what sprang back up in the middle, and leans on as well
-        t.m.paint(STONE)
-        t.limb([v3(0.0, -0.2 * w, 0.0), v3(0.0, 0.1 * w, 0.02 * w), v3(0.0, 0.42 * w, 0.10 * w), v3(0.0, 0.72 * w, 0.24 * w)], [0.34 * w, 0.14 * w, 0.06 * w, 0.045 * w], 9, 0.03)
-        t.m.paint(OTHER)
-        t.m.put(v3(0.0, 0.84 * w, 0.30 * w), v3(0.2, 0.4, 0.0), math.DVec3.splat(0.13 * w))
-        t.m.dome()
-        t.m.whole()
-        t.hull.push(Block.Ball { at: v3(0.0, 0.84 * w, 0.30 * w), r: 0.13 * w })
+        glass_limb(mut t, [v3(0.0, -0.24 * w, 0.0), v3(0.0, -0.10 * w, 0.0), v3(0.0, 0.06 * w, 0.015 * w), v3(0.0, 0.24 * w, 0.05 * w), v3(0.0, 0.44 * w, 0.11 * w), v3(0.0, 0.62 * w, 0.18 * w), v3(0.0, 0.76 * w, 0.25 * w)]
+            [0.60 * w, 0.30 * w, 0.15 * w, 0.085 * w, 0.055 * w, 0.042 * w, 0.050 * w], [0.0, 0.0, 0.05, 0.25, 0.5, 0.75, 0.9], 14)
+        glass_bead(mut t, v3(0.0, 0.88 * w, 0.30 * w), v3(0.125 * w, 0.135 * w, 0.125 * w), 0.7)
     }
-    t.m.paint(STONE)
     t
 }
 /// The stone: dark plates over what is hot still, half sunk in where it came to rest.
 priv fn skip_stone() -> Thing {
     let t = Thing.new(9910)
-    t.m.light(OTHER, 2.0)
-    t.m.put(v3(0.0, 4.6, 0.0), v3(0.3, 0.2, 0.5), v3(8.2, 6.8, 8.8))
-    t.m.dome()
-    t.m.whole()
-    for k in 0..26u64 {
-        // (spread evenly over a ball)
-        let y = 1.0 - 2.0 * (k.to_f64() + 0.5) / 26.0
+    glass_bead(mut t, v3(0.0, 4.6, 0.0), v3(8.3, 6.9, 8.9), 2.5)
+    let _ = t.hull.pop() ?? Block.Ball { at: math.DVec3.ZERO, r: 0.0 }
+    let many: u64 = 34
+    for k in 0..many {
+        // (spread evenly over a ball, and each a flat stone with corners of its own: they all but meet)
+        let y = 1.0 - 2.0 * (k.to_f64() + 0.5) / many.to_f64()
         let (a, r) = (2.39996 * k.to_f64(), (1.0 - y * y).sqrt())
         let d = v3(r * a.cos(), y, r * a.sin())
-        t.m.paint(if k % 4 == 0 { DIM } else { STONE })
-        t.m.put(v3(8.4 * d.x, 4.6 + 7.0 * d.y, 9.0 * d.z), v3(1.3 * d.z, a, -1.3 * d.x), v3(t.m.span(2.3, 3.5), t.m.span(0.9, 1.5), t.m.span(2.2, 3.3)))
-        t.m.rock(0.22)
-        t.m.whole()
+        let u = unit(d.cross(v3(0.3, 1.0, 0.2)))
+        let v = d.cross(u)
+        let wide = t.m.span(0.24, 0.33)
+        let (low, top): (Vec<math.DVec3>, Vec<math.DVec3>) = ([], [])
+        for i in 0..7u64 {
+            let b = ring_at(i, 7) + 0.35 * t.m.rand()
+            let far = wide * t.m.span(0.82, 1.18)
+            for (f, up, outer) in [(far, 0.985f64, false), (far * 0.80, 1.09 + 0.05 * (k % 3).to_f64(), true)] {
+                let p = unit(d.add(u.scale(f * b.cos())).add(v.scale(f * b.sin()))).scale(up)
+                let at = v3(8.3 * p.x, 4.6 + 6.9 * p.y, 8.9 * p.z)
+                if outer { top.push(at) } else { low.push(at) }
+            }
+        }
+        let mid = v3(8.3 * d.x, 4.6 + 6.9 * d.y, 8.9 * d.z).lerp(v3(0.0, 4.6, 0.0), -0.13 - 0.05 * (k % 3).to_f64())
+        for i in 0..7u64 {
+            let j = (i + 1) % 7
+            for q in [(low[i], low[j], top[j]), (low[i], top[j], top[i]), (top[i], top[j], mid)] {
+                let face = unit(q.1.sub(q.0).cross(q.2.sub(q.0)))
+                let out = if face.dot(q.0.sub(v3(0.0, 4.6, 0.0))) < 0.0 { face.neg() } else { face }
+                glaze(mut t, Glaze { at: q.0, faces: out, thin: 1.5 }, Glaze { at: q.1, faces: out, thin: 1.5 }, Glaze { at: q.2, faces: out, thin: 1.5 })
+            }
+        }
     }
-    t.hull.push(Block.Ball { at: v3(0.0, 4.6, 0.0), r: 9.6 })
-    t.m.paint(STONE)
+    t.hull.push(Block.Ball { at: v3(0.0, 4.6, 0.0), r: 9.0 })
     t
 }
 pub fn skip_stands(g: Ground) -> Vec<Stand> {

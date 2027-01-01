@@ -753,10 +753,10 @@ ${w.grown ? `  // a round thing has the slope it was given, on whichever side is
   spot = q / (length(model[0].xyz) * unit);
   vec3 c = color; float g = glow;
   scenery(from, c, g);
-${w.hall ? '  if (dot(round_, round_) > 0.) n = normalize(round_);\n' : ''}  g += addGlow;
+${w.hall || w.rounds ? '  if (dot(round_, round_) > 0.) n = normalize(round_);\n' : ''}  g += addGlow;
   // (a lamp that is half gone has gone dim first, or what is left of it would be bright dots)
   float sunny = shadow(from, n);
-  vec3 out_ = lit(c, n, up, .06, from, sunny) + c * g * there * (1.25 - .55 * dayAt(up))${w.grown ? ' + through(c, n, from, sunny)' : ''};
+  vec3 out_ = lit(c, n, up, .06, from, sunny) + c * g * there * (1.25 - .55 * dayAt(up))${w.grown ? ' + through(c, n, from, sunny)' : ''};${w.rounds ? '\n  // (glass has no light of its surface: what comes of it is what it mirrors, and what comes through)\n  if (clear_.a > 0.) out_ = clear_.rgb;' : ''}
   float range = length(from) / unit, rim = 1. - clamp(-dot(up, normalize(from)), 0., 1.);
 ${w.mist ? '  out_ = misted(out_, from);\n' : ''}  // from over the air it has the same lit rim as the ground (\`aired\`)
   out_ += AIR * (.12 * rim * rim + .7 * pow(rim, 4.)) * (.05 + .95 * dayAt(up)) * (1. - pressure());
