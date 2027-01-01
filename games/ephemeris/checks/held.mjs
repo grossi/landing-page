@@ -15,6 +15,7 @@
 // --all tells of every spot, --root checks another copy of the game.
 import { launch, openGame, serve } from '../tools/browser.mjs';
 import { args, finish, flag, option, say } from '../tools/common.mjs';
+import { longTold } from '../tools/long.mjs';
 import { near } from '../tools/planets.mjs';
 import { turn } from '../tools/turn.mjs';
 import { ripe, stand } from '../tools/views.mjs';
@@ -28,7 +29,8 @@ const HOME = [[[0, 8, 18, 3, -80, -5]], [[1, 21.8, -26.9, 2, 90, 0]], [[2, 21.8,
 const STEPS = [0.02, 0.1, 0.5, 2, 10, 50]; // m, one after another from the first place
 /** Such a light is in broad waves: the ship goes so far, m, and it may differ by no more than this share. */
 const AFAR = 500, OTHER = 0.02;
-const strangers = near(DAY, 5), asked = args.length ? args : ['5', '1', '0', '6', 'sort03', 'sort10'];
+// (where a stone skipped all crowns are of glass, with nothing painted on them)
+const strangers = near(DAY, 5).filter((p) => p.sort !== 'sort10' || longTold(p)?.kind !== 4), asked = args.length ? args : ['5', '1', '0', '6', 'sort03', 'sort10'];
 
 /** In the page: the things near the ship, and how what is painted on them moves as the eye does. */
 async function measure([STEPS, FAINT]) {
