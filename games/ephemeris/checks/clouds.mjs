@@ -21,9 +21,9 @@ const STROKE = 0.35, STEP = 0.35, STILL = 0.02;
  * over it. (Where the ship flies nearer to the eye than `AHEAD` km, as at home, they are thin there anyway.) So many points may be another by the rounding of a sample. */
 const CLOSES = 0.3, THICK = 30, AHEAD = 3, ROUNDED = 3;
 /** How much of the picture may be another when the eye goes 40 m down over a place whose ground lies deep, far over the clouds. On the
- * way through them there is one such step where it changes sides, and close by one or two of some size. And how much of the picture must
- * have clouds on it there, or nothing was looked at. */
-const BALL = 0.005, SIDES = 0.04, ONCE = 2, SEEN = 0.02;
+ * way through them there is one such step where it changes sides, and close by one or two of some size, but none beyond `LEAP`: that would
+ * be too early or too late. And how much of the picture must have clouds on it from over them, and from under them, or nothing was looked at. */
+const BALL = 0.005, SIDES = 0.04, ONCE = 2, LEAP = 0.15, SEEN = 0.02, UNDER = 0.01;
 if (out) mkdirSync(out, { recursive: true });
 const all = near(day, 4).filter((p) => p.radius > 90), cloudy = all.filter((p) => p.make % 16 === 7 && p.sky !== 'clear');
 const found = (word) => (/^\d$/.test(word) ? { name: `home world ${word}`, home: Number(word) } : all.find((p) => (p.sort === word || `${p.sort}/${p.make >> 4}` === word) && (!/^sort|^more|^pair/.test(word) || p.sky !== 'clear')) ?? cloudy.find((p) => p.sky === word || p.body === word));
@@ -105,9 +105,9 @@ async function look([p, W, H, keep]) {
       const z = 1 - (2 * i + 1) / 60, a = i * 2.399963, t = Math.sqrt(1 - z * z), d = [t * Math.cos(a), z, t * Math.sin(a)], at = {};
       if (!sound(d) || ground > -14) continue;
       // (the way through in two of the places: it is long)
-      for (const [name, from, to] of [['ball', 16.1, 15.9], ...(got.deep.length < 2 ? [['through', ground + 22, ground + 10]] : [])]) {
+      for (const [name, from, to] of [['ball', 16.1, 15.9], ...(got.deep.length < 2 ? [['through', ground + 22, ground - 6]] : [])]) {
         let high = from, row = null, off = 9;
-        for (let k = 0; k < 6 && Math.abs(off) > 0.2; k++) {
+        for (let k = 0; k < 14 && Math.abs(off) > 0.2; k++) {
           place(d, high, -0.5); fly(1, [0, 0, 0, 1]); list();
           for (let n = 0; n < last.n; n++) if (last.d[n * STRIDE] === PROGRAM.CLOUDS) row = last.d.slice(n * STRIDE, (n + 1) * STRIDE);
           if (!row) break;
@@ -115,7 +115,7 @@ async function look([p, W, H, keep]) {
         }
         if (!row || Math.abs(off) > 0.2) break;
         const eye = Math.hypot(...row.subarray(HEAD.place, HEAD.place + 3)), none = picture(only(rest)), all = [];
-        for (let h = from, then = null; h >= to - 0.001; h -= 0.04) {
+        for (let h = from, then = null; h >= to - 0.001; h -= name === 'ball' ? 0.04 : 0.08) {
           const moved = row.slice(); for (let k = 0; k < 3; k++) moved[HEAD.place + k] *= (R + h * u) / eye;
           const now = picture(only(rest, [moved])); let other = 0, seen = 0;
           // (every third point will do)
@@ -152,11 +152,15 @@ for (const [word, p] of wanted) {
   }
   if (got.deep) {
     if (process.env.SAY) for (const { through } of got.deep) if (through) console.log(`  through: ${through.map(([other, seen]) => `${(other * 100).toFixed(1)}/${(seen * 100).toFixed(0)}`).join(' ')}`);
+    const ways = got.deep.flatMap((at) => (at.through ? [at.through] : []));
     const all = (name, k) => got.deep.map((at) => (at[name] ?? []).map((m) => m[k])), most = (rows) => Math.max(0, ...rows.flat()), ball = most(all('ball', 0)), seen = most(all('ball', 1)), strokes = Math.max(...all('through', 0).map((row) => row.filter((v) => v > SIDES).length));
     told.push(`deep ground in ${got.deep.length} places, clouds on ${(seen * 100).toFixed(0)}% of the picture, of which ${(ball * 100).toFixed(1)}% is another at once far over them; ${strokes} strokes on the way through, of ${(most(all('through', 0)) * 100).toFixed(1)}%`);
     if (!got.deep.length) faults.push('no deep ground was found');
     else if (seen < SEEN) faults.push(`over deep ground there are clouds on no more than ${(seen * 100).toFixed(1)}% of the picture`);
     if (ball > BALL) faults.push(`over deep ground ${(ball * 100).toFixed(0)}% of the picture is another at a stroke, far over the clouds`);
+    if (ways.length < 2) faults.push(`the way through was tried in ${ways.length} places only`);
+    else if (!ways.some((way) => way.at(-1)[1] >= UNDER)) faults.push('from under them no clouds are seen');
+    if (most(all('through', 0)) > LEAP) faults.push(`on the way through ${(most(all('through', 0)) * 100).toFixed(0)}% of the picture is another at a stroke`);
     if (strokes > ONCE) faults.push(`the clouds change ${strokes} times at a stroke on the way through`);
   }
   const ever = Math.max(0, ...Object.values(got.runs).flat().map((m) => m.hidden ?? 0));
