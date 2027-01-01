@@ -69,6 +69,7 @@ float lie(vec3 d) {
   return -stretch * deep_() * low;
 }`,
 
+  beside: true,
   begins: /* glsl */ `
 ${Object.entries(SORTS).map(([name, n]) => `const int ${name} = ${n};`).join(' ')}
 const int BASIN = 1, RIFT = 2, PEAK = 3, HALF = 4, TOWER = 6;
@@ -99,6 +100,14 @@ void begins() {
   CLOUD = unpacked(signals[26]);
   CLOUD = mix(CLOUD, vec3(dot(CLOUD, vec3(.36))), .28) * vec3(.86, .84, .82);
   AIRS = signals[1];
+}
+// what the planet of a moon throws on it, in its own color (\`tell_planet\`): the more the more of its lit side is turned here, and that is most by night. It is so
+// wide that its light comes round an edge, and goes down by and by
+vec3 beside(vec3 n, vec3 up) {
+  if (signals[28] >= 0.) return vec3(0.);
+  vec3 to = vec3(signals[29], signals[30], signals[31]);
+  vec3 tone_ = unpacked(signals[26]);
+  return tone_ * sqrt(tone_) * 1.7 * (.5 - .5 * dot(sun, to)) * smoothstep(-.29, .29, dot(up, to)) * max(0., (dot(n, to) + .29) / 1.29);
 }
 // on a mountain that stands out of the air there is less of it: by how high that is over the body (\`lies\` comes after this)
 bool bodied(); float lie(vec3 d);

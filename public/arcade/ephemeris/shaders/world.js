@@ -11,6 +11,7 @@
 //   water    GLSL, for a sea so deep that one color will not do: `vec3 sunk(vec3 color, float
 //            range, vec3 ray)`, what is seen through it; `vec3 reaching(vec3 from)`, how
 //            much of the day gets down to a point; `bool closed(float range)`, if nothing is seen. Without it: murk and murky
+//   beside   true if `begins` has a `vec3 beside(vec3 n, vec3 up)`: more light on all that is there, of something that stands in its sky
 //   hall     GLSL, for a deck of cloud with clear air under it: `bool hall_()`, whether this planet has that; `vec3 sunk(vec3
 //            color, float range, vec3 ray)` and `vec3 reaching(vec3 from)` as above, for all heights; `vec4 halled(vec4 sky, vec3 ray)`,
 //            the sky as it is seen from in there; `bool through(vec3 from)`, whether one sees a point of the far side in through an
@@ -315,7 +316,7 @@ vec3 lit(vec3 color, vec3 n, vec3 up, float shine, vec3 from, float sunny) {
   out_ += lamp(from, n, 1. - sunny) * (.12 + .95 * color);
   // the nebula lights what the sun does not, seen from space
   out_ += color * vec3(.5, .6, .9) * .62 * max(0., .4 + .6 * dot(n, vec3(-.79, .6, .13))) * (1. - pressure());
-  // and the brightest parts roll off instead of burning out
+${w.beside ? '  out_ += color * beside(n, up);\n' : ''}  // and the brightest parts roll off instead of burning out
   return out_ / (1. + max(vec3(0.), out_ - .55) * .55);
 }`;
 
@@ -358,7 +359,9 @@ vec3 settled() {
     // (the corners lie a sixtieth of the radius apart: each has the mean of what is round it, or a crest would be sawn)
     vec3 a = normalize(abs(d.y) < .9 ? vec3(d.z, 0., -d.x) : vec3(0., -d.z, d.y)), b = cross(d, a);
     for (int i = 0; i < 6; i++) { float t = float(i) * 1.0471976; high += wave(normalize(d + (a * cos(t) + b * sin(t)) * .013) * stretch); }
-    high /= 7.;` : ''}
+    high /= 7.;
+    // (from some radii off its edge against the sky would have teeth: there it is smooth, and what it is shaped like is only painted)
+    high = mix(high, smooth_(d * stretch), smoothstep(1.7, 3., length(model[3].xyz) / (stretch * unit)));` : ''}
 ${w.hall ? '    high -= 400. * open_; // (there one sees down to the floor)\n' : ''}    return stuff > .5 ? d * max(length(at), (stretch + level + high) * unit) : at;
   }
   vec3 d = normalize(position), at = position;

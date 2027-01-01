@@ -18,7 +18,7 @@ priv fn cell_at(p: math.DVec3) -> (i64, i64, i64) {
 
 priv fn is_home(c: (i64, i64, i64)) -> bool { c.0.abs() <= 1 && c.1.abs() <= 1 && c.2.abs() <= 1 }
 /// Cells nothing is ever built in: home's, and all that the Eyelet reaches.
-priv fn is_kept(c: (i64, i64, i64)) -> bool {
+pub fn is_kept(c: (i64, i64, i64)) -> bool {
     is_home(c) || v3(cell_short(c.0, HOLE_HOME.x), cell_short(c.1, HOLE_HOME.y), cell_short(c.2, HOLE_HOME.z)).length() < HOLE_REACH * MOUTH_HOME
 }
 /// How far cell `i` along an axis stops short of `x`.

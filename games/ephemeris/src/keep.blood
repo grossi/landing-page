@@ -21,6 +21,10 @@
 namespace eph
 
 const KEEP_VERSION: u64 = 6
+/// Of a flight that has a moon with a ground about it (`moon_ground`): a game from before those would take it up and stop, for it does not know that body. So it is told that
+/// this is another version's, and lets go of it. Here both are known.
+/// (Not the next number: that is one bit from this, and a flight that is damaged there would pass)
+const KEEP_MOON: u64 = KEEP_VERSION + 100
 
 pub struct Pages {
     bytes: Vec<u8>
@@ -488,7 +492,8 @@ pub fn Game.put_down(mut g: Game) -> Vec<u8> {
     let look = b.look
     g.surface.lens_pages(mut b)
     let head = Pages.new()
-    for x in [KEEP_VERSION, look, g.seed.to_u64(), sum_of(b.bytes)] { head.put(x, 8) }
+    let version = if g.places.any({ c => grounded_moon(c).is_some() }) { KEEP_MOON } else { KEEP_VERSION }
+    for x in [version, look, g.seed.to_u64(), sum_of(b.bytes)] { head.put(x, 8) }
     head.bytes.append_cloned(b.bytes)
     move head.bytes
 }
@@ -498,7 +503,8 @@ pub fn Game.put_down(mut g: Game) -> Vec<u8> {
 pub fn Game.knows(mut g: Game, kept: [u8]) -> bool {
     if kept.len() < KEPT_HEAD { return false }
     let head = Pages { reading: true, bytes: kept[0..KEPT_HEAD].to_vec(), ..Pages.new() }
-    if head.get(8) != KEEP_VERSION { return false }
+    let version = head.get(8)
+    if version != KEEP_VERSION && version != KEEP_MOON { return false }
     let look = head.get(8)
     let _ = head.get(8)
     head.get(8) == sum_of(kept[KEPT_HEAD..kept.len()]) && look == g.shape()
