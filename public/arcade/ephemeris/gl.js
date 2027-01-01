@@ -27,6 +27,8 @@ const { NEBULA, HOLE, GROUND, FLOOD, AIR, SKY, DOTS, WEATHER, CLOUDS, STAR, SCEN
 const FAR = 1000000, NEAR = 0.008; // planet km; without EXT_clip_control nothing is seen past the first
 // Samples to a pixel. It never changes: every shader would have to be made again for it.
 const SAMPLES = 4;
+/** Which of its signals says where the well of a giant is, and 0 that it has none: `well_signals` in src/worlds/8_hall.blood. */
+const WELL = 30;
 // What a planet's programs are told of what its draw says: the uniform, its place, and how many numbers it is.
 const TOLD = Object.entries({ seed: 1, radius: 1, unit: 1, altitude: 1, skyUp: 3, lampPosition: 3, shipAt: 3, lampDirection: 3, stretch: 1, level: 1, stuff: 1, under: 1, anchor: 3, tiled: 1,
   sunWide: 1, eyeAt: 3, shipDir: 3, minWidth: 1, addGlow: 1, stands: 3, span: 2, thins: 1, foots: 1 }).map(([name, size]) => [name, PLANET[name], size]);
@@ -295,8 +297,10 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
         }
       }
       const mix = mixOf(effectOf(d, at), d[at + HEAD.blend]);
-      const way = wayOf(p, mix);
-      drawnAs(p, 'picture', id === SCENERY || id === PIECE ? MIX.COVER : way);
+      // (the clouds of a giant with a hall under them have an opening: along its rim they cover a part of a pixel, or it would be a saw)
+      const covered = id === SCENERY || id === PIECE || (id === FLOOD && !!worlds[d[at + PLANET.kind]].hall && d[at + SIGNALS + WELL] > 0.5);
+      const way = covered ? MIX.COVER : wayOf(p, mix);
+      drawnAs(p, 'picture', way);
       if (way !== mixed) blend(gl, mixed = way);
       if (d[at + HEAD.cull] !== culled) cull(gl, culled = d[at + HEAD.cull]);
       // the sea is seen through but still stands in front of what is behind it
@@ -305,7 +309,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       if (id === SHIP) hull = at;
       // (its flames and its two trails, but not what else is a ribbon)
       if (p.at.beyond) { if (cloudy) small.lendClouds(); among(p, id !== STREAM || d[at + HEAD.mesh] === MESH.FIRE || d[at + HEAD.mesh] === MESH.MIST); }
-      cover(id === SCENERY || id === PIECE);
+      cover(covered);
       if (id === HOLE) bend.tell(p.at, d, at);
       if (tile !== undefined) small.tellTile(p.at, tile, d, at);
       const gone = id === NEBULA && d[at + HEAD.mode] < 8 && s.below?.beyond(at) ? s.below.much : 0;

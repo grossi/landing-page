@@ -248,7 +248,13 @@ pub struct Stood { rows: Vec<f32>, pub meshes: [u32; 3], pub lists: [u32; 3], pu
 priv fn past_edge(g: Ground, q: math.DVec3, tall: f64) -> f64 {
     let high = tall + g.rises(q)
     let up = std.f64.max(0.0, g.evened(q).length() - g.stretch)
-    (up * (up + 2.0 * g.stretch)).sqrt() + (high * (high + 2.0 * g.stretch)).sqrt()
+    let edge = (up * (up + 2.0 * g.stretch)).sqrt() + (high * (high + 2.0 * g.stretch)).sqrt()
+    if g.hall() == NO_HALL { return edge }
+    // (under the clouds of a giant the edge of the world is that of the floor there, far down: what stands or hangs in its hall is seen
+    // from twice as far as it would be over the clouds. So it is from over them, by one who looks in aslant through the well)
+    let floor = g.stretch - giant_low(g, unit(q).scale(g.stretch)) + HALL_LOW
+    let over = std.f64.max(0.0, q.length() - floor)
+    std.f64.max(edge, (over * (over + 2.0 * floor)).sqrt() + (-HALL_LOW * (2.0 * floor - HALL_LOW)).sqrt())
 }
 
 /// How far the land of a sort may lie under the body it is on, local km: through there one sees past it.
