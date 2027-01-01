@@ -630,6 +630,7 @@ vec3 heaven(vec3 ray, vec3 up, float day) {
     drift: (sort) => ({ 2: [0.16, 0.10], 6: [0.9, 0.02], 8: [1.5, 0.03], 15: [0.22, -0.16], 1: [0.12, -0.05], 9: [0.05, 0.14] })[sort] ?? [0, 0],
     glsl: /* glsl */ `
 vec4 mote(float id, float day) {
+  if (signals[28] < 0.) return vec4(0.); // (a moon: nothing hangs where there is no air)
   int sort = sort_();
   float light = .22 + .78 * day, low = 1. - smoothstep(4., 14., altitude / unit);
   if (sort == BURNING) { float hot = step(.72, id); return vec4(mix(vec3(.20, .17, .17) * (.4 + .6 * day), FIRE, hot), low * mix(.42, .9 * (.5 + .5 * sin(time * 5. + id * 90.)), hot)); }

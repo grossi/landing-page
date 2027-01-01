@@ -2,6 +2,7 @@
 // in every sector, whatever they come to look like. The moons of planets beyond home may
 // change their size and way, but not their names or how many there are: a flight that is kept
 // counts on the list. Those have a record of their own, and a change of it is said apart.
+// (the one moon a day that has a ground has a seed too, and is in that record with it)
 //   node checks/universe.mjs [--record]
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
