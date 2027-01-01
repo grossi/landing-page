@@ -11,6 +11,7 @@ const STRANGERS = Object.fromEntries(near('20261127', 4).reverse().map((p) => [p
 const ALONG = {}, LONGS = {
   vein: [1, [['in it', 200, 3, 240, 4], ['its well', -60, 20, 0, 8, 24], ['its lake', 4, 5, 60, 0], ['its last', -52, 8, -0.01, 13, 5], ['high', 260, 60, 460, 0, 20]]],
   wall: [2, [['in its lane', 300, 12.5, 340, 11.5], ['beside it', 300, 7, 330, 8, 22], ['its neck', 75, 22, 0.01, 10, 9], ['its end', -150, 16, -20, 3], ['in the last', -24, 4.4, -0.01, 4.4], ['high', 260, 60, 460, 0, 20]]],
+  cover: [3, [['in it', 300, 4.5, 340, 4.5], ['over it', 300, 24, 350, 6, 14], ['its hall', 45, 30, 0.01, 6, 12], ['its end', -75, 4.5, -25, 2], ['its stair', -30, 12, -0.01, -2], ['high', 260, 60, 460, 0, 20]]],
 };
 for (const [what, [kind, spots]] of Object.entries(LONGS)) {
   const its = firstLong(near('20261127', 4), kind); if (!its) continue;

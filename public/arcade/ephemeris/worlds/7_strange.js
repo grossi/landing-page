@@ -8,7 +8,7 @@ const rgb = (hex) => `vec3(${[16, 8, 0].map((k) => (((parseInt(hex, 16) >> k) & 
 export const palettes = (name, sets) => `const vec3 ${name}[${sets.flat().length}] = vec3[](${sets.flat().map(rgb).join(', ')});`;
 
 // the sorts that have something of their own here, as src/worlds/7_strange.blood numbers them
-const SORTS = { STRUCK: 0, FROZEN: 1, BURNING: 2, LAYERED: 3, SALT: 4, ARCHES: 6, SPRINGS: 9, SPLASHED: 10, SLABS: 11, SINKS: 12, COLUMNS: 13, BALLS: 14, GLACIERS: 15 };
+const SORTS = { STRUCK: 0, FROZEN: 1, BURNING: 2, LAYERED: 3, SALT: 4, ARCHES: 6, CANYONS: 7, SPRINGS: 9, SPLASHED: 10, SLABS: 11, SINKS: 12, COLUMNS: 13, BALLS: 14, GLACIERS: 15 };
 
 export default {
   air: [0.6, 0.6, 0.6], night: [0.17, 0.18, 0.23], thick: 0.8, steep: true, leans: true, tinted: true, thins: 'thinned()', fuller: 18, meets: 7,
@@ -99,6 +99,20 @@ void begins() {
   CLOUD = unpacked(signals[26]);
   CLOUD = mix(CLOUD, vec3(dot(CLOUD, vec3(.36))), .28) * vec3(.86, .84, .82);
   AIRS = signals[1];
+}
+// What lies lowest on the body of its planet has more of the color that is least like most of its ground. It is a
+// patch on one side, never the half of what one sees of it: src/worlds/7_body.blood has a test for that. (\`torn\` is noise of some 90 km)
+vec3 upon(vec3 d); float halved(vec3 p); float low_(vec3 p);
+vec3 lowest(vec3 color, vec3 up, float torn) {
+  vec3 p = upon(up);
+  // (where the patch begins, and where it is whole)
+  int kind = int(signals[22] + .5);
+  vec2 from = kind == 1 ? vec2(.60, .90) : kind == 2 ? vec2(.66, .90) : kind == 3 ? vec2(.72, .95) : kind == 4 ? vec2(.95, 1.) : kind == 7 ? vec2(.965, 1.) : kind == 8 ? vec2(.84, 1.) : kind == 6 ? vec2(.66, .96) : vec2(.80, 1.);
+  float low = kind == 1 ? halved(p) : low_(p), ragged = kind == 4 || kind == 7 ? .03 : .16;
+  if (low < from.x - .5 * ragged) return color;
+  float much = .7 * smoothstep(from.x, from.y, low + ragged * (torn - .5));
+  vec3 to = distance(MARKS, MOST) > distance(ELSE_, MOST) ? MARKS : ELSE_, light = vec3(.35, .5, .15);
+  return mix(color, to * clamp(dot(color, light) / max(.05, dot(MOST, light)), .3, 1.5), much);
 }
 // on a mountain that stands out of the air there is less of it: by how high that is over the body (\`lies\` comes after this)
 bool bodied(); float lie(vec3 d);
@@ -330,19 +344,7 @@ void common_(in Site s, int sort, inout Skin k) {
   k.color = color * (1. + rough * (.18 * (mid_ - .5) + .22 * (small_ - .5)));
   k.shine = shine;
 }
-// What lies lowest on the body of its planet has more of the color that is least like most of its ground. It is a
-// patch on one side, never the half of what one sees of it: src/worlds/7_body.blood has a test for that
-void faced(in Site s, int sort, inout Skin k) {
-  vec3 p = upon(s.up);
-  // (where the patch begins, and where it is whole)
-  int kind = int(signals[22] + .5);
-  vec2 from = kind == 1 ? vec2(.60, .90) : kind == 2 ? vec2(.66, .90) : kind == 3 ? vec2(.72, .95) : kind == 4 ? vec2(.95, 1.) : kind == 7 ? vec2(.965, 1.) : kind == 8 ? vec2(.84, 1.) : kind == 6 ? vec2(.66, .96) : vec2(.80, 1.);
-  float low = kind == 1 ? halved(p) : low_(p), ragged = kind == 4 || kind == 7 ? .03 : .16;
-  if (low < from.x - .5 * ragged) return;
-  float much = .7 * smoothstep(from.x, from.y, low + ragged * (lumps(s.q, .011) - .5));
-  vec3 to = distance(MARKS, MOST) > distance(ELSE_, MOST) ? MARKS : ELSE_, light = vec3(.35, .5, .15);
-  k.color = mix(k.color, to * clamp(dot(k.color, light) / max(.05, dot(MOST, light)), .3, 1.5), much);
-}
+void faced(in Site s, inout Skin k) { k.color = lowest(k.color, s.up, lumps(s.q, .011)); }
 void sorted(in Site s, int sort, inout Skin k) {
   if (sort == STRUCK) struck(s, k); else if (sort == FROZEN) frozen(s, k); else if (sort == BURNING) burning(s, k); else if (sort == LAYERED) layered(s, k); else common_(s, sort, k);
 }
@@ -473,7 +475,7 @@ void surface(in Site s, inout Skin k) {
 #ifdef FULLER
   landmark(s, sort, k);
 #else
-  if (bodied() && mark_() == 0) faced(s, sort, k);
+  if (bodied() && mark_() == 0) faced(s, k);
 #endif
 }`,
 
@@ -636,7 +638,7 @@ void scenery(vec3 from_, inout vec3 color, inout float glow) {
   int sort = sort_();
   vec3 q = transpose(mat3(model)) * (from_ - model[3].xyz) / unit;
   // (what stands along a long thing is drawn by itself near by, and says where it is: \`stands_where\` in src/scatter.blood)
-  if ((signals[12] < 0. || sort == ARCHES || sort == SLABS) && params[2] > .5) q = vec3(params[4], params[5], params[6]) * spot.x + vec3(params[7], params[8], params[9]) * spot.y + vec3(params[10], params[11], params[12]) * spot.z + vec3(params[13], params[14], params[15]);
+  if ((signals[12] < 0. || sort == ARCHES || sort == SLABS || sort == LAYERED || sort == CANYONS) && params[2] > .5) q = vec3(params[4], params[5], params[6]) * spot.x + vec3(params[7], params[8], params[9]) * spot.y + vec3(params[10], params[11], params[12]) * spot.z + vec3(params[13], params[14], params[15]);
   float px = max(length(dFdx(from_)), length(dFdy(from_))) / unit, other, pale;
   // (each thing has a tint of its own by now)
   vec3 made = color / max(own_, .01);
@@ -654,12 +656,51 @@ void scenery(vec3 from_, inout vec3 color, inout float glow) {
     float t = mix(mix(a, b, smoothstep(1. - min(.9, .15 + w), 1., fract(x))), .5, smoothstep(.7, 2.5, w));
     stone = mix(stone, sort == LAYERED ? MOST : MARKS, smoothstep(.55, .85, t) * .6) * (.72 + .56 * t) * (.62 + .76 * thin((length(q) - stretch) / bed, q, fwidth(length(q)) / bed));
   }
-  // the crystals of a wall (src/worlds/7_wall.blood) shine by night alone, each group in its own measure, and along some stretches, now on one side and now
-  // on the other, hardly at all: so the same piece of it is never the same twice. (The crust that they grow out of glows less, and is far fainter yet)
-  if (glow > .02 && (sort == ARCHES || sort == SLABS)) glow *= (1. - smoothstep(.02, .5, dayAt(normalize(from_ - model[3].xyz)))) * (.07 + .93 * smoothstep(.27, .42, grain(q * .12 + 90.))) * smoothstep(.18, .62, grain(q * 1.1)) * min(1.9, glow * glow * 1.5);
+  // the crystals of a wall or a covered way (src/worlds/7_wall.blood) shine by night alone, each group in its own measure, and along some stretches, now on one side
+  // and now on the other, hardly at all: so the same piece of it is never the same twice. (The crust that they grow out of glows less, and is far fainter yet.)
+  // They shine in the strongest of the planet's colors, each face in its own measure, or they would be holes cut in the dark
+  vec3 face_ = cross(dFdx(from_), dFdy(from_));
+  float rise_ = fwidth(length(q));
+  bool crystal = glow > .02 && (sort == ARCHES || sort == SLABS || sort == LAYERED || sort == CANYONS);
+  float night_ = 0.;
+  vec3 tint = MARKS;
+  if (crystal) {
+    vec3 up_ = normalize(from_ - model[3].xyz), m = normalize(face_);
+    if (dot(m, from_) > 0.) m = -m;
+    night_ = 1. - smoothstep(.02, .5, dayAt(up_));
+    glow *= night_ * (.07 + .93 * smoothstep(.27, .42, grain(q * .12 + 90.))) * smoothstep(.18, .62, grain(q * 1.1)) * min(1.9, glow * glow * 1.5);
+    float side = dot(m, normalize(cross(up_, vec3(.36, .48, .8)))), high = dot(m, up_);
+    float facet = pow(.5 + .38 * side + .12 * high, 1.5);
+    glow = min(glow, 1.4) * (.14 + 1.2 * facet);
+    float most = 0.;
+    for (int i = 0; i < 4; i++) { vec3 c = tone(i); float top = max(c.r, max(c.g, c.b)), much = (top - min(c.r, min(c.g, c.b))) / max(top, .01) + .01; if (much > most) { most = much; tint = c / max(top, .01); } }
+    // (paler where it is bright, as what shines is)
+    tint = mix(tint * tint, vec3(1.), .10 + .30 * facet);
+  }
+  // what is left of a plain over a covered way (src/worlds/7_cover.blood), green in the model, looks as that does beside it: the same sums as in \`layered\` and \`common_\`
+  bool sandy = (sort == LAYERED || sort == CANYONS) && made.g - max(made.r, made.b) > .25;
+  if (sandy) {
+    pixel_ = px;
+    vec3 d = normalize(q), p = (q + 30.) * .3, p2 = TURN * p * 2.07 + 13.;
+    if (sort == LAYERED) {
+      float x = (length(q) - stretch) / 1.7 + .30 * (drift_(q, .05) - .5), w = clamp(rise_ / 1.7, 1e-3, 4.), i = floor(x), grit = drift_(q + 30., .3);
+      int a = int(three(vec3(i + 128., 3., 5.)).x * 4.), b = int(three(vec3(i + 129., 3., 5.)).x * 4.);
+      stone = mix(mix(tone(a), tone(b), smoothstep(1. - min(.9, .12 + w), 1., fract(x))), .25 * (MOST + ELSE_ + MARKS + STONE), smoothstep(.7, 2.5, w));
+      stone = mix(stone, MARKS * .95, .55 * smoothstep(.3, .7, grit)) * (.52 + .5 * grit);
+    } else {
+      float grit = .045 + .51 * mix(.5, grain(p), seen(3.3, px)) + .26 * mix(.5, grain(p2), seen(1.6, px)) + .14 * mix(.5, grain(TURN * p2 * 2.03), seen(.8, px));
+      vec3 l = (q + 210.) * .06;
+      float patch_ = .64 * mix(.5, grain(l), seen(16.7, px)) + .36 * mix(.5, grain(TURN * l * 2.3 + 13.), seen(7.2, px));
+      stone = MARKS * (.58 + .52 * grit + .30 * (patch_ - .5));
+    }
+    // (and the grain that the ground has near by, which is relief there and is only painted here)
+    stone *= 1. + .20 * (mix(.5, grain(TURN * q * 2.), seen(.5, px)) - .5) + .26 * (mix(.5, grain(q * 6.), seen(.167, px)) - .5) + .26 * (mix(.5, grain(TURN * q * 28.), seen(.036, px)) - .5);
+    vec3 o = q * .011;
+    if (bodied()) stone = lowest(stone, d, .64 * mix(.5, grain(o), seen(91., px)) + .36 * mix(.5, grain(TURN * o * 2.3 + 13.), seen(39., px)));
+  }
   // (and what has a light in it, in the halls of src/worlds/7_halls.blood; or is stone that such a light falls on: by day that is hardly seen)
-  vec3 second = glow > .02 && sort == SINKS && glow < .5 ? mix(STONE, FIRE, mix(.85, .16, dayAt(normalize(from_ - model[3].xyz)))) : glow > .02 && (sort == SINKS || sort == GLACIERS) ? FIRE : glow > .02 && sort == COLUMNS ? MARKS * 1.5 : sort == GLACIERS ? ELSE_ : sort == SPRINGS ? ELSE_ : sort == SPLASHED ? MARKS : sort == FROZEN || sort == SALT ? mix(STONE, FIRE, .45) : sort == BURNING || sort == BALLS ? FIRE : MARKS;
-  color = mix(stone, second, other) * pale * max(.12, .55 + .9 * n);
+  vec3 second = glow > .02 && sort == SINKS && glow < .5 ? mix(STONE, FIRE, mix(.85, .16, dayAt(normalize(from_ - model[3].xyz)))) : glow > .02 && (sort == SINKS || sort == GLACIERS) ? FIRE : glow > .02 && sort == COLUMNS ? MARKS * 1.5 : sort == GLACIERS ? ELSE_ : sort == SPRINGS ? ELSE_ : sort == SPLASHED ? MARKS : sort == FROZEN || sort == SALT ? mix(STONE, FIRE, .45) : sort == BURNING || sort == BALLS ? FIRE : mix(MARKS, tint, night_);
+  color = sandy ? stone : mix(stone, second, other) * pale * max(.12, .55 + .9 * n);
   float shine = signals[17];
   if (shine > 0. && glow < .5) {
     vec3 m = normalize(cross(dFdx(from_), dFdy(from_))), eye = -normalize(from_);
