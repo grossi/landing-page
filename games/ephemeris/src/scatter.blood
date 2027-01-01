@@ -521,9 +521,9 @@ priv fn hanging(g: Ground, lat: [f32], at: math.DVec3, q: math.DQuat, wide: f64,
     }
     (most, high - low)
 }
-/// How the ground lies about `root` by three points `far` from it, the first `from` radians round: how much lower the lowest is, how far the middle of the three is off the ground there (that is how
-/// uneven it is), local km, and which way is up from their plane.
-struct About { drop: f64, uneven: f64, up: math.DVec3 }
+/// How the ground lies about `root` by three points `far` from it, the first `from` radians round: how far the middle of the three is off the ground there, local km, which is how
+/// uneven it is, and which way is up from their plane.
+struct About { uneven: f64, up: math.DVec3 }
 /// Ground that is no more uneven than that is a slope.
 const EVEN: f64 = 0.10
 /// Which way ground falls that faces `to`.
@@ -534,20 +534,16 @@ priv fn about_it(g: Ground, lat: [f32], root: math.DVec3, height: f64, far: f64,
     let east = north.cross(root)
     let here = height / g.scale
     let at: [math.DVec3; 3] = [root; 3]
-    let out = About { drop: -1.0e9, uneven: 0.0, up: root }
     let sum = 0.0f64
     for k in 0..3u64 {
         let way = east.scale((from + ring_at(k, 3)).cos()).add(north.scale((from + ring_at(k, 3)).sin()))
         let d = unit(madd(root.scale(here), way, far))
         let high = g.probe(lat, d).height / g.scale
         at[k] = d.scale(high)
-        out.drop = std.f64.max(out.drop, here - high)
         sum += high - here
     }
-    out.uneven = (sum / 3.0).abs()
     let n = unit(at[1].sub(at[0]).cross(at[2].sub(at[0])))
-    out.up = if n.dot(root) < 0.0 { n.neg() } else { n }
-    move out
+    About { uneven: (sum / 3.0).abs(), up: if n.dot(root) < 0.0 { n.neg() } else { n } }
 }
 
 /// The same only where it has a foot (`feet_of`), and the way from its middle to the one that is the highest. It asks no more once one is over `enough`.
