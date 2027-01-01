@@ -10,7 +10,9 @@ export function createInput(area, { burnZone, slowZone, indicator, enabled, pres
   const stale = new Set();
   const mouse = { x: 0, y: 0, down: false };
   const touches = new Map();
-  let anchor = null, stick = { x: 0, y: 0 }, burnTouch = null, slowTouch = null, touching = false;
+  // the thumbs that are on a button, and which: one that goes over to the other presses that
+  const pressing = new Map();
+  let anchor = null, stick = { x: 0, y: 0 }, touching = false;
   // how far the mouse, or the thumb that steers, has gone since the game last asked, pixels;
   // and where the mouse was seen last, if it is here
   let gone = { x: 0, y: 0 }, seen = null;
@@ -27,16 +29,23 @@ export function createInput(area, { burnZone, slowZone, indicator, enabled, pres
     for (const k of keys) stale.add(k);
     keys.clear();
     touches.clear();
+    pressing.clear();
     Object.assign(mouse, { x: 0, y: 0, down: false });
-    anchor = burnTouch = slowTouch = seen = null;
+    anchor = seen = null;
     stick = { x: 0, y: 0 };
     gone = { x: 0, y: 0 };
     touching = false;
     drawStick();
   }
-  const on = (zone, e) => {
-    const r = zone.getBoundingClientRect();
-    return r.width > 0 && e.clientX >= r.left - BURN_SLOP && e.clientX <= r.right + BURN_SLOP && e.clientY >= r.top - BURN_SLOP && e.clientY <= r.bottom + BURN_SLOP;
+  /** The button that is under a thumb, or null: where they lie close, the one whose middle is nearer. */
+  const under = (e) => {
+    let found = null, least = Infinity;
+    for (const [name, zone] of [['burn', burnZone], ['slow', slowZone]]) {
+      const r = zone.getBoundingClientRect(), off = Math.hypot(e.clientX - (r.left + r.right) / 2, e.clientY - (r.top + r.bottom) / 2);
+      const on = r.width > 0 && e.clientX >= r.left - BURN_SLOP && e.clientX <= r.right + BURN_SLOP && e.clientY >= r.top - BURN_SLOP && e.clientY <= r.bottom + BURN_SLOP;
+      if (on && off < least) [found, least] = [name, off];
+    }
+    return found;
   };
 
   area.addEventListener('pointerdown', (e) => {
@@ -49,12 +58,9 @@ export function createInput(area, { burnZone, slowZone, indicator, enabled, pres
     // (a tap that was for the menu does not steer)
     if (spent) return;
     touching = true;
-    if (burnTouch === null && on(burnZone, e)) {
-      burnTouch = e.pointerId;
-      return;
-    }
-    if (slowTouch === null && on(slowZone, e)) {
-      slowTouch = e.pointerId;
+    const button = under(e);
+    if (button) {
+      pressing.set(e.pointerId, button);
       return;
     }
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -77,6 +83,8 @@ export function createInput(area, { burnZone, slowZone, indicator, enabled, pres
       touching = false;
       return;
     }
+    // (beside both it keeps what it holds: a thumb drifts)
+    if (pressing.has(e.pointerId)) pressing.set(e.pointerId, under(e) ?? pressing.get(e.pointerId));
     const t = touches.get(e.pointerId);
     if (!t) return;
     if (anchor?.id === e.pointerId) gone = { x: gone.x + e.clientX - t.x, y: gone.y + e.clientY - t.y };
@@ -96,8 +104,7 @@ export function createInput(area, { burnZone, slowZone, indicator, enabled, pres
       mouse.down = false;
       return;
     }
-    if (burnTouch === e.pointerId) burnTouch = null;
-    if (slowTouch === e.pointerId) slowTouch = null;
+    pressing.delete(e.pointerId);
     touches.delete(e.pointerId);
     if (anchor?.id === e.pointerId) {
       const next = touches.entries().next().value;
@@ -137,7 +144,8 @@ export function createInput(area, { burnZone, slowZone, indicator, enabled, pres
   for (const type of ['blur', 'pointercancel', 'touchcancel']) addEventListener(type, release);
   document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
 
-  const burning = () => mouse.down || burnTouch !== null || keys.has('Space') || keys.has('KeyW'), slowing = () => slowTouch !== null || keys.has('KeyS');
+  const thumbOn = (button) => [...pressing.values()].includes(button);
+  const burning = () => mouse.down || thumbOn('burn') || keys.has('Space') || keys.has('KeyW'), slowing = () => thumbOn('slow') || keys.has('KeyS');
   const held = (...codes) => (codes.some((c) => keys.has(c)) ? 1 : 0);
   const across = () => held('ArrowRight', 'KeyD') - held('ArrowLeft', 'KeyA'), along = () => held('ArrowDown') - held('ArrowUp');
   return {
