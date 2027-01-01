@@ -424,6 +424,17 @@ void main() {
   pixel = vec4(finish(lit), 1.);
 }`)];
 
+const PARTS = `// Of gas that goes behind a world below (\`sinking\` in gl.js) two parts are laid, behind it and before it: where there is
+// nothing between them they come to as much as one
+uniform float gone; uniform vec4 past;
+float partOf(float cover) { return gone < 0. ? -gone / (1. - cover * (1. + gone)) : 1. - gone; }
+// how far off the far side of that world is (\`past\`: its middle, and how far all of it reaches), on a way that meets it: only there
+// gas must lie behind it, and all else that is out there has it where it is
+float farSide() {
+  float n = length(ray), b = dot(past.xyz, ray) / n, h = b * b - dot(past.xyz, past.xyz) + past.w * past.w;
+  return past.w > 0. && b > 0. && h > 0. ? (reach - 1.) * (b + sqrt(h)) / n : 0.;
+}
+`;
 // how far off a volume is goes in two bytes of the sheet, as a logarithm
 const PACKED = 'const float PACK = 1. / log2(200001.);';
 /** The far side of a box, and the stretch of the ray that lies in it. A volume
@@ -436,9 +447,10 @@ ${PACKED}
 uniform float small;
 in vec3 ray; uniform mat4 model; uniform float time, alpha, size; uniform vec3 sun; uniform vec4 color;
 float dither() { return fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711, .00584)))); }
-void lay(vec3 c, float cover, float t) {
+${PARTS}void lay(vec3 c, float cover, float t) {
+  cover *= partOf(cover);
   float away = (reach - 1.) * min(1., t / length(ray)), d = log2(1. + away) * PACK;
-  gl_FragDepth = depthAt(away);
+  gl_FragDepth = depthAt(max(away, farSide()));
   // painted small it is filtered later, and so carries its cover with it
   pixel = vec4(small > .5 ? c * cover : c, cover);
   where_ = vec4(floor(d * 255.) / 255., fract(d * 255.), 0., 1.);
@@ -458,8 +470,8 @@ vec3 frame(out vec3 from, out vec3 dir) {
 ${text}`;
 const box = vertex('ray = world;', 'out vec3 ray;');
 /** Lays a volume painted small over the picture. */
-const laid = fragment(`${DEPTH} ${PACKED} uniform sampler2D sheet, sheetDepth; uniform vec4 tile; uniform vec2 across;
-void main() {
+const laid = fragment(`${DEPTH} ${PACKED} uniform sampler2D sheet, sheetDepth; uniform vec4 tile; uniform vec2 across; in vec3 ray;
+${PARTS}void main() {
   // which tile, and how much of it was painted
   vec2 at = gl_FragCoord.xy / across * tile.zw, tiles = vec2(2., 4.), edge = .5 * tiles / vec2(textureSize(sheet, 0)), end = tile.zw - edge * 1.5;
   // four taps between texels even out the grain the marching leaves
@@ -470,8 +482,8 @@ void main() {
   if (c.a < .002) discard;
   vec2 d = texture(sheetDepth, at).rg;
   float away = d.x + d.y / 255.;
-  gl_FragDepth = depthAt(away > 0. ? exp2(away / PACK) - 1. : 2e5);
-  pixel = vec4(c.rgb / c.a, c.a);
+  gl_FragDepth = depthAt(max(away > 0. ? exp2(away / PACK) - 1. : 2e5, farSide()));
+  pixel = vec4(c.rgb / c.a, c.a * partOf(c.a));
 }`);
 
 // 0..3 the lumps: middle and radius; 4..6 the newborn stars; \`size\` which gas

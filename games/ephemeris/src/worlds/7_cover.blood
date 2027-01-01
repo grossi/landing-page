@@ -1,0 +1,813 @@
+/// The long thing of the layered lands and of the canyons: a covered way. Water ran here under a hard bed and took away the soft ones below it; then
+/// the bed broke in, here more and there less. What is left is a gorge under roofs, dark and light by turns, that lie level with the plain and are
+/// what is left of it. It winds, and is wider here and narrower there. On the way there are halls to one side of it, tables of rock that it goes
+/// round on both sides, and places where a bank has come down. It begins in a round hall and ends where the water went down.
+///
+/// The land comes up to its rim on both sides, torn at its edges, or it would look like a pipe laid on the ground. No two are alike: `Long.own` says
+/// how wide it is, what there is most of along it, and which forms its two ends have (`Cover`).
+namespace eph
+
+/// Km, of one of size 1: how deep its floor lies under the rim, half as wide as that is, and how far behind that its banks end.
+const COVER_DEEP: f64 = 10.0
+const COVER_HALF: f64 = 6.0
+const COVER_BANK: f64 = 10.5
+/// How long a piece is, and from one to the next at most.
+const COVER_PIECE: f64 = 21.0
+const COVER_STEP: f64 = 16.2
+/// A fork: half as long as it is, and how far its banks go out. A hall to one side: how far its middle is, and how wide it is.
+const FORK_LONG: f64 = 28.0
+const FORK_OUT: f64 = 11.5
+const NOOK_OFF: f64 = 21.0
+const NOOK_WIDE: f64 = 12.5
+/// The two ends: how wide they are.
+const SOURCE_WIDE: f64 = 24.0
+const SINK_WIDE: f64 = 36.0
+
+/// What stands at the places along it.
+const NOOK: u64 = 0
+const FORK: u64 = 1
+const FALL: u64 = 2
+
+struct Cover {
+    size: f64
+    /// What most of the places along it are, and how many there are: on the deepest body, where all is nearer together, two forks still have room.
+    what: u64
+    places: u64
+    /// How many pieces under a roof follow each other, and how many that are open.
+    dark: f64
+    open: f64
+}
+priv fn cover_of(g: Ground) -> Cover {
+    let o = g.long.own
+    let s = g.long.runs[0]
+    Cover { size: mix(0.88, 1.12, o[0]), what: std.num.min(2, (o[1] * 3.0).to_u64()), places: cover_places(s.to - s.from, g.stretch, o[2]), dark: mix(1.4, 3.4, o[3]), open: mix(0.8, 2.6, o[4]) }
+}
+/// How many places there are along one so long, radians, and how far the first is from its beginning and each from the last, of its length: the way bends once between two
+/// of them, and runs straight at each (`long_of`), for a fork is straight.
+pub fn cover_places(long: f64, stretch: f64, own: f64) -> u64 { std.num.max(3, (long * stretch / mix(120.0, 155.0, own)).to_u64()) }
+pub fn cover_first(places: u64) -> (f64, f64) { (0.85 / (places.to_f64() + 0.75), 1.0 / (places.to_f64() + 0.75)) }
+/// How large it is at `u`: as wide and as high.
+priv fn cover_size(g: Ground, u: f64) -> f64 {
+    let o = g.long.own
+    let x = u * g.stretch
+    let size = mix(0.88, 1.12, o[0]) * (1.0 + 0.17 * (x / mix(38.0, 62.0, o[5]) + 9.0 * o[6]).sin() + 0.07 * (x / 21.0 + 7.0 * o[7]).sin())
+    // (its two ends are all of one size, and the floor under them has to be as deep as theirs)
+    let s = g.long.runs[0]
+    mix(1.0, size, smoothstep(std.f64.min(u - s.from, s.to - u) * g.stretch, 8.0, 64.0))
+}
+/// The `k`th place along it: where, what is there, and on which side.
+priv fn cover_place(g: Ground, k: u64) -> (f64, u64, f64) {
+    let s = g.long.runs[0]
+    let how = cover_of(g)
+    let r = Rng.new(g.number ^ (0xc07e + 977 * k.to_u32()))
+    let (pick, side) = (r.next(), r.next())
+    let (first, each) = cover_first(how.places)
+    let what = if pick < 0.64 { how.what } else { (pick * 91.0).to_u64() % 3 }
+    (mix(s.from, s.to, first + each * k.to_f64()), what, if side < 0.5 { -1.0 } else { 1.0 })
+}
+/// Half as long as the place is, km.
+priv fn place_long(what: u64) -> f64 { if what == FORK { FORK_LONG } else { 0.5 * COVER_PIECE } }
+/// How far its banks go out at `z` from the middle of a fork.
+priv fn fork_out(z: f64) -> f64 { let t = clamp01(1.0 - z.abs() / (FORK_LONG - 3.0)) ; FORK_OUT * smooth(std.f64.min(1.0, 2.2 * t)) }
+
+// ---- its land ----
+
+/// Km along and to the side of the place at `mid`, as the piece lies that stands there: the way goes straight past it, but at a slant to its run.
+priv fn beside_place(s: Run, mid: f64, d: math.DVec3, k: f64) -> (f64, f64) {
+    let c = run_point(s, mid)
+    let on = unit(run_point(s, mid + 0.002).sub(run_point(s, mid - 0.002)))
+    let left = c.cross(on)
+    (d.sub(c).dot(on) * k, d.sub(c).dot(left) * k * (if left.dot(s.at) < 0.0 { -1.0 } else { 1.0 }))
+}
+pub fn cover_land(g: Ground, lat: [f32], d: math.DVec3, n: math.DVec3, base: Land) -> Land {
+    let s = g.long.runs[0]
+    let broad = std.f64.clamp(g.stretch / 620.0, 1.0, 2.0)
+    let (u, across) = run_beside(s, d, g.stretch, 84.0 * broad / g.drawn(d))
+    if across > 9.0e5 { return base }
+    let k = g.stretch * g.drawn(d)
+    let x = across * g.drawn(d)
+    let on = std.f64.clamp(u, s.from, s.to)
+    let past = (u - on).abs() * k
+    let size = cover_size(g, on)
+    // how far it is from the edge of its floor, and from that of the nearest place along it
+    let off = (x * x + past * past).sqrt() - COVER_HALF * size
+    let how = cover_of(g)
+    let at = (on - s.from) / (s.to - s.from) * (how.places.to_f64() + 0.75) - 0.85
+    // (both it lies between, or half way from a hall to the next place the land would be cut off)
+    let (own_, one) = (off, std.f64.max(0.0, at.floor()).to_u64())
+    for p in one..std.num.min(how.places, one + 2) {
+        let (mid, what, side) = cover_place(g, p)
+        let (z, aside) = beside_place(s, mid, d, k)
+        let its = cover_size(g, mid)
+        if what == FORK { off = std.f64.min(off, own_ - fork_out(z / its) * its) } else if what == NOOK { off = std.f64.min(off, ((aside - side * NOOK_OFF * its) * (aside - side * NOOK_OFF * its) + z * z).sqrt() - NOOK_WIDE * its) }
+    }
+    let (from, to) = (dist(d, run_point(s, s.from)) * k, dist(d, run_point(s, s.to)) * k)
+    off = std.f64.min(off, std.f64.min(from - SOURCE_WIDE + 2.0, to - SINK_WIDE + 3.0))
+    // the body may slope across it, and it lies level there. Along it it goes as the body does, past its ends as well
+    let low = mix(g.lie(d), g.lie(run_point(s, std.f64.clamp(u, s.from - 60.0 / k, s.to + 60.0 / k))), 1.0 - smoothstep(off, 8.0, 42.0))
+    let own = base.height - g.lie(d)
+    // On both sides the land is a plateau as high as its rim, torn at its edges; what is higher breaks off some km before it
+    let torn = noise(lat, n, 0.035) + 0.5 * noise(lat, n, 0.09)
+    let rim = 1.0 - smoothstep(off + 9.0 * torn, 15.0, 25.0)
+    let table = std.f64.max(0.0, own) * smoothstep(off + 3.5 * torn, 7.0, 11.5)
+    let top = mix(own, std.f64.max(table, 0.2 * noise(lat, n, 0.11)), rim)
+    // (its edge runs in and out over the top of the banks)
+    let cut = 1.0 - smoothstep(off - 1.5 * noise(lat, n, 0.13) - 0.8 * noise(lat, n, 0.31), 0.9, 6.2)
+    let dyed = (1.0 - smoothstep(off / broad + 8.0 * torn, 15.0, 27.0)) * (1.0 - smoothstep(past, 20.0, 46.0))
+    let well = 1.0 - smoothstep(to, 9.0, 13.0)
+    Land {
+        height: low + mix(top + 0.9 * rim, -COVER_DEEP * size + 0.35 * noise(lat, n, 0.12), cut) - 5.0 * well
+        matter: mix(base.matter, 1.0, std.f64.max(dyed, smoothstep(cut, 0.9, 1.0))), wear: base.wear * (1.0 - dyed), side: base.side
+    }
+}
+pub fn cover_clears(g: Ground, d: math.DVec3, wide: f64, large: bool) -> bool {
+    let s = g.long.runs[0]
+    let (u, across) = run_beside(s, d, g.stretch, 100.0)
+    if across > 9.0e5 { return false }
+    let k = g.stretch * g.drawn(d)
+    let x = across * g.drawn(d)
+    // (as wide as its banks are there. What is flat but wide would lie half in the back of one)
+    let most = cover_size(g, std.f64.max(s.from, std.f64.min(s.to, u)))
+    let room = if large { COVER_BANK * most + 3.5 + wide } else if wide > 1.5 { COVER_BANK * most + 1.5 } else { 0.6 }
+    if dist(d, run_point(s, s.from)) * k < SOURCE_WIDE + room || dist(d, run_point(s, s.to)) * k < SINK_WIDE + room { return true }
+    if u < s.from || u > s.to { return false }
+    if x.abs() < COVER_HALF * most + room { return true }
+    for p in 0..cover_of(g).places {
+        let (mid, what, side) = cover_place(g, p)
+        let its = cover_size(g, mid)
+        let (z, x) = beside_place(s, mid, d, k)
+        if what == FORK && x.abs() < (COVER_HALF + fork_out(z / its)) * its + room { return true }
+        if what == NOOK && (x - side * NOOK_OFF * its) * (x - side * NOOK_OFF * its) + z * z < (NOOK_WIDE * its + room) * (NOOK_WIDE * its + room) { return true }
+    }
+    false
+}
+
+// ---- what stands in it ----
+
+const C_OPEN: u64 = 0
+const C_ROOF: u64 = 2
+const C_HOLE: u64 = 3
+const C_SPANS: u64 = 4
+const C_NOOK: u64 = 5
+const C_FALL: u64 = 6
+const C_FORK: u64 = 7
+const C_SOURCE: u64 = 8
+const C_SINK: u64 = 10
+pub fn cover_things() -> Vec<Thing> {
+    let all = [cover_piece(9800, 0), cover_piece(9801, 5), cover_piece(9802, 1), cover_piece(9803, 2), cover_piece(9804, 3), cover_nook(), cover_fall(), cover_fork(), cover_source(0), cover_source(1), cover_sink(0), cover_sink(1)]
+    [seamless(move t) for t in move all]
+}
+
+/// What is solid of it, with the blocks along Z that go on in one another made one: a ship pressed into a row of short ones would be pushed out of each
+/// toward the next, along in the stone, for that is the nearest way out of it.
+priv fn seamless(move t: Thing) -> Thing {
+    let all: Vec<Block> = []
+    for b in t.hull {
+        let taken = false
+        if b is .Slab { at, half, turn: angle } { if angle == 0.0 { for k in 0..all.len() {
+            if taken { continue }
+            if all[k] is .Slab { at: p, half: h, turn: other } {
+                let same = other == 0.0 && (p.x - at.x).abs() + (p.y - at.y).abs() + (h.x - half.x).abs() + (h.y - half.y).abs() < 0.02
+                if same && ((p.z - at.z).abs() - h.z - half.z).abs() < 0.02 {
+                    let (from, to) = (std.f64.min(p.z - h.z, at.z - half.z), std.f64.max(p.z + h.z, at.z + half.z))
+                    all[k] = Block.Slab { at: v3(p.x, p.y, 0.5 * (from + to)), half: v3(h.x, h.y, 0.5 * (to - from)), turn: 0.0 }
+                    taken = true
+                }
+            }
+        } } }
+        if !taken { all.push(b) }
+    }
+    Thing { hull: move all, ..t }
+}
+
+/// What is level with the plain and has its sand on it: the shader gives it the color of that.
+const SANDY: u32 = 0x70ff70
+/// The bank in beds, from behind its top down to under the floor: how far behind the edge of the floor, and how high.
+const COVER_BEDS: [(f64, f64); 12] = [(10.5, 6.5), (9.8, 10.2), (2.9, 10.5), (1.9, 9.8), (2.9, 8.9), (1.4, 8.0), (1.2, 6.1), (2.2, 5.4), (0.7, 4.5), (0.5, 2.5), (1.4, 2.0), (0.0, 0.9)]
+/// One bank along Z from `from` to `to`, on the side `side`, that goes out by `outs` at each of its nodes. What is solid of it follows.
+priv fn bank(mut t: Thing, from: f64, to: f64, side: f64, outs: [f64]) {
+    let n = outs.len() - 1
+    let colors: [u32; 12] = [STONE, SANDY, OTHER, DIM, DIM, OTHER, STONE, DIM, OTHER, STONE, DIM, STONE]
+    let long = (to - from) / n.to_f64()
+    let before: Vec<math.DVec3> = []
+    for j in 0..n + 1 {
+        let z = from + long * j.to_f64()
+        let end = j == 0 || j == n
+        // (its upper beds are broken back more than the lower ones)
+        let wave = if end { 0.0 } else { t.m.span(-0.6, 0.6) }
+        let ring: Vec<math.DVec3> = []
+        for b in COVER_BEDS { ring.push(v3(side * (COVER_HALF + outs[j] + b.0 + (if b.0 < 9.0 { wave * (0.25 + 0.09 * b.1) } else { 0.0 })), b.1 - (if end && b.1 > 10.0 { 0.55 } else { 0.0 }), z)) }
+        ring.push(v3(side * (COVER_HALF + outs[j] - 0.4), -4.0, z))
+        if j > 0 {
+            for k in 0..12u64 {
+                t.m.paint(colors[k])
+                if side < 0.0 { t.m.quad(before[k], ring[k], ring[k + 1], before[k + 1]) } else { t.m.quad(before[k + 1], ring[k + 1], ring[k], before[k]) }
+            }
+            // (at its ends it stands back: the next piece lies over those, a little turned, and who slips along it would be caught by every one of them)
+            let out = std.f64.max(outs[j], outs[j - 1]) + COVER_HALF + (if j == 1 || j == n { 1.0 } else { 0.0 })
+            // (in three steps, as it goes back toward its top)
+            for (foot, top) in [(0.35f64, 4.9f64), (1.2, 8.3), (2.2, 10.3)] { t.hull.push(Block.Slab { at: v3(side * (out + 0.5 * (foot + 10.0)), 0.5 * (top - 4.3), z - 0.5 * long), half: v3(0.5 * (10.0 - foot), 0.5 * (top + 4.3), 0.5 * long), turn: 0.0 }) }
+        }
+        // (closed at both ends: beside the door of a hall one sees what it is made of)
+        if end {
+            t.m.paint(DIM)
+            for k in 1..12u64 { if (side < 0.0) == (j == 0) { t.m.tri(ring[0], ring[k], ring[k + 1]) } else { t.m.tri(ring[0], ring[k + 1], ring[k]) } }
+        }
+        before = move ring
+    }
+}
+/// Where its solid blocks meet: as it would be if it had broken along a ruler, for blocks that go on in one another let nobody in between them.
+priv fn roof_x(mids: [f64], wides: [f64], j: u64, k: u64) -> f64 { mids[j] + (k.to_f64() / 3.0 - 1.0) * (wides[j] + 2.3) }
+/// A roof over it from node to node: what is left of the hard bed, thinner toward its middle. `gone` says where it has broken in, a row for each stretch along
+/// Z, six across.
+priv fn roof(mut t: Thing, from: f64, to: f64, mids: [f64], wides: [f64], gone: [u64]) {
+    let n = gone.len()
+    let long = (to - from) / n.to_f64()
+    let (tops, lows): (Vec<Vec<math.DVec3>>, Vec<Vec<math.DVec3>>) = ([], [])
+    for j in 0..n + 1 {
+        let z = from + long * j.to_f64()
+        let (a, b): (Vec<math.DVec3>, Vec<math.DVec3>) = ([], [])
+        for k in 0..7u64 {
+            let x = k.to_f64() / 3.0 - 1.0
+            // (it did not break along a ruler. Where it goes on in the next piece it goes down into that, and at its sides into the banks: or its
+            // ends would stand over them, and be dark lines across the plain from high up)
+            let last = j == 0 || j == n
+            let (dx, dz): (f64, f64) = if last || k == 0 || k == 6 { (0.0, 0.0) } else { (t.m.span(-0.55, 0.55), if j == 1 || j + 1 == n { 0.0 } else { t.m.span(-0.45, 0.45) }) }
+            // (and that far into the banks)
+            let over = if k == 0 { -1.2 } else if k == 6 { 1.2 } else { 0.0 }
+            a.push(v3(mids[j] + x * (wides[j] + 2.6) + dx + over, COVER_DEEP + 0.9 + (if last { -0.6 } else if k == 0 || k == 6 { -0.65 } else { t.m.span(-0.15, 0.25) }), z + dz))
+            b.push(v3(mids[j] + x * (wides[j] + 2.3) + dx, COVER_DEEP - 0.9 - 1.5 * x * x + t.m.span(-0.2, 0.2), z + dz))
+        }
+        tops.push(move a)
+        lows.push(move b)
+    }
+    for j in 0..n { for k in 0..6u64 {
+        if (gone[j] >> k) & 1 != 0 {
+            // the corners of a hole, where there is rock on both sides of one: some of it holds on there
+            let (high, deep) = ([tops[j][k], tops[j + 1][k], tops[j + 1][k + 1], tops[j][k + 1]], [lows[j][k], lows[j + 1][k], lows[j + 1][k + 1], lows[j][k + 1]])
+            let (left, right) = (k > 0 && (gone[j] >> (k - 1)) & 1 == 0, k < 5 && (gone[j] >> (k + 1)) & 1 == 0)
+            let (back, on) = (j > 0 && (gone[j - 1] >> k) & 1 == 0, j + 1 < n && (gone[j + 1] >> k) & 1 == 0)
+            let holds = [left && back, left && on, right && on, right && back]
+            for c in 0..4u64 {
+                if !holds[c] { continue }
+                let (to, from_) = ((c + 1) % 4, (c + 3) % 4)
+                let (r, q) = (t.m.span(0.3, 0.62), t.m.span(0.3, 0.62))
+                let (one, two, under, other) = (high[c].lerp(high[to], r), high[c].lerp(high[from_], q), deep[c].lerp(deep[to], r), deep[c].lerp(deep[from_], q))
+                t.m.paint(SANDY)
+                t.m.tri(high[c], one, two)
+                t.m.paint(DIM)
+                t.m.tri(deep[c], other, under)
+                t.m.paint(OTHER)
+                t.m.quad(other, two, one, under)
+            }
+            continue
+        }
+        let (a, b, c, d) = (lows[j][k], lows[j][k + 1], lows[j + 1][k + 1], lows[j + 1][k])
+        let (e, f, g, h) = (tops[j][k], tops[j][k + 1], tops[j + 1][k + 1], tops[j + 1][k])
+        t.m.paint(SANDY)
+        t.m.quad(e, h, g, f)
+        t.m.paint(DIM)
+        t.m.quad(b, c, d, a)
+        // where it is broken off one sees what it is made of
+        t.m.paint(OTHER)
+        if j == 0 || (gone[j - 1] >> k) & 1 != 0 { t.m.quad(a, e, f, b) }
+        if j + 1 == n || (gone[j + 1] >> k) & 1 != 0 { t.m.quad(c, g, h, d) }
+        if k > 0 && (gone[j] >> (k - 1)) & 1 != 0 { t.m.quad(d, h, e, a) }
+        if k < 5 && (gone[j] >> (k + 1)) & 1 != 0 { t.m.quad(b, f, g, c) }
+        // (the same all along, or a ship that slips along under it would be held by each of them)
+        let m = (k.to_f64() + 0.5) / 3.0 - 1.0
+        let low = COVER_DEEP - 1.1 - 1.5 * m * m
+        let (lo, hi) = (std.f64.min(roof_x(mids, wides, j, k), roof_x(mids, wides, j + 1, k)), std.f64.max(roof_x(mids, wides, j, k + 1), roof_x(mids, wides, j + 1, k + 1)))
+        t.hull.push(Block.Slab { at: v3(0.5 * (lo + hi), 0.5 * (low + COVER_DEEP + 0.95), from + long * (j.to_f64() + 0.5)), half: v3(0.5 * (hi - lo), 0.5 * (COVER_DEEP + 0.95 - low), 0.5 * long), turn: 0.0 })
+        // (nobody is held by one of these: between it, the roof and a bank a ship would be wedged)
+        if t.m.rand() < 0.13 {
+            crystals(mut t, a.add(c).scale(0.5).add(v3(0.0, 0.1, 0.0)), v3(0.0, -1.0, 0.0), 1.1)
+            let _ = t.hull.pop() ?? Block.Ball { at: a, r: 0.0 }
+        }
+    } }
+    // (and one block across all that hangs together in a row, above its lowest edge: who is pressed into it where two of them meet is let out up or down, not into the next)
+    for j in 0..n { for k in 0..6u64 {
+        if (gone[j] >> k) & 1 != 0 || (k > 0 && (gone[j] >> (k - 1)) & 1 == 0) { continue }
+        let end = k
+        while end < 5 && (gone[j] >> (end + 1)) & 1 == 0 { end += 1 }
+        let (lo, hi) = (std.f64.min(roof_x(mids, wides, j, k), roof_x(mids, wides, j + 1, k)), std.f64.max(roof_x(mids, wides, j, end + 1), roof_x(mids, wides, j + 1, end + 1)))
+        t.hull.push(Block.Slab { at: v3(0.5 * (lo + hi), COVER_DEEP - 0.09, from + long * (j.to_f64() + 0.5)), half: v3(0.5 * (hi - lo), 1.04, 0.5 * long), turn: 0.0 })
+    } }
+}
+/// Stones on its floor, at the foot of the banks.
+priv fn scree(mut t: Thing, many: u64, long: f64) {
+    for k in 0..many {
+        let s = t.m.span(0.4, 1.3)
+        t.m.paint(if k % 2 == 0 { OTHER } else { STONE })
+        t.lump(v3((if t.m.rand() < 0.5 { -1.0 } else { 1.0 }) * t.m.span(4.6, 5.7), 0.1, t.m.span(-long, long)), v3(s, 0.8 * s, 1.2 * s), v3(t.m.rand(), 3.0 * t.m.rand(), t.m.rand()), 0.22)
+    }
+}
+
+/// A piece of it. `form`: 0 and 5 open, 1 under a whole roof, 2 under one with a hole, 3 under two spans.
+priv fn cover_piece(seed: u32, form: u64) -> Thing {
+    let t = Thing.new(seed)
+    let half = 0.5 * COVER_PIECE
+    let none: Vec<f64> = [0.0 for _ in 0..11u64]
+    bank(mut t, -half, half, -1.0, none)
+    bank(mut t, -half, half, 1.0, none)
+    let wides: Vec<f64> = [COVER_HALF for _ in 0..11u64]
+    match form {
+        1 => roof(mut t, -half, half, none, wides, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        2 => roof(mut t, -half, half, none, wides, [0, 0, 0b000100, 0b001110, 0b011110, 0b011111, 0b001110, 0b001100, 0, 0])
+        // (whole at its ends: between an open row there and the end of the next roof would be a slit)
+        3 => roof(mut t, -half, half, none, wides, [0, 0, 0, 0b100000, 0b111111, 0b111111, 0b111111, 0b011100, 0, 0])
+        _ => {}
+    }
+    scree(mut t, if form == 0 || form == 5 { 4 } else { 2 }, 0.8 * half)
+    t.m.paint(STONE)
+    t
+}
+
+/// A hall on the side of +X: round, as high as the way, with a hole in its roof and crystals round its foot.
+priv fn cover_nook() -> Thing {
+    let t = Thing.new(9810)
+    let half = 0.5 * COVER_PIECE
+    bank(mut t, -half, half, -1.0, [0.0 for _ in 0..11u64])
+    // (the bank stops on both sides of the door)
+    bank(mut t, -half, -6.0, 1.0, [0.0, 0.0, 0.0])
+    bank(mut t, 6.0, half, 1.0, [0.0, 0.0, 0.0])
+    let n = 22u64
+    let mid = v3(NOOK_OFF, 0.0, 0.0)
+    for i in 0..n {
+        let (a, b) = (ring_at(i, n), ring_at(i + 1, n))
+        let way = 0.5 * (a + b)
+        // (-X, where the door is)
+        let door = way.sin() < -0.86
+        let rough = t.m.span(-0.5, 0.5)
+        for k in 2..12u64 {
+            if door && k > 3 { continue }
+            let (p, q): ((f64, f64), (f64, f64)) = (COVER_BEDS[k], if k == 11 { (-0.4, -4.0) } else { COVER_BEDS[k + 1] })
+            t.m.paint(if k % 3 == 2 { OTHER } else if k % 3 == 0 { DIM } else { STONE })
+            t.m.quad(mid.add(polar(b, NOOK_WIDE + p.0 - 1.0, p.1)), mid.add(polar(a, NOOK_WIDE + p.0 - 1.0, p.1)), mid.add(polar(a, NOOK_WIDE + q.0 - 1.0, q.1)), mid.add(polar(b, NOOK_WIDE + q.0 - 1.0, q.1)))
+        }
+        // its roof, out to a ragged hole
+        for (r, s, low) in [(NOOK_WIDE + 3.0, 8.4f64, 0.0f64), (8.4, 4.6 + rough, 0.7)] {
+            t.m.paint(SANDY)
+            t.m.quad(mid.add(polar(a, r, COVER_DEEP + 1.0)), mid.add(polar(b, r, COVER_DEEP + 1.0)), mid.add(polar(b, s, COVER_DEEP + 1.05)), mid.add(polar(a, s, COVER_DEEP + 1.05)))
+            t.m.paint(DIM)
+            t.m.quad(mid.add(polar(b, r, COVER_DEEP - 1.8 + low)), mid.add(polar(a, r, COVER_DEEP - 1.8 + low)), mid.add(polar(a, s, COVER_DEEP - 1.1 + low)), mid.add(polar(b, s, COVER_DEEP - 1.1 + low)))
+        }
+        t.m.paint(OTHER)
+        t.m.quad(mid.add(polar(b, 4.6 + rough, COVER_DEEP - 0.4)), mid.add(polar(a, 4.6 + rough, COVER_DEEP - 0.4)), mid.add(polar(a, 4.6 + rough, COVER_DEEP + 1.05)), mid.add(polar(b, 4.6 + rough, COVER_DEEP + 1.05)))
+        let wide = (NOOK_WIDE + 3.0) * std.f64.PI / n.to_f64() + 0.2
+        if !door { t.hull.push(Block.Slab { at: mid.add(polar(way, NOOK_WIDE + 3.0, 3.0)), half: v3(wide, 7.3, 3.0), turn: way }) }
+        t.hull.push(Block.Slab { at: mid.add(polar(way, 0.5 * (NOOK_WIDE + 3.0 + 5.0), COVER_DEEP)), half: v3(wide, 1.3, 0.5 * (NOOK_WIDE - 2.0)), turn: way })
+        if !door && i % 2 == 0 { crystals(mut t, mid.add(polar(way, NOOK_WIDE - 1.1, 0.1)), v3(-0.5 * way.sin(), 1.0, -0.5 * way.cos()), 1.7) }
+    }
+    // what fell in lies under the hole
+    for k in 0..7u64 { let s = t.m.span(0.7, 1.9) ; t.m.paint(if k % 3 == 0 { OTHER } else { STONE }) ; t.lump(mid.add(polar(2.4 * k.to_f64(), 0.9 + 0.5 * k.to_f64(), 0.2 * s)), v3(s, 0.7 * s, 1.3 * s), v3(0.3 * k.to_f64(), k.to_f64(), 0.2), 0.22) }
+    scree(mut t, 2, 0.5 * half)
+    t.m.paint(STONE)
+    t
+}
+
+/// Where the bank at +X has come down: one goes over it, or round it close to the other.
+priv fn cover_fall() -> Thing {
+    let t = Thing.new(9811)
+    let half = 0.5 * COVER_PIECE
+    bank(mut t, -half, half, -1.0, [0.0 for _ in 0..11u64])
+    bank(mut t, -half, half, 1.0, [0.0, 0.0, 0.6, 2.2, 3.6, 4.0, 3.6, 2.2, 0.8, 0.0, 0.0])
+    for k in 0..19u64 {
+        let f = t.m.rand()
+        let x = mix(8.0, -1.2, f)
+        let s = t.m.span(1.3, 3.1) * (1.0 - 0.45 * f)
+        t.m.paint(if k % 3 == 0 { OTHER } else if k % 3 == 1 { STONE } else { DIM })
+        t.lump(v3(x, mix(4.4, 0.3, f) * t.m.rand(), t.m.span(-5.6, 5.6) * (1.0 - 0.3 * f)), v3(s, 0.75 * s, 1.25 * s), v3(t.m.rand(), 3.0 * t.m.rand(), t.m.rand()), 0.20)
+    }
+    // a slab of the roof stands in it on its edge
+    t.m.paint(SANDY)
+    t.m.put(v3(1.6, 3.2, -1.0), v3(0.25, 0.5, 0.95), v3(6.6, 1.5, 7.4))
+    t.m.box()
+    t.m.whole()
+    for x in [-2.45f64, -0.8, 0.8, 2.45] {
+        let to = [v3(1.6, 3.2, -1.0).add(turn(euler(v3(0.25, 0.5, 0.95)), v3(x, 0.0, z))) for z in [-2.9f64, 2.9]]
+        t.hull.push(Block.Rod { a: to[0], b: to[1], r: 0.85 })
+    }
+    t.m.paint(STONE)
+    t
+}
+
+/// Where it goes round a table of rock on both sides: one way lies under what is left of the roof, the other is open but for a span.
+priv fn cover_fork() -> Thing {
+    let t = Thing.new(9812)
+    let n = 30u64
+    let long = 2.0 * FORK_LONG / n.to_f64()
+    let outs: Vec<f64> = [fork_out(-FORK_LONG + long * j.to_f64()) for j in 0..n + 1]
+    bank(mut t, -FORK_LONG, FORK_LONG, -1.0, outs)
+    bank(mut t, -FORK_LONG, FORK_LONG, 1.0, outs)
+    // the table: as wide as leaves a way of its own on each side, pointed at both ends
+    let beds = [(0.0f64, 11.0f64), (0.5, 9.8), (-0.6, 8.9), (0.6, 8.0), (0.5, 6.0), (-0.5, 5.3), (0.9, 4.4), (0.8, 2.4), (-0.1, 1.9), (1.3, 0.8), (1.5, -4.0)]
+    let (first, last) = (4u64, n - 4)
+    let before: Vec<math.DVec3> = []
+    for j in first..last + 1 {
+        let z = -FORK_LONG + long * j.to_f64()
+        let end = j == first || j == last
+        let wide = if end { 0.0 } else { std.f64.max(0.8, outs[j] - 5.6) + t.m.span(-0.4, 0.4) }
+        let ring: Vec<math.DVec3> = []
+        for b in beds { ring.push(v3(-(wide + (if end { 0.0 } else { b.0 })), b.1, z)) }
+        for k in 0..beds.len() { let b = beds[beds.len() - 1 - k] ; ring.push(v3(wide + (if end { 0.0 } else { b.0 }), b.1, z)) }
+        if j > first {
+            let m = ring.len()
+            for k in 0..m {
+                let q = (k + 1) % m
+                if k == beds.len() - 1 { continue }
+                t.m.paint(if k + 1 == m { SANDY } else if k % 3 == 0 { OTHER } else if k % 3 == 1 { DIM } else { STONE })
+                t.m.quad(before[q], ring[q], ring[k], before[k])
+            }
+            t.hull.push(Block.Slab { at: v3(0.0, 3.5, z - 0.5 * long), half: v3(std.f64.max(0.8, std.f64.max(outs[j], outs[j - 1]) - 5.6) + 0.8, 7.5, 0.5 * long), turn: 0.0 })
+        }
+        before = move ring
+    }
+    // the roof on the left, and a span on the right
+    let (from, to) = (-FORK_LONG + long * 8.0, -FORK_LONG + long * 22.0)
+    let mids: Vec<f64> = [-0.5 * (outs[8 + j] + COVER_HALF + outs[8 + j] - 5.6) for j in 0..15u64]
+    let wides: Vec<f64> = [0.5 * (COVER_HALF + 5.6) for _ in 0..15u64]
+    roof(mut t, from, to, mids, wides, [0b111000, 0, 0, 0b001100, 0b011110, 0b001100, 0, 0, 0, 0b011000, 0b011100, 0, 0, 0b000111])
+    let mids: Vec<f64> = [-m for m in mids]
+    roof(mut t, from, to, mids, wides, [63, 63, 63, 63, 0b111000, 0, 0b000001, 0b110011, 63, 63, 63, 63, 63, 63])
+    t.m.paint(STONE)
+    t
+}
+
+/// Its beginning. 0: a round hall under a vault that is broken in the middle. 1: a shaft, open to the sky, with pillars that stand about it still and a ledge half way
+/// up. The way goes out at +Z.
+priv fn cover_source(form: u64) -> Thing {
+    let t = Thing.new(9820 + form.to_u32())
+    let n = 24u64
+    let wide = SOURCE_WIDE
+    let gone = [t.m.span(-2.4, 2.4) for _ in 0..n]
+    let inner = [(wide - 3.0, -4.0f64), (wide - 3.0, 2.4), (wide - 1.9, 3.0), (wide - 2.4, 6.2), (wide - 1.4, 6.8), (wide - 2.2, COVER_DEEP - 0.6), (wide - 5.0, COVER_DEEP + 1.6), (wide - 9.6, COVER_DEEP + 2.9), (wide - 14.0, COVER_DEEP + 3.4)]
+    let outer = [(wide + 4.0, COVER_DEEP - 2.0), (wide + 1.5, COVER_DEEP + 1.2), (wide - 4.0, COVER_DEEP + 3.6), (wide - 9.0, COVER_DEEP + 4.9), (wide - 14.0, COVER_DEEP + 5.2)]
+    for i in 0..n {
+        let j = (i + 1) % n
+        let (a, b) = (ring_at(i, n), ring_at(j, n))
+        let way = ring_at(i, n) + std.f64.PI / n.to_f64()
+        let door = i == 0 || i + 1 == n
+        let last: u64 = if form == 0 { 8 } else { 5 }
+        for k in 0..last {
+            if door && k < 5 { continue }
+            let (p, q) = (if k == 7 { gone[i] } else { 0.0 }, if k == 7 { gone[j] } else { 0.0 })
+            t.m.paint(if k % 2 == 1 { OTHER } else if k > 4 { DIM } else { STONE })
+            t.m.quad(polar(b, inner[k].0, inner[k].1), polar(a, inner[k].0, inner[k].1), polar(a, inner[k + 1].0 + p, inner[k + 1].1), polar(b, inner[k + 1].0 + q, inner[k + 1].1))
+        }
+        let arc_ = wide * std.f64.PI / n.to_f64() + 0.3
+        // (over the door there is only its upper edge)
+        t.hull.push(if door { Block.Slab { at: polar(way, wide - 0.1, COVER_DEEP + 0.1), half: v3(arc_, 1.0, 1.9), turn: way } } else { Block.Slab { at: polar(way, wide + 0.6, 3.0), half: v3(arc_, 7.0, 3.1), turn: way } })
+        if form == 0 {
+            // (over the door it reaches out no farther than its wall is thick: the first piece of the way is open to the sky)
+            for k in (if door { 1u64 } else { 0 })..4u64 {
+                let (p, q) = (if k == 3 { gone[i] } else { 0.0 }, if k == 3 { gone[j] } else { 0.0 })
+                t.m.paint(SANDY)
+                t.m.quad(polar(a, outer[k].0, outer[k].1), polar(b, outer[k].0, outer[k].1), polar(b, outer[k + 1].0 + q, outer[k + 1].1), polar(a, outer[k + 1].0 + p, outer[k + 1].1))
+            }
+            t.m.paint(OTHER)
+            t.m.quad(polar(b, inner[8].0 + gone[j], inner[8].1), polar(a, inner[8].0 + gone[i], inner[8].1), polar(a, outer[4].0 + gone[i], outer[4].1), polar(b, outer[4].0 + gone[j], outer[4].1))
+            t.hull.push(Block.Slab { at: polar(way, wide - 3.5, COVER_DEEP + 1.9), half: v3(arc_, 1.5, 4.0), turn: way })
+            t.hull.push(Block.Slab { at: polar(way, wide - 10.7, COVER_DEEP + 3.9), half: v3(0.72 * arc_, 1.1, 3.6), turn: way })
+        } else {
+            t.m.paint(SANDY)
+            let brim = wide + (if door { 1.6 } else { 5.0 })
+            t.m.quad(polar(a, brim, COVER_DEEP + 0.6), polar(b, brim, COVER_DEEP + 0.6), polar(b, inner[5].0, inner[5].1), polar(a, inner[5].0, inner[5].1))
+            // the ledge
+            if !door && i % 6 != 4 {
+                t.m.paint(OTHER)
+                t.m.quad(polar(a, wide - 2.0, 5.0), polar(b, wide - 2.0, 5.0), polar(b, wide - 7.0, 5.2 + 0.2 * gone[j]), polar(a, wide - 7.0, 5.2 + 0.2 * gone[i]))
+                t.m.paint(DIM)
+                t.m.quad(polar(b, wide - 2.0, 3.6), polar(a, wide - 2.0, 3.6), polar(a, wide - 7.0, 5.2 + 0.2 * gone[i]), polar(b, wide - 7.0, 5.2 + 0.2 * gone[j]))
+                t.hull.push(Block.Slab { at: polar(way, wide - 4.0, 4.7), half: v3(0.9 * arc_, 0.6, 2.6), turn: way })
+            }
+            if i % 3 == 1 {
+                let high = COVER_DEEP * t.m.span(0.5, 1.9)
+                t.m.paint(if i % 2 == 0 { OTHER } else { STONE })
+                wall_post(mut t, polar(way, 12.5, 0.0), [(-3.0, 2.3), (0.4 * high, 1.7), (0.9 * high, 1.5), (high, 2.0)], 7, 0.10)
+            }
+        }
+        if !door && i % 3 == 0 { crystals(mut t, polar(way, wide - 3.1, 0.1), v3(-0.5 * way.sin(), 1.0, -0.5 * way.cos()), 2.0) }
+    }
+    for k in 0..12u64 {
+        let s = t.m.span(0.9, 2.4)
+        t.m.paint(if k % 3 == 0 { SANDY } else { STONE })
+        t.lump(polar(2.4 * k.to_f64(), 1.2 + 0.5 * k.to_f64(), 0.3 * s), v3(s, 0.7 * s, 1.3 * s), v3(0.3 * k.to_f64(), k.to_f64(), 0.2), 0.22)
+    }
+    t.m.paint(STONE)
+    t
+}
+
+/// Its end, where the water went down. 0: rings of stone round a well, each lower than the one outside it, and three arches that still stand over it. 1: the same well under one last
+/// great table of rock, on pillars, with a hole over it. The way comes in from -Z.
+priv fn cover_sink(form: u64) -> Thing {
+    let t = Thing.new(9830 + form.to_u32())
+    let n = 28u64
+    let steps: u64 = if form == 0 { 5 } else { 2 }
+    for s in 0..steps {
+        let wide = if form == 0 { 5.2 } else { 4.0 }
+        let down = if form == 0 { 2.5 } else { 5.6 }
+        let (out, inn) = (SINK_WIDE - wide * s.to_f64() + 2.0, SINK_WIDE - wide * (s + 1).to_f64() + 2.0)
+        let (top, low) = (COVER_DEEP + 0.8 - down * s.to_f64(), COVER_DEEP + 0.8 - down * (s + 1).to_f64())
+        for i in 0..n {
+            let (a, b) = (ring_at(i, n), ring_at(i + 1, n))
+            let way = 0.5 * (a + b)
+            if (way - std.f64.PI).abs() * inn < 8.6 { continue }
+            t.m.paint(if s == 0 { SANDY } else if (i + s) % 7 == 0 { OTHER } else { STONE })
+            t.m.quad(polar(a, out, top), polar(b, out, top), polar(b, inn, top + 0.15), polar(a, inn, top + 0.15))
+            t.m.paint(if s % 2 == 0 { OTHER } else { DIM })
+            t.m.quad(polar(a, inn, top + 0.15), polar(b, inn, top + 0.15), polar(b, inn - 0.4, low - 1.0), polar(a, inn - 0.4, low - 1.0))
+            t.hull.push(Block.Slab { at: polar(way, 0.5 * (out + inn), 0.5 * (top - 4.0)), half: v3(out * std.f64.PI / n.to_f64() + 0.2, 0.5 * (top + 4.0), 0.5 * (out - inn)), turn: way })
+        }
+    }
+    if form == 0 {
+        for k in 0..3u64 {
+            let a = 0.5 + 1.05 * k.to_f64()
+            let r = 27.0 - 5.0 * k.to_f64()
+            let j = k.to_f64()
+            t.m.paint(if k == 1 { OTHER } else { STONE })
+            t.limb([polar(a, r, 2.0), polar(a, 0.82 * r, 16.0 - 2.0 * j), polar(a, 0.3 * r, 23.0 - 3.0 * j), polar(a + std.f64.PI, 0.3 * r, 22.0 - 3.0 * j), polar(a + std.f64.PI, 0.8 * r, 15.0 - 2.0 * j), polar(a + std.f64.PI, r, 2.0)], [3.2, 2.2, 1.6, 1.5, 2.1, 3.1], 6, 0.10)
+        }
+    } else {
+        let gone = [t.m.span(-1.8, 1.8) for _ in 0..n]
+        for i in 0..n {
+            let j = (i + 1) % n
+            let (a, b) = (ring_at(i, n), ring_at(i + 1, n))
+            let way = 0.5 * (a + b)
+            for (r, s, p, q) in [(28.0f64, 17.0f64, gone[i], gone[j]), (17.0, 8.0, 0.0, 0.0)] {
+                let (o, w) = (if r > 20.0 { 0.0 } else { gone[(i + 9) % n] }, if r > 20.0 { 0.0 } else { gone[(j + 9) % n] })
+                t.m.paint(SANDY)
+                t.m.quad(polar(a, r + p, COVER_DEEP + 3.6), polar(b, r + q, COVER_DEEP + 3.6), polar(b, s + w, COVER_DEEP + 4.2), polar(a, s + o, COVER_DEEP + 4.2))
+                t.m.paint(DIM)
+                t.m.quad(polar(b, r + q, COVER_DEEP + 1.2), polar(a, r + p, COVER_DEEP + 1.2), polar(a, s + o, COVER_DEEP + 1.9), polar(b, s + w, COVER_DEEP + 1.9))
+                t.hull.push(Block.Slab { at: polar(way, 0.5 * (r + s), COVER_DEEP + 2.7), half: v3(r * std.f64.PI / n.to_f64(), 1.4, 0.5 * (r - s)), turn: way })
+            }
+            t.m.paint(OTHER)
+            t.m.quad(polar(a, 28.0 + gone[i], COVER_DEEP + 1.2), polar(b, 28.0 + gone[j], COVER_DEEP + 1.2), polar(b, 28.0 + gone[j], COVER_DEEP + 3.6), polar(a, 28.0 + gone[i], COVER_DEEP + 3.6))
+            let (o, w) = (gone[(i + 9) % n], gone[(j + 9) % n])
+            t.m.quad(polar(b, 8.0 + w, COVER_DEEP + 1.9), polar(a, 8.0 + o, COVER_DEEP + 1.9), polar(a, 8.0 + o, COVER_DEEP + 4.2), polar(b, 8.0 + w, COVER_DEEP + 4.2))
+        }
+        for k in 0..11u64 {
+            let a = ring_at(k, 11) + std.f64.PI / 11.0
+            if (a - std.f64.PI).abs() < 0.3 { continue }
+            t.m.paint(if k % 3 == 0 { OTHER } else { STONE })
+            wall_post(mut t, polar(a, 22.5, 0.0), [(-4.0, 3.0), (2.0, 2.1), (7.0, 1.8), (COVER_DEEP + 1.6, 2.9)], 7, 0.08)
+        }
+    }
+    for k in 0..12u64 { let a = ring_at(k, 12) ; crystals(mut t, polar(a, 12.2, -1.5), v3(-0.35 * a.sin(), 1.0, -0.35 * a.cos()), 2.4) }
+    t.m.paint(STONE)
+    t
+}
+
+/// What stands along it: where, which model, how large, whether it is turned about, and a number of its own.
+struct Stretch_ { u: f64, model: u64, size: f64, back: bool, own: f64 }
+priv fn cover_row(g: Ground) -> Vec<Stretch_> {
+    let s = g.long.runs[0]
+    let how = cover_of(g)
+    let r = Rng.new(g.number ^ 0xc0e7)
+    let out: Vec<Stretch_> = []
+    let u = wall_next(g, s.from, SOURCE_WIDE - 3.0)
+    let (dark, left) = (false, 1u64)
+    for p in 0..how.places + 1 {
+        // from one place along it to the next, or to the end: as many pieces as that takes, each a little over the last
+        let (mid, what, side): (f64, u64, f64) = if p < how.places { cover_place(g, p) } else { (s.to, 9u64, 1.0) }
+        let its = cover_size(g, mid)
+        let until = wall_next(g, mid, if p < how.places { -place_long(what) * its + 1.0 } else { -SINK_WIDE + 3.0 })
+        let (ends, count, at) = (until, 0u64, u)
+        while at < ends {
+            at = wall_next(g, at, COVER_STEP * cover_size(g, at))
+            count += 1
+        }
+        for i in 0..count {
+            let here = u + (until - u) * (i.to_f64() + 0.5) / count.to_f64()
+            let (pick, which, own) = (r.next(), r.next(), r.next())
+            if left == 0 {
+                dark = !dark
+                left = std.num.max(1, ((if dark { how.dark } else { how.open }) * mix(0.6, 1.4, pick)).round().to_u64())
+            }
+            left -= 1
+            let model = if !dark { C_OPEN + (if which < 0.5 { 0 } else { 1 }) } else if which < 0.42 { C_ROOF } else if which < 0.76 { C_HOLE } else { C_SPANS }
+            out.push(Stretch_ { u: here, model, size: cover_size(g, here), back: own < 0.5, own })
+        }
+        if p < how.places {
+            out.push(Stretch_ { u: mid, model: match what { NOOK => C_NOOK, FORK => C_FORK, _ => C_FALL }, size: its, back: side > 0.0, own: r.next() })
+            u = wall_next(g, mid, place_long(what) * its - 1.0)
+        }
+    }
+    out
+}
+pub fn cover_stands(g: Ground) -> Vec<Stand> {
+    let s = g.long.runs[0]
+    let o = g.long.own
+    let out: Vec<Stand> = []
+    out.push(cover_end(g, s.from, wall_next(g, s.from, SOURCE_WIDE - 1.0), 1.0, C_SOURCE + (if o[8] < 0.5 { 0 } else { 1 }), 0.3))
+    for p in cover_row(g) { out.push(cover_stand(g, p.u, (if p.model == C_FORK { 2.0 * FORK_LONG } else { COVER_PIECE }) * p.size, p.size, p.back, p.model, p.own)) }
+    out.push(cover_end(g, s.to, wall_next(g, s.to, -SINK_WIDE + 3.0), -1.0, C_SINK + (if o[9] < 0.5 { 0 } else { 1 }), 0.6))
+    out
+}
+/// One of its two ends, turned so that the way crosses its rim, at `door`, where it is open: it bends up to there. (`ahead`: that it goes out there at +Z, or comes in at -Z.)
+priv fn cover_end(g: Ground, u: f64, door: f64, ahead: f64, model: u64, own: f64) -> Stand {
+    let s = g.long.runs[0]
+    let d = run_point(s, u)
+    let to = run_point(s, door).sub(d)
+    let on = unit(madd(to, d, -to.dot(d))).scale(ahead)
+    // (and it lies as the ground does under both its sides)
+    let e = (if model >= C_SINK { SINK_WIDE } else { SOURCE_WIDE }) / (g.stretch * g.drawn(d))
+    let (behind, before) = (g.lie(unit(madd(d, on, -e))), g.lie(unit(madd(d, on, e))))
+    let turned = math.DQuat.from_rotation_x(-std.f64.atan2(before - behind, 2.0 * e * g.stretch * g.drawn(d)))
+    Stand { model: LONG_FROM + model, at: Xf.of(d.scale(g.stretch + g.lie(d) - COVER_DEEP), from_basis(d.cross(on), d, on).mul(turned), math.DVec3.ONE), size: 66.0, own }
+}
+priv fn cover_stand(g: Ground, u: f64, long: f64, size: f64, back: bool, model: u64, own: f64) -> Stand {
+    let s = g.long.runs[0]
+    let d = run_point(s, u)
+    let on = run_way(s, u)
+    let e = 0.5 * long / (g.stretch * g.drawn(d))
+    let (behind, before) = (wall_foot(g, u - e), wall_foot(g, u + e))
+    let turned = math.DQuat.from_rotation_x(-std.f64.atan2(before - behind, long))
+    if back { turned = turned.mul(math.DQuat.from_rotation_y(std.f64.PI)) }
+    // (by its rim, which is as high as the plain)
+    Stand { model: LONG_FROM + model, at: Xf.of(d.scale(0.5 * (behind + before) - COVER_DEEP * size), from_basis(d.cross(on), d, on).mul(turned), math.DVec3.splat(size)), size: 66.0, own }
+}
+
+/// Where in a piece there is no roof, across and along it, by model, for a ship that is in the same room: `x` across and `z` along from its middle.
+priv fn cover_gaps(model: u64, x: f64, z: f64) -> Vec<(f64, f64)> {
+    let beside = x.abs() > 5.0 && z.abs() < FORK_LONG - 7.0
+    match model {
+        C_ROOF => []
+        C_NOOK => if x > NOOK_OFF - NOOK_WIDE + 1.0 { [(NOOK_OFF, 0.0)] } else { [(0.0, 0.0)] }
+        // (not at its ends: the next piece lies over those, and may have a roof)
+        C_FALL => [(-3.8, 0.0), (-3.6, -3.4), (-3.6, 3.4)]
+        // (on both sides of its table's noses)
+        C_FORK => if !beside { [(4.5, -18.8), (-4.5, -18.8), (4.5, 18.8), (-4.5, 18.8)] } else if x > 0.0 { [(11.5, -8.0), (11.5, 9.0)] } else { [(-11.5, -4.0), (-9.0, -17.0), (-9.0, 17.0)] }
+        // (between its arches)
+        C_SINK => [for_arch(0), for_arch(1), for_arch(2), for_arch(3), for_arch(4), for_arch(5)]
+        C_SPANS => [(0.0, 1.0)]
+        _ => [(0.0, 0.0)]
+    }
+}
+priv fn for_arch(k: u64) -> (f64, f64) { let a = 1.025 + 1.047 * k.to_f64() ; (11.0 * a.sin(), 11.0 * a.cos()) }
+/// Whether a piece of the way has its roof over `p`.
+priv fn roofed_by(t: Stand, p: math.DVec3) -> bool {
+    let model = t.model - LONG_FROM
+    if model < C_ROOF || model > C_SPANS { return false }
+    let size = t.at.x.length()
+    let off = p.sub(t.at.t).scale(1.0 / (size * size))
+    let z = off.dot(t.at.z)
+    if off.dot(t.at.x).abs() > COVER_HALF + 2.5 || z.abs() > 0.5 * COVER_PIECE + 2.0 { return false }
+    // (from where to where it is open)
+    let (from, to): (f64, f64) = if model == C_HOLE { (-3.0, 5.0) } else if model == C_SPANS { (-1.2, 3.4) } else { (1.0, 0.0) }
+    z < from || z > to
+}
+/// Which way out it is for a ship at `q` that is caught under a roof: to the nearest place where there is none, and not through stone. None for one that is in none of it.
+pub fn cover_out(g: Ground, q: math.DVec3) -> Option<math.DVec3> {
+    let (_, across) = run_beside(g.long.runs[0], unit(q), g.stretch, 50.0)
+    if across.abs() > 60.0 { return .None }
+    let (best, least, inside) = (math.DVec3.ZERO, 90.0f64, false)
+    let near = [t.clone() for t in cover_stands(g) if dist(t.at.t, q) < 150.0]
+    for t in near {
+        if dist(t.at.t, q) > 120.0 { continue }
+        let size = t.at.x.length()
+        let off = q.sub(t.at.t).scale(1.0 / (size * size))
+        let (x, y, z) = (off.dot(t.at.x), off.dot(t.at.y), off.dot(t.at.z))
+        let model = t.model - LONG_FROM
+        let hall = model == C_NOOK && x > NOOK_OFF - NOOK_WIDE + 1.0 && (x - NOOK_OFF) * (x - NOOK_OFF) + z * z < 220.0
+        let side = model == C_FORK && x.abs() > 5.0 && x.abs() < 22.0 && z.abs() < FORK_LONG - 7.0
+        if y > -5.0 && y < COVER_DEEP + 6.0 {
+            if hall || side { inside = true } else if model >= C_SOURCE {
+                if x * x + z * z < (if model >= C_SINK { 40.0 * 40.0 } else { 30.0 * 30.0 }) { inside = true }
+            } else if x.abs() < COVER_HALF + 2.5 && z.abs() < (if model == C_FORK { FORK_LONG } else { 0.5 * COVER_PIECE }) { inside = true }
+        }
+        for p in cover_gaps(model, x, z) {
+            let there = t.at.at(v3(p.0, COVER_DEEP * 0.6, p.1))
+            // (the end of the next piece may lie over it)
+            if near.any(|n| roofed_by(n, there) && dist(n.at.t, t.at.t) > 1.0) { continue }
+            let to = there.sub(q)
+            let level = madd(to, unit(q), -to.dot(unit(q)))
+            // (who is in a room of its own goes by that alone)
+            let far = if hall || side { 0.01 * level.length() } else { level.length() }
+            if far < least && level.length() > 0.5 {
+                least = far
+                best = level
+            }
+        }
+    }
+    if !inside || least > 89.0 { return .None }
+    .Some(unit(best))
+}
+
+/// How many steps there are in the ground along a path that are not in the plain itself.
+priv fn steps_on(g: Ground, lat: [f32], path: Vec<math.DVec3>) -> u64 {
+    let plain = Ground { long: Long {}, ..g.clone() }
+    let (was, had, steps) = (path[0], Land {}, 0u64)
+    for k in 0..path.len() {
+        let d = path[k]
+        let its = g.probe(lat, d).land
+        if k > 0 && ((its.height - had.height).abs() > 0.12 || (its.matter - had.matter).abs() > 0.3) {
+            // (what is only steep is level once it is looked at closely enough)
+            let (from, to, low, high) = (was, d, had, its)
+            for _ in 0..12 {
+                let half = unit(from.add(to))
+                let m = g.probe(lat, half).land
+                if (m.height - low.height).abs() + (m.matter - low.matter).abs() > (high.height - m.height).abs() + (high.matter - m.matter).abs() {
+                    to = half
+                    high = m
+                } else {
+                    from = half
+                    low = m
+                }
+            }
+            // (beds lie over each other, with a covered way or without)
+            let (one, two) = (plain.probe(lat, from).land, plain.probe(lat, to).land)
+            let own = (one.height - two.height).abs() > 0.1 * (high.height - low.height).abs() + 0.001 || (one.matter - two.matter).abs() > 0.5 * (high.matter - low.matter).abs()
+            if ((high.height - low.height).abs() > 0.02 || (high.matter - low.matter).abs() > 0.05) && !own { steps += 1 }
+        }
+        was = d
+        had = its
+    }
+    steps
+}
+
+test "there is no step in the ground of a covered way, past its ends and round them, and its pieces reach each other" {
+    let lat = make_lattice()
+    let (walked, steps, joints) = (0u64, 0u64, 0u64)
+    for seed in 0u32..14 { for kind in 1u32..9 {
+        let g = Ground.new(seed * 131 + kind, 150.0 + 90.0 * seed.to_f64(), STRANGE_BARE + 16 * (if seed % 2 == 0 { LAYERED } else { CANYONS }) + BODY_FROM * kind, false)
+        if g.long.kind == 0 { continue }
+        let s = g.long.runs[0]
+        for mid in [run_point(s, s.from), run_point(s, s.to)] {
+            let (a, b) = (across(mid), mid.cross(across(mid)))
+            for r in [8.0f64, 20.0, 34.0, 56.0, 82.0] {
+                let n = (r * std.f64.TAU / 0.25).to_u64()
+                steps += steps_on(g, lat, [unit(mid.add(a.scale(r / g.stretch * ring_at(k, n).cos())).add(b.scale(r / g.stretch * ring_at(k, n).sin()))) for k in 0..n])
+                walked += n
+            }
+        }
+        // (and beside all of it, from one end to the other: what stands along it reaches as far)
+        if seed % 3 == 0 && kind % 2 == 1 { for aside in [-66.0f64, -30.0, 14.0, 48.0, 74.0] {
+            let n = ((s.to - s.from) * g.stretch / 0.5).to_u64()
+            let path: Vec<math.DVec3> = []
+            for k in 0..n {
+                let c = run_point(s, mix(s.from, s.to, k.to_f64() / n.to_f64()))
+                path.push(unit(madd(c, s.at, aside / g.stretch)))
+            }
+            steps += steps_on(g, lat, path)
+            walked += n
+        } }
+        // (each goes on in the next, along the middle of its floor)
+        let all = cover_row(g)
+        for i in 1..all.len() {
+            let (p, q) = (run_point(s, all[i - 1].u), run_point(s, all[i].u))
+            let long = [0.5 * (if all[k].model == C_FORK { 2.0 * FORK_LONG } else { COVER_PIECE }) * all[k].size for k in [i - 1, i]]
+            joints += 1
+            assert dist(p.scale(wall_foot(g, all[i - 1].u)), q.scale(wall_foot(g, all[i].u))) < long[0] + long[1] - 0.5
+        }
+    } }
+    assert walked > 50000 && joints > 500 && steps == 0
+}
+
+test "both ends of a covered way stand on the ground, and every piece of it does" {
+    let lat = make_lattice()
+    let (ends, pieces) = (0u64, 0u64)
+    for seed in 0u32..14 { for kind in 1u32..9 {
+        let g = Ground.new(seed * 131 + kind, 150.0 + 90.0 * seed.to_f64(), STRANGE_BARE + 16 * (if seed % 2 == 0 { LAYERED } else { CANYONS }) + BODY_FROM * kind, false)
+        if g.long.kind == 0 { continue }
+        for t in cover_stands(g) {
+            let model = t.model - LONG_FROM
+            if model > 1 && model < C_SOURCE { continue }
+            // (the floor of the stair goes down in the middle)
+            let r = if model >= C_SINK { 18.0 } else if model >= C_SOURCE { 15.0 } else { 3.0 }
+            let off = 0.0f64
+            for k in 0..4u64 {
+                let q = t.at.at(polar(ring_at(k, 4), r, 0.0))
+                off += 0.25 * (g.stretch + g.probe(lat, unit(q)).land.height - q.length())
+            }
+            assert off.abs() < 1.0
+            if model >= C_SOURCE { ends += 1 } else { pieces += 1 }
+        }
+    } }
+    assert ends > 100 && pieces > 500
+}
+
+test "what one sees of a covered way is solid" {
+    let all = cover_things()
+    for i in 0..all.len() {
+        let verts = all[i].m.verts
+        let (seen, loose) = (0u64, 0u64)
+        for k in 0..verts.len() / 24 {
+            let at = [v3(verts[(k * 3 + c) * 8].to_f64(), verts[(k * 3 + c) * 8 + 1].to_f64(), verts[(k * 3 + c) * 8 + 2].to_f64()) for c in 0..3u64]
+            let mid = at[0].add(at[1]).add(at[2]).scale(1.0 / 3.0)
+            // (of crystals and other small things nobody asks)
+            if at[1].sub(at[0]).cross(at[2].sub(at[0])).length() < 2.0 || mid.y < 0.0 { continue }
+            seen += 1
+            let (near, far) = (false, true)
+            for b in all[i].hull {
+                let (p, q) = (mid, mid)
+                if b.clear(mut p, 1.4) { near = true }
+                if b.clear(mut q, 2.3) { far = false }
+            }
+            if !near { loose += 1 }
+            assert !far
+        }
+        assert seen > 60 && loose * 30 < seen
+    }
+}

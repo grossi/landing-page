@@ -3,7 +3,7 @@
 // (the haze), and gas and tails out in space (the sheet).
 import { MIX, UNITS, addPart, bind, blend, canvasOf, clearToNothing, copy, cull, filter } from './calls.js';
 import { HEAD, PLANET, PROGRAM, STRIDE } from './layout.js';
-import { ROWS, effectOf, isSmall, isSoft } from './table.js';
+import { ROWS, effectOf, isShaped, isSmall, isSoft } from './table.js';
 import { dot, largest, long, spanOf } from './vectors.js';
 
 const { WEATHER, CLOUDS } = PROGRAM;
@@ -189,7 +189,8 @@ export function createSmall(gl, { canvas, picture, depth, programs, choice, mesh
       blend(gl, MIX.LAID);
       // over the clouds it is the outside, under them and in the sky the inside
       const deck = long(d, at + HEAD.model) + Math.max(0, d[at + PLANET.level] - 13) * d[at + PLANET.unit], out = d[at] === CLOUDS && long(d, at + HEAD.place) > deck;
-      cull(gl, out ? 1 : 2);
+      // (`cloudsLaid` of a world that may be no ball leaves out the other side by itself)
+      cull(gl, d[at] === CLOUDS && isShaped(d, at) ? 0 : out ? 1 : 2);
       gl.depthMask(false);
       bind(gl, UNITS.layer, FLAT, haze.of.get(d[at]));
       frame(p, s);

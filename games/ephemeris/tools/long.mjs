@@ -18,7 +18,7 @@ export function longOf(p) {
 }
 /** The same without what must be asked of the module (`on`, `land`, `lamps`): only numbers, and nothing to free. */
 export function longTold(p) { const l = longOf(p); if (!l) return null; l.free(); const { kind, runs, joint, things, R, scale } = l; return { kind, runs, joint, things, R, scale }; }
-/** The first of these planets that has one of a kind (1 a vein, 2 a wall), and it, to be freed: null if none has. */
+/** The first of these planets that has one of a kind (1 a vein, 2 a wall, 3 a covered way), and it, to be freed: null if none has. */
 export function firstLong(planets, kind) { for (const p of planets) { const l = longOf(p); if (l?.kind === kind) return { p, l }; l?.free(); } return null; }
 /** What of a model is solid. */
 const solids = new Map();
