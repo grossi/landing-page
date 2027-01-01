@@ -23,6 +23,8 @@ import { Game, e, numbers } from './core.mjs';
 
 const numbersOnly = flag('--numbers'), shaderOnly = flag('--shader'), sudden_ = flag('--sudden'), asked = args.length ? args : [0, 1, 2, 3, 4, 5, 6, ...Array.from({ length: 16 }, (_, i) => `sort${String(i).padStart(2, '0')}`), ...Array.from({ length: 12 }, (_, i) => `pair${String(i).padStart(2, '0')}`), ...Array.from({ length: 11 }, (_, i) => `more${String(i).padStart(2, '0')}`)];
 const sorts = asked.filter((a) => /^(sort|pair|more)/.test(a)), kinds = asked.filter((a) => !/^(sort|pair|more)/.test(a)).map(Number);
+// (all bare planets have one shader, and that is world 7 here)
+if (shaderOnly && !kinds.length) say(false, `--shader looks at worlds, and ${args.join(', ')} is none: 7 is the bare planets`);
 const LENS = 841; // pixels of 1080 that a thing as large as it is far off is high
 /** The most that a plant may be high where it begins to come in, in the middle and for one in a hundred. */
 const USUAL = 8, MOST = 20;

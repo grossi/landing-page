@@ -35,6 +35,11 @@ run 5-along-c node checks/along.mjs swells
 run 5-along-d node checks/along.mjs arm
 run 5-along-f node checks/along.mjs waist die
 run 5-along-g node checks/along.mjs corners egg bite
+run 5-wall-a node checks/wall.mjs halves ridge
+run 5-wall-b node checks/wall.mjs swells waist
+run 5-wall-c node checks/wall.mjs die corners
+run 5-wall-d node checks/wall.mjs egg bite
+run 5-wall-e node checks/wall.mjs every --still --day 20261231
 run 5-along-e node checks/along.mjs every --lie --day 20261231
 run 5-memory-space node checks/soak.mjs space
 run 6-memory-ground node checks/soak.mjs ground

@@ -27,10 +27,12 @@ priv fn Airs.line(mut o: Airs, a: math.DVec3, b: math.DVec3, bright: f64, wide: 
 /// comes down, fresh and pale where it was struck, and else what the ground is made of, darker, or it would not be seen against that.
 pub fn event_dust(g: Ground, second: bool) -> u32 {
     let sort = if second { g.other } else { g.sort }
+    // (the sand that runs out of a wall is in the light, and is seen against that)
+    if g.long.kind == WALL { return mixed(land_dust(g, second), 0xffffff, 0.22) }
     if sort == BURNING { 0x3e3835 } else if sort == GLACIERS { 0xa4b4c6 } else if sort == STRUCK { mixed(land_dust(g, second), 0xffffff, 0.30) } else { mixed(land_dust(g, second), 0x2a2420, 0.42) }
 }
 /// And of what glows: the planet's own fire, or that of a stone that fell.
-pub fn event_glow(g: Ground) -> u32 { if g.sort == BURNING || g.long.kind != 0 { fire_of(g, false) } else if g.other == BURNING { fire_of(g, true) } else { 0xffc890 } }
+pub fn event_glow(g: Ground) -> u32 { if g.sort == BURNING || g.long.kind == VEIN { fire_of(g, false) } else if g.other == BURNING { fire_of(g, true) } else { 0xffc890 } }
 priv fn mixed(a: u32, b: u32, t: f64) -> u32 {
     let out: u32 = 0
     for shift in [16u32, 8, 0] { out = out | (mix(((a >> shift) & 255).to_f64(), ((b >> shift) & 255).to_f64(), t).round().to_u32() << shift) }
@@ -44,8 +46,9 @@ const PUFFS_MOST: u64 = 3000
 /// lies, its number, and for a slide the way down.
 pub struct Scene { at: math.DVec3, up: math.DVec3, id: f64, there: bool, way: Vec<math.DVec3>, found: f64 }
 /// Those found so far on the planet at hand, by their cell.
-pub struct Lore { of: u64, sites: Map<i64, Scene> }
-pub fn Lore.new() -> Lore { Lore { of: 0, sites: [] } }
+/// (`blows`: where sand runs out of the wall of this planet, if it has one.)
+pub struct Lore { of: u64, sites: Map<i64, Scene>, blows: Vec<Blow> }
+pub fn Lore.new() -> Lore { Lore { of: 0, sites: [], blows: [] } }
 
 pub fn air_puff(mut list: Vec<f32>, at: math.DVec3, solid: f64, wide: f64) {
     if solid < 0.004 || list.len() >= PUFFS_MOST * 5 { return }
@@ -113,7 +116,8 @@ pub fn happen(g: Ground, lat: [f32], mut lore: Lore, q: math.DVec3, t: f64, find
     long_glows(g, q, t, mut out)
     // (by all that a planet is made from: two may have the same number)
     let of = (g.salt.to_u64() * 1000 + g.number.to_u64()) * 200 + g.form.to_u64() + 50 * g.body.kind.to_u64() + ((g.radius * 1024.0).to_u64() << 40)
-    if lore.of != of { lore = Lore { of, sites: [] } }
+    if lore.of != of { lore = Lore { of, sites: [], blows: if g.long.kind == WALL { wall_blows(g) } else { [] } } }
+    wall_sand(lore.blows, q, t, mut out)
     // (those out of sight are forgotten, and only those)
     if lore.sites.len() > 400 {
         let gone: Vec<i64> = []
