@@ -151,7 +151,7 @@ priv fn view_state(g: Game, width: f64, height: f64, mut out: [f64]) {
         kind, g.surface.deep
         sun.x, sun.y, sun.z
         g.tide(), std.f64.max(g.hole_near(), g.star_heard()), g.hole.heard()
-        if down { g.surface.altitude / scale } else { 1.0e9 }
+        if down && !g.over_moon() { g.surface.altitude / scale } else { 1.0e9 }
         g.vel.length(), g.knock, g.surface.hit
         g.thrown
         if g.found_place is .Some(i) { i.to_f64() } else { -1.0 }

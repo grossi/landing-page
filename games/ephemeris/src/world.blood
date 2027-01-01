@@ -553,10 +553,11 @@ pub fn Content.shines_on(c: Content, i: u64) -> Option<(math.DVec3, u32)> {
 
 /// The great moons of planets that are alone have a ground of their own, with no air, each of four sorts with one landmark. Which, goes by the cell: two of
 /// a sort are never nearer each other than three cells and a half. (sort, colors, landmark)
-const MOON_GROUNDS: [(u32, u32, u32); 4] = [(0, 4, PEAK), (1, 1, RIFT), (4, 0, CROWN), (11, 3, TOWER)]
+const MOON_GROUNDS: [(u32, [u32; 3], u32); 4] = [(0, [4, 0, 6], PEAK), (1, [1, 4, 7], RIFT), (4, [0, 6, 4], CROWN), (11, [3, 7, 0], TOWER)]
 fn moon_ground(cell: (i64, i64, i64), radius: f64, salt: u32, day: u32) -> Option<(u32, Ground)> {
     if radius <= 0.0 || moon_form(cell, day, MOON_FORMS) != MOON_GREAT { return .None }
-    let (sort, look, mark) = MOON_GROUNDS[(((cell.0 + 2 * cell.1 + cell.2 + day.to_i64() % 4) % 4 + 4) % 4).to_u64()]
+    let (sort, looks, mark) = MOON_GROUNDS[(((cell.0 + 2 * cell.1 + cell.2 + day.to_i64() % 4) % 4 + 4) % 4).to_u64()]
+    let look = looks[(((cell.0 - cell.1 + 2 * cell.2) % 3 + 3) % 3).to_u64()]
     // (two in five are no balls: from egg to egg and from bite to bite it is as far as between two planets of a sort)
     let body = [EGG, 0u32, BITE, 0, 0][(((cell.0 + 2 * cell.1 + 3 * cell.2) % 5 + 5) % 5).to_u64()]
     // (the first of its numbers that has that landmark up where the light falls. A rift is to run toward the planet)
@@ -583,30 +584,6 @@ fn planet_from(g: Ground) -> math.DVec3 {
     let first = g.mark.kind != RIFT || v3(one.cos(), 0.0, one.sin()).dot(along).abs() >= v3(other.cos(), 0.0, other.sin()).dot(along).abs()
     let a = if first { one } else { other }
     v3(a.cos(), 0.0, a.sin())
-}
-/// How many cells from home it is looked for, either way.
-const GROUNDED_KNOWN: i64 = 4
-/// Where that one is on a day. Nothing is built for it: it draws what `rogue_planet` draws first.
-fn grounded(day: u32) -> Option<(i64, i64, i64)> {
-    let best: Option<(i64, i64, i64)> = .None
-    let least = std.f64.INFINITY
-    for x in -GROUNDED_KNOWN..GROUNDED_KNOWN + 1 { for y in -GROUNDED_KNOWN..GROUNDED_KNOWN + 1 { for z in -GROUNDED_KNOWN..GROUNDED_KNOWN + 1 {
-        let cell = (x, y, z)
-        if is_kept(cell) || moon_form(cell, day, MOON_FORMS) != MOON_GREAT { continue }
-        let r = cell_stream(cell, day)
-        let head = draw_header(mut r, cell)
-        if head.kind != 2 { continue }
-        let radius = (60.0 + r.next() * 100.0) * 12.0
-        let _ = r.seed()
-        if r.next() < 0.45 { let _ = r.next() }
-        if (r.next() * 3.0).to_u64() == 0 { continue }
-        let far = head.at.length() + (if strange_make(day, cell, 0, radius) % 16 == STRANGE_GIANT { 0.0 } else { 1.0e7 })
-        if far < least {
-            least = far
-            best = .Some(cell)
-        }
-    } } }
-    best
 }
 /// Makes a moon a body with that ground, that turns one side to its planet.
 priv fn moon_body(mut c: Content, moon: u64, radius: f64, seed: u32, move g: Ground) -> u64 {
@@ -1111,3 +1088,20 @@ test "a sector is the same every time it is built" {
     assert dist(a.at(a.pois[0].node), b.at(b.pois[0].node)) == 0.0
 }
 
+
+test "every great moon of a lone planet has a ground, no two alike are near each other, and some are no balls" {
+    let (all, bare, bodies) = (0u64, 0u64, 0u64)
+    let seen: [u64; 4] = [0, 0, 0, 0]
+    for day in [20270101u32, 77, 4242] { for x in -3i64..4 { for y in -3i64..4 { for z in -3i64..4 {
+        let cell = (x, y, z)
+        if moon_form(cell, day, MOON_FORMS) != MOON_GREAT { continue }
+        all += 1
+        let .Some((_, g)) = moon_ground(cell, 300.0 + 20.0 * (x + y + z).to_f64(), 977 * (x + 5).to_u32(), day) else { bare += 1
+            continue }
+        assert g.moon && g.mark.kind != 0 && g.dealt() / MOON_FROM == 1 && strange_air(g) == 0.0
+        if g.body.kind != 0 { bodies += 1 }
+        for k in 0..4u64 { if MOON_GROUNDS[k].0 == g.sort { seen[k] += 1 } }
+    } } } }
+    assert bare == 0 && bodies * 5 > all && bodies * 5 < 3 * all
+    for k in 0..4u64 { assert seen[k] * 8 > all }
+}

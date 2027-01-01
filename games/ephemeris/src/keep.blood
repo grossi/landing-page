@@ -22,9 +22,10 @@ namespace eph
 
 const KEEP_VERSION: u64 = 6
 /// Of a flight that has a moon with a ground about it (`moon_ground`): a game from before those would take it up and stop, for it does not know that body. So it is told that
-/// this is another version's, and lets go of it. Here both are known.
-/// (Not the next number: that is one bit from this, and a flight that is damaged there would pass)
-const KEEP_MOON: u64 = KEEP_VERSION + 100
+/// this is another version's, and lets go of it. `KEEP_ONE` is from when only one moon a day had any. Here all three are known.
+/// (None is the next number: that is one bit from another, and a flight that is damaged there would pass)
+const KEEP_ONE: u64 = KEEP_VERSION + 100
+const KEEP_MOON: u64 = KEEP_VERSION + 200
 
 pub struct Pages {
     bytes: Vec<u8>
@@ -504,7 +505,7 @@ pub fn Game.knows(mut g: Game, kept: [u8]) -> bool {
     if kept.len() < KEPT_HEAD { return false }
     let head = Pages { reading: true, bytes: kept[0..KEPT_HEAD].to_vec(), ..Pages.new() }
     let version = head.get(8)
-    if version != KEEP_VERSION && version != KEEP_MOON { return false }
+    if version != KEEP_VERSION && version != KEEP_ONE && version != KEEP_MOON { return false }
     let look = head.get(8)
     let _ = head.get(8)
     head.get(8) == sum_of(kept[KEPT_HEAD..kept.len()]) && look == g.shape()
