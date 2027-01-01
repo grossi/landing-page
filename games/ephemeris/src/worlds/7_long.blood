@@ -230,6 +230,13 @@ const LAMP_ZERO: f64 = 4000.0
 
 /// The lamps themselves, as puffs of light: a heart that is nowhere near as wide as it is high over the ground, and a tail.
 pub fn long_glows(g: Ground, q: math.DVec3, t: f64, mut out: Airs) {
+    // (the stone that skipped is a bright point, from far off as well)
+    if g.long.kind == SKIPS {
+        let l = skip_lamp(g, t)
+        let far = dist(l.at, q)
+        air_puff(mut out.sparks, l.at, 0.9 * (1.0 - smoothstep(far, 3200.0, 5200.0)), 1.5 + 0.0016 * std.f64.min(far, 3000.0))
+        return
+    }
     if g.long.kind != VEIN { return }
     for back in 0..7u64 { for l in long_lamps(g, t - 0.09 * back.to_f64()) {
         let far = dist(l.at, q)

@@ -337,7 +337,10 @@ void common_(in Site s, int sort, inout Skin k) {
     k.glow += FIRE * (.10 * s.matter * s.matter + .05 * s.wear) * (.35 + .65 * (1. - dayAt(normalize(mat3(model) * s.up))));
     // where a stone skipped it is hotter from crown to crown, and the stone lights all about it (src/worlds/7_skips.blood)
     if (signals[12] < 0.) {
-      float dark_ = 1. - dayAt(normalize(mat3(model) * s.up)), heat = smoothstep(.45, 1., s.matter);
+      float dark_ = 1. - dayAt(normalize(mat3(model) * s.up)), heat = smoothstep(.5, 1., s.matter), wake = smoothstep(.46, 1., s.wear);
+      // (and its rings are brighter than those of all other crowns: from orbit they are one wake)
+      color = mix(color, MARKS * (.8 + .4 * broad), wake * .85);
+      k.glow += FIRE * wake * (.07 + .17 * dark_);
       k.glow += FIRE * (heat * heat * .34 * (.35 + .65 * dark_) + lamplight(s.q) * (.10 + 1.1 * color) * (.35 + .65 * dark_));
     }
   }

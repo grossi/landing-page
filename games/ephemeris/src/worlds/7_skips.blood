@@ -31,45 +31,58 @@ pub fn skip_at(g: Ground, k: u64) -> (f64, f64) {
     }
     (u, std.f64.max(r, 7.0))
 }
+/// How far its rings go out, in widths of their crown: so far that they lie over those of the next, on a large planet too.
+priv fn wake_out(g: Ground) -> f64 {
+    let s = g.long.runs[0]
+    let whole = (1.0 - (skips_of(g).to_f64() * SKIP_LESS.ln()).exp()) / (1.0 - SKIP_LESS)
+    std.f64.max(5.6, 0.72 * (s.to - s.from) * g.stretch / (whole * SKIP_FIRST))
+}
+/// The land of it. Each crown threw rings, as all others on the planet did, but wider and brighter ones, that lie over those of the next: from orbit that is one
+/// drawn-out wake, that narrows to the stone. All other crowns step back before it. (`matter` over 0.5 is heat and `wear` over 0.5 the wake, for the shader: the
+/// others have less.)
 pub fn skip_land(g: Ground, lat: [f32], d: math.DVec3, n: math.DVec3, base: Land) -> Land {
     let s = g.long.runs[0]
     let many = skips_of(g)
-    let (h, hot, crest) = (base.height, base.matter, base.wear)
-    // (nothing else fell near its way: a row of beads on a thread, and not some more among all the others)
-    let (u, off) = run_at(s, d, g.stretch, 130.0)
-    if off < 1.0e5 {
-        let quiet = smoothstep(off, 60.0, 125.0)
-        h *= mix(0.3, 1.0, quiet)
-        crest *= quiet
-        let thread = 1.0 - smoothstep(off + 2.5 * noise(lat, n, 0.05), 3.0, 9.0)
-        hot = std.f64.max(hot * quiet, thread * mix(0.62, 0.95, clamp01((u - s.from) / (s.to - s.from))))
-    }
+    let out = wake_out(g)
+    let (plain, hot, crest) = (base.height, 0.44 * base.matter, 0.45 * base.wear)
+    let (u, off) = run_at(s, d, g.stretch, out * SKIP_FIRST + 40.0)
+    if off > 1.0e5 { return Land { height: plain, matter: hot, wear: crest, side: base.side } }
+    // (as wide as the crowns are there: that goes down evenly)
+    let r_there = mix(SKIP_FIRST, 7.0, clamp01((u - s.from) / (s.to - s.from)))
+    let inside = 1.0 - smoothstep(off / (r_there * 0.79 * out) + 0.05 * noise(lat, n, 0.02), 0.62, 1.0)
+    let h = plain * (1.0 - 0.8 * inside)
+    hot *= 1.0 - inside
+    crest *= 1.0 - inside
     for k in 0..many + 1 {
         let (at, r) = skip_at(g, k)
         let here = run_point(s, at)
         let to = d.sub(here).scale(g.stretch)
-        if to.length() > 5.0 * r { continue }
+        if to.length() > out * 1.35 * r { continue }
         // (longer the way it went)
         let on = run_way(s, at)
         let (a, b) = (to.dot(on), to.dot(here.cross(on)))
         let x = if a > 0.0 { a * 0.76 } else { a * 1.08 }
         let t = (x * x + b * b).sqrt() / r
-        let there = 1.0 - smoothstep(t, 2.2, 3.5)
-        let wave = ((t - 1.0) * std.f64.TAU / 0.55).cos()
-        let left = there * (-(std.f64.max(0.0, t - 1.0)) / 0.9).exp()
-        let tall = 0.085 * r
-        h = h * (1.0 - there) + (if t > 1.0 { tall * left * wave } else { tall * smoothstep(t, 0.6, 1.0) - 2.0 * tall * (1.0 - smoothstep(t, 0.3, 1.0)) })
-        crest = std.f64.max(crest * (1.0 - there), left * smoothstep(wave, 0.1, 0.9) * smoothstep(t, 0.75, 1.0))
-        // what was thrown on ahead lies in a streak, toward the next. And how hot it is still: `matter` from one to the next
-        let heat = mix(0.50, 1.0, k.to_f64() / many.to_f64())
-        let streak = if a > 0.0 { (1.0 - smoothstep(b.abs() / r + 0.12 * noise(lat, n, 2.0 / r), 0.10, 0.34)) * (1.0 - smoothstep(a / r, 3.0, 4.4)) } else { 0.0 }
-        hot = std.f64.max(hot * (1.0 - there), std.f64.max(heat * (1.0 - smoothstep(t, 0.9, 1.5)), 0.8 * heat * streak))
+        let left = (1.0 - smoothstep(t, 0.6 * out, out)) * (-(std.f64.max(0.0, t - 1.0)) / (0.46 * out)).exp() * std.f64.max(inside, 1.0 - smoothstep(t, 1.6, 2.6))
+        let wave = ((t - 1.0) * std.f64.TAU / (0.14 * out)).cos()
+        let tall = 0.075 * r
+        h += if t > 1.0 { tall * left * wave } else { tall * smoothstep(t, 0.6, 1.0) - 2.0 * tall * (1.0 - smoothstep(t, 0.3, 1.0)) }
+        // (soft on both its sides, and fainter from ring to ring)
+        let bright = left * smoothstep(wave, -0.35, 1.0) * smoothstep(t, 0.7, 1.0)
+        crest = std.f64.max(crest, 0.5 * smoothstep(bright, 0.0, 0.10) + 0.5 * bright)
+        // and how hot it is still, more from one to the next; the last lies in its own light
+        let (last, heat) = (k == many, mix(0.56, 1.0, k.to_f64() / many.to_f64()))
+        hot = std.f64.max(hot, heat * (1.0 - smoothstep(t, if last { 1.2 } else { 0.9 }, if last { 3.2 } else { 1.5 })))
     }
     Land { height: h, matter: clamp01(hot), wear: clamp01(crest), side: base.side }
 }
 pub fn skip_clears(g: Ground, d: math.DVec3, wide: f64, large: bool) -> bool {
     let many = skips_of(g)
-    if large && run_at(g.long.runs[0], d, g.stretch, 100.0).1 < 85.0 + wide { return true }
+    if large {
+        let s = g.long.runs[0]
+        let (u, off) = run_at(s, d, g.stretch, 0.9 * wake_out(g) * SKIP_FIRST)
+        if off < 0.7 * wake_out(g) * mix(SKIP_FIRST, 7.0, clamp01((u - s.from) / (s.to - s.from))) + wide { return true }
+    }
     for k in 0..many + 1 {
         let (at, r) = skip_at(g, k)
         if dist(d, run_point(g.long.runs[0], at)) * g.stretch < r * (if large { 2.3 } else { 1.5 }) + wide { return true }
