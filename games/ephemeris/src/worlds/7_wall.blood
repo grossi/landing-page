@@ -155,7 +155,7 @@ priv fn wall_cap(mut t: Thing, ring: [math.DVec3], ahead: bool) {
     }
 }
 /// A column as `Thing.stack` has it, but solid no farther up than it is seen: a rod is round at its end, and goes on by as much as it is thick.
-priv fn wall_post(mut t: Thing, at: math.DVec3, rings: [(f64, f64)], n: u64, rough: f64) {
+pub fn wall_post(mut t: Thing, at: math.DVec3, rings: [(f64, f64)], n: u64, rough: f64) {
     let had = t.hull.len()
     t.stack(at, rings, n, rough)
     while t.hull.len() > had { let _ = t.hull.pop() ?? Block.Ball { at, r: 0.0 } }
@@ -273,7 +273,7 @@ priv fn wall_piece(seed: u32, gates: u64, fallen: u64) -> Thing {
 
 /// A group of crystals that grow out of the stone at `foot`, about the way `up`, some much larger and brighter than others. Their shader
 /// has them shine by night alone, and in some places hardly at all.
-priv fn crystals(mut t: Thing, foot: math.DVec3, up: math.DVec3, size: f64) {
+pub fn crystals(mut t: Thing, foot: math.DVec3, up: math.DVec3, size: f64) {
     let many = 3 + (5.0 * t.m.rand() * t.m.rand()).to_u64()
     let tall = size * mix(0.7, 2.3, t.m.rand() * t.m.rand())
     for k in 0..many {
@@ -433,13 +433,13 @@ priv fn wall_row(g: Ground) -> Vec<WallPiece> {
     }
     out
 }
-/// Where it is so many km on from `u`, as one goes: aslant, and up or down a slope.
-priv fn wall_next(g: Ground, u: f64, step: f64) -> f64 {
+/// Where it is so many km on from `u`, or back, as one goes: aslant, and up or down a slope.
+pub fn wall_next(g: Ground, u: f64, step: f64) -> f64 {
     let s = g.long.runs[0]
     let here = run_point(s, u).scale(wall_foot(g, u))
     let on = step / g.stretch
     for _ in 0..3 {
-        on *= step / dist(here, run_point(s, u + on).scale(wall_foot(g, u + on)))
+        on *= step.abs() / dist(here, run_point(s, u + on).scale(wall_foot(g, u + on)))
     }
     u + on
 }
@@ -488,7 +488,7 @@ pub fn wall_out(g: Ground, q: math.DVec3) -> Option<math.DVec3> {
     .None
 }
 /// How high the ground of the body is that it stands on at `u`, from the middle of the planet.
-priv fn wall_foot(g: Ground, u: f64) -> f64 { g.stretch + g.lie(run_point(g.long.runs[0], std.f64.clamp(u, g.long.runs[0].from, g.long.runs[0].to))) }
+pub fn wall_foot(g: Ground, u: f64) -> f64 { g.stretch + g.lie(run_point(g.long.runs[0], std.f64.clamp(u, g.long.runs[0].from, g.long.runs[0].to))) }
 priv fn stand_on(d: math.DVec3, on: math.DVec3, r: f64, turned: math.DQuat, size: f64, model: u64, own: f64) -> Stand {
     Stand { model: LONG_FROM + model, at: Xf.of(d.scale(r), from_basis(d.cross(on), d, on).mul(turned), math.DVec3.splat(size)), size: 66.0, own }
 }
@@ -633,7 +633,7 @@ test "a ship against the stones of a gateway is led along the lane, and one down
             if t.model - LONG_FROM != WAY { continue }
             let ahead = unit(t.at.z)
             for z in [-3.0f64, -1.0, 1.0, 3.0] { for y in [15.0f64, 18.0] {
-                let Some(to) = wall_out(g, t.at.at(v3(1.0, y, z))) else { assert false ; continue }
+                let .Some(to) = wall_out(g, t.at.at(v3(1.0, y, z))) else { assert false ; continue }
                 assert to.dot(ahead) * z > 0.99 * z.abs()
                 under += 1
             } }
