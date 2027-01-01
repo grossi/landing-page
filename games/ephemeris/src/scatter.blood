@@ -611,8 +611,9 @@ priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32]
                     } else if steep > 0.2 { continue }
                 }
                 // Elsewhere only what one sees hang is moved, and all else stays where it always stood: not at home, nor on a like of the Choir, where things stand out of walls, nor what
-                // the land is made round
-                if !g.home && !g.moon && !c.seated && !is_hall(g, layer) && (g.kind == STRANGE_BARE || g.kind == 1 || g.kind == 2) && plant.sink >= 0.0 {
+                // the land is made round, nor what grows under water
+                let dry = flood.stuff == .None || probe.land.height - low > flood.level
+                if dry && !g.home && !g.moon && !c.seated && !is_hall(g, layer) && (g.kind == STRANGE_BARE || g.kind == 1 || g.kind == 2) && plant.sink >= 0.0 {
                     let high = plant.tall * c.tops[plant.model]
                     let foot = c.feet[plant.model] * plant.wide
                     let feet = c.stones[plant.model]
