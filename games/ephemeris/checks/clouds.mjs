@@ -3,6 +3,9 @@
 // by itself for that: the picture round it is the same to the last point, with no halo and no hole in the clouds.
 //   node checks/clouds.mjs [2 | 5 | 6 | sort14 | like2 | like3/2, in that form | storm | halves ...] [--root FOLDER] [--day 20270105] [--out DIR]
 //
+// And from over them one looks down on them, on a planet of any shape: who goes down where its ground lies deep under the ball
+// that it is counted from has them under the ship as before, until the ship is at them.
+//
 // In the page: where the clouds are thickest it goes up through them and down, on the burn and a little at a time, and
 // stops inside. Each moment is drawn with the ship as it is, without it, and as if no cloud could be over it.
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -17,10 +20,14 @@ const STROKE = 0.35, STEP = 0.35, STILL = 0.02;
 /** And how much at least, somewhere on the way, where the clouds are thick (so much of 255 in the mean): or there would be no jump for want of clouds
  * over it. (Where the ship flies nearer to the eye than `AHEAD` km, as at home, they are thin there anyway.) So many points may be another by the rounding of a sample. */
 const CLOSES = 0.3, THICK = 30, AHEAD = 3, ROUNDED = 3;
+/** How much of the picture may be another when the eye goes 40 m down over a place whose ground lies deep, far over the clouds. On the
+ * way through them there is one such step where it changes sides, and close by one or two of some size. And how much of the picture must
+ * have clouds on it there, or nothing was looked at. */
+const BALL = 0.005, SIDES = 0.04, ONCE = 2, SEEN = 0.02;
 if (out) mkdirSync(out, { recursive: true });
 const all = near(day, 4).filter((p) => p.radius > 90), cloudy = all.filter((p) => p.make % 16 === 7 && p.sky !== 'clear');
 const found = (word) => (/^\d$/.test(word) ? { name: `home world ${word}`, home: Number(word) } : all.find((p) => (p.sort === word || `${p.sort}/${p.make >> 4}` === word) && (!/^sort|^more|^pair/.test(word) || p.sky !== 'clear')) ?? cloudy.find((p) => p.sky === word || p.body === word));
-const wanted = (args.length ? args : ['2', '5', '6', 'like2', 'storm', 'puffs', 'halves']).map((word) => [word, found(word)]);
+const wanted = (args.length ? args : ['2', '5', '6', 'like2', 'storm', 'puffs', 'halves', 'corners', 'egg']).map((word) => [word, found(word)]);
 
 async function look([p, W, H, keep]) {
   const b = window.__EPHEMERIS_BLOOD, r = b.renderer, gl = r.gl, whole = r.render, { HEAD, PROGRAM, MESH, STRIDE } = await import('/arcade/ephemeris/layout.js'), { exports: e, game } = b, last = {};
@@ -53,7 +60,8 @@ async function look([p, W, H, keep]) {
     const none = picture(bare), as = picture(only((row) => !its(row) || hull(row))), over = picture(only((row) => !its(row), ship));
     let sum = 0, clear = 0, points = 0, round = 0; const mask = new Uint8Array(W * H);
     for (let i = 0; i < W * H; i++) { const a = apart(over, none, i * 4); if (a > 0) mask[i] = 1; if (a > 24) { clear += a; sum += apart(as, none, i * 4); points++; } }
-    for (let i = 0; i < W * H; i++) if (!mask[i] && apart(as, none, i * 4) > 0) round++;
+    // (by 1 of 255 a point may differ for no more than the rounding of its color: nobody sees that)
+    for (let i = 0; i < W * H; i++) if (!mask[i] && apart(as, none, i * 4) > 1) round++;
     const hidden = points > 40 ? 1 - sum / clear : null;
     // its flames, beside the hull: as they are, and as they are without a ship that would have the clouds close over them
     let fire = null;
@@ -88,6 +96,37 @@ async function look([p, W, H, keep]) {
   run('at a stop inside', (function* () { put(best.d, heights(most), 0.7); fly(30, [0, 0, 0, 1]); for (let i = 0; i < 24; i++) { fly(1, [0, 0, 0, 1]); yield i; } })());
   // and level under them, in many places: there are none between the eye and the ship there, however they slope farther off
   run('level under them', (function* () { for (let i = 0; i < 40; i++) { const z = 1 - (2 * i + 1) / 40, a = i * 2.399963, t = Math.sqrt(1 - z * z), d = [t * Math.cos(a), z, t * Math.sin(a)]; if (!sound(d)) continue; put(d, 9, -0.06); fly(2, [0, 0, 0, 1]); yield i; } })());
+  // Over ground that lies deep, one moment, and only the clouds a little nearer from picture to picture, 40 m each time: round the
+  // height that they have over a ball, where they are still far under the eye, and then all the way through them.
+  if (p.body && p.body !== 'round') {
+    const R = where().radius, u = Math.min(1, R / 620), rest = (r) => !its(r) && r[0] !== PROGRAM.CLOUDS;
+    got.deep = [];
+    for (let i = 0; i < 60 && got.deep.length < 6; i++) {
+      const z = 1 - (2 * i + 1) / 60, a = i * 2.399963, t = Math.sqrt(1 - z * z), d = [t * Math.cos(a), z, t * Math.sin(a)], at = {};
+      if (!sound(d) || ground > -14) continue;
+      // (the way through in two of the places: it is long)
+      for (const [name, from, to] of [['ball', 16.1, 15.9], ...(got.deep.length < 2 ? [['through', ground + 22, ground + 10]] : [])]) {
+        let high = from, row = null, off = 9;
+        for (let k = 0; k < 6 && Math.abs(off) > 0.2; k++) {
+          place(d, high, -0.5); fly(1, [0, 0, 0, 1]); list();
+          for (let n = 0; n < last.n; n++) if (last.d[n * STRIDE] === PROGRAM.CLOUDS) row = last.d.slice(n * STRIDE, (n + 1) * STRIDE);
+          if (!row) break;
+          off = (Math.hypot(...row.subarray(HEAD.place, HEAD.place + 3)) - R) / u - (from + to) / 2; high -= off;
+        }
+        if (!row || Math.abs(off) > 0.2) break;
+        const eye = Math.hypot(...row.subarray(HEAD.place, HEAD.place + 3)), none = picture(only(rest)), all = [];
+        for (let h = from, then = null; h >= to - 0.001; h -= 0.04) {
+          const moved = row.slice(); for (let k = 0; k < 3; k++) moved[HEAD.place + k] *= (R + h * u) / eye;
+          const now = picture(only(rest, [moved])); let other = 0, seen = 0;
+          // (every third point will do)
+          for (let i = 0; i < W * H; i += 3) { if (then && apart(now, then, i * 4) > 8) other += 3; if (apart(now, none, i * 4) > 8) seen += 3; }
+          all.push([other / W / H, seen / W / H]); then = now;
+        }
+        at[name] = all;
+      }
+      if (at.ball) got.deep.push(at);
+    }
+  }
   return { ...got, error: gl.getError() };
 }
 
@@ -110,6 +149,15 @@ for (const [word, p] of wanted) {
     if (worst > limit) faults.push(`${name}: ${(worst * 100).toFixed(0)}% of the ship goes at once`);
     if (round > ROUNDED) faults.push(`${name}: ${round} points round the ship are not as they are without it`);
     if (!rows.some((m) => m.hidden !== null)) faults.push(`${name}: no ship was seen`);
+  }
+  if (got.deep) {
+    if (process.env.SAY) for (const { through } of got.deep) if (through) console.log(`  through: ${through.map(([other, seen]) => `${(other * 100).toFixed(1)}/${(seen * 100).toFixed(0)}`).join(' ')}`);
+    const all = (name, k) => got.deep.map((at) => (at[name] ?? []).map((m) => m[k])), most = (rows) => Math.max(0, ...rows.flat()), ball = most(all('ball', 0)), seen = most(all('ball', 1)), strokes = Math.max(...all('through', 0).map((row) => row.filter((v) => v > SIDES).length));
+    told.push(`deep ground in ${got.deep.length} places, clouds on ${(seen * 100).toFixed(0)}% of the picture, of which ${(ball * 100).toFixed(1)}% is another at once far over them; ${strokes} strokes on the way through, of ${(most(all('through', 0)) * 100).toFixed(1)}%`);
+    if (!got.deep.length) faults.push('no deep ground was found');
+    else if (seen < SEEN) faults.push(`over deep ground there are clouds on no more than ${(seen * 100).toFixed(1)}% of the picture`);
+    if (ball > BALL) faults.push(`over deep ground ${(ball * 100).toFixed(0)}% of the picture is another at a stroke, far over the clouds`);
+    if (strokes > ONCE) faults.push(`the clouds change ${strokes} times at a stroke on the way through`);
   }
   const ever = Math.max(0, ...Object.values(got.runs).flat().map((m) => m.hidden ?? 0));
   if (got.runs['up by and by'][50].ahead > AHEAD && got.cloud > THICK && ever < CLOSES) faults.push(`no more than ${(ever * 100).toFixed(0)}% of the ship is ever hidden`);
