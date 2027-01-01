@@ -131,7 +131,8 @@ pub fn happen(g: Ground, lat: [f32], mut lore: Lore, q: math.DVec3, t: f64, find
     let due: Vec<(f64, i64, u32, f64, math.DVec3, f64)> = []
     for (sort, side) in [(g.sort, 0.0f64), (g.other, 1.0)] {
         let size = event_cell(sort)
-        if size <= 0.0 { continue }
+        // (on a moon only stones fall)
+        if size <= 0.0 || (g.moon && sort != 0) { continue }
         let far = event_far(sort)
         if up > far { continue }
         let (reach, c) = ((far / size).ceil().to_i64(), q.scale(1.0 / size))
@@ -249,7 +250,7 @@ priv fn play(g: Ground, sort: u32, side: f64, s: Scene, t: f64, seen: f64, mut o
     // (the dust of the second land goes on a list of its own, for it has another color)
     if side > 0.0 { std.mem.swap(mut out.dust, mut out.other) }
     match sort {
-        0 => strike(s, t, seen, mut out)
+        0 => strike(s, t, seen, g.moon, mut out)
         1 => plume(s, t, seen, mut out)
         2 => fountain(g, s, t, seen, mut out)
         8 => dust_whirl(s, t, seen, mut out)
@@ -264,7 +265,7 @@ priv fn play(g: Ground, sort: u32, side: f64, s: Scene, t: f64, seen: f64, mut o
 pub const STRIKE_EVERY: f64 = 64.0
 /// Seconds that it falls.
 const FALLS: f64 = 2.6
-priv fn strike(s: Scene, t: f64, seen: f64, mut out: Airs) {
+priv fn strike(s: Scene, t: f64, seen: f64, bare: bool, mut out: Airs) {
     let u = since(t, STRIKE_EVERY * (0.8 + 0.5 * lot(s.id, 1, 9)), s.id)
     let (a, b) = sides(s.up)
     let round = s.id * std.f64.TAU
@@ -293,7 +294,8 @@ priv fn strike(s: Scene, t: f64, seen: f64, mut out: Airs) {
         let w = ring_at(k * 7 % 90, 90) + 0.3 * lot(s.id, k, 5)
         let out_ = x * size * (7.0 + 9.0 * lot(s.id, k, 6))
         let at = s.at.add(s.up.scale(up)).add(a.scale(w.cos() * out_)).add(b.scale(w.sin() * out_))
-        air_puff(mut out.dust, at, seen * 0.66 * (1.0 - 0.7 * smoothstep(x, 0.2, 1.0)) * (1.0 - smoothstep(x, 0.86, 1.14)), size * (0.5 + 1.9 * x))
+        air_puff(mut out.dust, at, seen * 0.66 * (1.0 - 0.7 * smoothstep(x, 0.2, 1.0)) * (1.0 - smoothstep(x, 0.86, 1.14)), if bare { 0.30 * size } else { size * (0.5 + 1.9 * x) })
+        // (with no air no cloud of it forms: each grain keeps to itself)
         if k % 3 == 0 && x > 0.01 { out.line(at, s.at.lerp(at, 0.72), seen * 2.6 * (1.0 - smoothstep(since_, 0.8, 4.0)), 0.36) }
     }
 }

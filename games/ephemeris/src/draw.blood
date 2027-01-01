@@ -569,7 +569,7 @@ priv fn planet_light(g: Game) -> math.DVec3 {
     let .Some(at) = g.landed() else { return math.DVec3.ZERO }
     let .Some((to, tone)) = g.places[at.0].shines_on(at.1) else { return math.DVec3.ZERO }
     let middle = g.anchor(at).t
-    let much = 0.9 * g.surface.proximity * (0.5 - 0.5 * g.sun_over(at.0, middle).dot(to)) * smoothstep(unit(g.rig.pos.sub(middle)).dot(to), -0.29, 0.29)
+    let much = 0.9 * g.surface.proximity * planet_much(g.sun_over(at.0, middle), unit(g.rig.pos.sub(middle)), to)
     v3((tone >> 16 & 255).to_f64(), (tone >> 8 & 255).to_f64(), (tone & 255).to_f64()).scale(much / 255.0)
 }
 

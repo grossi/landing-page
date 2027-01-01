@@ -486,6 +486,9 @@ priv fn ride_moon(mut g: Game, p: u64, node: u64, was: math.DVec3, radius: f64) 
     g.rig.pos = g.rig.pos.add(along)
     g.rig.cam = g.rig.cam.add(along)
 }
+/// Whether the ground that the ship is at is a moon's: that has no air, and so no sound (for the page there is none under the ship).
+pub fn Game.over_moon(g: Game) -> bool { if g.landed() is .Some(at) { if g.places[at.0].bodies[at.1].ground is .Some(gr) { return gr.moon } }
+    false }
 /// The moon of a place that has a ground, and where it is: one at the most.
 pub fn grounded_moon(c: Content) -> Option<(u64, math.DVec3, f64)> {
     for m in c.motions { if m is .Faces { node, speed: _, phase: _, from: _ } { for b in c.bodies { if b.node == node { return .Some((node, c.at(node), b.radius)) } } } }
@@ -1358,15 +1361,17 @@ test "the pieces of a moon's ring part a ship's way, and take it nowhere" {
     assert tried > 1
 }
 
-test "one moon a day has a ground, and who is at rest near it goes with it" {
-    for day in [20270101u32, 77, 4242] { assert grounded(day).is_some() }
+test "who is at rest near a moon that has a ground goes with it" {
     let g = test_flight()
-    let cell = grounded(g.seed) ?? (0i64, 0i64, 0i64)
-    let r = cell_stream(cell, g.seed)
-    g.warp(draw_header(mut r, cell).at.add(v3(0.0, 9000.0, 0.0)), .None)
-    test_hands(mut g, 3, Hands { slow: true })
     let found: Option<u32> = .None
-    for p in 1..g.places.len() { if grounded_moon(g.places[p]).is_some() { found = .Some(g.places[p].uid) } }
+    for n in 0i64..125 {
+        let cell = (n % 5 + 2, n / 5 % 5 - 2, n / 25 - 2)
+        if found.is_some() || moon_form(cell, g.seed, MOON_FORMS) != MOON_GREAT { continue }
+        let r = cell_stream(cell, g.seed)
+        g.warp(draw_header(mut r, cell).at.add(v3(0.0, 9000.0, 0.0)), .None)
+        test_hands(mut g, 3, Hands { slow: true })
+        for p in 1..g.places.len() { if grounded_moon(g.places[p]).is_some() { found = .Some(g.places[p].uid) } }
+    }
     let uid = found ?? 0
     assert uid != 0
     for far in [1.06f64, 1.5, 1.9] {

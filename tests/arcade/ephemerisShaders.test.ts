@@ -58,3 +58,17 @@ it('sets a slab as far aside as it reaches, in the rules and in its shader', () 
   const drawn = /max\(size\.x \* \.5, ([\d.]+) \* size\.x \+ ([\d.]+) \* size\.z\)/.exec(SPACE.slab[0]);
   expect(drawn?.slice(1).map(Number)).toEqual([wide, deep]);
 });
+
+// The ship over a moon is lit by its planet in Blood (`planet_much`), the ground in the shader
+// (`beside`). The places are those of the Blood test, and the sum is the shader's own text.
+it('gives the ground of a moon as much of its planet\'s light as the ship', () => {
+  const places = [...readFileSync('games/ephemeris/src/worlds/7_strange.blood', 'utf8').split('const SHONE')[1].split('\n]')[0].matchAll(/\(\[(.+?)\], \[(.+?)\], \[(.+?)\], ([\d.]+)\)/g)];
+  const shader = readFileSync('public/arcade/ephemeris/worlds/7_strange.js', 'utf8').split('vec3 beside(vec3 n, vec3 up, vec3 shone) {')[1];
+  const day = /float day = (.+);/.exec(shader)?.[1], much = /\* 1\.7 \* (.+?) \* max\(0\., \(dot\(n, to\)/.exec(shader)?.[1];
+  type V = number[];
+  const dot = (a: V, b: V) => a.reduce((s, c, i) => s + c * b[i], 0), unit = (a: V) => a.map((c) => c / Math.sqrt(dot(a, a)));
+  const mix = (a: number, b: number, t: number) => a + (b - a) * t, smoothstep = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const sum = new Function('dot', 'mix', 'smoothstep', 'sun', 'up', 'to', `const day = ${day}; return ${much};`);
+  expect(places.length).toBe(6);
+  for (const [, sun, up, to, told] of places) expect(sum(dot, mix, smoothstep, ...[sun, up, to].map((v) => unit(v.split(',').map(Number))))).toBeCloseTo(Number(told), 3);
+});

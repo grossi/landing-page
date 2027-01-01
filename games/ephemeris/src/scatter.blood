@@ -488,8 +488,10 @@ priv fn carried(g: Ground, lat: [f32], at: math.DVec3, q: math.DQuat, feet: (f64
 /// from its middle. Local km.
 priv fn hanging(g: Ground, lat: [f32], at: math.DVec3, q: math.DQuat, wide: f64) -> f64 {
     let most = -1.0e9f64
-    for k in 0..6u64 {
-        let p = at.add(turn(q, v3(ring_at(k, 6).cos() * wide, 0.0, ring_at(k, 6).sin() * wide)))
+    // (a moon's walls are steeper than any, and a side between two that were asked could still hang)
+    let sides: u64 = if g.moon { 12 } else { 6 }
+    for k in 0..sides {
+        let p = at.add(turn(q, v3(ring_at(k, sides).cos() * wide, 0.0, ring_at(k, sides).sin() * wide)))
         most = std.f64.max(most, p.length() - g.probe(lat, unit(p)).height / g.scale)
     }
     most
@@ -569,10 +571,10 @@ priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32]
                     round = turned
                 } else if c.hulls.len() > 0 && in_hall(g, lat, mut halls, root, plant.wide) { continue }
                 let q = upright_.mul(math.DQuat.from_rotation_y(round)).mul(math.DQuat.from_rotation_z(plant.lean))
-                // On a body what is wide goes in as deep as its foot on the lower side would hang, and does not stand
+                // On a body, and on a moon, whose walls are steep, what is wide goes in as deep as its foot on the lower side would hang, and does not stand
                 // where that is half of it; nor does what goes from wall to wall, where they are too aslant.
                 // (A hall has a rule of its own)
-                if g.body.kind != 0 && !is_hall(g, layer) {
+                if (g.body.kind != 0 || g.moon) && !is_hall(g, layer) {
                     if plant.sink < 0.2 * plant.tall {
                         let hangs = hanging(g, lat, root.scale(probe.height / g.scale - plant.sink), q, c.feet[plant.model] * plant.wide)
                         if hangs > 0.42 * plant.tall * c.tops[plant.model] { continue }
@@ -884,6 +886,25 @@ pub fn Scatter.hulls(s: Scatter) -> Vec<f64> {
     } } } }
     out
 }
+
+/// Everything that has been sown so far but halls, twelve numbers each: its crop and its model, where its foot is, how it is turned, how far out its foot goes and how
+/// tall it is, all in local km, and how far off it can be seen.
+pub fn Scatter.footed(s: Scatter, g: Ground) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for i in 0..s.beds.len() { if !is_hall(g, i) { let c = s.beds[i].crop
+        for band in s.beds[i].bands { for p in band.patches { for m in 0..p.rows.len() { for n in 0..p.rows[m].len() / INSTANCE {
+            let o = n * INSTANCE
+            let size = std.f32.to_bits(p.rows[m][o + 3])
+            let (a, b) = (std.f32.to_bits(p.rows[m][o + 5]), std.f32.to_bits(p.rows[m][o + 6]))
+            for v in [i.to_f64(), m.to_f64(), p.rows[m][o].to_f64() / g.scale, p.rows[m][o + 1].to_f64() / g.scale, p.rows[m][o + 2].to_f64() / g.scale, turned_part(a), turned_part(a >> 16), turned_part(b), turned_part(b >> 16), c.feet[m] * of_half(size) / g.scale, c.tops[m] * of_half(size >> 16) / g.scale, p.rows[m][o + 4].to_f64() / g.scale] { out.push(v) }
+        } } } } } }
+    out
+}
+/// One of the two numbers in what `push_turn` wrote, and of the two halves beside it.
+priv fn turned_part(bits: u32) -> f64 { let v = (bits & 0xffff).to_i64()
+    (if v > 32767 { v - 65536 } else { v }).to_f64() / 32767.0 }
+priv fn of_half(bits: u32) -> f64 { let e = (bits >> 10) & 31
+    if e == 0 { 0.0 } else { (1.0 + (bits & 1023).to_f64() / 1024.0) * std.f64.pow(2.0, e.to_f64() - 15.0) } }
 
 /// Whether a ball of radius `r` at `p` is in one of them.
 priv fn held(blocks: [Block], p: math.DVec3, r: f64) -> bool {
