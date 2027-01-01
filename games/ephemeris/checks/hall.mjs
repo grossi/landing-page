@@ -1,9 +1,10 @@
 // The halls under the clouds of some giants (src/worlds/8_hall.blood), flown:
 // 1. Down through the eye of the well and up again, at two slopes: the lens does not leap, and neither it nor the ship is ever in the ground.
 // 2. Down through the clouds beside it, along under them, and up: the same.
-// 3. At pillars, into the gaps of a core and along them, on the burn: what one sees is solid, and one comes away from everywhere.
+// 3. At pillars and lanterns, into the gaps of a core and along them, on the burn: what one sees is solid, and one comes away from everywhere.
+//    Up into a bell and out of it again, and through a ring. In a bell at its crown and its shoulder, on eight sides: it holds, and one comes away from there.
 // 4. Brought to a stand under the clouds and low over the floor, and looking about: it stands, and sees.
-//   node checks/hall.mjs [core | pillars] [--planets 2] [--day 20270201]
+//   node checks/hall.mjs [core | pillars | lanterns] [--planets 2] [--planet NAME] [--day 20270201]
 import { args, finish, option, say } from '../tools/common.mjs';
 import { clearOf, pillarsOf, wellOf } from '../tools/hall.mjs';
 import { frameOf, over, putAt } from '../tools/long.mjs';
@@ -15,12 +16,13 @@ const len = (a) => Math.hypot(...a), dot = (a, b) => a[0] * b[0] + a[1] * b[1] +
 /** The most the lens may leap in a frame: farther from the ship, as a share, and the ship aside in the picture. (as checks/lens.mjs) */
 const FAR = 0.25, ASIDE = 0.15;
 
-const all = near(day, 4).filter((p) => p.sort === 'giant').map((p) => ({ p, w: wellOf(p) })).filter((x) => x.w && (!args.length || args.includes(x.w.kind)));
+const only = option('--planet'), all = near(day, 4).filter((p) => p.sort === 'giant' && (!only || p.name === only)).map((p) => ({ p, w: wellOf(p) })).filter((x) => x.w && (!args.length || args.includes(x.w.kind)));
 const kinds = [...new Set(all.map((x) => x.w.kind))];
+if (!kinds.length) say(false, `${args.join(' ') || 'halls'}: no giant near home has that on ${day}`);
 for (const kind of kinds) for (const { p, w } of all.filter((x) => x.w.kind === kind).slice(0, MANY)) {
   const g = over(day, p), k = e.eph_baker(p.seed, p.dealt, 0, p.radius), name = `${p.name}, ${kind}`;
   const land = (d) => w.R + numbers(unit(d), 3, (a, c, o, m) => e.eph_land(k, a, c, o, m))[0], level = (d) => w.R + w.low(unit(d));
-  const pillars = kind === 'pillars' ? pillarsOf(p) : [];
+  const pillars = kind === 'core' ? [] : pillarsOf(p);
   const beside = (a, b) => unit(w.at.map((c, i) => c + a * w.wide * w.long * w.a[i] + (b * w.wide * w.b[i]) / w.long)), at = (d, h) => unit(d).map((c) => c * (level(d) + h));
   /** Flies from `from` past `marks`, each in the planet's own frame, and says what went wrong. `after(i)` may take the stick. */
   const fly = (from, marks, seconds, { burn = true, slow = () => false, look = () => [0, 0], reach = 14 } = {}) => {
@@ -70,7 +72,7 @@ for (const kind of kinds) for (const { p, w } of all.filter((x) => x.w.kind === 
     }
     say(n > 8 && low > 0.05 && eye > 0.02 && out === n && stuck < 30 * n, `${name}: ${n} gaps, six seconds along each: ${(way / n).toFixed(0)} km on average, ${stuck} frames without way on, out of ${out}; ship ${low.toFixed(2)} and lens ${eye.toFixed(2)} km over the ground at the least, the lens ${(far * 100).toFixed(0)}% farther in a frame at most`);
   }
-  if (kind === 'pillars') {
+  if (kind !== 'core') {
     // 3: at one limb after another on the burn, from ever another side and height; and then away from there, to the open side
     let n = 0, met = 0, away = 0, side = 1e9, lens = 1e9, low = 1e9, eye = 1e9, far = 0; const shut = [];
     for (let i = 0; i < 24; i++) {
@@ -82,7 +84,35 @@ for (const kind of kinds) for (const { p, w } of all.filter((x) => x.w.kind === 
       if (gone >= 30) away++; else shut.push(`${t.model}: ${gone.toFixed(0)} km, ${(len(mid) - level(mid)).toFixed(0)} high, ${(len(o.last) - land(o.last)).toFixed(1)} over the ground`);
       side = Math.min(side, o.side); lens = Math.min(lens, o.lens); low = Math.min(low, o.low); eye = Math.min(eye, o.eye); far = Math.max(far, o.far);
     }
-    say(n > 8 && met > n * 0.6 && away === n && side > -0.15 && lens > -0.05 && low > 0.05 && eye > 0.02, `${name}: of ${n} flights at a pillar ${met} met it, ${away} came away${shut.length ? ` (${shut.join('; ')})` : ''}; ship ${side.toFixed(2)} and lens ${lens.toFixed(2)} km beside one at the least, ${low.toFixed(2)} and ${eye.toFixed(2)} over the ground, the lens ${(far * 100).toFixed(0)}% farther in a frame at most`);
+    say(n > 8 && met > n * 0.6 && away === n && side > -0.15 && lens > -0.05 && low > 0.05 && eye > 0.02, `${name}: of ${n} flights at a ${kind.slice(0, -1)} ${met} met it, ${away} came away${shut.length ? ` (${shut.join('; ')})` : ''}; ship ${side.toFixed(2)} and lens ${lens.toFixed(2)} km beside one at the least, ${low.toFixed(2)} and ${eye.toFixed(2)} over the ground, the lens ${(far * 100).toFixed(0)}% farther in a frame at most`);
+  }
+  if (kind === 'lanterns') {
+    const on = (t, x, y, z) => t.at.map((c, i) => c + x * t.axes[0][i] + y * t.axes[1][i] + z * t.axes[2][i]), told = { bell: [0, 0, 1e9, 1e9, 0], ring: [0, 0, 1e9, 1e9, 0] };
+    for (const [what, sort] of [['bell', 2], ['ring', 7]]) for (const t of pillars.filter((t) => t.model % 8 === sort).slice(0, 5)) {
+      const its = told[what]; its[0]++;
+      // (the middle of a ring is that of its first forty rods)
+      const mid = [0, 1, 2].map((i) => t.rods.slice(0, 40).reduce((a, r) => a + r.a[i], 0) / 40), by = (z) => mid.map((c, i) => c + z * t.axes[2][i]);
+      let ways;
+      if (what === 'bell') { const o = fly(on(t, 9, -62, 0), [on(t, 0, -20, 0), on(t, 0, 8, 0)], 20, { reach: 5 }); ways = [o, fly(o.last, [on(t, 2, -30, 0), on(t, 50, -40, 9)], 20, { reach: 6 })]; } else ways = [fly(by(-70), [by(0), by(80)], 8, { reach: 8 })];
+      if (ways.every((o) => o.done === 2)) its[1]++;
+      for (const o of ways) { its[2] = Math.min(its[2], o.side); its[3] = Math.min(its[3], o.lens); its[4] = Math.max(its[4], o.far); }
+    }
+    // In one bell of each shape: up a few km off its axis, and out at its shoulder. Neither leads through; and from where the wall stopped it, after a second at rest, the ship finds down and out
+    for (const t of pillars.filter((t, i) => t.model % 8 === 2 && pillars.findIndex((o) => o.model === t.model) === i)) {
+      const its = (q) => { const v = sub(q, t.at); return t.axes.map((x) => dot(v, x) / (t.size * t.size)); }, top = Math.min(...t.rods.flatMap((r) => [its(r.a), its(r.b)]).filter((q) => Math.hypot(q[0], q[2]) < 0.2).map((q) => q[1]));
+      let n = 0, side = 1e9, lens = 1e9; const out = [], shut = [];
+      for (const [what, from, to, up] of [['crown', 5, 5, 60], ['shoulder', 0, 75, 60]]) for (let i = 0; i < 8; i++) {
+        // (between two staves, where every third of 44 stood once)
+        const a = ((Math.floor((i * 15) / 8) * 3 + 1.5) / 44) * 2 * Math.PI, by = (r, y) => on(t, r * Math.cos(a), y, r * Math.sin(a)), o = fly(by(from, top - 30), [by(to, top + up)], 6, { reach: 1 }), q = its(o.last);
+        n++; side = Math.min(side, o.side); lens = Math.min(lens, o.lens);
+        if (q[1] > top + 4 || Math.hypot(q[0], q[2]) > 40) { out.push(`${what} ${i}`); continue; }
+        const rest = fly(o.last, [o.last.map((c, j) => c + t.axes[1][j])], 1, { burn: false, slow: () => true, reach: 0 }), away = fly(rest.last, [on(t, 0, -30, 0), by(60, -45)], 20, { reach: 6 });
+        for (const k_ of [rest, away]) { side = Math.min(side, k_.side); lens = Math.min(lens, k_.lens); }
+        if (away.done !== 2) shut.push(`${what} ${i}`);
+      }
+      say(!out.length && !shut.length && side > -0.15 && lens > -0.05, `${name}: bell ${t.model}, size ${t.size.toFixed(2)}: of ${n} flights at its crown and its shoulder ${out.length} went out through it${out.length ? ` (${out.join(', ')})` : ''}, and ${shut.length} of the others did not get away downward${shut.length ? ` (${shut.join(', ')})` : ''}; ship ${side.toFixed(2)} and lens ${lens.toFixed(2)} km beside it at the least`);
+    }
+    for (const [what, [all, through, side, lens, far]] of Object.entries(told)) say(all > 2 && through === all && side > -0.15 && lens > -0.05, `${name}: ${through} of ${all} flights ${what === 'bell' ? 'up into a bell, and out of it again' : 'through a ring'}; ship ${side.toFixed(2)} and lens ${lens.toFixed(2)} km beside it at the least, the lens ${(far * 100).toFixed(0)}% farther in a frame at most`);
   }
   e.eph_free(g.h); e.eph_baker_free(k);
 }

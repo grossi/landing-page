@@ -1,5 +1,5 @@
 // Nothing on the ground crawls as one flies low over it.
-//   node checks/crawl.mjs [world 0..6, or sort00..sort15, or core | pillars: in a hall under the clouds of a giant ...] [--out DIR] [--root FOLDER]
+//   node checks/crawl.mjs [world 0..6, or sort00..sort15, or core | pillars | lanterns: in a hall under the clouds of a giant ...] [--out DIR] [--root FOLDER]
 //
 // Two pictures with no time between them, the ship some meters farther on in the second. The first
 // is laid over the second by how far off each point of it is, and what is left over has moved, or
@@ -149,7 +149,7 @@ await page.evaluate(() => { const b = window.__EPHEMERIS_BLOOD; b.stop(); b.pin(
 for (const what of asked) {
   if (/^\d$/.test(what)) await page.evaluate(([k, place]) => { const b = window.__EPHEMERIS_BLOOD; b.exports.eph_start(b.game, k); if (place) { b.fly(300, [0, 0.3]); b.exports.eph_park(b.game, k, ...place); } else b.fly(420, [0, -0.06], { each: 10 }); }, [Number(what), PLACES[what]]);
   else {
-    const hall = /^(core|pillars)$/.test(what) ? strangers.find((q) => wellOf(q)?.kind === what) : null;
+    const hall = /^(core|pillars|lanterns)$/.test(what) ? strangers.find((q) => wellOf(q)?.kind === what) : null;
     const p = hall ?? strangers.find((q) => q.sort === what && !q.star) ?? strangers.find((q) => q.sort === what);
     if (!p || !(await stand(page, p, hall ? closeTo(hall) : 'near'))) { say(false, `${what}: not there`); continue; }
   }

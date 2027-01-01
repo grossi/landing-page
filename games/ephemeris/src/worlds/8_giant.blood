@@ -144,7 +144,7 @@ priv fn giant_bent(q: math.DVec3) -> f64 {
 }
 
 /// What there is far under its clouds.
-pub fn giant_deep(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land { if g.hall() != NO_HALL { return hall_land(g, lat, n, -giant_low(g, q)) }
+pub fn giant_deep(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land { if g.hall() != NO_HALL { return hall_land(g, lat, q, n, -giant_low(g, q)) }
     Land { height: -52.0 + 9.0 * fbm(lat, n, 0.018, 3) - giant_low(g, q), matter: 0.0, wear: 0.0 } }
 /// Its clouds hang where the ground of another world would be.
 pub fn giant_clouds() -> Flood { Flood { stuff: .Vapor, level: 0.0 } }
