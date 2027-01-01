@@ -86,7 +86,7 @@ struct Stretch { from: f64, until: f64, far: f64, wide: i64 }
 /// `sizes` is how large each of its models usually is, local km, `girths` how far one goes
 /// to the side for its width, and `sight` how many times its size off a plant comes in.
 /// `wet`, `swap`, `tall` and `lies` are as in `Crop`.
-pub struct Sown { spacing: f64, reach: i64, cluster: u64, solid: bool, tops: Vec<f64>, girths: Vec<f64>, feet: Vec<f64>, sizes: Vec<f64>, sight: f64, bands: Vec<Stretch>, wet: bool, swap: f64, tall: f64, lies: f64, hulls: Vec<Vec<Block>>, room: Option<(math.DVec3, f64)>, seated: bool, downhill: bool }
+pub struct Sown { spacing: f64, reach: i64, cluster: u64, solid: bool, tops: Vec<f64>, girths: Vec<f64>, feet: Vec<f64>, stones: Vec<[f64; 12]>, sizes: Vec<f64>, sight: f64, bands: Vec<Stretch>, wet: bool, swap: f64, tall: f64, lies: f64, hulls: Vec<Vec<Block>>, room: Option<(math.DVec3, f64)>, seated: bool, downhill: bool }
 
 /// (`make`: see `crops_of`)
 pub fn sown_of(make: u32) -> Vec<Sown> {
@@ -97,6 +97,7 @@ pub fn sown_of(make: u32) -> Vec<Sown> {
         let tops = [m.top for m in c.models]
         let girths = [girth_of(m.verts, 1.0e9) for m in c.models]
         let feet = [girth_of(m.verts, 0.12 * m.top) for m in c.models]
+        let stones = [feet_of(m.verts, 0.12 * m.top) for m in c.models]
         let (sizes, size, share) = sizes_of(g, out.len(), tops, girths)
         let sight = SIGHT
         let reach = c.spacing * c.reach.to_f64()
@@ -114,11 +115,22 @@ pub fn sown_of(make: u32) -> Vec<Sown> {
                 bands.push(Stretch { from: if k == 0 { 0.0 } else { FEW }, until: if k == 0 { FEW } else { 1.01 }, far, wide: std.num.clamp((far / c.spacing / 10.0).to_i64(), NARROW, WIDEST) })
             }
         }
-        out.push(Sown { spacing: c.spacing, reach: c.reach, cluster: c.cluster, solid: c.solid, tops: move tops, girths: move girths, feet: move feet, sizes: move sizes, sight, bands: move bands, wet: c.wet, swap: c.swap, tall: c.tall, lies: c.lies, room: c.room, hulls: c.hulls.clone(), seated: c.seated, downhill: c.downhill })
+        out.push(Sown { spacing: c.spacing, reach: c.reach, cluster: c.cluster, solid: c.solid, tops: move tops, girths: move girths, feet: move feet, stones: move stones, sizes: move sizes, sight, bands: move bands, wet: c.wet, swap: c.swap, tall: c.tall, lies: c.lies, room: c.room, hulls: c.hulls.clone(), seated: c.seated, downhill: c.downhill })
     }
     out
 }
 
+/// How far the foot of a model goes in each of twelve directions, 0 where it has none: a group of stones has some on a few sides only.
+priv fn feet_of(verts: [f32], high: f64) -> [f64; 12] {
+    let out: [f64; 12] = [0.0; 12]
+    for i in 0..verts.len() / 8 {
+        if verts[i * 8 + 1].to_f64() > high { continue }
+        let (x, z) = (verts[i * 8].to_f64(), verts[i * 8 + 2].to_f64())
+        let k = ((std.f64.atan2(z, x) / std.f64.TAU * 12.0 + 12.5).floor().to_u64()) % 12
+        out[k] = std.f64.max(out[k], std.f64.hypot(x, z))
+    }
+    out
+}
 /// How far a model goes to the side from where it stands, as far as it is no higher than `high`.
 priv fn girth_of(verts: [f32], high: f64) -> f64 {
     let most: f64 = 0.0
@@ -472,6 +484,8 @@ priv fn spans(g: Ground, lat: [f32], at: math.DVec3, q: math.DQuat, wide: f64) -
     over[0] < -0.04 * wide && over[2] < -0.04 * wide && over[1] > 0.22 * wide
 }
 
+/// How far its foot goes out, or how tall it is, at the least, local km, for one to see that a thing hangs on a live planet.
+const SEEN_TO_HANG: (f64, f64) = (0.4, 0.9)
 /// Whether the ground carries the feet of what stands at `at`, turned by `q`: none of them hangs in
 /// the air, nor is one so far down that the rest leans out of a hill. `wide` is its size, local km.
 priv fn carried(g: Ground, lat: [f32], at: math.DVec3, q: math.DQuat, feet: (f64, f64), wide: f64) -> bool {
@@ -485,16 +499,31 @@ priv fn carried(g: Ground, lat: [f32], at: math.DVec3, q: math.DQuat, feet: (f64
 }
 
 /// How far the foot of what stands at `at`, turned by `q`, is over the ground on the side where it is most, `wide`
-/// from its middle. Local km.
-priv fn hanging(g: Ground, lat: [f32], at: math.DVec3, q: math.DQuat, wide: f64) -> f64 {
+/// from its middle, at so many points round it. Local km.
+priv fn hanging(g: Ground, lat: [f32], at: math.DVec3, q: math.DQuat, wide: f64, sides: u64) -> f64 {
     let most = -1.0e9f64
-    // (a moon's walls are steeper than any, and a side between two that were asked could still hang)
-    let sides: u64 = if g.moon { 12 } else { 6 }
     for k in 0..sides {
         let p = at.add(turn(q, v3(ring_at(k, sides).cos() * wide, 0.0, ring_at(k, sides).sin() * wide)))
         most = std.f64.max(most, p.length() - g.probe(lat, unit(p)).height / g.scale)
     }
     most
+}
+
+/// The same only where it has a foot (`feet_of`), and the way from its middle to the one that is the highest.
+priv fn hanging_feet(g: Ground, lat: [f32], at: math.DVec3, q: math.DQuat, wide: f64, feet: [f64; 12]) -> (f64, math.DVec3) {
+    let most = -1.0e9f64
+    let side = math.DVec3.ZERO
+    for k in 0..12u64 {
+        if feet[k] <= 0.0 { continue }
+        let way = turn(q, v3(ring_at(k, 12).cos() * feet[k] * wide, 0.0, ring_at(k, 12).sin() * feet[k] * wide))
+        let p = at.add(way)
+        let high = p.length() - g.probe(lat, unit(p)).height / g.scale
+        if high > most {
+            most = high
+            side = way
+        }
+    }
+    (most, side)
 }
 
 /// Makes one patch. Answers how many plants were tried.
@@ -576,10 +605,52 @@ priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32]
                 // (A hall has a rule of its own)
                 if (g.body.kind != 0 || g.moon) && !is_hall(g, layer) {
                     if plant.sink < 0.2 * plant.tall {
-                        let hangs = hanging(g, lat, root.scale(probe.height / g.scale - plant.sink), q, c.feet[plant.model] * plant.wide)
+                        let hangs = hanging(g, lat, root.scale(probe.height / g.scale - plant.sink), q, c.feet[plant.model] * plant.wide, if g.moon { 12 } else { 6 })
                         if hangs > 0.42 * plant.tall * c.tops[plant.model] { continue }
                         plant.sink += std.f64.max(0.0, hangs)
                     } else if steep > 0.2 { continue }
+                }
+                // Elsewhere only what one sees hang is moved, and all else stays where it always stood: not at home, nor on a like of the Choir, where things stand out of walls, nor what
+                // the land is made round
+                if !g.home && !g.moon && !c.seated && !is_hall(g, layer) && (g.kind == STRANGE_BARE || g.kind == 1 || g.kind == 2) && plant.sink >= 0.0 {
+                    let high = plant.tall * c.tops[plant.model]
+                    let foot = c.feet[plant.model] * plant.wide
+                    let feet = c.stones[plant.model]
+                    let least = std.f64.max(0.05, 0.05 * high)
+                    if foot > SEEN_TO_HANG.0 || high > SEEN_TO_HANG.1 {
+                        let (hangs, side) = hanging_feet(g, lat, root.scale(probe.height / g.scale - plant.sink), q, plant.wide, feet)
+                        // At a brink it goes in from that by its own width. What is wide and flat, as a group of boulders is, would be gone if it went down: so that lies along the
+                        // slope, but for a wall, where nothing lies
+                        let flat = high < 0.4 * foot
+                        let (root_, probe_, q_, first) = (root, probe, q, hangs)
+                        for k in if flat { 0u64 } else { 1 }..3 {
+                            if hangs <= least { break }
+                            if k > 0 {
+                                root = unit(root.scale(g.stretch).sub(side.scale(1.0 / k.to_f64())))
+                                probe = g.probe(lat, root)
+                            }
+                            if flat {
+                                let to = slope_at(g, lat, root, probe.height)
+                                if to.dot(root) < 0.72 { continue }
+                                q = arc(UP, to).mul(math.DQuat.from_rotation_y(round)).mul(math.DQuat.from_rotation_z(plant.lean))
+                            }
+                            let now = hanging_feet(g, lat, root.scale(probe.height / g.scale - plant.sink), q, plant.wide, feet)
+                            // (never down from where it was, off the other side of a narrow island)
+                            hangs = if (probe_.height - probe.height) / g.scale > 0.25 { 1.0e9 } else { now.0 }
+                            side = now.1
+                        }
+                        if hangs > least {
+                            // (it goes down for the rest; and if going in was of no use, where it was)
+                            if first <= hangs {
+                                root = root_
+                                probe = probe_
+                                q = q_
+                                hangs = first
+                            }
+                            if hangs > 0.42 * high { continue }
+                            plant.sink += hangs
+                        }
+                    }
                 }
                 if plant.aside + plant.along > 0.0 && !carried(g, lat, root.scale(probe.height / g.scale - plant.sink), q, (plant.aside, plant.along), plant.wide) { continue }
                 if c.downhill && !spans(g, lat, root.scale(probe.height / g.scale - plant.sink), q, plant.wide) { continue }
