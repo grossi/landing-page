@@ -12,6 +12,7 @@ namespace eph
 pub const VEIN: u32 = 1
 pub const WALL: u32 = 2
 pub const COVER: u32 = 3
+pub const SKIPS: u32 = 4
 
 /// One stretch of it: the circle by three axes, from where to where on it, radians, and how it winds.
 @derive(Copy)
@@ -41,7 +42,7 @@ pub struct Long {
 }
 
 /// Which long thing a sort of planet has, 0 for none.
-pub fn long_kind(sort: u32) -> u32 { if sort == SALT { VEIN } else if sort == SLABS || sort == ARCHES { WALL } else if sort == LAYERED || sort == CANYONS { COVER } else { 0 } }
+pub fn long_kind(sort: u32) -> u32 { if sort == SALT { VEIN } else if sort == SLABS || sort == ARCHES { WALL } else if sort == LAYERED || sort == CANYONS { COVER } else if sort == SPLASHED { SKIPS } else { 0 } }
 
 /// The one of a planet. It lies in the light, as a landmark does (`mark_of`), as far as one can say that of something so
 /// long, and of some places for it the one where the body of the planet is the most level, under both its ends above all.
@@ -59,6 +60,15 @@ pub fn long_of(g: Ground, seed: u32) -> Long {
     let run = Run {
         from: -half, to: half, wide: [wide, mix(0.003, 0.010, r.next())], turns: [mix(2.2, 0.36 / wide, r.next() * 0.8), mix(9.0, 15.0, r.next())]
         starts: [r.next() * std.f64.TAU, r.next() * std.f64.TAU], kinks: r.next() < 0.3
+    }
+    if kind == SKIPS {
+        // (it flew straight)
+        run.kinks = false
+        run.wide = [0.02, 0.0]
+        // (and far enough for some leaps, on a small planet too)
+        half = mix(0.85, 1.25, own[11])
+        run.from = -half
+        run.to = half
     }
     // (a wall winds on two planets in five, more than it bends)
     if kind == WALL && own[8] < 0.4 {
@@ -152,17 +162,17 @@ pub fn run_beside(s: Run, d: math.DVec3, stretch: f64, within: f64) -> (f64, f64
 // ---- what each kind has ----
 
 /// The land with the long thing in it: `base` has the body in it already, `d` is the way up and `n` where noise is read.
-pub fn long_land(g: Ground, lat: [f32], d: math.DVec3, n: math.DVec3, base: Land) -> Land { match g.long.kind { VEIN => vein_land(g, lat, d, n, base), WALL => wall_land(g, lat, d, n, base), COVER => cover_land(g, lat, d, n, base), _ => base } }
+pub fn long_land(g: Ground, lat: [f32], d: math.DVec3, n: math.DVec3, base: Land) -> Land { match g.long.kind { VEIN => vein_land(g, lat, d, n, base), WALL => wall_land(g, lat, d, n, base), COVER => cover_land(g, lat, d, n, base), SKIPS => skip_land(g, lat, d, n, base), _ => base } }
 
 /// Whether what else grows there has to keep away from `d`: something `wide` km across, with a hull or only lying about.
-pub fn long_clears(g: Ground, d: math.DVec3, wide: f64, large: bool) -> bool { match g.long.kind { VEIN => vein_clears(g, d, wide, large), WALL => wall_clears(g, d, wide, large), COVER => cover_clears(g, d, wide, large), _ => false } }
+pub fn long_clears(g: Ground, d: math.DVec3, wide: f64, large: bool) -> bool { match g.long.kind { VEIN => vein_clears(g, d, wide, large), WALL => wall_clears(g, d, wide, large), COVER => cover_clears(g, d, wide, large), SKIPS => skip_clears(g, d, wide, large), _ => false } }
 
 /// Where its models come among the movers of its form, and how many there may be.
 pub const LONG_FROM: u64 = 112
 pub const LONG_MODELS: u64 = 12
 /// How far any of one goes from its foot, km.
 pub const LONG_REACH: f64 = 44.0
-pub fn long_things(kind: u32) -> Vec<Thing> { match kind { VEIN => vein_things(), WALL => wall_things(), COVER => cover_things(), _ => [] } }
+pub fn long_things(kind: u32) -> Vec<Thing> { match kind { VEIN => vein_things(), WALL => wall_things(), COVER => cover_things(), SKIPS => skip_things(), _ => [] } }
 /// The models of a form's long thing, if it may have one.
 pub fn long_models(form: u32) -> Vec<Model> {
     let (sort, other) = lands_of(form)
@@ -171,7 +181,7 @@ pub fn long_models(form: u32) -> Vec<Model> {
     for t in long_things(long_kind(sort)) { out.push(t.m.clone()) }
     out
 }
-pub fn long_stands(g: Ground) -> Vec<Stand> { match g.long.kind { VEIN => vein_stands(g), WALL => wall_stands(g), COVER => cover_stands(g), _ => [] } }
+pub fn long_stands(g: Ground) -> Vec<Stand> { match g.long.kind { VEIN => vein_stands(g), WALL => wall_stands(g), COVER => cover_stands(g), SKIPS => skip_stands(g), _ => [] } }
 
 /// Which way a ship slips that is caught at `q` under something of it, nose up: none if it is all the same.
 pub fn long_out(g: Ground, q: math.DVec3) -> Option<math.DVec3> { match g.long.kind { WALL => wall_out(g, q), COVER => cover_out(g, q), _ => .None } }
@@ -179,7 +189,7 @@ pub fn long_out(g: Ground, q: math.DVec3) -> Option<math.DVec3> { match g.long.k
 /// A light that goes along it: where it is, local km from the middle of the planet, and how bright.
 @derive(Copy)
 pub struct Lamp { pub at: math.DVec3, pub bright: f64 }
-pub fn long_lamps(g: Ground, t: f64) -> Vec<Lamp> { if g.long.kind == VEIN { vein_lamps(g, t) } else { [] } }
+pub fn long_lamps(g: Ground, t: f64) -> Vec<Lamp> { if g.long.kind == VEIN { vein_lamps(g, t) } else if g.long.kind == SKIPS { [skip_lamp(g, t)] } else { [] } }
 
 /// The light that all of them together throw where an eye at `q` sees the most of it: that of one lamp, or of some that go close together. Where
 /// it would go over from one to another that are far apart it is out, so that it never jumps.
@@ -205,7 +215,7 @@ pub const LAMPS_CLOSE: f64 = 24.0
 /// ripples or craters, whose signals these are else: `signals[12]`, less than 0 where there may be one, has its height, 9 and 13 where it is, and
 /// 16, less than 0 too, how bright it is.
 pub fn tell_lamp(g: Ground, q: math.DVec3, t: f64, mut out: [f32; 32]) {
-    if g.long.kind != VEIN { return }
+    if g.long.kind != VEIN && g.long.kind != SKIPS { return }
     let l = lamps_light(g, q, t)
     let r = l.at.length()
     out[9] = std.f64.atan2(l.at.x, l.at.z).to_f32()

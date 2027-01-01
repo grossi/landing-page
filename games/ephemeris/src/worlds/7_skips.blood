@@ -1,0 +1,216 @@
+/// The long thing of the splashed planets: no line, but leaps. It was glass, and molten, when a stone skipped over it, and it set before the crowns fell
+/// back. Each is smaller than the one before and nearer to it, leans on toward the next, and has kept a little more of the heat. In the last lies the stone.
+/// (Rough: for a proposal.)
+namespace eph
+
+/// How many crowns there are: as many as have room, each three and a half times as far from the next as it is wide.
+pub fn skips_of(g: Ground) -> u64 {
+    let s = g.long.runs[0]
+    let (sum, r, n) = (0.0f64, SKIP_FIRST, 0u64)
+    while n < 11 && (sum + 3.5 * r) < (s.to - s.from) * g.stretch {
+        sum += 3.5 * r
+        r *= SKIP_LESS
+        n += 1
+    }
+    n
+}
+/// Km: how wide a crown of size 1 is from its middle to its wall. How wide the first is, and each to the one before.
+const SKIP_WIDE: f64 = 20.0
+const SKIP_FIRST: f64 = 36.0
+const SKIP_LESS: f64 = 0.84
+/// Where the `k`th is, radians along, and how wide, km. The stone is the one after the last.
+pub fn skip_at(g: Ground, k: u64) -> (f64, f64) {
+    let s = g.long.runs[0]
+    let n = skips_of(g)
+    let whole = (1.0 - (n.to_f64() * SKIP_LESS.ln()).exp()) / (1.0 - SKIP_LESS)
+    let (u, r, step) = (s.from, SKIP_FIRST, (s.to - s.from) / whole)
+    for _ in 0..k {
+        u += step
+        step *= SKIP_LESS
+        r *= SKIP_LESS
+    }
+    (u, std.f64.max(r, 7.0))
+}
+pub fn skip_land(g: Ground, lat: [f32], d: math.DVec3, n: math.DVec3, base: Land) -> Land {
+    let s = g.long.runs[0]
+    let many = skips_of(g)
+    let (h, hot, crest) = (base.height, base.matter, base.wear)
+    // (nothing else fell near its way: a row of beads on a thread, and not some more among all the others)
+    let (u, off) = run_at(s, d, g.stretch, 130.0)
+    if off < 1.0e5 {
+        let quiet = smoothstep(off, 60.0, 125.0)
+        h *= mix(0.3, 1.0, quiet)
+        crest *= quiet
+        let thread = 1.0 - smoothstep(off + 2.5 * noise(lat, n, 0.05), 3.0, 9.0)
+        hot = std.f64.max(hot * quiet, thread * mix(0.62, 0.95, clamp01((u - s.from) / (s.to - s.from))))
+    }
+    for k in 0..many + 1 {
+        let (at, r) = skip_at(g, k)
+        let here = run_point(s, at)
+        let to = d.sub(here).scale(g.stretch)
+        if to.length() > 5.0 * r { continue }
+        // (longer the way it went)
+        let on = run_way(s, at)
+        let (a, b) = (to.dot(on), to.dot(here.cross(on)))
+        let x = if a > 0.0 { a * 0.76 } else { a * 1.08 }
+        let t = (x * x + b * b).sqrt() / r
+        let there = 1.0 - smoothstep(t, 2.2, 3.5)
+        let wave = ((t - 1.0) * std.f64.TAU / 0.55).cos()
+        let left = there * (-(std.f64.max(0.0, t - 1.0)) / 0.9).exp()
+        let tall = 0.085 * r
+        h = h * (1.0 - there) + (if t > 1.0 { tall * left * wave } else { tall * smoothstep(t, 0.6, 1.0) - 2.0 * tall * (1.0 - smoothstep(t, 0.3, 1.0)) })
+        crest = std.f64.max(crest * (1.0 - there), left * smoothstep(wave, 0.1, 0.9) * smoothstep(t, 0.75, 1.0))
+        // what was thrown on ahead lies in a streak, toward the next. And how hot it is still: `matter` from one to the next
+        let heat = mix(0.50, 1.0, k.to_f64() / many.to_f64())
+        let streak = if a > 0.0 { (1.0 - smoothstep(b.abs() / r + 0.12 * noise(lat, n, 2.0 / r), 0.10, 0.34)) * (1.0 - smoothstep(a / r, 3.0, 4.4)) } else { 0.0 }
+        hot = std.f64.max(hot * (1.0 - there), std.f64.max(heat * (1.0 - smoothstep(t, 0.9, 1.5)), 0.8 * heat * streak))
+    }
+    Land { height: h, matter: clamp01(hot), wear: clamp01(crest), side: base.side }
+}
+pub fn skip_clears(g: Ground, d: math.DVec3, wide: f64, large: bool) -> bool {
+    let many = skips_of(g)
+    if large && run_at(g.long.runs[0], d, g.stretch, 100.0).1 < 85.0 + wide { return true }
+    for k in 0..many + 1 {
+        let (at, r) = skip_at(g, k)
+        if dist(d, run_point(g.long.runs[0], at)) * g.stretch < r * (if large { 2.3 } else { 1.5 }) + wide { return true }
+    }
+    false
+}
+pub fn skip_things() -> Vec<Thing> { [skip_crown(0, false), skip_crown(1, false), skip_crown(2, true), skip_crown(3, true), skip_stone()] }
+
+/// A crown that leans on toward +Z: low behind, high before. With a hood, what was thrown on ahead has closed over the way out, and set as it stood.
+priv fn skip_crown(seed: u32, hood: bool) -> Thing {
+    let t = Thing.new(9900 + seed)
+    let tines = 15 + 2 * seed.to_u64()
+    let n = tines * 4
+    let w = SKIP_WIDE
+    let rings: [(f64, f64); 6] = [(0.90, -0.14), (0.93, 0.06), (0.99, 0.17), (1.05, 0.27), (1.13, 0.36), (1.22, 0.43)]
+    let tall = [t.m.span(0.6, 1.3) for _ in 0..tines]
+    let (at, inner): (Vec<math.DVec3>, Vec<math.DVec3>) = ([], [])
+    for j in 0..6u64 { for k in 0..n + 1 {
+        let a = ring_at(k % n, n)
+        let on = 0.5 + 0.5 * a.cos()
+        let near = 0.5 + 0.5 * (a * tines.to_f64()).cos()
+        let one = tall[((k % n + 2) / 4) % tines]
+        let up = if j < 2 { 0.0 } else { (j.to_f64() - 1.0) / 4.0 }
+        let high = mix(0.55, 1.35, on)
+        // (where the hood is its wall stays low: one flies out over it)
+        let gate = if hood { smoothstep(on, 0.86, 0.95) } else { 0.0 }
+        let y = (rings[j].1 + 0.15 * up * up * near * near * one) * (if rings[j].1 > 0.0 { mix(high, 0.25, gate) } else { 1.0 })
+        let p = polar(a, w * (rings[j].0 + 0.04 * up * near * one), w * y)
+        let q = v3(p.x, p.y, p.z + 0.42 * std.f64.max(0.0, p.y) * on)
+        at.push(q)
+        inner.push(if j == 5 { q } else { v3(q.x * 0.965, q.y, q.z * 0.965) })
+    } }
+    let row = n + 1
+    for j in 0..5u64 { for k in 0..n {
+        t.m.paint(if j >= 4 { OTHER } else { STONE })
+        let o = j * row + k
+        t.m.quad(at[o], at[o + 1], at[o + row + 1], at[o + row])
+        t.m.quad(inner[o + 1], inner[o], inner[o + row], inner[o + row + 1])
+    } }
+    for k in 0..n { t.hull.push(Block.Rod { a: at[k], b: at[5 * row + k], r: 0.05 * w }) }
+    for k in 0..tines {
+        let a = ring_at(k * 4, n)
+        let on = 0.5 + 0.5 * a.cos()
+        if hood && on > 0.86 { continue }
+        let foot = at[5 * row + k * 4]
+        let out = unit(v3(foot.x, 0.0, foot.z))
+        let long = w * (0.14 * tall[k] + 0.06) * mix(0.7, 1.5, on)
+        let tip = foot.add(out.scale(long * 0.35)).add(v3(0.0, long, 0.55 * long * on))
+        t.m.paint(OTHER)
+        t.limb([madd(foot, UP, -0.08 * w), foot.lerp(tip, 0.25), tip], [0.065 * w, 0.034 * w, 0.016 * w], 5, 0.05)
+        t.m.put(tip.add(v3(0.0, 0.02 * w, 0.0)), v3(tall[k], k.to_f64(), 0.0), math.DVec3.splat(w * (0.03 + 0.02 * tall[k])))
+        t.m.ball()
+        t.m.whole()
+        // (a few drops had left it already, and hang on threads before it)
+        if on > 0.55 && k % 2 == 0 {
+            let far = tip.add(v3(0.05 * long, 0.55 * long, 1.1 * long))
+            t.limb([tip, tip.lerp(far, 0.5).add(v3(0.0, 0.16 * long, 0.0)), far], [0.010 * w, 0.005 * w, 0.007 * w], 4, 0.0)
+            t.m.put(far, v3(1.0, tall[k], 0.0), math.DVec3.splat(w * 0.034))
+            t.m.ball()
+            t.m.whole()
+        }
+    }
+    if hood {
+        // what was thrown farthest came down again ahead of it, and set so: arms that spring from the wall, some joined at their roots, each to where it fell.
+        // One flies out under them, or between
+        let arms: u64 = 4
+        for i in 0..arms {
+            let side = [-1.0f64, -0.5, 0.55, 1.05][i]
+            let a = 0.66 * side + t.m.span(-0.04, 0.04)
+            let (long, high, thick) = (w * t.m.span(0.85, 1.55), w * t.m.span(0.72, 1.12) * (1.0 - 0.22 * side.abs()), w * t.m.span(0.045, 0.075))
+            let root = v3(1.02 * w * a.sin(), 0.04 * w, 1.02 * w * a.cos())
+            let way = unit(v3(0.5 * side + t.m.span(-0.08, 0.08), 0.0, 1.0))
+            let path: Vec<math.DVec3> = []
+            let wide: Vec<f64> = []
+            for k in 0..10u64 {
+                let f = k.to_f64() / 9.0
+                path.push(root.add(way.scale(long * (0.25 * f + 0.75 * f * f.sqrt()))).add(v3(0.0, high * 4.0 * f * (1.0 - f) * (1.0 - 0.25 * f) - 0.10 * w * f, 0.0)))
+                // thick where it left, then thin, with a swelling here and there where it was about to break up into drops
+                wide.push(thick * (if f < 0.15 { 2.1 - 6.0 * f } else { 1.2 - 0.65 * f + 0.35 * std.f64.max(0.0, (17.0 * f + 2.0 * side).sin()) * f }))
+            }
+            t.m.paint(if i % 2 == 0 { STONE } else { OTHER })
+            t.limb(path, wide, 7, 0.10)
+            for k in 0..9u64 { t.hull.push(Block.Rod { a: path[k], b: path[k + 1], r: 0.8 * wide[k] }) }
+            // where it fell
+            t.m.paint(OTHER)
+            t.m.put(path[9].add(v3(0.0, 0.05 * w, 0.0)), v3(0.0, side, 0.0), v3(0.16 * w, 0.07 * w, 0.20 * w))
+            t.m.dome()
+            t.m.whole()
+            // and a skin of glass from one to the next, near their roots
+        }
+    } else if seed == 1 {
+        // what sprang back up in the middle, and leans on as well
+        t.m.paint(STONE)
+        t.limb([v3(0.0, -0.2 * w, 0.0), v3(0.0, 0.1 * w, 0.02 * w), v3(0.0, 0.42 * w, 0.10 * w), v3(0.0, 0.72 * w, 0.24 * w)], [0.34 * w, 0.14 * w, 0.06 * w, 0.045 * w], 9, 0.03)
+        t.m.paint(OTHER)
+        t.m.put(v3(0.0, 0.84 * w, 0.30 * w), v3(0.2, 0.4, 0.0), math.DVec3.splat(0.13 * w))
+        t.m.dome()
+        t.m.whole()
+        t.hull.push(Block.Ball { at: v3(0.0, 0.84 * w, 0.30 * w), r: 0.13 * w })
+    }
+    t.m.paint(STONE)
+    t
+}
+/// The stone: dark plates over what is hot still, half sunk in where it came to rest.
+priv fn skip_stone() -> Thing {
+    let t = Thing.new(9910)
+    t.m.light(OTHER, 2.0)
+    t.m.put(v3(0.0, 4.6, 0.0), v3(0.3, 0.2, 0.5), v3(8.2, 6.8, 8.8))
+    t.m.dome()
+    t.m.whole()
+    for k in 0..26u64 {
+        // (spread evenly over a ball)
+        let y = 1.0 - 2.0 * (k.to_f64() + 0.5) / 26.0
+        let (a, r) = (2.39996 * k.to_f64(), (1.0 - y * y).sqrt())
+        let d = v3(r * a.cos(), y, r * a.sin())
+        t.m.paint(if k % 4 == 0 { DIM } else { STONE })
+        t.m.put(v3(8.4 * d.x, 4.6 + 7.0 * d.y, 9.0 * d.z), v3(1.3 * d.z, a, -1.3 * d.x), v3(t.m.span(2.3, 3.5), t.m.span(0.9, 1.5), t.m.span(2.2, 3.3)))
+        t.m.rock(0.22)
+        t.m.whole()
+    }
+    t.hull.push(Block.Ball { at: v3(0.0, 4.6, 0.0), r: 9.6 })
+    t.m.paint(STONE)
+    t
+}
+pub fn skip_stands(g: Ground) -> Vec<Stand> {
+    let s = g.long.runs[0]
+    let many = skips_of(g)
+    let out: Vec<Stand> = []
+    for k in 0..many + 1 {
+        let (u, r) = skip_at(g, k)
+        let d = run_point(s, u)
+        let on = run_way(s, u)
+        let last = k == many
+        let size = if last { r / 8.6 } else { r / SKIP_WIDE }
+        let model = if last { 4u64 } else if k % 2 == 1 { 2 + (k / 2) % 2 } else { (k / 2) % 2 }
+        out.push(Stand { model: LONG_FROM + model, at: Xf.of(d.scale(g.stretch + (if last { -0.10 * r } else { 0.0 })), from_basis(d.cross(on), d, on), math.DVec3.splat(size)), size: 66.0, own: if last { 1.0 } else { k.to_f64() / many.to_f64() } })
+    }
+    out
+}
+/// The light of the stone: it breathes, slowly.
+pub fn skip_lamp(g: Ground, t: f64) -> Lamp {
+    let (u, r) = skip_at(g, skips_of(g))
+    Lamp { at: run_point(g.long.runs[0], u).scale(g.stretch + 0.9 * r), bright: 5.0 + 1.2 * (t * 0.5).sin() }
+}

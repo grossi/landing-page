@@ -335,6 +335,11 @@ void common_(in Site s, int sort, inout Skin k) {
     color = mix(MOST * (.7 + .5 * broad), ELSE_, s.wear * .8);
     color = mix(color, MARKS, s.matter * s.matter * .55);
     k.glow += FIRE * (.10 * s.matter * s.matter + .05 * s.wear) * (.35 + .65 * (1. - dayAt(normalize(mat3(model) * s.up))));
+    // where a stone skipped it is hotter from crown to crown, and the stone lights all about it (src/worlds/7_skips.blood)
+    if (signals[12] < 0.) {
+      float dark_ = 1. - dayAt(normalize(mat3(model) * s.up)), heat = smoothstep(.45, 1., s.matter);
+      k.glow += FIRE * (heat * heat * .34 * (.35 + .65 * dark_) + lamplight(s.q) * (.10 + 1.1 * color) * (.35 + .65 * dark_));
+    }
   }
   // (each read once, for what it colors and for how high it stands)
   leant(s, k, 2., .03 * rough);
@@ -710,6 +715,12 @@ void scenery(vec3 from_, inout vec3 color, inout float glow) {
     // light goes through what is ice, or salt, or glass
     if (sort == FROZEN || sort == SALT || sort == SPLASHED || sort == GLACIERS) glow += (.10 + .35 * other) * shine * (sort == GLACIERS ? 3. * other : 1.) * (.3 + .7 * pow(max(0., dot(-eye, sun)), 2.));
   }
-  if (signals[12] < 0.) glow += lamplight(q) * (.7 + 1.1 * (1. - dayAt(skyUp)));
+  if (signals[12] < 0.) {
+    bool here = sort == SPLASHED && params[2] > .5, stone_ = here && params[1] > .2;
+    // (glass that is hot has the color of that; the stone is dark over what is hot in it)
+    // (by day one sees its shape, and less of its light: \`addGlow\` comes on top of what is given here)
+    if (here) { float dim = .15 + .85 * (1. - dayAt(skyUp)); color = glow > 1. ? FIRE : mix(color, FIRE, .8 * dim * smoothstep(.0, .36, params[0])); if (glow < 1.) glow -= params[0] * (1. - dim); }
+    glow += lamplight(q) * (.7 + 1.1 * (1. - dayAt(skyUp))) * (stone_ ? .05 : sort == SPLASHED ? .5 : 1.);
+  }
 }`,
 };
