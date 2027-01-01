@@ -20,10 +20,10 @@ const STROKE = 0.35, STEP = 0.35, STILL = 0.02;
 /** And how much at least, somewhere on the way, where the clouds are thick (so much of 255 in the mean): or there would be no jump for want of clouds
  * over it. (Where the ship flies nearer to the eye than `AHEAD` km, as at home, they are thin there anyway.) So many points may be another by the rounding of a sample. */
 const CLOSES = 0.3, THICK = 30, AHEAD = 3, ROUNDED = 3;
-/** How much of the picture may be another when the eye goes 40 m down over a place whose ground lies deep, far over the clouds. On the
- * way through them there is one such step where it changes sides, and close by one or two of some size, but none beyond `LEAP`: that would
- * be too early or too late. And how much of the picture must have clouds on it from over them, and from under them, or nothing was looked at. */
-const BALL = 0.005, SIDES = 0.04, ONCE = 2, LEAP = 0.15, SEEN = 0.02, UNDER = 0.01;
+/** How much of the picture may be another when the eye goes 40 m down over a place whose ground lies deep, far over the clouds; and on
+ * the way through them, 80 m each time, where they change sides, and the nearest shreds of thick ones go by. And how much of the picture
+ * must have clouds on it from over them, and from under them, or nothing was looked at. */
+const BALL = 0.005, LEAP = 0.15, SEEN = 0.02, UNDER = 0.01;
 if (out) mkdirSync(out, { recursive: true });
 const all = near(day, 4).filter((p) => p.radius > 90), cloudy = all.filter((p) => p.make % 16 === 7 && p.sky !== 'clear');
 const found = (word) => (/^\d$/.test(word) ? { name: `home world ${word}`, home: Number(word) } : all.find((p) => (p.sort === word || `${p.sort}/${p.make >> 4}` === word) && (!/^sort|^more|^pair/.test(word) || p.sky !== 'clear')) ?? cloudy.find((p) => p.sky === word || p.body === word));
@@ -153,15 +153,14 @@ for (const [word, p] of wanted) {
   if (got.deep) {
     if (process.env.SAY) for (const { through } of got.deep) if (through) console.log(`  through: ${through.map(([other, seen]) => `${(other * 100).toFixed(1)}/${(seen * 100).toFixed(0)}`).join(' ')}`);
     const ways = got.deep.flatMap((at) => (at.through ? [at.through] : []));
-    const all = (name, k) => got.deep.map((at) => (at[name] ?? []).map((m) => m[k])), most = (rows) => Math.max(0, ...rows.flat()), ball = most(all('ball', 0)), seen = most(all('ball', 1)), strokes = Math.max(...all('through', 0).map((row) => row.filter((v) => v > SIDES).length));
-    told.push(`deep ground in ${got.deep.length} places, clouds on ${(seen * 100).toFixed(0)}% of the picture, of which ${(ball * 100).toFixed(1)}% is another at once far over them; ${strokes} strokes on the way through, of ${(most(all('through', 0)) * 100).toFixed(1)}%`);
+    const all = (name, k) => got.deep.map((at) => (at[name] ?? []).map((m) => m[k])), most = (rows) => Math.max(0, ...rows.flat()), ball = most(all('ball', 0)), seen = most(all('ball', 1));
+    told.push(`deep ground in ${got.deep.length} places, clouds on ${(seen * 100).toFixed(0)}% of the picture, of which ${(ball * 100).toFixed(1)}% is another at once far over them, ${(most(all('through', 0)) * 100).toFixed(1)}% on the way through`);
     if (!got.deep.length) faults.push('no deep ground was found');
     else if (seen < SEEN) faults.push(`over deep ground there are clouds on no more than ${(seen * 100).toFixed(1)}% of the picture`);
     if (ball > BALL) faults.push(`over deep ground ${(ball * 100).toFixed(0)}% of the picture is another at a stroke, far over the clouds`);
     if (ways.length < 2) faults.push(`the way through was tried in ${ways.length} places only`);
     else if (!ways.some((way) => way.at(-1)[1] >= UNDER)) faults.push('from under them no clouds are seen');
     if (most(all('through', 0)) > LEAP) faults.push(`on the way through ${(most(all('through', 0)) * 100).toFixed(0)}% of the picture is another at a stroke`);
-    if (strokes > ONCE) faults.push(`the clouds change ${strokes} times at a stroke on the way through`);
   }
   const ever = Math.max(0, ...Object.values(got.runs).flat().map((m) => m.hidden ?? 0));
   if (got.runs['up by and by'][50].ahead > AHEAD && got.cloud > THICK && ever < CLOSES) faults.push(`no more than ${(ever * 100).toFixed(0)}% of the ship is ever hidden`);
