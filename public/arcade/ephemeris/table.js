@@ -93,6 +93,8 @@ export const effectOf = (d, at) => (d[at] > P.EFFECT ? worlds[d[at + EXTRA]].eff
 export const isSoft = (d, at) => !!effectOf(d, at)?.soft;
 /** Whether it is a flood that is painted small. */
 export const isSmall = (d, at) => d[at] === P.FLOOD && !!worlds[d[at + EXTRA]].small;
+/** Whether its world may be no ball: its clouds lie as its ground does, and only their own shader knows how high that is. */
+export const isShaped = (d, at) => !!worlds[d[at + EXTRA]].lies;
 /** How a draw is blended. (A sky brings its own share, so that the sun can add to it.) */
 export const mixOf = (effect, asked = OVER) => (effect?.over ? LAID : effect?.add ? ADD : asked);
 

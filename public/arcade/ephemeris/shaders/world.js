@@ -871,7 +871,21 @@ void main() {
 ${w.mist ? '  vec3 light_ = much > 0. ? lights(transpose(turn) * up_, up_) * much * within : vec3(0.);\n  if (a <= 0. && dim <= 0. && light_ == vec3(0.)) { pixel = vec4(0.); return; }\n' : '  if (a <= 0. && dim <= 0.) { pixel = vec4(0.); return; }\n'}  // (multiplied by its cover, so that it can also darken what it does not cover)
   pixel = vec4(aired(clouded(c, up_, ray, range), up_, ray, range) * a${w.mist ? ' + light_' : ''}, 1. - (1. - a) * (1. - dim));
 }`).replace('out vec4 pixel;', 'layout(location = 0) out vec4 pixel; layout(location = 1) out vec4 where_;')];
-  if (w.clouds) out.cloudsLaid = [out.clouds[0], fragment(`${DEPTH} ${laid}`)];
+  // (on a world that may be no ball, by how high they lie where the eye is: far under the height they have over a ball, maybe)
+  if (w.clouds) out.cloudsLaid = w.lies ? [out.clouds[0].replace('void main() {', `flat out float over_;
+// a corner of the shell (mesh.blood cuts it in 160 round and 100 from pole to pole), and how far out its flat faces lie on
+// the way up \`d\`: up to a km from where the clouds would be without them
+vec3 corner(vec2 at) { at *= 3.14159265 / vec2(80., 100.); vec3 d = vec3(-cos(at.x) * sin(at.y), cos(at.y), sin(at.x) * sin(at.y)); return d * (stretch + deckAt(d)); }
+float shellAt(vec3 d) {
+  vec2 at = floor(vec2(fract(atan(d.z, -d.x) * .159154943), acos(clamp(d.y, -1., 1.)) * .318309886) * vec2(160., 100.));
+  vec3 a = corner(at), b = corner(at + vec2(0., 1.)), c = corner(at + vec2(1., 0.)), cut = cross(b, c);
+  if (dot(cut, d) * dot(cut, a) <= 0.) a = corner(at + 1.);
+  vec3 n = cross(b - a, c - a);
+  return dot(n, a) / dot(n, d);
+}
+void main() {
+  over_ = length(model[3].xyz) / unit > shellAt(normalize(transpose(mat3(model)) * -model[3].xyz)) ? 1. : 0.;`),
+  fragment(`${DEPTH} flat in float over_; ${laid.replace('{', '{ if (gl_FrontFacing != (over_ > .5)) discard;')}`)] : [out.clouds[0], fragment(`${DEPTH} ${laid}`)];
   // an effect fades with `alpha` as its world comes near, whatever it paints
   const faded = ({ fragment: text, over }) => `${text.replace('void main()', 'void painted_()')}\nvoid main() { painted_(); pixel${over ? '' : '.a'} *= alpha; }`;
   (w.effects ?? []).forEach((e, i) => {
