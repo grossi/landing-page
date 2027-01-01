@@ -687,6 +687,8 @@ void main() {
     float deep_ = smoothstep(.25, 1., inside_), facing = .5 + .5 * dot(flat_, -l / max(.05, length(l))), vein = pow(1. - abs(2. * grain(l * 3.1 + 3.) - 1.), 22.) * smoothstep(.45, .7, grain(l * 1.7 + 21.));
     glow += own * deep_ * (mix(rock, vec3(.34 + .2 * (b - .5)), .45) * (.12 + .46 * facing) + vein * .45);
     if (told[0].w > 4.5 && told[0].w < 5.5) glow += own * inside_ * smoothstep(.72, .45, length(l)) * .9;
+    // the small one in a nest lights it
+    if (told[0].w > 5.5) glow += vec3(1., .74, .42) * inside_ * (rock * .5 + .06);
   }
   if (told[0].w > .2 && told[0].w < .5) { float v = pow(1. - abs(2. * grain(l * 2.3 + 5.) - 1.), 6.); glow += vec3(1., .78, .45) * (rock * .5 + .25 + .7 * v); }
   if (open_ && !(dot(rock + glow + m + day, vec3(1.)) < 1e6)) { pixel = vec4(1., 0., 1., 1.); return; }
