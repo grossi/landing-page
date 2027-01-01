@@ -126,9 +126,13 @@ priv fn feet_of(verts: [f32], high: f64) -> [f64; 12] {
     for i in 0..verts.len() / 8 {
         if verts[i * 8 + 1].to_f64() > high { continue }
         let (x, z) = (verts[i * 8].to_f64(), verts[i * 8 + 2].to_f64())
-        let k = ((std.f64.atan2(z, x) / std.f64.TAU * 12.0 + 12.5).floor().to_u64()) % 12
-        out[k] = std.f64.max(out[k], std.f64.hypot(x, z))
+        // (which of twelve, without an angle: there are many corners)
+        let (a, b) = (x.abs(), z.abs())
+        let k: u64 = if b < 0.2679491924 * a { 0 } else if b < a { 1 } else if b < 3.7320508076 * a { 2 } else { 3 }
+        let way = if x >= 0.0 { if z >= 0.0 { k } else { (12 - k) % 12 } } else if z >= 0.0 { 6 - k } else { 6 + k }
+        out[way] = std.f64.max(out[way], x * x + z * z)
     }
+    for k in 0..12u64 { out[k] = out[k].sqrt() }
     out
 }
 /// How far a model goes to the side from where it stands, as far as it is no higher than `high`.
@@ -498,19 +502,56 @@ priv fn carried(g: Ground, lat: [f32], at: math.DVec3, q: math.DQuat, feet: (f64
     true
 }
 
-/// How far the foot of what stands at `at`, turned by `q`, is over the ground on the side where it is most, `wide`
-/// from its middle, at so many points round it. Local km.
-priv fn hanging(g: Ground, lat: [f32], at: math.DVec3, q: math.DQuat, wide: f64, sides: u64) -> f64 {
+/// How far the foot of what stands at `at`, turned by `q`, is over the ground on the side where it is most, `wide` from its middle, at so many points round it; and how
+/// uneven the ground is: how far the middle between two points over against each other is off the one between the two next. Local km.
+priv fn hanging(g: Ground, lat: [f32], at: math.DVec3, q: math.DQuat, wide: f64, sides: u64) -> (f64, f64) {
     let most = -1.0e9f64
+    let half = sides / 2
+    let all: [f64; 12] = [0.0; 12]
     for k in 0..sides {
         let p = at.add(turn(q, v3(ring_at(k, sides).cos() * wide, 0.0, ring_at(k, sides).sin() * wide)))
-        most = std.f64.max(most, p.length() - g.probe(lat, unit(p)).height / g.scale)
+        all[k] = p.length() - g.probe(lat, unit(p)).height / g.scale
+        most = std.f64.max(most, all[k])
     }
-    most
+    let (low, high) = (1.0e9f64, -1.0e9f64)
+    for k in 0..half {
+        let mid = 0.5 * (all[k] + all[k + half])
+        low = std.f64.min(low, mid)
+        high = std.f64.max(high, mid)
+    }
+    (most, high - low)
+}
+/// How the ground lies about `root` by three points `far` from it: how much lower the lowest is, how far the middle of the three is off the ground there (that is how
+/// uneven it is), local km, and which way is up from their plane.
+struct About { drop: f64, uneven: f64, up: math.DVec3 }
+/// Ground that is no more uneven than that is a slope.
+const EVEN: f64 = 0.10
+/// Which way ground falls that faces `to`.
+priv fn downhill(to: math.DVec3, root: math.DVec3) -> math.DVec3 { let flat = to.sub(root.scale(to.dot(root)))
+    if flat.length_sq() < 1.0e-12 { math.DVec3.ZERO } else { unit(flat) } }
+priv fn about_it(g: Ground, lat: [f32], root: math.DVec3, height: f64, far: f64) -> About {
+    let north = north_of(root)
+    let east = north.cross(root)
+    let here = height / g.scale
+    let at: [math.DVec3; 3] = [root; 3]
+    let out = About { drop: -1.0e9, uneven: 0.0, up: root }
+    let sum = 0.0f64
+    for k in 0..3u64 {
+        let way = east.scale(ring_at(k, 3).cos()).add(north.scale(ring_at(k, 3).sin()))
+        let d = unit(madd(root.scale(here), way, far))
+        let high = g.probe(lat, d).height / g.scale
+        at[k] = d.scale(high)
+        out.drop = std.f64.max(out.drop, here - high)
+        sum += high - here
+    }
+    out.uneven = (sum / 3.0).abs()
+    let n = unit(at[1].sub(at[0]).cross(at[2].sub(at[0])))
+    out.up = if n.dot(root) < 0.0 { n.neg() } else { n }
+    move out
 }
 
-/// The same only where it has a foot (`feet_of`), and the way from its middle to the one that is the highest.
-priv fn hanging_feet(g: Ground, lat: [f32], at: math.DVec3, q: math.DQuat, wide: f64, feet: [f64; 12]) -> (f64, math.DVec3) {
+/// The same only where it has a foot (`feet_of`), and the way from its middle to the one that is the highest. It asks no more once one is over `enough`.
+priv fn hanging_feet(g: Ground, lat: [f32], at: math.DVec3, q: math.DQuat, wide: f64, feet: [f64; 12], enough: f64) -> (f64, math.DVec3) {
     let most = -1.0e9f64
     let side = math.DVec3.ZERO
     for k in 0..12u64 {
@@ -521,6 +562,7 @@ priv fn hanging_feet(g: Ground, lat: [f32], at: math.DVec3, q: math.DQuat, wide:
         if high > most {
             most = high
             side = way
+            if most > enough { break }
         }
     }
     (most, side)
@@ -603,41 +645,69 @@ priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32]
                 // On a body, and on a moon, whose walls are steep, what is wide goes in as deep as its foot on the lower side would hang, and does not stand
                 // where that is half of it; nor does what goes from wall to wall, where they are too aslant.
                 // (A hall has a rule of its own)
+                let even = false
                 if (g.body.kind != 0 || g.moon) && !is_hall(g, layer) {
                     if plant.sink < 0.2 * plant.tall {
-                        let hangs = hanging(g, lat, root.scale(probe.height / g.scale - plant.sink), q, c.feet[plant.model] * plant.wide, if g.moon { 12 } else { 6 })
+                        let (hangs, uneven) = hanging(g, lat, root.scale(probe.height / g.scale - plant.sink), q, c.feet[plant.model] * plant.wide, if g.moon { 12 } else { 6 })
                         if hangs > 0.42 * plant.tall * c.tops[plant.model] { continue }
                         plant.sink += std.f64.max(0.0, hangs)
+                        even = uneven < EVEN
                     } else if steep > 0.2 { continue }
                 }
                 // Elsewhere only what one sees hang is moved, and all else stays where it always stood: not at home, nor on a like of the Choir, where things stand out of walls, nor what
                 // the land is made round, nor what grows under water
                 let dry = flood.stuff == .None || probe.land.height - low > flood.level
-                if dry && !g.home && !g.moon && !c.seated && !is_hall(g, layer) && (g.kind == STRANGE_BARE || g.kind == 1 || g.kind == 2) && plant.sink >= 0.0 {
-                    let high = plant.tall * c.tops[plant.model]
-                    let foot = c.feet[plant.model] * plant.wide
-                    let feet = c.stones[plant.model]
+                let foot = c.feet[plant.model] * plant.wide
+                let high = plant.tall * c.tops[plant.model]
+                if dry && !even && !g.home && !g.moon && !c.seated && !is_hall(g, layer) && (g.kind == STRANGE_BARE || g.kind == 1 || g.kind == 2) && plant.sink >= 0.0 && (foot > SEEN_TO_HANG.0 || high > SEEN_TO_HANG.1) {
                     let least = std.f64.max(0.05, 0.05 * high)
-                    if foot > SEEN_TO_HANG.0 || high > SEEN_TO_HANG.1 {
-                        let (hangs, side) = hanging_feet(g, lat, root.scale(probe.height / g.scale - plant.sink), q, plant.wide, feet)
+                    // (most stand on an even slope, if on any: three points say so, and all else follows from them)
+                    let about = about_it(g, lat, root, probe.height, foot)
+                    // (who is asked more than others counts for more of what a frame may do)
+                    tried += 1
+                    let flat = high < 0.4 * foot
+                    if about.uneven < EVEN {
+                        let level = about.up.dot(root)
+                        let hangs = foot * (1.0 - level * level).sqrt() / std.f64.max(0.05, level) - plant.sink
+                        if hangs > least {
+                            if flat {
+                                if level < 0.72 { continue }
+                                q = arc(UP, about.up).mul(math.DQuat.from_rotation_y(round)).mul(math.DQuat.from_rotation_z(plant.lean))
+                            } else {
+                                if hangs > 0.42 * high { continue }
+                                plant.sink += hangs
+                            }
+                        }
+                    } else {
+                        tried += 3
+                        let feet = c.stones[plant.model]
+                        let (root_, probe_, q_, sunk) = (root, probe, q, root.scale(probe.height / g.scale - plant.sink))
                         // At a brink it goes in from that by its own width. What is wide and flat, as a group of boulders is, would be gone if it went down: so that lies along the
                         // slope, but for a wall, where nothing lies
-                        let flat = high < 0.4 * foot
-                        let (root_, probe_, q_, first) = (root, probe, q, hangs)
+                        let (hangs, side) = if flat { (1.0e9f64, downhill(about.up, root).scale(foot)) } else { hanging_feet(g, lat, sunk, q, plant.wide, feet, 1.0e9) }
+                        let first = hangs
                         for k in if flat { 0u64 } else { 1 }..3 {
                             if hangs <= least { break }
                             if k > 0 {
                                 root = unit(root.scale(g.stretch).sub(side.scale(1.0 / k.to_f64())))
                                 probe = g.probe(lat, root)
+                                // (never down from where it was, off the other side of a narrow island)
+                                if (probe_.height - probe.height) / g.scale > 0.25 {
+                                    hangs = 1.0e9
+                                    break
+                                }
                             }
                             if flat {
                                 let to = slope_at(g, lat, root, probe.height)
-                                if to.dot(root) < 0.72 { continue }
+                                // (up the slope it is, and at a brink away from that; from a wall it may come to its top so, or is left out)
+                                if to.dot(root) < 0.72 {
+                                    side = downhill(to, root).scale(foot)
+                                    continue
+                                }
                                 q = arc(UP, to).mul(math.DQuat.from_rotation_y(round)).mul(math.DQuat.from_rotation_z(plant.lean))
                             }
-                            let now = hanging_feet(g, lat, root.scale(probe.height / g.scale - plant.sink), q, plant.wide, feet)
-                            // (never down from where it was, off the other side of a narrow island)
-                            hangs = if (probe_.height - probe.height) / g.scale > 0.25 { 1.0e9 } else { now.0 }
+                            let now = hanging_feet(g, lat, root.scale(probe.height / g.scale - plant.sink), q, plant.wide, feet, 0.42 * high)
+                            hangs = now.0
                             side = now.1
                         }
                         if hangs > least {
