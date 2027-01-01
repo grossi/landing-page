@@ -61,8 +61,8 @@ float clearAir() { float d = 5.5e-5 * (reach - 1.); return exp(-d * d); }
 void main() { writeDepth(); ${body} }`);
 const SOFT = `float soft(vec2 p) { float r = length(p) * 2.; return r < .35 ? mix(1., .8, r / .35) : mix(.8, 0., min(1., (r - .35) / .65)); }`;
 /** For balls: the normal, turned but not moved, and the way to the eye. */
-const ball = vertex('local = position; radial = mat3(model) * position; eye = -world;', 'out vec3 local, radial, eye;');
-const BALL = `${DEPTH} in vec3 local, radial, eye; uniform float time, alpha; uniform vec3 sun;`;
+const ball = vertex('local = position; radial = mat3(model) * position; eye = -world; faces = vec4(extra.xyz, more.x);', 'layout(location = 2) in vec2 more; out vec3 local, radial, eye; out vec4 faces;');
+const BALL = `${DEPTH} in vec3 local, radial, eye; in vec4 faces; uniform float time, alpha; uniform vec3 sun;`;
 
 /** The colors behind everything, in a direction. It is told what the region
  *  it is in looks like (`sky_told` in src/deep.blood):
@@ -626,6 +626,9 @@ void main() {
   //       2 whether it is drawn out: then it does not face where a ball would
   int look = int(told[0].x + .5);
   vec3 n = normalize(radial), l = normalize(local);
+  // 3 whether one can fly into it: then it is told which way it faces, and how deep inside that is
+  bool open_ = told[0].w > .5; float inside_ = open_ ? faces.w : 0.;
+  if (open_) { n = normalize(mat3(model) * (faces.xyz * 2. - 1.)); l = local; }
   if (told[0].z > .5) n = normalize(mat3(model) * (local / vec3(dot(model[0].xyz, model[0].xyz), dot(model[1].xyz, model[1].xyz), dot(model[2].xyz, model[2].xyz))));
   float px = length(fwidth(l)) + 1e-6;
   float a = mist(l * 6.), b = mist(l * 32. + a);
@@ -674,8 +677,19 @@ void main() {
     }
     rock *= clamp(1. - .22 * pit.w + dust * .3, .4, 1.3);
   }
-  vec3 lean = pit.xyz - l * dot(pit.xyz, l), m = normalize(n - mat3(model) * lean / length(model[0].xyz) * .33);
+  vec3 flat_ = open_ ? normalize(faces.xyz * 2. - 1.) : l, lean = pit.xyz - flat_ * dot(pit.xyz, flat_), m = normalize(n - mat3(model) * lean / length(model[0].xyz) * .33);
   float day = smoothstep(-.08, .13, dot(n, sun) + .26 * (b - .5));
+  if (open_) {
+    // (trial) inside hardly any sun, and a light of its own, that comes from the middle and lies in the hollows of the rock
+    day *= 1. - .9 * inside_;
+    int hue = int(mod(told[0].x + told[0].w, 4.));
+    vec3 own = hue == 0 ? vec3(1.1, .56, .20) : hue == 1 ? vec3(.22, .85, .80) : hue == 2 ? vec3(.62, .40, 1.1) : vec3(.95, .85, .45);
+    float deep_ = smoothstep(.25, 1., inside_), facing = .5 + .5 * dot(flat_, -l / max(.05, length(l))), vein = pow(1. - abs(2. * grain(l * 3.1 + 3.) - 1.), 22.) * smoothstep(.45, .7, grain(l * 1.7 + 21.));
+    glow += own * deep_ * (rock * (.10 + .42 * facing) + vein * .45);
+    if (told[0].w > 4.5 && told[0].w < 5.5) glow += own * inside_ * smoothstep(.72, .45, length(l)) * .9;
+  }
+  if (told[0].w > .2 && told[0].w < .5) { float v = pow(1. - abs(2. * grain(l * 2.3 + 5.) - 1.), 6.); glow += vec3(1., .78, .45) * (rock * .5 + .25 + .7 * v); }
+  if (open_ && !(dot(rock + glow + m + day, vec3(1.)) < 1e6)) { pixel = vec4(1., 0., 1., 1.); return; }
   pixel = vec4(rock * (.075 + day * (.22 + .76 * max(0., dot(m, sun)))) + vec3(.01, .012, .04) + glow, alpha);
 }`)],
   // lays in a flood that was painted small, over the sky that is behind it. Its color

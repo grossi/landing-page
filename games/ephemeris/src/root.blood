@@ -414,6 +414,51 @@ pub fn eph_planets(h: u64, mut out: [f64]) -> u32 {
     }
 }
 
+/// How far each of some places is from the rock of a shape of hollow moon, in its radii: three numbers in, one out.
+@export("eph_hollow_at")
+pub fn eph_hollow_at(shape: u32, x: [f64], mut out: [f64]) -> u32 {
+    let lat = make_lattice()
+    for i in 0..x.len() / 3 { out[i] = hollow_at(lat, shape.to_u64(), v3(x[i * 3], x[i * 3 + 1], x[i * 3 + 2])) }
+    (x.len() / 3).to_u32()
+}
+/// The hollow moons in range, eleven numbers each: where, absolute, how large, which shape, how far the ship is from its rock, in its radii, where it is in the lists, and where the ship is for it.
+@export("eph_hollows")
+pub fn eph_hollows(h: u64, mut out: [f64]) -> u32 {
+    std.hot.with_box<App, u32>(h) { a =>
+        let n: u64 = 0
+        for i in 0..a.game.places.len() { for k in 0..a.game.places[i].hollows.len() {
+            if (n + 1) * 11 > out.len() { break }
+            let it = a.game.places[i].hollows[k]
+            let at = a.game.places[i].at(it.node).add(a.game.origin)
+            let v = [at.x, at.y, at.z, it.r, it.shape.to_f64(), a.game.from_rock(i, k), i.to_f64(), k.to_f64(), a.game.by_hollow(i, k).x, a.game.by_hollow(i, k).y, a.game.by_hollow(i, k).z]
+            for j in 0..11u64 { out[n * 11 + j] = v[j] }
+            n += 1
+        } }
+        n.to_u32()
+    }
+}
+
+/// (trial) Makes the mesh of a shape, and tells of how many triangles it is.
+@export("eph_hollow_mesh")
+pub fn eph_hollow_mesh(shape: u32) -> u32 { (hollow_mesh(make_lattice(), shape.to_u64()).len() / 24).to_u32() }
+/// (trial) Every moon in range, eight numbers each: its place in the list, the node, what it goes round, its three sizes, whether it goes round alone (1) or as company (2), and how far out it goes.
+@export("eph_moons")
+pub fn eph_moons(h: u64, mut out: [f64]) -> u32 {
+    std.hot.with_box<App, u32>(h) { a =>
+        let n: u64 = 0
+        for i in 0..a.game.places.len() { for m in a.game.places[i].motions {
+            let v: [f64; 8] = [0.0; 8]
+            let c = a.game.places[i]
+            if m is .Round { node, of, r, speed: _, phase: _, tilt: _, stone: _ } { v = [i.to_f64(), node.to_f64(), of.to_f64(), c.nodes[node].size.x, c.nodes[node].size.y, c.nodes[node].size.z, 2.0, r] }
+            if m is .Orbit { node, r, speed: _, phase: _, tilt: _ } { v = [i.to_f64(), node.to_f64(), 0.0, c.nodes[node].size.x, c.nodes[node].size.y, c.nodes[node].size.z, 1.0, r] }
+            if v[6] == 0.0 || (n + 1) * 8 > out.len() { continue }
+            for j in 0..8u64 { out[n * 8 + j] = v[j] }
+            n += 1
+        } }
+        n.to_u32()
+    }
+}
+
 /// The solid things in range: x, y, z and radius of each, absolute.
 @export("eph_solids")
 pub fn eph_solids(h: u64, mut out: [f64]) -> u32 {

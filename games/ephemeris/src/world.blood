@@ -194,6 +194,8 @@ pub struct Content {
     pub bodies: Vec<Body>
     /// A moon that has a ring of its own, and its radius. That takes no ship along: no moon does.
     pub moon_ring: Option<(u64, f64)>
+    /// Its small moons that one can fly into.
+    pub hollows: Vec<Hollow>
     pub pois: Vec<Poi>
     /// Meshes to free with it.
     pub owned: Vec<u32>
@@ -204,7 +206,7 @@ pub struct Content {
 }
 
 pub fn Content.new(uid: u32, cell: (i64, i64, i64), move name: str) -> Content {
-    Content { uid, cell, kind: HOME_KIND, salt: 0, form: 0, chapter: 0, small: 0, stones: [], frame: 0, toward: FORWARD, reach: 0.0, name: move name, nodes: [Node { parent: -1 }], motions: [], bodies: [], moon_ring: .None, pois: [], owned: [], grand: false, age: 0.0 }
+    Content { uid, cell, kind: HOME_KIND, salt: 0, form: 0, chapter: 0, small: 0, stones: [], frame: 0, toward: FORWARD, reach: 0.0, name: move name, nodes: [Node { parent: -1 }], motions: [], bodies: [], moon_ring: .None, hollows: [], pois: [], owned: [], grand: false, age: 0.0 }
 }
 
 pub fn Content.add(mut c: Content, n: Node) -> u64 {
@@ -391,6 +393,36 @@ pub fn moon_form(cell: (i64, i64, i64), seed: u32, many: u64) -> u64 {
     (((i % n) + n) % n).to_u64()
 }
 
+/// How large a small moon is at the least, km, for one to fly into it.
+const HOLLOW_LEAST: f64 = 18.0
+/// A number below `many` for a planet of a cell, by which its small moon is dealt: next to each other they differ along every axis.
+priv fn hollow_deal(cell: (i64, i64, i64), planet: u64, many: i64) -> u64 {
+    let i = cell.0 + 2 * cell.1 + 3 * cell.2 + planet.to_i64()
+    (((i % many) + many) % many).to_u64()
+}
+/// Opens the moon that was made last: its rock is no ball any more, and no stone stands for it.
+priv fn make_hollow(mut c: Content, moon: u64, r: f64) {
+    let shape = hollow_deal(c.cell, c.hollows.len() + moon, HOLLOWS.to_i64())
+    c.nodes[moon].paint.mesh = M_HOLLOW + shape.to_u32()
+    c.nodes[moon].paint.told[3] = 1.0 + shape.to_f32()
+    let _ = c.stones.pop() ?? Stone { at: math.DVec3.ZERO, r: 0.0 }
+    let last = c.motions.len() - 1
+    if c.motions[last] is .Round { node, of, r: way, speed, phase, tilt, stone: _ } { c.motions[last] = .Round { node, of, r: way, speed, phase, tilt, stone: NO_STONE } }
+    c.hollows.push(Hollow { node: moon, r, shape })
+    if shape == H_NEST {
+        // (the smaller one in it has a light of its own)
+        let own = Rng.new(c.salt ^ 0x51d ^ moon.to_u32())
+        let small = moonlet(mut c, moon, math.DVec3.splat(r * 0.15), c.nodes[moon].paint, r * 0.40, 0.10, own.next() * std.f64.TAU, 0.5 * own.mid())
+        c.nodes[small].paint.mesh = M_MOON
+        c.nodes[small].paint.told[3] = 0.4
+    }
+}
+/// A hollow moon of its own for a planet that has none, `from` to `to` of its radii out.
+priv fn new_hollow(mut c: Content, planet: u64, radius: f64, size: f64, from: f64, to: f64, mut own: Rng) {
+    let moon = moonlet(mut c, planet, math.DVec3.splat(size), moon_paint(c.salt ^ 0x40b, planet), radius * mix(from, to, own.next()), 0.02 + 0.02 * own.next(), own.next() * std.f64.TAU, 0.5 * own.mid())
+    c.nodes[moon].paint.near = 0.0
+    make_hollow(mut c, moon, size)
+}
 /// The number of no stone: past any there are.
 const NO_STONE: u64 = 1 << 40
 
@@ -497,6 +529,7 @@ priv fn give_company(mut c: Content, planet: u64, radius: f64, form: u64, room: 
     let paint = moon_paint(c.salt ^ 0x5e1, planet)
     let moon = moonlet(mut c, planet, math.DVec3.splat(radius * size), paint, radius * mix(least, most, own.next()), 0.02 + 0.03 * own.next(), own.next() * std.f64.TAU, 0.5 * own.mid())
     c.nodes[moon].paint.near = 0.0
+    if (form == MOON_USUAL || form == MOON_PAIR) && radius * size > HOLLOW_LEAST && hollow_deal(c.cell, planet, 5) < 2 { make_hollow(mut c, moon, radius * size) }
     if form == MOON_LONG {
         // (one stone from end to end, in place of the round one)
         let _ = c.stones.pop() ?? Stone { at: math.DVec3.ZERO, r: 0.0 }
@@ -533,6 +566,11 @@ priv fn rogue_planet(mut r: Rng, mut c: Content, day: u32) {
     let b = body(mut c, planet, seed, radius, .Some(Ground.new(seed, radius, make, false)), ring)
     if ring.is_some() { give_ring(mut c, b, c.form) }
     give_moons(mut c, planet, radius, moons, day)
+    // (who has a swarm has company)
+    if moons.len() == 0 && moon_form(c.cell, day, MOON_FORMS) != MOON_SWARM {
+        let own = Rng.new(c.salt ^ 0x40b)
+        new_hollow(mut c, planet, radius, 34.0 + 40.0 * own.next(), 2.95, 3.3, mut own)
+    }
     place(mut c, name.clone(), planet, radius, true, true, .Some(b))
     let ground = moon_ground(c.cell, if moons.len() > 0 { c.nodes[moons[0]].size.y } else { 0.0 }, c.salt, day)
     for moon in moons {
@@ -683,6 +721,7 @@ priv fn mini_system(mut r: Rng, mut c: Content, mut d: Depot, day: u32) {
     let sort = moon_form(c.cell, day, MOON_GREAT)
     // how far what is round the one before reaches: first the star, that pulls whoever comes near
     let taken = star_radius * 2.6
+    let reach = [if c.bodies[i + 1].ring.is_some() { RING_OUT } else { 1.2 } for i in 0..ways.len()]
     for i in 0..ways.len() {
         let (at, radius) = ways[i]
         let wants = own.next() < 0.75
@@ -696,6 +735,21 @@ priv fn mini_system(mut r: Rng, mut c: Content, mut d: Depot, day: u32) {
         if !wants || c.bodies[i + 1].ring.is_some() || room < 1.8 { continue }
         give_company(mut c, c.bodies[i + 1].node, radius, (sort + 2 * i) % MOON_GREAT, room, mut own)
         taken = at + radius * std.f64.min(room, 3.45)
+        reach[i] = std.f64.min(room, 3.45)
+    }
+    // (who has neither ring nor moon gets a hollow one, if it keeps clear of all there is round the next ones)
+    let own = Rng.new(c.salt ^ 0x40b)
+    for i in 0..ways.len() {
+        let (at, radius) = ways[i]
+        if c.bodies[i + 1].ring.is_some() || reach[i] > 1.2 { continue }
+        let inner = if i == 0 { star_radius * 2.6 } else { ways[i - 1].0 + ways[i - 1].1 * reach[i - 1] }
+        let outer = if i + 1 < ways.len() { ways[i + 1].0 - ways[i + 1].1 * reach[i + 1] } else { std.f64.INFINITY }
+        let room = (std.f64.min(at - inner, outer - at) - 40.0) / radius
+        let size = std.f64.max(HOLLOW_LEAST + 2.0, radius * (0.13 + 0.10 * own.next()))
+        let wide = size / radius
+        if room < 1.35 + 2.0 * wide { continue }
+        new_hollow(mut c, c.bodies[i + 1].node, radius, size, 1.3 + wide, std.f64.min(2.6, room - wide), mut own)
+        reach[i] = std.f64.min(2.6 + wide, room)
     }
     let x = r.mid() * 0.5
     let y = r.next() * std.f64.PI
