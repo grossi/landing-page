@@ -78,6 +78,12 @@ priv fn beside_place(s: Run, mid: f64, d: math.DVec3, k: f64) -> (f64, f64) {
     let left = c.cross(on)
     (d.sub(c).dot(on) * k, d.sub(c).dot(left) * k * (if left.dot(s.at) < 0.0 { -1.0 } else { 1.0 }))
 }
+/// How high the body lies under the way beside `d`: along it that goes as the body does, past its ends as well, and across it is level.
+priv fn cover_low(g: Ground, d: math.DVec3) -> f64 {
+    let s = g.long.runs[0]
+    let k = g.stretch * g.drawn(d)
+    g.lie(run_point(s, std.f64.clamp(run_beside(s, d, g.stretch, 168.0 / g.drawn(d)).0, s.from - 60.0 / k, s.to + 60.0 / k)))
+}
 pub fn cover_land(g: Ground, lat: [f32], d: math.DVec3, n: math.DVec3, base: Land) -> Land {
     let s = g.long.runs[0]
     let broad = std.f64.clamp(g.stretch / 620.0, 1.0, 2.0)
@@ -101,6 +107,8 @@ pub fn cover_land(g: Ground, lat: [f32], d: math.DVec3, n: math.DVec3, base: Lan
         if what == FORK { off = std.f64.min(off, own_ - fork_out(z / its) * its) } else if what == NOOK { off = std.f64.min(off, ((aside - side * NOOK_OFF * its) * (aside - side * NOOK_OFF * its) + z * z).sqrt() - NOOK_WIDE * its) }
     }
     let (from, to) = (dist(d, run_point(s, s.from)) * k, dist(d, run_point(s, s.to)) * k)
+    // (under the steps of the last hall the bank rises sooner, where nobody sees it: so the plain comes up to the edge of the outermost, which lies in it)
+    let foot = std.f64.min(off, std.f64.min(from - SOURCE_WIDE + 2.0, to - SINK_WIDE + 4.5))
     off = std.f64.min(off, std.f64.min(from - SOURCE_WIDE + 2.0, to - SINK_WIDE + 3.0))
     // the body may slope across it, and it lies level there. Along it it goes as the body does, past its ends as well
     let low = mix(g.lie(d), g.lie(run_point(s, std.f64.clamp(u, s.from - 60.0 / k, s.to + 60.0 / k))), 1.0 - smoothstep(off, 8.0, 42.0))
@@ -111,7 +119,8 @@ pub fn cover_land(g: Ground, lat: [f32], d: math.DVec3, n: math.DVec3, base: Lan
     let table = std.f64.max(0.0, own) * smoothstep(off + 3.5 * torn, 7.0, 11.5)
     let top = mix(own, std.f64.max(table, 0.2 * noise(lat, n, 0.11)), rim)
     // (its edge runs in and out over the top of the banks)
-    let cut = 1.0 - smoothstep(off - 1.5 * noise(lat, n, 0.13) - 0.8 * noise(lat, n, 0.31), 0.9, 6.2)
+    let torn_ = mix(0.2, 1.0, smoothstep(to, SINK_WIDE + 3.0, SINK_WIDE + 14.0))
+    let cut = 1.0 - smoothstep(foot - torn_ * (1.5 * noise(lat, n, 0.13) + 0.8 * noise(lat, n, 0.31)), 0.9, 6.2)
     let dyed = (1.0 - smoothstep(off / broad + 8.0 * torn, 15.0, 27.0)) * (1.0 - smoothstep(past, 20.0, 46.0))
     let well = 1.0 - smoothstep(to, 9.0, 13.0)
     Land {
@@ -497,6 +506,10 @@ priv fn cover_source(form: u64) -> Thing {
     t
 }
 
+/// How much lower the outermost step of its end is at its outer edge, km.
+const STEP_SLOPE: f64 = 3.2
+/// Whether the way comes in through piece `i` of `n` of a step that goes in as far as `inn`.
+priv fn step_open(i: u64, n: u64, inn: f64) -> bool { (0.5 * (ring_at(i, n) + ring_at(i + 1, n)) - std.f64.PI).abs() * inn < 8.6 }
 /// Its end, where the water went down. 0: rings of stone round a well, each lower than the one outside it, and three arches that still stand over it. 1: the same well under one last
 /// great table of rock, on pillars, with a hole over it. The way comes in from -Z.
 priv fn cover_sink(form: u64) -> Thing {
@@ -508,15 +521,31 @@ priv fn cover_sink(form: u64) -> Thing {
         let down = if form == 0 { 2.5 } else { 5.6 }
         let (out, inn) = (SINK_WIDE - wide * s.to_f64() + 2.0, SINK_WIDE - wide * (s + 1).to_f64() + 2.0)
         let (top, low) = (COVER_DEEP + 0.8 - down * s.to_f64(), COVER_DEEP + 0.8 - down * (s + 1).to_f64())
+        // (and the outermost slopes into the plain, which bends away under it)
+        let edge = if s == 0 { top - STEP_SLOPE } else { top }
         for i in 0..n {
             let (a, b) = (ring_at(i, n), ring_at(i + 1, n))
             let way = 0.5 * (a + b)
-            if (way - std.f64.PI).abs() * inn < 8.6 { continue }
+            if step_open(i, n, inn) { continue }
             t.m.paint(if s == 0 { SANDY } else if (i + s) % 7 == 0 { OTHER } else { STONE })
-            t.m.quad(polar(a, out, top), polar(b, out, top), polar(b, inn, top + 0.15), polar(a, inn, top + 0.15))
+            // (where no step is before it, it goes down into the ground, which is not quite level there: all round the lowest, and beside the way, which is wider farther in)
+            let foot = if s + 1 == steps || step_open(i, n, inn - wide) { -6.7 } else { low - 1.0 }
+            // (and at the way its corners go down into the sand, or they would stand out of it)
+            let (ends, starts) = (step_open(i + 1, n, inn), i > 0 && step_open(i - 1, n, inn))
+            let (at, bt) = (if s == 0 && starts { 2.4f64 } else { 0.0 }, if s == 0 && ends { 2.4f64 } else { 0.0 })
+            t.m.quad(polar(a, out, edge - at), polar(b, out, edge - bt), polar(b, inn, top + 0.15 - bt), polar(a, inn, top + 0.15 - at))
             t.m.paint(if s % 2 == 0 { OTHER } else { DIM })
-            t.m.quad(polar(a, inn, top + 0.15), polar(b, inn, top + 0.15), polar(b, inn - 0.4, low - 1.0), polar(a, inn - 0.4, low - 1.0))
-            t.hull.push(Block.Slab { at: polar(way, 0.5 * (out + inn), 0.5 * (top - 4.0)), half: v3(out * std.f64.PI / n.to_f64() + 0.2, 0.5 * (top + 4.0), 0.5 * (out - inn)), turn: way })
+            t.m.quad(polar(a, inn, top + 0.15 - at), polar(b, inn, top + 0.15 - bt), polar(b, inn - 0.4, foot), polar(a, inn - 0.4, foot))
+            for h in 0..(if s == 0 { 3u64 } else { 1 }) {
+                let (deep, parts) = (out - inn, if s == 0 { 3.0f64 } else { 1.0 })
+                let high = mix(top, edge, (h.to_f64() + 0.5) / parts) - 0.65 * (at + bt)
+                t.hull.push(Block.Slab { at: polar(way, inn + deep * (h.to_f64() + 0.5) / parts, 0.5 * (high - 4.0)), half: v3(out * std.f64.PI / n.to_f64() + 0.2, 0.5 * (high + 4.0), 0.5 * deep / parts), turn: way })
+            }
+            // (it is stone all through: where the way cuts in it has sides, and the outermost a back, down into the ground)
+            t.m.paint(SANDY)
+            if ends { t.m.quad(polar(b, out, -5.0), polar(b, inn - 0.4, -5.0), polar(b, inn, top + 0.15 - bt), polar(b, out, edge - bt)) }
+            if starts { t.m.quad(polar(a, inn - 0.4, -5.0), polar(a, out, -5.0), polar(a, out, edge - at), polar(a, inn, top + 0.15 - at)) }
+            if s == 0 { t.m.quad(polar(b, out, edge - bt), polar(a, out, edge - at), polar(a, out + 0.5, -5.0), polar(b, out + 0.5, -5.0)) }
         }
     }
     if form == 0 {
@@ -614,6 +643,11 @@ priv fn cover_end(g: Ground, u: f64, door: f64, ahead: f64, model: u64, own: f64
     let e = (if model >= C_SINK { SINK_WIDE } else { SOURCE_WIDE }) / (g.stretch * g.drawn(d))
     let (behind, before) = (g.lie(unit(madd(d, on, -e))), g.lie(unit(madd(d, on, e))))
     let turned = math.DQuat.from_rotation_x(-std.f64.atan2(before - behind, 2.0 * e * g.stretch * g.drawn(d)))
+    // (the last also sideways: the way bends into it, and so the land under it, which goes as the body does along that, may fall to one side)
+    if model >= C_SINK {
+        let aside = d.cross(on)
+        turned = turned.mul(math.DQuat.from_rotation_z(std.f64.atan2(cover_low(g, unit(madd(d, aside, e))) - cover_low(g, unit(madd(d, aside, -e))), 2.0 * e * g.stretch * g.drawn(d))))
+    }
     Stand { model: LONG_FROM + model, at: Xf.of(d.scale(g.stretch + g.lie(d) - COVER_DEEP), from_basis(d.cross(on), d, on).mul(turned), math.DVec3.ONE), size: 66.0, own }
 }
 priv fn cover_stand(g: Ground, u: f64, long: f64, size: f64, back: bool, model: u64, own: f64) -> Stand {
@@ -785,6 +819,54 @@ test "both ends of a covered way stand on the ground, and every piece of it does
         }
     } }
     assert ends > 100 && pieces > 500
+}
+
+test "the steps of a last hall stand in the ground all round, and it lies over none of them" {
+    let lat = make_lattice()
+    let (feet, tops, edges, low) = (0u64, 0u64, 0u64, 0u64)
+    for seed in 0u32..14 { for kind in 1u32..9 {
+        let g = Ground.new(seed * 131 + kind, 150.0 + 90.0 * seed.to_f64(), STRANGE_BARE + 16 * (if seed % 2 == 0 { LAYERED } else { CANYONS }) + BODY_FROM * kind, false)
+        if g.long.kind == 0 { continue }
+        for t in cover_stands(g) {
+            let model = t.model - LONG_FROM
+            if model < C_SINK { continue }
+            let form = model - C_SINK
+            let (n, steps, wide, down) = (28u64, if form == 0 { 5u64 } else { 2 }, if form == 0 { 5.2f64 } else { 4.0 }, if form == 0 { 2.5f64 } else { 5.6 })
+            for s in 0..steps {
+                let (out, inn) = (SINK_WIDE - wide * s.to_f64() + 2.0, SINK_WIDE - wide * (s + 1).to_f64() + 2.0)
+                let top = COVER_DEEP + 0.8 - down * s.to_f64()
+                for i in 0..n {
+                    if step_open(i, n, inn) { continue }
+                    let a = 0.5 * (ring_at(i, n) + ring_at(i + 1, n))
+                    // (the outermost slopes into it: there it is asked at its inner edge)
+                    let over = t.at.at(polar(a, if s == 0 { inn + 0.3 } else { 0.5 * (out + inn) }, top))
+                    assert g.stretch + g.probe(lat, unit(over)).land.height < over.length() + 0.3
+                    tops += 1
+                    // (what goes down into it: the back of the outermost, the front of the last, and the sides at the way)
+                    let deep: Vec<math.DVec3> = []
+                    if s == 0 {
+                        deep.push(polar(a, out + 0.5, -5.0))
+                        // (and the plain reaches its edge, but for where the way comes in: it is let into that, and no lid on it)
+                        if (a - std.f64.PI).abs() > 0.75 {
+                            let brim = t.at.at(polar(a, out + 0.5, top - STEP_SLOPE))
+                            edges += 1
+                            if g.stretch + g.probe(lat, unit(brim)).land.height < brim.length() - 0.6 { low += 1 }
+                        }
+                    }
+                    if s + 1 == steps || step_open(i, n, inn - wide) { deep.push(polar(a, inn - 0.4, -6.7)) }
+                    if step_open(i + 1, n, inn) { for r in [inn, out] { deep.push(polar(ring_at(i + 1, n), r, -5.0)) } }
+                    if i > 0 && step_open(i - 1, n, inn) { for r in [inn, out] { deep.push(polar(ring_at(i, n), r, -5.0)) } }
+                    for p in deep {
+                        let q = t.at.at(p)
+                        assert g.stretch + g.probe(lat, unit(q)).land.height > q.length()
+                        feet += 1
+                    }
+                }
+            }
+        }
+    } }
+    assert feet > 2000 && tops > 2000 && edges > 500
+    assert low * 20 < edges
 }
 
 test "what one sees of a covered way is solid" {
