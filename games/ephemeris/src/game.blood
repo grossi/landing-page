@@ -475,6 +475,23 @@ priv fn ride(mut g: Game, p: u64, were: [math.DVec3]) {
     }
 }
 
+/// A moon with a ground goes so fast that it would run into a ship at rest beside it. So it takes along who is near, from some
+/// radii out, all the way from two on; what its ground has of the ship already (`Surface.follow`) is not taken twice.
+priv fn ride_moon(mut g: Game, p: u64, node: u64, was: math.DVec3, radius: f64) {
+    let now = g.places[p].at(node)
+    let hold = 1.0 - smoothstep(dist(g.rig.pos, was) / radius, 2.0, 4.0)
+    if hold <= 0.0 { return }
+    let low = if g.landed() is .Some(at) { if at.0 == p && g.places[p].bodies[at.1].node == node { g.surface.proximity } else { 0.0 } } else { 0.0 }
+    let along = now.sub(was).scale(std.f64.max(0.0, hold - low))
+    g.rig.pos = g.rig.pos.add(along)
+    g.rig.cam = g.rig.cam.add(along)
+}
+/// The moon of a place that has a ground, and where it is: one at the most.
+priv fn grounded_moon(c: Content) -> Option<(u64, math.DVec3, f64)> {
+    for m in c.motions { if m is .Faces { node, speed: _, phase: _, from: _ } { for b in c.bodies { if b.node == node { return .Some((node, c.at(node), b.radius)) } } } }
+    .None
+}
+
 pub fn ground_scale(g: Game, at: (u64, u64)) -> f64 {
     match g.places[at.0].bodies[at.1].ground { .Some(gr) => gr.scale, .None => 1.0 }
 }
@@ -572,8 +589,10 @@ pub fn Game.frame(mut g: Game, real: f64, hands: Hands, width: f64, height: f64)
     for i in 1..g.places.len() {
         let rings = adrift && g.places[i].bodies.any() { b => b.ring.is_some() }
         let were = if rings { [g.places[i].at(b.node) for b in g.places[i].bodies] } else { [] }
+        let moon: Option<(u64, math.DVec3, f64)> = if adrift { grounded_moon(g.places[i]) } else { .None }
         g.places[i].step(dt, g.time, offset)
         if rings { ride(mut g, i, were) }
+        if moon is .Some(m) { ride_moon(mut g, i, m.0, m.1, m.2) }
     }
     // (only the two of a pair move, and those have no planets with rings)
     ride_stars(mut g, stars)

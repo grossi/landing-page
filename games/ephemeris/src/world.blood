@@ -103,6 +103,8 @@ pub enum Motion {
     /// Goes round where another node is, in the frame that both are in, on a circle that leans by `tilt`. `stone` is what a ship touches of it, or one
     /// past any: a moon that is on the list of places has a floor of its own.
     Round { node: u64, of: u64, r: f64, speed: f64, phase: f64, tilt: f64, stone: u64 }
+    /// What goes round on an orbit turns the same side to its middle: turned by `from` when that is over where it began.
+    Faces { node: u64, speed: f64, phase: f64, from: f64 }
     /// What a ship touches of something that goes round stays with it.
     Touch { node: u64, stone: u64 }
     /// A piece that a comet lets go, over and over: see `shed_at`.
@@ -229,6 +231,7 @@ pub fn Content.step(mut c: Content, dt: f64, t: f64, epoch: f64) {
     for m in c.motions {
         match m {
             .Spin { node, rate } => c.nodes[node].rot = madd(c.nodes[node].rot, rate, dt)
+            .Faces { node, speed, phase, from } => c.nodes[node].rot = v3(0.0, from - phase - t * speed, 0.0)
             .Orbit { node, r, speed, phase, tilt } => {
                 let a = phase + t * speed
                 c.nodes[node].pos = math.DVec3.new(a.cos() * r, a.sin() * r * tilt, a.sin() * r)
@@ -531,7 +534,38 @@ priv fn rogue_planet(mut r: Rng, mut c: Content, day: u32) {
     if ring.is_some() { give_ring(mut c, b, c.form) }
     give_moons(mut c, planet, radius, moons, day)
     place(mut c, name.clone(), planet, radius, true, true, .Some(b))
-    for moon in moons { place(mut c, "$name · ${c.pois.len()}", moon, c.nodes[moon].size.y, true, false, .None) }
+    let ground = trial_ground(c.cell, if moons.len() > 0 { c.nodes[moons[0]].size.y } else { 0.0 }, c.salt, day)
+    for moon in moons {
+        let size = c.nodes[moon].size.y
+        let b: Option<u64> = .None
+        if moon == moons[0] { if ground is .Some(g) { b = .Some(trial_moon(mut c, moon, size, g.0, g.1.clone())) } }
+        place(mut c, "$name · ${c.pois.len()}", moon, size, true, b.is_some(), b)
+    }
+}
+
+/// A trial: the one great moon of one planet has a ground of its own, struck land with no air, and one mountain.
+const TRIAL_CELL: (i64, i64, i64) = (-2, -2, 2)
+priv fn trial_ground(cell: (i64, i64, i64), radius: f64, salt: u32, day: u32) -> Option<(u32, Ground)> {
+    if cell != TRIAL_CELL || moon_form(cell, day, MOON_FORMS) != MOON_GREAT || radius <= 0.0 { return .None }
+    // (the first of its numbers that gives it a mountain up where the light falls)
+    for k in 0u32..4000 {
+        let seed = salt % 1000000 + k
+        let g = Ground.new(seed, radius, STRANGE_BARE + LOOK_FROM * 4, false)
+        if g.mark.kind == PEAK && g.mark.at.y > 0.70 && g.mark.at.y < 0.88 { return .Some((seed, g)) }
+    }
+    .None
+}
+/// Makes a moon a body with that ground, that turns one side to its planet.
+priv fn trial_moon(mut c: Content, moon: u64, radius: f64, seed: u32, move g: Ground) -> u64 {
+    c.nodes[moon].size = math.DVec3.ONE
+    c.nodes[moon].paint = Paint {}
+    // (from the foot of the mountain the planet stands low in the sky)
+    let way = std.f64.atan2(g.mark.at.z, g.mark.at.x) + 1.05
+    for m in 0..c.motions.len() { if c.motions[m] is .Orbit { node, r: _, speed, phase, tilt: _ } { if node == moon {
+        c.motions.push(.Faces { node: moon, speed, phase, from: way - std.f64.PI })
+        break
+    } } }
+    body(mut c, moon, seed, radius, .Some(g), .None)
 }
 
 /// The planets of a cell, if it is no farther from home than `far`, without building any: how many, the
