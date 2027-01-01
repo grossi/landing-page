@@ -31,6 +31,31 @@ priv fn joined(a: f64, b: f64, k: f64) -> f64 { let h = clamp01(0.5 + 0.5 * (b -
 /// What is left of `a` if `b` is taken out of it.
 priv fn without(a: f64, b: f64, k: f64) -> f64 { -joined(-a, b, k) }
 
+/// The crystals of a geode: which way each stands, and how long it is.
+const GEODE: [[f64; 4]; 21] = [
+    [0.576923077, 0.689177542, -0.438399451, 0.22]
+    [0.500000000, -0.224822770, 0.836334097, 0.36]
+    [0.423076923, -0.417626276, -0.804110820, 0.28]
+    [0.346153846, 0.881250944, 0.321829596, 0.20]
+    [0.269230769, -0.890213978, 0.367469544, 0.34]
+    [0.192307692, 0.415932731, -0.888829407, 0.26]
+    [0.115384615, 0.297287310, 0.947790402, 0.18]
+    [0.038461538, -0.864572405, -0.501034197, 0.32]
+    [-0.038461538, 0.975952472, -0.214563469, 0.24]
+    [-0.115384615, -0.571285463, 0.812600339, 0.38]
+    [-0.192307692, -0.126115350, -0.973197138, 0.30]
+    [-0.269230769, 0.736417143, 0.620648519, 0.22]
+    [-0.346153846, -0.937376458, 0.038767127, 0.36]
+    [-0.423076923, 0.642263272, -0.639143025, 0.28]
+    [-0.500000000, -0.039999190, 0.865101188, 0.20]
+    [-0.576923077, -0.523333140, -0.627122148, 0.34]
+    [-0.653846154, 0.749870881, 0.100890383, 0.26]
+    [-0.730769231, -0.560336116, 0.389871477, 0.18]
+    [-0.807692308, 0.129404102, -0.575228402, 0.32]
+    [-0.884615385, 0.231848298, 0.404601023, 0.24]
+    [-0.961538462, -0.261676913, -0.083480417, 0.38]
+]
+
 /// How far `p` is from the rock of a shape.
 pub fn hollow_at(lat: [f32], shape: u64, p: math.DVec3) -> f64 {
     let n = p.length()
@@ -48,10 +73,10 @@ pub fn hollow_at(lat: [f32], shape: u64, p: math.DVec3) -> f64 {
         return std.f64.min(without(ball, gap, 0.04), std.f64.max(ball, std.f64.min(bridge, other)))
     }
     if shape == H_BORED {
-        // (it bends on its way, and is wide at both ends)
+        // (it bends on its way, is wide at both ends, and is as good as polished)
         let bend = v3(0.0, 0.16 * (2.2 * p.x).sin(), 0.13 * (1.7 * p.x + 0.8).sin())
         let q = p.sub(bend)
-        return without(ball, std.f64.hypot(q.y, q.z) - 0.20 - 0.16 * p.x * p.x + 0.7 * rough, 0.10)
+        return without(ball, std.f64.hypot(q.y, q.z) - 0.20 - 0.16 * p.x * p.x + 0.12 * rough, 0.10)
     }
     if shape == H_CAGE {
         let round = std.f64.atan2(p.z, p.x)
@@ -66,21 +91,16 @@ pub fn hollow_at(lat: [f32], shape: u64, p: math.DVec3) -> f64 {
         return std.f64.min(out, n - 0.24) + 0.7 * rough
     }
     if shape == H_GEODE {
-        let shell = without(without(ball, n - 0.80 - rough, 0.04), axis_off(p, math.DVec3.X) - 0.62 + 0.9 * rough - (if p.x > 0.0 { 0.0 } else { 1.0e3 }), 0.10)
-        // crystals stand on its inside, each toward the middle
-        let out = shell
-        for k in 0..26u64 {
-            let y = 1.0 - (2.0 * k.to_f64() + 1.0) / 26.0
-            let a = 2.399963 * k.to_f64()
-            let s = (1.0 - y * y).sqrt()
-            let d = v3(y, s * a.cos(), s * a.sin())
-            if d.x > 0.62 { continue }
-            let long = 0.18 + 0.20 * ((k * 7 % 11).to_f64() / 10.0)
+        let out = without(without(ball, n - 0.80 - rough, 0.04), axis_off(p, math.DVec3.X) - 0.62 + 0.9 * rough - (if p.x > 0.0 { 0.0 } else { 1.0e3 }), 0.10)
+        // crystals stand on its inside, each toward the middle and sharp there
+        for c in GEODE {
+            let d = v3(c[0], c[1], c[2])
             let along = p.dot(d)
-            let up = 0.84 - along
-            if up < -0.08 || up > long + 0.05 { continue }
-            let thick = 0.062 * std.f64.min(1.0, (long - up) / 0.09)
-            out = std.f64.min(out, std.f64.max(axis_off(p, d) - thick, -along))
+            // (none reaches as far as that, so one over there is not the nearest to anything)
+            if along < 0.2 { continue }
+            let (up, off) = (0.84 - along, axis_off(p, d))
+            let one = if up > c[3] { std.f64.hypot(off, up - c[3]) } else { std.f64.max(off - 0.062 * std.f64.min(1.0, (c[3] - up) / 0.09), along - 0.94) }
+            out = std.f64.min(out, one)
         }
         return out
     }
@@ -88,7 +108,8 @@ pub fn hollow_at(lat: [f32], shape: u64, p: math.DVec3) -> f64 {
     let one = std.f64.max(axis_off(p, math.DVec3.X) - 0.46, -p.x)
     let d = unit(v3(-0.5, 0.3, 0.81))
     let other = std.f64.max(axis_off(p, d) - 0.36, -p.dot(d))
-    without(without(ball, n - 0.80 - rough, 0.05), std.f64.min(one, other) + 0.6 * rough, 0.10)
+    // (its walls are hollowed out, so that they have shadows when the small one goes by)
+    without(without(ball, n - 0.74 - rough - 0.08 * noise(lat, p, 3.1), 0.05), std.f64.min(one, other) + 0.6 * rough, 0.14)
 }
 
 /// Which way is out of the rock at `p`.
@@ -111,61 +132,126 @@ pub fn hollow_holds(lat: [f32], shape: u64, mut p: math.DVec3, room: f64) -> boo
     hit
 }
 
+/// The same with how far it is from there.
+priv fn hollow_slope(lat: [f32], shape: u64, p: math.DVec3) -> (f64, math.DVec3) {
+    let e = 0.004
+    let here = hollow_at(lat, shape, p)
+    let n = v3(hollow_at(lat, shape, p.add(v3(e, 0.0, 0.0))) - here, hollow_at(lat, shape, p.add(v3(0.0, e, 0.0))) - here, hollow_at(lat, shape, p.add(v3(0.0, 0.0, e))) - here)
+    (here, if n.length() < 1.0e-9 { unit(p) } else { unit(n) })
+}
+/// A grid of so many cells each way is laid about a shape, and so many of its points make a block.
 const NETS: u64 = 46
+const BLOCK: u64 = 4
+const BLOCKS: u64 = 12
+const NET_SIZE: f64 = 2.16 / 46.0
 priv fn net(i: u64, j: u64, k: u64) -> u64 { (i * (NETS + 1) + j) * (NETS + 1) + k }
-/// Its mesh, out of the sum: a corner in each cell of a grid that the surface goes through, drawn onto that, and a face for each edge that goes from rock to none. Eight numbers a corner
-/// as for any model, but for a color it has the way it faces, and for its glow how deep inside of the moon it is.
-pub fn hollow_mesh(lat: [f32], shape: u64) -> (Vec<f32>, Vec<u32>) {
-    let n = NETS
-    let size = 2.16 / n.to_f64()
-    let all: Vec<f32> = Vec.with_capacity((n + 1) * (n + 1) * (n + 1))
-    for i in 0..n + 1 { for j in 0..n + 1 { for k in 0..n + 1 { all.push(hollow_at(lat, shape, v3(i.to_f64() * size - 1.08, j.to_f64() * size - 1.08, k.to_f64() * size - 1.08)).to_f32()) } } }
-    let corner: Vec<u32> = [0xffffffffu32 for _ in 0..all.len()]
-    let points: Vec<math.DVec3> = []
-    for i in 0..n { for j in 0..n { for k in 0..n {
-        let inside = 0u64
-        let sum = math.DVec3.ZERO
-        for c in 0..8u64 { let v = all[net(i + (c & 1), j + (c >> 1 & 1), k + (c >> 2))].to_f64()
-            if v < 0.0 { inside += 1 } }
-        if inside == 0 || inside == 8 { continue }
-        let p = v3((i.to_f64() + 0.5) * size - 1.08, (j.to_f64() + 0.5) * size - 1.08, (k.to_f64() + 0.5) * size - 1.08)
-        for _ in 0..4 { let d = hollow_at(lat, shape, p)
-            p = madd(p, hollow_out(lat, shape, p), -std.f64.clamp(d, -0.5 * size, 0.5 * size)) }
-        corner[net(i, j, k)] = points.len().to_u32()
-        points.push(p)
-    } } }
-    let verts: Vec<f32> = []
-    for p in points {
-        let w = hollow_out(lat, shape, p)
-        push3(mut verts, p)
-        verts.push((w.x * 0.5 + 0.5).to_f32())
-        verts.push((w.y * 0.5 + 0.5).to_f32())
-        verts.push((w.z * 0.5 + 0.5).to_f32())
-        verts.push(smoothstep(0.95 - p.length(), 0.04, 0.30).to_f32())
-        verts.push(0.0)
+priv fn grid_point(i: f64, j: f64, k: f64) -> math.DVec3 { v3(i * NET_SIZE - 1.08, j * NET_SIZE - 1.08, k * NET_SIZE - 1.08) }
+
+/// The mesh of a shape in the making: a corner in each cell of a grid that the surface goes through, drawn onto that, and a face for each edge that goes from rock to none.
+/// Eight numbers a corner as for any model, but for a color it has the way it faces, and for its glow how deep inside it is.
+pub struct Nets {
+    pub shape: u64
+    part: u64 = 0
+    at: u64 = 0
+    all: Vec<f32>
+    corner: Vec<u32>
+    pub verts: Vec<f32> = []
+    pub tris: Vec<u32> = []
+}
+/// What asking the sum once takes, in steps over the grid.
+const ASKED: u64 = 30
+pub fn Nets.new(shape: u64) -> Nets {
+    let n = (NETS + 1) * (NETS + 1) * (NETS + 1)
+    Nets { shape, all: Vec.filled<f32>(n, 1.0), corner: Vec.filled<u32>(n, 0xffffffff) }
+}
+/// Goes on with it, for about `most` steps. True when it is whole.
+pub fn Nets.go_on(mut n: Nets, lat: [f32], most: u64) -> bool {
+    let spent = 0u64
+    while spent < most {
+        if n.part == 0 {
+            if n.at == BLOCKS * BLOCKS * BLOCKS { n.part = 1
+                n.at = 0
+                continue }
+            spent += n.ask_block(lat)
+        } else if n.part == 1 {
+            if n.at == NETS * NETS * NETS { n.part = 2
+                n.at = 0
+                continue }
+            spent += n.set_corner(lat)
+        } else {
+            if n.at == NETS * NETS * NETS { return true }
+            n.lay_faces()
+            spent += 3
+        }
+        n.at += 1
     }
-    let tris: Vec<u32> = []
-    for i in 1..n { for j in 1..n { for k in 1..n { for axis in 0..3u64 {
-        let here = all[net(i, j, k)] < 0.0
-        let next = all[net(i + (if axis == 0 { 1 } else { 0 }), j + (if axis == 1 { 1 } else { 0 }), k + (if axis == 2 { 1 } else { 0 }))] < 0.0
+    false
+}
+/// Asks at the points of a block, or only once if all of them are far from the surface.
+priv fn Nets.ask_block(mut n: Nets, lat: [f32]) -> u64 {
+    let (a, b, c) = (n.at / (BLOCKS * BLOCKS) * BLOCK, n.at / BLOCKS % BLOCKS * BLOCK, n.at % BLOCKS * BLOCK)
+    let mid = hollow_at(lat, n.shape, grid_point(a.to_f64() + 1.5, b.to_f64() + 1.5, c.to_f64() + 1.5))
+    let whole = mid.abs() > 0.18
+    for i in a..std.num.min(a + BLOCK, NETS + 1) { for j in b..std.num.min(b + BLOCK, NETS + 1) { for k in c..std.num.min(c + BLOCK, NETS + 1) {
+        n.all[net(i, j, k)] = (if whole { mid } else { hollow_at(lat, n.shape, grid_point(i.to_f64(), j.to_f64(), k.to_f64())) }).to_f32()
+    } } }
+    ASKED * (if whole { 1 } else { 65 })
+}
+priv fn Nets.set_corner(mut n: Nets, lat: [f32]) -> u64 {
+    let (i, j, k) = (n.at / (NETS * NETS), n.at / NETS % NETS, n.at % NETS)
+    let v: [f64; 8] = [0.0; 8]
+    let inside = 0u64
+    for c in 0..8u64 { v[c] = n.all[net(i + (c & 1), j + (c >> 1 & 1), k + (c >> 2))].to_f64()
+        if v[c] < 0.0 { inside += 1 } }
+    if inside == 0 || inside == 8 { return 1 }
+    // the middle of where its edges meet the surface, and from there onto it
+    let (sum, many) = (math.DVec3.ZERO, 0.0f64)
+    for (a, b) in [(0u64, 1u64), (2, 3), (4, 5), (6, 7), (0, 2), (1, 3), (4, 6), (5, 7), (0, 4), (1, 5), (2, 6), (3, 7)] {
+        if (v[a] < 0.0) == (v[b] < 0.0) { continue }
+        let t = v[a] / (v[a] - v[b])
+        sum = sum.add(v3((a & 1).to_f64(), (a >> 1 & 1).to_f64(), (a >> 2).to_f64()).lerp(v3((b & 1).to_f64(), (b >> 1 & 1).to_f64(), (b >> 2).to_f64()), t))
+        many += 1.0
+    }
+    let q = sum.scale(1.0 / many)
+    let p = grid_point(i.to_f64() + q.x, j.to_f64() + q.y, k.to_f64() + q.z)
+    let (d, out) = hollow_slope(lat, n.shape, p)
+    p = madd(p, out, -std.f64.clamp(d, -0.3 * NET_SIZE, 0.3 * NET_SIZE))
+    n.corner[net(i, j, k)] = (n.verts.len() / 8).to_u32()
+    push3(mut n.verts, p)
+    push3(mut n.verts, out.scale(0.5).add(v3(0.5, 0.5, 0.5)))
+    n.verts.push(smoothstep(0.95 - p.length(), 0.04, 0.30).to_f32())
+    n.verts.push(0.0)
+    ASKED * 4
+}
+priv fn Nets.lay_faces(mut n: Nets) {
+    let (i, j, k) = (n.at / (NETS * NETS), n.at / NETS % NETS, n.at % NETS)
+    if i == 0 || j == 0 || k == 0 { return }
+    let here = n.all[net(i, j, k)] < 0.0
+    for axis in 0..3u64 {
+        let next = n.all[net(i + (if axis == 0 { 1 } else { 0 }), j + (if axis == 1 { 1 } else { 0 }), k + (if axis == 2 { 1 } else { 0 }))] < 0.0
         if here == next { continue }
         let c = match axis {
-            0 => [corner[net(i, j - 1, k - 1)], corner[net(i, j, k - 1)], corner[net(i, j, k)], corner[net(i, j - 1, k)]]
-            1 => [corner[net(i - 1, j, k - 1)], corner[net(i - 1, j, k)], corner[net(i, j, k)], corner[net(i, j, k - 1)]]
-            _ => [corner[net(i - 1, j - 1, k)], corner[net(i, j - 1, k)], corner[net(i, j, k)], corner[net(i - 1, j, k)]]
+            0 => [n.corner[net(i, j - 1, k - 1)], n.corner[net(i, j, k - 1)], n.corner[net(i, j, k)], n.corner[net(i, j - 1, k)]]
+            1 => [n.corner[net(i - 1, j, k - 1)], n.corner[net(i - 1, j, k)], n.corner[net(i, j, k)], n.corner[net(i, j, k - 1)]]
+            _ => [n.corner[net(i - 1, j - 1, k)], n.corner[net(i, j - 1, k)], n.corner[net(i, j, k)], n.corner[net(i - 1, j, k)]]
         }
         if c[0] == 0xffffffff || c[1] == 0xffffffff || c[2] == 0xffffffff || c[3] == 0xffffffff { continue }
-        for t in if here { [0u64, 1, 2, 0, 2, 3] } else { [0u64, 2, 1, 0, 3, 2] } { tris.push(c[t]) }
-    } } } }
-    (move verts, move tris)
+        for t in if here { [0u64, 1, 2, 0, 2, 3] } else { [0u64, 2, 1, 0, 3, 2] } { n.tris.push(c[t]) }
+    }
 }
 
-test "HOLLOW the picture of a hollow moon lies where its rock holds, every face looks out of that, and there is a way in" {
+test "the picture of an open moon lies where its rock holds, every face looks out of that, and there is a way in" {
     let lat = make_lattice()
     for shape in 0..HOLLOWS {
-        let (w, faces) = hollow_mesh(lat, shape)
+        let nets = Nets.new(shape)
+        // (in steps or at once, and no block was left out that the surface goes through)
+        let steps = 0u64
+        while !nets.go_on(lat, 30000) { steps += 1 }
+        assert steps > 20 && steps < 200
+        for k in 0..nets.all.len() { if k % 7 == shape { let p = grid_point((k / ((NETS + 1) * (NETS + 1))).to_f64(), (k / (NETS + 1) % (NETS + 1)).to_f64(), (k % (NETS + 1)).to_f64())
+            assert (nets.all[k] < 0.0) == (hollow_at(lat, shape, p) < 0.0) } }
+        let (w, faces) = (nets.verts, nets.tris)
         let tris = faces.len() / 3
-        dbg("shape $shape: $tris triangles")
         assert tris > 2000 && tris < 40000
         let (off, turned_) = (0u64, 0u64)
         for t in 0..tris {
@@ -177,6 +263,12 @@ test "HOLLOW the picture of a hollow moon lies where its rock holds, every face 
         }
         assert off * 20 < tris
         assert turned_ * 20 < tris
+        // (a nest has two ways in and no more: seen from its middle the sky is where those are, and nowhere else)
+        if shape == H_NEST { for k in 0..3000u64 { let d = on_ball(k, 3000)
+            if d.x > 0.80 || d.dot(unit(v3(-0.5, 0.3, 0.81))) > 0.86 { continue }
+            let thick = 0u64
+            for s in 0..60u64 { if hollow_at(lat, shape, d.scale(0.6 + 0.007 * s.to_f64())) < 0.0 { thick += 1 } }
+            assert thick > 3 } }
         // (somewhere within half its radius there is room for a ship, and from there a way out)
         let room = 0u64
         for k in 0..400u64 { let d = on_ball(k, 400)
@@ -186,7 +278,6 @@ test "HOLLOW the picture of a hollow moon lies where its rock holds, every face 
             for s in 0..30u64 { if hollow_at(lat, shape, p.add(d.scale(0.025 * s.to_f64()))) < 0.02 { free = false
                 break } }
             if free { room += 1 } }
-        dbg("   ways out: $room of 400")
         assert room > 3
     }
 }

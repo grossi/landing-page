@@ -1493,7 +1493,7 @@ priv fn companion_push(c: Content, ship: math.DVec3, dt: f64) -> math.DVec3 {
 /// The sector of this cell on the day the checks are about, half a minute in.
 priv fn on_the_day(cell: (i64, i64, i64)) -> Content {
     let d = Depot.new()
-    let c = build_sector(cell, seed_of("20261127"), math.DVec3.ZERO, 1, mut d)
+    let c = build_sector(cell, seed_of("20261127"), math.DVec3.ZERO, 1, Deal {}, mut d)
     c.step(0.5, 30.0, 0.0)
     c
 }
