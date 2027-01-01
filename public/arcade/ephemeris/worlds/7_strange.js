@@ -658,10 +658,21 @@ vec3 about(vec3 ray, float day, float soft) {
 }
 // What the stone left that skipped (src/worlds/7_skips.blood): \`faces\` is the way a corner faces, and its light how thin the glass is there, or 1.5 and 2.5
 // for the plates of the stone and what is hot under them. \`addGlow\` is how hot this one is still: it comes on top of \`glow\`, and is taken off here
+// (\`faces\` below 0: one of the other crowns of such a planet, which has the faces that it is drawn with, and no heat of its own)
 void glassy(vec3 from_, vec3 faces, vec3 q, float px, inout vec3 color, inout float glow) {
-  // (in the list of those far off each is turned in its own way: there it has the faces that it is drawn with)
-  bool near_ = params[2] > .5;
-  vec3 m = near_ ? normalize(mat3(model) * (faces * 2. - 1.)) : normalize(cross(dFdx(from_), dFdy(from_))), eye = -normalize(from_);
+  bool near_ = params[2] > .5, other_ = faces.x < 0.;
+  vec3 m, eye = -normalize(from_);
+  if (other_ || (!near_ && glow > 1.2)) m = normalize(cross(dFdx(from_), dFdy(from_)));
+  else {
+    m = faces * 2. - 1.;
+    // (in the list of those far off each is turned in its own way: straight up, and toward the stone, for all of them lie on one line with that)
+    if (!near_) {
+      float c = cos(signals[13]);
+      vec3 up_ = normalize(q), stone_ = vec3(c * sin(signals[9]), sin(signals[13]), c * cos(signals[9])), on_ = normalize(stone_ - up_ * dot(stone_, up_) + 1e-5);
+      m = cross(up_, on_) * m.x + up_ * m.y + on_ * m.z;
+    }
+    m = normalize(mat3(model) * m);
+  }
   if (dot(m, eye) < 0.) m = -m;
   round_ = m;
   float night_ = 1. - dayAt(skyUp), on = max(0., dot(m, eye)), edge = pow(1. - on, 3.), lamp_ = lamplight(q);
@@ -675,11 +686,13 @@ void glassy(vec3 from_, vec3 faces, vec3 q, float px, inout vec3 color, inout fl
   }
   if (glow > 1.2) {
     color = STONE * (.35 + .5 * grain(q * 1.1) + .3 * (mix(.5, grain(q * 4.7), seen(.2, px)) - .5));
-    // (what is hot below lights their sides)
-    glow = FIRE.r * .5 * pow(max(0., 1. - abs(dot(m, skyUp))), 2.) * (.10 + .22 * night_) * grain(q * .8);
+    // (what is hot below lights their sides toward the cracks, and shows in finer ones that run on across some of them)
+    float crack_ = 1. - abs(2. * grain(q * .42 + .5 * grain(q * 1.3) + 70.) - 1.), fine_ = smoothstep(.90 - .5 * px, .985, crack_) * smoothstep(.42, .62, grain(q * .23 + 20.)) * seen(.4, px);
+    color = mix(color, FIRE, fine_ * .8);
+    glow = .33 * smoothstep(1.75, 2., glow) * (.3 + .7 * night_) * grain(q * .8) + 1.1 * fine_;
     return;
   }
-  float thin_ = clamp(glow, 0., 1.), heat = near_ ? params[0] : lot_ < 1. ? .02 + .34 * lot_ * lot_ : 0., day = dayAt(skyUp), sunlit = smoothstep(-.1, .15, dot(skyUp, sun));
+  float thin_ = clamp(glow, 0., 1.), heat = other_ ? 0. : near_ ? params[0] : lot_ < 1. ? .02 + .34 * lot_ * lot_ : 0., day = dayAt(skyUp), sunlit = smoothstep(-.1, .15, dot(skyUp, sun));
   // what it mirrors, more toward its edges
   float mirror = .05 + .95 * pow(1. - on, 4.);
   vec3 seen_ = about(reflect(-eye, m), day, .03);
@@ -692,6 +705,8 @@ void glassy(vec3 from_, vec3 faces, vec3 q, float px, inout vec3 color, inout fl
   // its own heat, which shows along its edges and where it is thin, and the light of the stone
   float rim_ = (1. - on) * (1. - on), own = heat * (.25 + .75 * night_) * (.12 + 2.3 * rim_ + .45 * thin_ * thin_);
   all_ += FIRE * own * 1.5 + FIRE * tint * min(lamp_, 3.) * (.015 + .13 * rim_ + .05 * thin_ * thin_) * (.4 + .6 * night_);
+  // (and by night a faint edge of light on every one, so that the next is found from the one before)
+  all_ += mix(FIRE, tint, .5) * night_ * (other_ ? .3 : 1.) * (.42 * rim_ + .17 * thin_ * thin_);
   clear_ = vec4(all_, 1.);
   color = tint; glow = 0.;
 }
@@ -704,7 +719,10 @@ void scenery(vec3 from_, inout vec3 color, inout float glow) {
   if (glow > 3.5) { glow -= 4.; glassy(from_, own_.x > 0. ? color / own_ : color, q, px, color, glow); return; }
   // (each thing has a tint of its own by now)
   vec3 made = color / max(own_, .01);
-  other = step(.25, made.b - made.r); pale = other > .5 ? color.b : color.g;
+  other = step(.25, made.b - made.r);
+  // (where a stone skipped the other crowns are of the same glass)
+  if (sort == SPLASHED && signals[12] < 0.) { glow = mix(.15, .6, other * made.b); glassy(from_, vec3(-1.), q, px, color, glow); return; }
+  pale = other > .5 ? color.b : color.g;
   float n = .5 * mix(.5, grain(q * 1.3), seen(.77, px)) + .3 * mix(.5, grain(q * 5.1), seen(.2, px)) + .2 * mix(.5, grain(q * 19.), seen(.05, px));
   // for whoever stops beside it: its grain, and cracks in it, down to a few metres
   if (px < .012) {

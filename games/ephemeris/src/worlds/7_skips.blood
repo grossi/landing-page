@@ -1,6 +1,5 @@
 /// The long thing of the splashed planets: no line, but leaps. It was glass, and molten, when a stone skipped over it, and it set before the crowns fell
 /// back. Each is smaller than the one before and nearer to it, leans on toward the next, and has kept a little more of the heat. In the last lies the stone.
-/// (Rough: for a proposal.)
 namespace eph
 
 /// How many crowns there are: as many as have room, each three and a half times as far from the next as it is wide.
@@ -204,7 +203,7 @@ priv fn skip_crown(seed: u32, arms: bool) -> Thing {
     for k in 0..tines {
         let a = ring_at(k * 6, n)
         let on = 0.5 + 0.5 * a.cos()
-        if arms && on > 0.80 { continue }
+        if arms && on > 0.86 { continue }
         let foot = at[edge * n + k * 6].lerp(at[(edge + 1) * n + k * 6], 0.5)
         let out = unit(v3(foot.x, 0.0, foot.z))
         let long = w * (0.15 * tall[k] + 0.06) * mix(0.7, 1.5, on)
@@ -234,7 +233,7 @@ priv fn skip_crown(seed: u32, arms: bool) -> Thing {
             let (path, wide, thin): (Vec<math.DVec3>, Vec<f64>, Vec<f64>) = ([], [], [])
             for k in 0..19u64 {
                 let f = k.to_f64() / 18.0
-                path.push(root.add(way.scale(long * (0.25 * f + 0.75 * f * f.sqrt()))).add(v3(0.0, top * 4.0 * f * (1.0 - f) * (1.0 - 0.25 * f) - 0.34 * w * f * f - 0.16 * w * (1.0 - smoothstep(f, 0.0, 0.12)), 0.0)))
+                path.push(root.add(way.scale(long * (0.25 * f + 0.75 * f * f.sqrt()))).add(v3(0.0, top * 4.0 * f * (1.0 - f) * (1.0 - 0.25 * f) - 0.34 * w * f * f - 0.24 * w * smoothstep(f, 0.84, 1.0) - 0.16 * w * (1.0 - smoothstep(f, 0.0, 0.12)), 0.0)))
                 // thick where it left, then thin, and where it was about to break up into drops it swells
                 let drops = 0.5 + 0.5 * (26.0 * f + 2.0 * side).sin()
                 wide.push(thick * (0.72 + 1.9 * (1.0 - smoothstep(f, 0.0, 0.20)) + 0.55 * drops * smoothstep(f, 0.3, 0.75) * (1.0 - smoothstep(f, 0.9, 1.0)) + 1.7 * smoothstep(f, 0.76, 0.96) * smoothstep(f, 0.76, 0.96)))
@@ -253,40 +252,80 @@ priv fn skip_crown(seed: u32, arms: bool) -> Thing {
     }
     t
 }
-/// The stone: dark plates over what is hot still, half sunk in where it came to rest.
-priv fn skip_stone() -> Thing {
-    let t = Thing.new(9910)
-    glass_bead(mut t, v3(0.0, 4.6, 0.0), v3(8.3, 6.9, 8.9), 2.5)
-    let _ = t.hull.pop() ?? Block.Ball { at: math.DVec3.ZERO, r: 0.0 }
-    let many: u64 = 34
+/// One plate of the stone: where its middle is, how much of the room between it and the next it takes, which of them it has grown together with, and how
+/// high it stands: 0 where it fell off.
+@derive(Copy)
+struct Crust { at: math.DVec3, more: f64, one: u64, high: f64 }
+priv fn plates_of(mut t: Thing) -> Vec<Crust> {
+    let all: Vec<Crust> = []
+    let many: u64 = 30
     for k in 0..many {
-        // (spread evenly over a ball, and each a flat stone with corners of its own: they all but meet)
         let y = 1.0 - 2.0 * (k.to_f64() + 0.5) / many.to_f64()
-        let (a, r) = (2.39996 * k.to_f64(), (1.0 - y * y).sqrt())
-        let d = v3(r * a.cos(), y, r * a.sin())
-        let u = unit(d.cross(v3(0.3, 1.0, 0.2)))
-        let v = d.cross(u)
-        let wide = t.m.span(0.24, 0.33)
-        let (low, top): (Vec<math.DVec3>, Vec<math.DVec3>) = ([], [])
-        for i in 0..7u64 {
-            let b = ring_at(i, 7) + 0.35 * t.m.rand()
-            let far = wide * t.m.span(0.82, 1.18)
-            for (f, up, outer) in [(far, 0.985f64, false), (far * 0.80, 1.09 + 0.05 * (k % 3).to_f64(), true)] {
-                let p = unit(d.add(u.scale(f * b.cos())).add(v.scale(f * b.sin()))).scale(up)
-                let at = v3(8.3 * p.x, 4.6 + 6.9 * p.y, 8.9 * p.z)
-                if outer { top.push(at) } else { low.push(at) }
-            }
-        }
-        let mid = v3(8.3 * d.x, 4.6 + 6.9 * d.y, 8.9 * d.z).lerp(v3(0.0, 4.6, 0.0), -0.13 - 0.05 * (k % 3).to_f64())
-        for i in 0..7u64 {
-            let j = (i + 1) % 7
-            for q in [(low[i], low[j], top[j]), (low[i], top[j], top[i]), (top[i], top[j], mid)] {
-                let face = unit(q.1.sub(q.0).cross(q.2.sub(q.0)))
-                let out = if face.dot(q.0.sub(v3(0.0, 4.6, 0.0))) < 0.0 { face.neg() } else { face }
-                glaze(mut t, Glaze { at: q.0, faces: out, thin: 1.5 }, Glaze { at: q.1, faces: out, thin: 1.5 }, Glaze { at: q.2, faces: out, thin: 1.5 })
-            }
+        let (a, r) = (2.39996 * k.to_f64() + t.m.span(-0.5, 0.5), (1.0 - y * y).sqrt())
+        let at = unit(v3(r * a.cos(), y + t.m.span(-0.16, 0.16), r * a.sin()))
+        let own = t.m.rand()
+        let p = Crust { at, more: 0.26 * own * own, one: k, high: t.m.span(0.045, 0.15) }
+        if t.m.rand() < 0.13 { p.high = 0.0 }
+        // (two in five have grown together with one beside them)
+        if t.m.rand() < 0.42 { for q in all { if dist(q.at, at) < 0.72 && q.high > 0.0 && p.high > 0.0 {
+            p.one = q.one
+            p.high = q.high + 0.02
+        } } }
+        all.push(p)
+    }
+    all
+}
+/// How far out its skin is toward `d`, 1 where it is hot, and whether that is a plate (1.5) or what is under them (2.5): between the two it goes over evenly.
+priv fn stone_skin(plates: [Crust], d: math.DVec3) -> (f64, f64) {
+    // (nothing about it is straight)
+    let e = unit(d.add(v3((5.1 * d.y + 1.0).sin() + 0.5 * (13.0 * d.z).sin(), (4.7 * d.z + 2.0).sin() + 0.5 * (11.0 * d.x).sin(), (5.3 * d.x).sin() + 0.5 * (12.0 * d.y).sin()).scale(0.075)))
+    let (best, least) = (0u64, 1.0e9f64)
+    for k in 0..plates.len() {
+        let far = e.sub(plates[k].at).length_sq() - plates[k].more
+        if far < least {
+            least = far
+            best = k
         }
     }
+    let p = plates[best]
+    let edge = 1.0
+    for q in plates { if q.one != p.one { edge = std.f64.min(edge, (e.sub(q.at).length_sq() - q.more - least) / (2.0 * std.f64.max(0.2, dist(q.at, p.at)))) } }
+    // (some cracks are wide, and some all but shut)
+    let wide = 0.055 * (1.0 + 0.75 * (3.1 * d.x + 2.0 * d.y + 1.0).sin() * (2.7 * d.z + 1.3 * d.x).sin())
+    let rough = 0.014 * ((9.0 * d.x + 3.0 * d.y).sin() + (11.0 * d.y + 5.0 * d.z).sin() + (10.0 * d.z - 4.0 * d.x).sin())
+    if p.high == 0.0 { return (0.985 + 0.4 * rough * smoothstep(edge, 0.0, 0.1), 2.0 + 0.5 * std.f64.min(1.0, (wide + edge) / 0.16)) }
+    // (evenly over more than one piece of its skin on either side, or the edge of a plate would go in steps)
+    (0.985 + (p.high + rough) * smoothstep(edge, 0.3 * wide, wide + 0.11), 2.0 + 0.5 * std.f64.clamp((wide - edge) / 0.16, -1.0, 1.0))
+}
+/// The stone: dark plates of every size over what is hot still, half sunk in where it came to rest.
+priv fn skip_stone() -> Thing {
+    let t = Thing.new(9910)
+    let plates = plates_of(mut t)
+    let (rows, n) = (50u64, 100u64)
+    let (spots, thin): (Vec<math.DVec3>, Vec<f64>) = ([], [])
+    // (what is under the ground nobody sees)
+    let low = 36u64
+    for r in 0..low + 1 { for i in 0..n {
+        let b = std.f64.PI * std.f64.max(r.to_f64(), 0.02) / rows.to_f64()
+        let d = v3(b.sin() * ring_at(i, n).cos(), b.cos(), b.sin() * ring_at(i, n).sin())
+        let (far, its) = stone_skin(plates, d)
+        spots.push(v3(8.3 * d.x * far, 4.6 + 6.9 * d.y * far, 8.9 * d.z * far))
+        thin.push(its)
+    } }
+    let corner = [(0u64, 0u64), (0, 1), (1, 1), (1, 0)]
+    for r in 0..low { for i in 0..n {
+        let all: Vec<Glaze> = []
+        for (a, b) in corner {
+            let (j, k) = (r + a, (i + b) % n)
+            let along = spots[j * n + (k + 1) % n].sub(spots[j * n + (k + n - 1) % n])
+            let down = spots[std.num.min(low, j + 1) * n + k].sub(spots[(if j == 0 { 0 } else { j - 1 }) * n + k])
+            let face = unit(along.cross(down))
+            let out = spots[j * n + k].sub(v3(0.0, 4.6, 0.0))
+            all.push(Glaze { at: spots[j * n + k], faces: if face.dot(out) < 0.0 { face.neg() } else { face }, thin: thin[j * n + k] })
+        }
+        glaze(mut t, all[0], all[1], all[2])
+        glaze(mut t, all[0], all[2], all[3])
+    } }
     t.hull.push(Block.Ball { at: v3(0.0, 2.9, 0.0), r: 10.1 })
     t
 }
@@ -338,6 +377,13 @@ test "there is no step in the ground of the skips, nor past their ends, and each
             paths.push([unit(madd(run_point(s, u), s.at, (k.to_f64() - 600.0) * 0.5 / g.stretch)) for k in 0..1200u64])
         }
         for path in paths { assert steps_on(g, lat, path) == 0 }
+        // (and every arm ends in the ground, which bends away under it on a small planet: its end, with all its width, is under that)
+        let hulls = [t.hull.clone() for t in skip_things()]
+        for t in skip_stands(g) { let m = t.model - LONG_FROM ; if m == 2 || m == 3 { for i in 0..4u64 {
+            let .Rod { a: _, b, r } = hulls[m][hulls[m].len() - 1 - 18 * i] else { assert false ; continue }
+            let q = t.at.at(b)
+            assert q.length() + r * t.at.x.length() < g.stretch + g.probe(lat, unit(q)).land.height
+        } } }
     }
     assert had == 3
 }
@@ -362,9 +408,11 @@ test "what one sees of the skips is solid, but for the threads of glass" {
         // and where it is solid there is glass: no ball or rod is far from all that one sees
         for b in all[i].hull {
             let (p, r) = match b { .Ball { at, r } => (at, r), .Rod { a, b: to, r } => (a.lerp(to, 0.5), r), .Slab { at, half: _, turn: _ } => (at, 0.0f64), .Pipe { a, b: to, r, wall: _, door: _ } => (a.lerp(to, 0.5), r) }
+            // (corners are only at the ends of a piece: half its length off its middle)
+            let half = match b { .Rod { a, b: to, r: _ } => 0.5 * dist(a, to), _ => 0.0f64 }
             let least = 1.0e9
             for k in 0..verts.len() / 8 { least = std.f64.min(least, v3(verts[k * 8].to_f64(), verts[k * 8 + 1].to_f64(), verts[k * 8 + 2].to_f64()).sub(p).length()) }
-            assert least < r + 1.2
+            assert least < (r * r + half * half).sqrt() + 1.0
         }
     }
 }
