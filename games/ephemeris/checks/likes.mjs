@@ -21,7 +21,7 @@ const FINE = 10;
 const WAYS = { steeply: [0.6, 0.8], low: [0.1, 0.995] };
 /** A pillar under the clouds of a giant is come at under them, level, at half its height: from over them one does not see it. */
 const UNDER = { 'under the clouds': null };
-const wanted = args.length ? args : ['KHERHO-4:0', 'KHERHO-4:1', 'RHORHO-2:2', 'CALZEPH-1:3', 'ORADUV-3:0', 'ORADUV-3:1', 'MIRVEL-6:2', 'MIRVEL-6:3', 'ALKSEN-2:0', 'VELIMB-4:1', 'RHOSEN-8:2', 'RHOSEN-8:3', 'KHEDUV-4:0', 'KHEDUV-4:1', 'KHEMIR-3:2', 'KHEMIR-3:3', 'MIRZEPH-3:0', 'MIRZEPH-3:5', 'CALTAU-1:6', 'TAUIMB-3:7', 'CALVEL-1:3', 'CALVEL-1:9', 'CALZEPH-6:5', 'CALVEL-1:10', 'ORADUV-7:11', 'ORAIMB-7:19', 'SENSEN-1:22', 'ZEPHDUV-2:27', 'ALKORA-5:16', 'TAUMIR-2:6', 'TAUMIR-2:15', 'VELIMB-1:2', 'VELIMB-1:0', 'VELIMB-1:3', 'TAUKHE-4:5', 'VELVEL-2:2', 'VELMIR-2:4', 'CALMIR-2:10', 'VELMIR-2:11'];
+const wanted = args.length ? args : ['KHERHO-4:0', 'KHERHO-4:1', 'RHORHO-2:2', 'CALZEPH-1:3', 'ORADUV-3:0', 'ORADUV-3:1', 'MIRVEL-6:2', 'MIRVEL-6:3', 'ALKSEN-2:0', 'VELIMB-4:1', 'RHOSEN-8:2', 'RHOSEN-8:3', 'KHEDUV-4:0', 'KHEDUV-4:1', 'KHEMIR-3:2', 'KHEMIR-3:3', 'MIRZEPH-3:0', 'MIRZEPH-3:5', 'CALTAU-1:6', 'TAUIMB-3:7', 'CALVEL-1:3', 'CALVEL-1:9', 'CALZEPH-6:5', 'CALVEL-1:10', 'ORADUV-7:11', 'ORAIMB-7:19', 'SENSEN-1:22', 'ZEPHDUV-2:27', 'ALKORA-5:16', 'TAUMIR-2:6', 'TAUMIR-2:15', 'VELIMB-1:2', 'VELIMB-1:0', 'VELIMB-1:3', 'TAUKHE-4:5', 'VELVEL-2:2', 'VELMIR-2:4', 'CALMIR-2:10', 'VELMIR-2:11', 'KHEKHE-2:0', 'KHEKHE-2:2', 'MIRZEPH-1:1', 'MIRZEPH-1:4', 'CALORA-2:3'];
 
 await turn(1);
 const all = near(DAY, 4), browser = await launch(), page = await openGame(browser, await serve(), { size: [1120, 630], seed: DAY });

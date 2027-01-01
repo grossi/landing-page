@@ -18,7 +18,7 @@ export function longOf(p) {
 }
 /** The same without what must be asked of the module (`on`, `land`, `lamps`): only numbers, and nothing to free. */
 export function longTold(p) { const l = longOf(p); if (!l) return null; l.free(); const { kind, runs, joint, things, R, scale } = l; return { kind, runs, joint, things, R, scale }; }
-/** The first of these planets that has one of a kind (1 a vein, 2 a wall, 3 a covered way), and it, to be freed: null if none has. */
+/** The first of these planets that has one of a kind (1 a vein, 2 a wall, 3 a covered way, 4 skips), and it, to be freed: null if none has. */
 export function firstLong(planets, kind) { for (const p of planets) { const l = longOf(p); if (l?.kind === kind) return { p, l }; l?.free(); } return null; }
 /** What of a model is solid. */
 const solids = new Map();
@@ -28,7 +28,7 @@ const toBlock = (x, r) => {
   const a = r.slice(0, 3), d = sub(r.slice(3, 6), a), l = dot(d, d), t = l ? Math.min(1, Math.max(0, dot(sub(x, a), d) / l)) : 0; return long(sub(x, a.map((c, i) => c + t * d[i]))) - r[6];
 };
 /** How far `q`, local km from the planet's middle, is from the nearest solid thing along it. */
-export const clear = (l, q) => { let least = 1e9; for (const t of l.things) { const off = sub(q, t.at); if (long(off) > 48 * t.size) continue; const at = t.axes.map((a) => dot(off, a) / (t.size * t.size)); for (const b of solid(l.kind, t.model)) least = Math.min(least, toBlock(at, b) * t.size); } return least; };
+export const clear = (l, q) => { let least = 1e9; for (const t of l.things) { const off = sub(q, t.at); if (long(off) > (l.kind === 4 ? 70 : 48) * t.size) continue; const at = t.axes.map((a) => dot(off, a) / (t.size * t.size)); for (const b of solid(l.kind, t.model)) least = Math.min(least, toBlock(at, b) * t.size); } return least; };
 
 /** The stick of somebody who flies `to`, in the planet's frame, with `f` from `frameOf`. */
 export function steer(g, f, to) { const d = g.debug(), way = sub(f.world(to), d.p), n = long(way), v = way.map((c) => c / n), side = [d.nose[1] * d.crown[2] - d.nose[2] * d.crown[1], d.nose[2] * d.crown[0] - d.nose[0] * d.crown[2], d.nose[0] * d.crown[1] - d.nose[1] * d.crown[0]], held = (x) => Math.max(-1, Math.min(1, 3 * x)); return dot(v, d.nose) < 0 ? [1, 0.2] : [held(dot(v, side)), held(dot(v, d.crown))]; }

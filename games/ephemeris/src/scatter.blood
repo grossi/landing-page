@@ -404,7 +404,7 @@ pub fn Scatter.stand(mut s: Scatter, g: Ground, lat: [f32], mut depot: Depot) {
         s.likes = long_stands(g)
         s.solid = [t.hull.clone() for t in long_things(g.long.kind)]
         s.solid_from = LONG_FROM
-        s.reach = LONG_REACH
+        s.reach = long_reach(g.long.kind)
     }
     let all = stands_of(g)
     for t in s.likes { all.push(t.clone()) }
@@ -1126,7 +1126,7 @@ pub fn Scatter.show_likes(s: Scatter, g: Ground, q: math.DVec3, mut show: Show) 
         let there = stands_near(far)
         if there <= 0.0 || far > past_edge(g, q, OVER_EDGE + s.reach) { continue }
         // (the second number is its world's affair: in a Library the season, in a hall how high its floor is, and no more than a half, or the page takes it for a thing that swims; on a Sea it would have it swim)
-        show.mover(t.model, t.at, stands_where(t.at, 0.0, if g.kind == 2 { 1.0 + t.own } else if g.kind == 8 { 0.49 * t.own } else { 0.0 }))
+        show.mover(t.model, t.at, stands_where(t.at, if g.long.kind == SKIPS && t.own < 1.0 { 0.02 + 0.34 * t.own * t.own } else { 0.0 }, if g.kind == 2 { 1.0 + t.own } else if g.kind == 8 { 0.49 * t.own } else if g.long.kind == SKIPS && t.own >= 1.0 { 0.3 } else { 0.0 }))
         show.let_in(there)
     }
 }
