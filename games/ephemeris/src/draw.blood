@@ -487,10 +487,10 @@ priv fn draw_bodies(mut g: Game, p: u64, aspect: f64, mut rings: u32, mut out: V
 priv fn draw_nodes(g: Game, c: Content, mood: Mood, mut out: Vec<Draw>) {
     // home and its finds are lit by the sun, a sector by its own star if it has one
     let near = if c.uid == 0 { 0u64 } else { g.index_of(c.uid) ?? 0 }
-    // a sector fades up from black as it streams in
+    // a sector comes in as it is streamed: the page lets what is drawn of it through a grain at a time, never black
     let shown = smooth(clamp01(c.age / 1.4))
     // what goes round a sun with planets comes in with it, and stands by it where it is drawn.
-    // (Cinders do not: they are too small to see from there, and a rock comes in from black)
+    // (Cinders do not: they are too small to see from there, and a rock comes in by itself, a grain at a time)
     let aside = math.DVec3.ZERO
     let whole = 1.0
     if c.kind == SUN_KIND && c.uid != 0 {
