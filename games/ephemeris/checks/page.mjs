@@ -41,11 +41,14 @@ async function controls() {
   check('the title has one button', (await page.locator('#menu .eph-launch button:visible').allTextContents()).join() === 'Play');
   await page.click('#play');
   check('a flight starts', (await phase(page)) === 'flight');
+  /** The speed once it is so, or as it is after ten seconds in which it never was. */
+  const speeds = async (so) => { await page.waitForFunction((so) => { const b = window.__EPHEMERIS_BLOOD, v = b.module.debug(b.game).speed; return so[0] === '>' ? v > Number(so.slice(2)) : v < Number(so.slice(2)); }, so, { timeout: 10000, polling: 'raf' }).catch(() => {}); return (await at(page)).speed; };
   for (const key of ['Space', 'KeyW']) {
-    await held(key, 900);
-    const fast = (await at(page)).speed;
-    await page.waitForTimeout(2200);
-    const slow = (await at(page)).speed;
+    // (by the speed and not by the clock: a busy computer flies less of the burn in the same time)
+    await page.keyboard.down(key);
+    const fast = await speeds('> 180');
+    await page.keyboard.up(key);
+    const slow = await speeds('< 110');
     // (a burn builds up: it takes ten seconds to be at its fastest)
     check(`${key} burns, and lets go`, fast > 180 && slow < 130, `${fast.toFixed(0)} then ${slow.toFixed(0)} km/s`);
   }
