@@ -492,11 +492,17 @@ test "every corner of a lantern faces out, and what one sees of it is as far as 
     }
 }
 
-test "through the skin of a lantern there is no way in" {
+// (in three, for together they take long)
+test "through the skin of a lantern there is no way in" { no_way_in(0) }
+test "nor through that of the next" { no_way_in(1) }
+test "nor through that of the last" { no_way_in(2) }
+/// Of every third lantern, from `first` on.
+priv fn no_way_in(first: u64) {
     // Points all over its faces, and not at their corners only: a ship that goes straight in there is stopped within a kilometer and a half, on the largest.
     // What is open on purpose is no skin, and so not asked: the mouth of a bell, the middle of a ring, the room between fingers and between those of a bunch. Left
     // out is only the root of the stalk, that is in the clouds
     for i in 0..LANTERN_MODELS {
+        if i % 3 != first { continue }
         let hull = lantern_hull(i)
         let made = lantern_made(i)
         let parts: Vec<Model> = []

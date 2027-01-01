@@ -4,28 +4,37 @@
 // 3. At pillars and lanterns, into the gaps of a core and along them, on the burn: what one sees is solid, and one comes away from everywhere.
 //    Up into a bell and out of it again, and through a ring. In a bell at its crown and its shoulder, on eight sides: it holds, and one comes away from there.
 // 4. Brought to a stand under the clouds and low over the floor, and looking about: it stands, and sees.
+// 5. Down through the well into a hall of pillars or lanterns, and far through it, high and low: none of them comes or goes while more than a few pixels of it are in sight, nor is it
+//    farther off than the dome of the sky stands, which would be painted over it.
 //   node checks/hall.mjs [core | pillars | lanterns] [--planets 2] [--planet NAME] [--day 20270201]
 import { args, finish, option, say } from '../tools/common.mjs';
 import { clearOf, pillarsOf, wellOf } from '../tools/hall.mjs';
 import { frameOf, over, putAt } from '../tools/long.mjs';
 import { near } from '../tools/planets.mjs';
 import { e, numbers } from './core.mjs';
+import { HEAD, PLANET, PROGRAM, STRIDE } from '../web/layout.js';
 
 const DT = 1 / 60, MANY = Number(option('--planets', 2)), day = option('--day', '20270201');
 const len = (a) => Math.hypot(...a), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], unit = (a) => { const n = len(a); return a.map((c) => c / n); }, sub = (a, b) => a.map((c, i) => c - b[i]), cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], clamp = (x) => Math.max(-1, Math.min(1, x));
 /** The most the lens may leap in a frame: farther from the ship, as a share, and the ship aside in the picture. (as checks/lens.mjs) */
 const FAR = 0.25, ASIDE = 0.15;
+/** So many pixels of 1080 may be seen of what comes or goes at once (the picture is some 935 of them to a radian). */
+const FEW = 6, RADIAN = 935;
+/** A list of what stands about: its kind, and how many numbers each has (src/scatter.blood). */
+const PLANTED = 7, INSTANCE = 8;
 
 const only = option('--planet'), all = near(day, 4).filter((p) => p.sort === 'giant' && (!only || p.name === only)).map((p) => ({ p, w: wellOf(p) })).filter((x) => x.w && (!args.length || args.includes(x.w.kind)));
 const kinds = [...new Set(all.map((x) => x.w.kind))];
 if (!kinds.length) say(false, `${args.join(' ') || 'halls'}: no giant near home has that on ${day}`);
-for (const kind of kinds) for (const { p, w } of all.filter((x) => x.w.kind === kind).slice(0, MANY)) {
+// (and the flattest of each: near its poles all lies far lower)
+const some = (kind) => { const its = all.filter((x) => x.w.kind === kind), flat = [...its].sort((a, b) => b.w.flat - a.w.flat)[0]; return [...new Set([...its.slice(0, MANY), flat])]; };
+for (const kind of kinds) for (const { p, w } of some(kind)) {
   const g = over(day, p), k = e.eph_baker(p.seed, p.dealt, 0, p.radius), name = `${p.name}, ${kind}`;
   const land = (d) => w.R + numbers(unit(d), 3, (a, c, o, m) => e.eph_land(k, a, c, o, m))[0], level = (d) => w.R + w.low(unit(d));
   const pillars = kind === 'core' ? [] : pillarsOf(p);
   const beside = (a, b) => unit(w.at.map((c, i) => c + a * w.wide * w.long * w.a[i] + (b * w.wide * w.b[i]) / w.long)), at = (d, h) => unit(d).map((c) => c * (level(d) + h));
   /** Flies from `from` past `marks`, each in the planet's own frame, and says what went wrong. `after(i)` may take the stick. */
-  const fly = (from, marks, seconds, { burn = true, slow = () => false, look = () => [0, 0], reach = 14 } = {}) => {
+  const fly = (from, marks, seconds, { burn = true, slow = () => false, look = () => [0, 0], reach = 14, each = null } = {}) => {
     putAt(g, p, from, marks[0]);
     const told = { low: 1e9, eye: 1e9, side: 1e9, lens: 1e9, far: 0, aside: 0, way: 0, met: 0, deep: 0, through: 0, last: null, done: 0 };
     let was = null, next = 0;
@@ -36,9 +45,9 @@ for (const kind of kinds) for (const { p, w } of all.filter((x) => x.w.kind === 
       // the stick, as one who looks there has it
       const d = g.debug(), own = unit(sub(f.world(f.q.map((c, j) => c + to[j])), f.world(f.q))), back = dot(own, d.nose) < 0, x = back ? 1 : clamp(dot(own, cross(d.nose, d.crown)) * 3), y = back ? 0 : clamp(dot(own, d.crown) * 3);
       const n = g.frame(DT, x, y, burn && !slow(i * DT), { slow: slow(i * DT), look: look(i * DT) });
-      const q = frameOf(g); if (!q) break;
+      const q = frameOf(g); if (!q) break; each?.(q, i);
       told.low = Math.min(told.low, len(q.q) - land(q.q)); told.eye = Math.min(told.eye, len(q.eye) - land(q.eye));
-      if (pillars.length) { told.side = Math.min(told.side, clearOf(pillars, q.q)); told.lens = Math.min(told.lens, clearOf(pillars, q.eye)); }
+      if (pillars.length && !each) { told.side = Math.min(told.side, clearOf(pillars, q.q)); told.lens = Math.min(told.lens, clearOf(pillars, q.eye)); }
       const step = len(sub(q.q, f.q)); told.way += step; if (step < 0.01) told.met++;
       const arm = sub(q.eye, q.q), high = len(q.q) - level(q.q), now = { far: len(arm), arm: unit(arm), in: g.debug().deep > 0.01 };
       if (was && i > 20) { told.far = Math.max(told.far, Math.exp(Math.abs(Math.log(now.far / was.far))) - 1); told.aside = Math.max(told.aside, len(sub(now.arm, was.arm))); if (now.in !== was.in) told.through++; }
@@ -85,6 +94,23 @@ for (const kind of kinds) for (const { p, w } of all.filter((x) => x.w.kind === 
       side = Math.min(side, o.side); lens = Math.min(lens, o.lens); low = Math.min(low, o.low); eye = Math.min(eye, o.eye); far = Math.max(far, o.far);
     }
     say(n > 8 && met > n * 0.6 && away === n && side > -0.15 && lens > -0.05 && low > 0.05 && eye > 0.02, `${name}: of ${n} flights at a ${kind.slice(0, -1)} ${met} met it, ${away} came away${shut.length ? ` (${shut.join('; ')})` : ''}; ship ${side.toFixed(2)} and lens ${lens.toFixed(2)} km beside one at the least, ${low.toFixed(2)} and ${eye.toFixed(2)} over the ground, the lens ${(far * 100).toFixed(0)}% farther in a frame at most`);
+  }
+  if (kind !== 'core') {
+    // 5: what is listed is matched with what hangs or stands there, and of one that comes or goes it is asked what one sees of it past the floor
+    const lists = new Map(), scale = Math.min(1, p.radius / 620), told = { most: 0, came: 0, name: '', drawn: 0, behind: 0 }; let was = null, eye = null, dome = 0;
+    const which = (x, y, z) => pillars.findIndex(({ at: q }) => Math.abs(q[0] - x) < 1 && Math.abs(q[1] - y) < 1 && Math.abs(q[2] - z) < 1);
+    g.on = { mesh: (id, stride, v) => { if (stride === PLANTED) { const its = []; for (let k = 0; k < v.length; k += INSTANCE) its.push(which(v[k] / scale, v[k + 1] / scale, v[k + 2] / scale)); lists.set(id, its.filter((k) => k >= 0)); } else if (!stride) lists.delete(id); } };
+    const there = () => { const l = g.list(), its = new Set();
+      for (let at = 0; at < g.draws * STRIDE; at += STRIDE) { if (l[at] === PROGRAM.WEATHER) dome = len(l.slice(at + HEAD.model, at + HEAD.model + 3)) / l[at + PLANET.unit]; if (l[at] !== PROGRAM.SCENERY) continue; if (l[at + HEAD.list]) for (const k of lists.get(l[at + HEAD.list]) ?? []) its.add(k); else if (l[at + PLANET.params + 2] > 0.5) { const k = which(l[at + PLANET.params + 13], l[at + PLANET.params + 14], l[at + PLANET.params + 15]); if (k >= 0) its.add(k); } }
+      return its; };
+    // (one looks through the clouds only where the well is)
+    const shut = (a, b) => { const x = len(a) - level(a), y = len(b) - level(b); if ((x > 0) === (y > 0)) return false; const d = unit(a.map((c, j) => c + (x / (x - y)) * (b[j] - c))); return dot(d, w.at) < 0 || Math.hypot(dot(d, w.a) / w.long, dot(d, w.b) * w.long) > 1.1 * w.wide; };
+    const seen = (t, from) => { const up = unit(from), high = []; for (const r of t.rods) for (const q of [r.a, r.b]) { if (len(q) > level(q) - 12) continue; const way = sub(q, from); let free = true, last = from; for (let k = 1; k < 30 && free; k++) { const s = from.map((c, j) => c + (k / 30) * way[j]); if (shut(last, s) || len(s) < land(s)) free = false; last = s; } if (free) high.push(Math.asin(dot(unit(way), up))); } return high.length ? 2 + RADIAN * (Math.max(...high) - Math.min(...high)) : 0; };
+    const each = (f, i) => { if (i % 4) return; const its = there(); if (was && i > 2) for (const [now, then, from, what] of [[its, was, f.eye, 'came'], [was, its, eye, 'went']]) for (const k of now) if (!then.has(k)) { told.came++; const px = seen(pillars[k], from); if (px > told.most) { told.most = px; told.name = `${what} ${len(sub(pillars[k].at, from)).toFixed(0)} km off, for an eye ${(len(from) - level(from)).toFixed(0)} km over the clouds`; } } if (i % 32 === 0) for (const k of its) if (len(sub(pillars[k].at, f.eye)) > dome - 90 * pillars[k].size) told.behind = Math.max(told.behind, seen(pillars[k], f.eye)); told.drawn = Math.max(told.drawn, its.size); was = its; eye = f.eye; };
+    let way = fly(at(beside(2.4, 0.2), 190), [at(beside(0.5, 0), 20), at(beside(0, 0), -60), at(beside(-1.2, 0), -95)], 30, { each }).way;
+    for (const over of [110, 34]) for (const turn of [0, 1.9]) { const m = beside(0.3, 0.2), s = unit(cross(m, [Math.cos(turn), 0.3, Math.sin(turn)])), on = (far) => { const d = unit(m.map((c, i) => c * Math.cos(far / w.R) + s[i] * Math.sin(far / w.R))); return d.map((c) => c * (land(d) + over)); }; was = null; way += fly(on(0), [120, 240, 360, 480].map(on), 30, { reach: 30, each }).way; }
+    g.on = {};
+    say(told.most <= FEW && told.behind <= FEW && told.came > 10, `${name}: far through the hall, ${way.toFixed(0)} km, ${told.came} of them came or went, ${told.drawn} drawn at the most; of none was more than ${told.most.toFixed(0)} pixels in sight then${told.most > FEW ? ` (${told.name})` : ''}${told.behind > FEW ? `; and the sky is painted over ${told.behind.toFixed(0)} pixels of one` : ''}`);
   }
   if (kind === 'lanterns') {
     const on = (t, x, y, z) => t.at.map((c, i) => c + x * t.axes[0][i] + y * t.axes[1][i] + z * t.axes[2][i]), told = { bell: [0, 0, 1e9, 1e9, 0], ring: [0, 0, 1e9, 1e9, 0] };

@@ -108,6 +108,8 @@ ${palettes('LIGHTS', LIGHTS)}
 // (a dark one has its own light in its air)
 void begins() { AIR = mix(mix(vec3(.62), BANDS[set_() * 4 + 2], .7), LIGHTS[set_()] * .5 + .06, signals[26] * .8); }`,
 
+  // (`pillar_rock` in src/worlds/8_hall.blood writes it so)
+  faces: true,
   // under the clouds of some it is clear, down to a floor of its own: src/worlds/8_hall.blood
   hall: /* glsl */ `${well}
 #define HALL
@@ -284,14 +286,13 @@ void surface(inout Site s, inout Skin k) {
 
   scenery: /* glsl */ `
 // A lantern: a skin that light comes through, the more the thinner it is, which its corners say; and dark wood that holds it
-void lantern(vec3 from, vec3 way_, bool near_, inout vec3 color, inout float glow) {
+void lantern(vec3 from, inout vec3 color, inout float glow) {
   // (over the clouds there is nothing of it)
   float high = length(at_) - stretch;
   // Nor is one seen from over them but in through the well. (From space all that stands on a planet is drawn nearer than it is, or the ball would cover it)
   if (overDeck(eye_) > 0. && !through(from)) discard;
   if (overDeck(at_) > -60. && high > wave(at_ * stretch / (high + stretch)) + .2) discard;
-  vec3 n = near_ ? round_ : cross(dFdx(from), dFdy(from));
-  float thin = glow, far = length(from) / unit, face = abs(dot(normalize(n), normalize(from)));
+  float thin = glow, far = length(from) / unit, face = abs(dot(normalize(round_), normalize(from)));
   float blot = grain(at_ * .13), fine_ = far < 120. ? mix(.5, grain(at_ * .9), smoothstep(120., 50., far)) : .5, vein = pow(1. - abs(2. * grain(at_ * vec3(.21, .09, .21) + 7.) - 1.), 6.) * smoothstep(300., 120., far);
   // (brightest where one looks straight in, and darker where the way through its skin is long)
   thin = mix(thin, .45 + .55 * thin, smoothstep(.04, .16, thin) * smoothstep(120., 300., far)); // (from far off its ribs would be stripes)
@@ -311,21 +312,20 @@ void scenery(vec3 from, inout vec3 color, inout float glow) {
     mat3 stands_ = mat3(params[4], params[5], params[6], params[7], params[8], params[9], params[10], params[11], params[12]); vec3 base = vec3(params[13], params[14], params[15]);
     at_ = base + stands_ * off; eye_ = base + stands_ * back; sun_ = stands_ * to;
   }
-  if (signals[25] > 2.5) {
-    bool near_ = foot <= 0. && params[2] > .5;
-    if (near_) round_ = mat3(model) * (way_ * 2. - 1.);
-    lantern(from, way_, near_, color, glow); return;
-  }
+  // what each corner has for its color is the way it faces there: it is round, near by and from afar. (Seen as a speck it has the mean of many, which is none)
+  way_ = way_ * 2. - 1.;
+  vec3 flat_ = cross(dFdx(from), dFdy(from));
+  round_ = dot(way_, way_) > .4 ? mat3(model) * way_ : dot(flat_, from) > 0. ? -flat_ : flat_;
+  if (signals[25] > 2.5) { lantern(from, color, glow); return; }
   int i = set_() * 4; float low = overDeck(at_), far = length(from) / unit;
   // in beds, not quite level, with a seam here and there
   float layer = low * .085 + 1.6 * grain(at_ * .045), bed = grain(vec3(layer, 3.5, 7.5)), seam = smoothstep(.07, .0, abs(fract(layer * 1.7) - .5)) * smoothstep(260., 90., far);
   float fine_ = far < 260. ? mix(.5, .7 * grain(at_ * .5) + .3 * (far < 90. ? grain(at_ * 2.3) : .5), smoothstep(260., 60., far)) : .5;
   color = mix(BANDS[i + 1] * .5, BANDS[i] * .95, smoothstep(.28, .72, bed)) * (.6 + .65 * fine_) * (1. - .35 * seam);
   glow = smoothstep(-90., -200., low) * .55 + .04;
-  // Near by it is drawn by itself, and its corners say which way it faces there: it is round. The floor rises to its foot, and is dark there
+  // The floor rises to its foot, and is dark there
   // (hall_land in 8_hall.blood): the foot is as well, and some of the floor lies on it, ragged. How high that is there says the draw
   if (foot <= 0. && params[2] > .5) {
-    round_ = mat3(model) * (way_ * 2. - 1.);
     float over_ = low + 190. + 60. - params[1] / .49 * 120., heap = smoothstep(7., 0., over_ + 9. * (grain(at_ * .11) - .5) + 4. * (fine_ - .5));
     glow *= mix(.5, 1., smoothstep(-4., 30., over_));
     color = mix(color, mix(BANDS[i + 1] * .26, BANDS[i + 2] * .85, .12) * (.4 + .4 * grain(at_ * .09) + .25 * fine_), heap); glow = mix(glow, 1., heap);
@@ -468,8 +468,9 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   lit_ += vec3(.55, .6, 1.) * spark * max(1. - day, dark) * (1. + 2. * dark) * (.2 + h) * exp(-dot(fract(q * .006) - .5, fract(q * .006) - .5) * 22.);
   if (!hall_()) return vec4(lit_, 1.);
   // Light comes up through the well. And from below it is a ceiling: lit by the floor, and a little of the day comes through
-  // (its rim is ragged, and as sharp as a pixel: what is half clear would still hide what is behind it)
-  float off_ = wellOff(s.up), rim = off_ - 1. + .10 * (h - .55), soft_ = clamp(fwidth(rim), 1e-4, .15);
+  // (its rim is ragged, but not finer than a pixel, or it flickers; and a pixel wide. gl.js covers a part of such a pixel's samples, for what is half clear
+  // would still hide what is behind it)
+  float off_ = wellOff(s.up), rim = off_ - 1. + .10 * (h - .55) * (1. - .8 * smoothstep(.12, .6, s.grainy)), soft_ = clamp(fwidth(rim), 1e-4, .15);
   // (the card knows which side of it is seen: a ceiling from below. By the way of the gaze it cannot be told, for the far wall
   // of the well is higher than the eye, and faces it)
   bool below_ = !gl_FrontFacing;
