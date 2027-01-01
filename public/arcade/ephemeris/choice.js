@@ -10,7 +10,7 @@ import { ROWS, looksOf } from './table.js';
 import { long } from './vectors.js';
 import { worlds } from './worlds/index.js';
 
-const { GROUND, SCENERY, HOLE, EFFECT } = PROGRAM;
+const { GROUND, FLOOD, SCENERY, HOLE, EFFECT } = PROGRAM;
 // dims the sky behind everything as day comes up over it
 const HUSH = [`${HEAD}layout(location = 0) in vec3 position; void main() { gl_Position = vec4(position.xy * 2., 0., 1.); ${AT_END} }`, fragment('uniform vec4 color; void main() { pixel = color; }')];
 /** What there may be of one program: the usual, for near by, for within a deep sea, and to lay what was painted small;
@@ -30,7 +30,7 @@ export function createChoice(programs) {
   programs.declare({ gasNoise: GAS, ...space.SOURCES, ...eyelet.SOURCES, hush: HUSH, ...BLOOM }, isLight);
   const ofWorld = (kind) => [...programs.keys()].filter((key) => key.endsWith(`:${kind}`));
   // a world is seen from afar, all of it, long before what is on it
-  const whole = (kind) => ['ground', 'air', ...(kind === 7 ? ['groundMeets', 'groundFuller'] : [])].map((name) => `${name}:${kind}`);
+  const whole = (kind) => ['ground', 'air', ...(kind === 7 ? ['groundMeets', 'groundFuller'] : kind === 8 ? ['groundFuller'] : [])].map((name) => `${name}:${kind}`);
   // (what is never drawn is not made)
   for (const kind of NEAREST) programs.declare(Object.fromEntries(Object.entries(programsOf(worlds[kind])).map(([name, source]) => [`${name}:${kind}`, source]).filter(([key]) => looksOf(key).length)), isLight);
   // first what the first picture needs; then what would hold one up, the nearest world's before the
@@ -55,7 +55,7 @@ export function createChoice(programs) {
     if (id === HOLE) return nameOf(id, kind, d[at + EYELET.within] >= 0 || long(d, at + DRAW.place) < eyelet.SHOWS * d[at + EYELET.radius] ? NEAR : USUAL);
     // within a deep sea there are shaders of its own, and the tiles of the world at hand have one too
     const deep = ROWS[id]?.own && d[at + PLANET.under] > 0 && nameOf(id, kind, DEEP);
-    const usual = id === GROUND && d[at + PLANET.tiled] > 0 ? NEAR : USUAL, fuller = id === GROUND ? worlds[kind].fuller : undefined;
+    const usual = id === GROUND && d[at + PLANET.tiled] > 0 ? NEAR : USUAL, fuller = id === GROUND || (id === FLOOD && worlds[kind].plain) ? worlds[kind].fuller : undefined;
     const has = fuller === undefined ? 0 : d[at + SIGNALS + fuller];
     // (above its last four bits that number tells of more)
     return deep || nameOf(id, kind, has > 0 ? ((has & 15) === worlds[kind].meets ? MEETS : FULLER) + usual : usual);

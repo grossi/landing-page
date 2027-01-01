@@ -1,15 +1,17 @@
 /// The light that runs in a dark giant: along one of its canyons, always the same way, every `FUSE_EVERY` seconds. Under it the cloud parts, and behind it that comes together
-/// again. Where it ends there is a round room. (Rough.)
+/// again. Where it ends there is a round room, and in that a tree of glass, like a bolt that stands still, which each of them climbs.
 namespace eph
 
-/// Where it begins and which way it goes: a great circle, by latitude, longitude and heading, as the shader is told them.
+/// Where it begins and which way it goes: a great circle, in the numbers that the shader has too.
 @derive(Copy)
-pub struct Fuse { pub there: bool = false, pub lat: f64 = 0.0, pub lon: f64 = 0.0, pub turn: f64 = 0.0, pub at: math.DVec3 = math.DVec3.Z, pub ahead: math.DVec3 = math.DVec3.X, pub pole: math.DVec3 = math.DVec3.Y }
+pub struct Fuse { pub there: bool = false, pub at: math.DVec3 = math.DVec3.Z, pub ahead: math.DVec3 = math.DVec3.X }
 
 /// Km, and km a second: how far it runs, how fast, and seconds from one to the next.
 pub const FUSE_LONG: f64 = 560.0
 pub const FUSE_FAST: f64 = 12.75
 pub const FUSE_EVERY: f64 = 20.0
+/// Seconds that it stays wide open behind it.
+pub const FUSE_OPEN: f64 = 5.5
 /// Km: as high over something a ship in there counts as, and how much its own height still says of that.
 pub const FUSE_LIKE: f64 = 23.2
 pub const FUSE_LESS: f64 = 0.15
@@ -62,23 +64,14 @@ pub fn fuse_of(g: Ground) -> Fuse {
     Fuse {}
 }
 priv fn fuse_told(from: math.DVec3, to: math.DVec3) -> Fuse {
-    let (lat, lon) = (std.f64.asin(from.y), std.f64.atan2(from.x, from.z))
-    let (east, north) = fuse_frame(lat, lon)
     let way = unit(madd(to, from, -to.dot(from)))
-    fuse_made(lat.to_f32().to_f64(), lon.to_f32().to_f64(), std.f64.atan2(way.dot(north), way.dot(east)).to_f32().to_f64())
-}
-priv fn fuse_frame(lat: f64, lon: f64) -> (math.DVec3, math.DVec3) { (v3(lon.cos(), 0.0, -lon.sin()), v3(-lat.sin() * lon.sin(), lat.cos(), -lat.sin() * lon.cos())) }
-priv fn fuse_made(lat: f64, lon: f64, turn: f64) -> Fuse {
-    let at = v3(lat.cos() * lon.sin(), lat.sin(), lat.cos() * lon.cos())
-    let (east, north) = fuse_frame(lat, lon)
-    let ahead = east.scale(turn.cos()).add(north.scale(turn.sin()))
-    Fuse { there: true, lat, lon, turn, at, ahead, pole: at.cross(ahead) }
+    Fuse { there: true, at: v3(from.x.to_f32().to_f64(), from.y.to_f32().to_f64(), from.z.to_f32().to_f64()), ahead: v3(way.x.to_f32().to_f64(), way.y.to_f32().to_f64(), way.z.to_f32().to_f64()) }
 }
 /// Km along it, and aside.
-pub fn fuse_along(g: Ground, f: Fuse, d: math.DVec3) -> (f64, f64) { (g.stretch * std.f64.atan2(d.dot(f.ahead), d.dot(f.at)), g.stretch * std.f64.asin(std.f64.clamp(d.dot(f.pole), -1.0, 1.0))) }
+pub fn fuse_along(g: Ground, f: Fuse, d: math.DVec3) -> (f64, f64) { (g.stretch * std.f64.atan2(d.dot(f.ahead), d.dot(f.at)), g.stretch * d.dot(f.at.cross(f.ahead))) }
 /// How far the cloud is parted where the last front came by `since` seconds ago, 0 to 1: a little before it, and then so long that who holds the burn slides from
 /// the back of the open stretch to its front on the whole of the way; and then it comes together.
-pub fn fuse_open(since: f64) -> f64 { std.f64.max(1.0 - smoothstep(since, 5.5, 9.5), smoothstep(since, FUSE_EVERY - 1.4, FUSE_EVERY)) }
+pub fn fuse_open(since: f64) -> f64 { std.f64.max(1.0 - smoothstep(since, FUSE_OPEN, FUSE_OPEN + 4.0), smoothstep(since, FUSE_EVERY - 1.4, FUSE_EVERY)) }
 /// What it makes of the canyon's depth `base` at `q`. The same sums as `fused` in web/worlds/8_giant.js.
 pub fn fuse_relief(g: Ground, at: math.DVec3, base: f64, age: f64) -> f64 {
     let f = g.fuse
@@ -144,6 +137,8 @@ priv fn bolt(mut out: Vec<(Vec<math.DVec3>, Vec<f64>)>, mut r: Rng, from: math.D
 /// Its number among the models of giants, before those of the halls, and how far it reaches from its foot, km.
 pub const TREE_MODEL: u64 = 95
 pub const TREE_REACH: f64 = 240.0
+/// How far under the level of the deck its foot is.
+pub const TREE_DEEP: f64 = 112.0
 pub fn tree_model() -> Model {
     let m = Model.new(8300)
     m.whole()
@@ -173,7 +168,7 @@ pub fn tree_stand(g: Ground) -> Stand {
     let a = FUSE_LONG / g.stretch
     let d = unit(g.fuse.at.scale(a.cos()).add(g.fuse.ahead.scale(a.sin())))
     let on = unit(madd(g.fuse.ahead, d, -g.fuse.ahead.dot(d)))
-    Stand { model: TREE_MODEL, at: Xf.of(d.scale(g.stretch - giant_low(g, d.scale(g.stretch)) - 112.0), from_basis(d.cross(on), d, on), math.DVec3.ONE), size: 200.0, own: 0.2 }
+    Stand { model: TREE_MODEL, at: Xf.of(d.scale(g.stretch - giant_low(g, d.scale(g.stretch)) - TREE_DEEP), from_basis(d.cross(on), d, on), math.DVec3.ONE), size: 200.0, own: 0.2 }
 }
 
 test "every dark giant has a canyon for the light, its gorge stays over the floor, and no wall of it is too steep" {
@@ -187,7 +182,7 @@ test "every dark giant has a canyon for the light, its gorge stays over the floo
         for _ in 0..1500 {
             let (s, x, t) = (-40.0 + 700.0 * r.next(), 120.0 * r.mid(), 400.0 * r.next())
             let a = s / g.stretch
-            let d = unit(madd(g.fuse.at.scale(a.cos()).add(g.fuse.ahead.scale(a.sin())), g.fuse.pole, x / g.stretch))
+            let d = unit(madd(g.fuse.at.scale(a.cos()).add(g.fuse.ahead.scale(a.sin())), g.fuse.at.cross(g.fuse.ahead), x / g.stretch))
             let h = giant_relief(g, d.scale(g.stretch), t)
             let on = giant_relief(g, unit(madd(d, unit(v3(d.y, d.z, d.x)), 0.1 / g.stretch)).scale(g.stretch), t)
             lowest = std.f64.min(lowest, h)
@@ -198,9 +193,4 @@ test "every dark giant has a canyon for the light, its gorge stays over the floo
     assert there == 24
     assert lowest < -60.0 && deep > 3.0
     assert steep < 9.0
-}
-test "how long it takes to find it" {
-    let sum = 0.0f64
-    for seed in 0u32..200 { sum += Ground.new(seed * 977 + 13, 1200.0, 8 + 16 * 5, false).fuse.lat }
-    assert sum != 0.0
 }

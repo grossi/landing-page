@@ -39,12 +39,19 @@ float eyeOf(vec3 d) { return signals[30] < .5 ? 0. : 1. - smoothstep(.94, 1.06, 
 // the light that runs in a dark one (src/worlds/8_dark.blood): how far along its way a place is, how far aside, and how far from its end, km; and how many
 // seconds ago the last front came by
 const float FUSE_LONG = 560., FUSE_FAST = 12.75, FUSE_EVERY = 20.;
+// (the clouds of the others are drawn by a program without all that: it has PLAIN defined)
+#ifdef PLAIN
+bool fuses() { return false; }
+#else
 bool fuses() { return signals[24] < -.5; }
-vec3 fuseAt_() { float lat = signals[25], lon = signals[30] + 7.; return vec3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon)); }
-vec3 fuseAhead_() { float lat = signals[25], lon = signals[30] + 7.; return vec3(cos(lon), 0., -sin(lon)) * cos(signals[31]) + vec3(-sin(lat) * sin(lon), cos(lat), -sin(lat) * cos(lon)) * sin(signals[31]); }
+#endif
+vec3 fuseAt_() { return vec3(signals[24] + 2., signals[30] + 2., signals[25]); }
+vec3 fuseAhead_() { return vec3(signals[27], signals[28], signals[31]); }
+// (far beside it nothing more is asked)
 vec4 fuse_(vec3 d) {
   vec3 at = fuseAt_(), ahead = fuseAhead_();
-  float s = stretch * atan(dot(d, ahead), dot(d, at)), x = stretch * asin(clamp(dot(d, cross(at, ahead)), -1., 1.));
+  float x = stretch * dot(d, cross(at, ahead)); if (abs(x) > 270.) return vec4(-999., x, 999., 0.);
+  float s = stretch * atan(dot(d, ahead), dot(d, at));
   return vec4(s, x, length(vec2(s - FUSE_LONG, x)), mod(time - s / FUSE_FAST, FUSE_EVERY));
 }
 // how many seconds ago the last one came to the end
@@ -59,6 +66,8 @@ export default {
 
   // the same sums as giant_swell and giant_low in the Blood
   slopes: true,
+  // a dark one has more than the others (which is 1 there, and 0 for all of them): the light that runs in it
+  fuller: 26, plain: true,
   // its deck is shaped, and a tile takes that shape up from its parent's bit by bit
   eases: true,
   wave: /* glsl */ `${well}
@@ -406,10 +415,42 @@ vec2 cells(vec3 d, float f) {
   }
   return vec2(smoothstep(.0, .34, sqrt(z) - sqrt(a)), own);
 }
+// The walls of the canyon that the light runs in. Their folds stay where they are, dark ones and lit ones, and fly past; threads of lightning run in them with the
+// front, lengthways, each in kinks, and jump nine times a second. \`f\` is \`fuse_\` of the place, \`rel\` how far down it is
+vec3 walled(in Site s, vec3 q, float rel, vec4 f) {
+  vec3 own = LIGHTS[set_()], pale = mix(own, vec3(1.), .7), up = mat3(model) * s.up; float te = fuseEnd_(), flash = max(1. - smoothstep(.8, 4.2, te), smoothstep(FUSE_EVERY - .4, FUSE_EVERY, te));
+  // (\`wide_\` goes from one wall through the middle to the other: no seam where they meet)
+  float wide_ = bent_(q * .6) * 62., x = abs(wide_), on = smoothstep(575., 550., f.x), gone = f.w * FUSE_FAST, come = (FUSE_EVERY - f.w) * FUSE_FAST, day = dayAt(up), high = max(0., dot(up, sun));
+  float tail = max(exp(-gone / 46.), .55 * exp(-come / 7.)), head = max(exp(-gone / 4.5), exp(-come / 3.));
+  float fold = .64 * grain(vec3(f.x * .12 + .9 * grain(vec3(f.x * .05, rel * .07, wide_ * .04)), rel * .03, wide_ * .05)) + .36 * grain(vec3(f.x * .38, rel * .09, wide_ * .14) + 9.);
+  fold = smoothstep(.34, .68, fold);
+  vec3 c = (BANDS[set_() * 4 + 2] * .10 + .010) * (day * (.35 + 1.1 * high) * vec3(1.06, 1., .94) + NIGHT * 1.5) * (.5 + .7 * fold) + own * smoothstep(-6., -40., rel) * .11 * (.5 + .9 * fold);
+  if (gone < 110. || come < 20.) {
+    float thread = 0.;
+    if (gone < 110.) {
+      float beat = floor(time * 9.) * .37, jag = .75 * (grain(vec3(gone * .5, rel * .2, beat)) - .5), fine_ = clamp(s.grainy * .5, 0., .06);
+      float one = 1. - abs(2. * grain(vec3(gone * .035 + .3 * beat, rel * .13 + jag, wide_ * .09 + .5 * beat)) - 1.), two = 1. - abs(2. * grain(vec3(gone * .06 + 5., rel * .24 + 1.4 * jag, wide_ * .17 - .8 * beat)) - 1.);
+      thread = (smoothstep(.955 - fine_, .998, one) + .55 * smoothstep(.965 - fine_, .999, two)) * exp(-gone / 30.) * smoothstep(-2., -20., rel);
+    }
+    c += on * (own * tail * (.05 + .95 * fold) * (.70 * exp(-x / 22.) + .16 * exp(-x / 60.)) + pale * 1.5 * thread + pale * head * (.35 + .9 * fold) * 1.7 * exp(-x / 15.));
+  }
+  return c + mix(own, vec3(1.), .3) * flash * (1.3 * exp(-f.z * f.z / 5200.) + .45 * exp(-f.z / 120.)) * (.55 + .7 * fold) + own * .25 * exp(-f.z * f.z / 1800.);
+}
 vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   int set = set_() * 4;
-  float y = s.up.y, many = signals[1], storm = 0., great = 0., arms = 0., dark = signals[26], welled = signals[27], smooth_ = signals[28];
+  float y = s.up.y, many = signals[1], storm = 0., great = 0., arms = 0., dark = signals[26], welled = fuses() ? 0. : signals[27], smooth_ = fuses() ? 0. : signals[28];
   vec3 q = s.up * stretch, at = q;
+  // In the canyon that the light runs in there is that and dark cloud, and none of all that follows: most of what one sees in there is its walls
+  float gorge_ = 0.; vec3 walls_ = vec3(0.); vec4 run_ = vec4(-999., 999., 999., 0.);
+  if (fuses()) {
+    run_ = fuse_(s.up);
+    if (tiled > .5 && abs(run_.y) < 90. && run_.x > -20. && run_.x < 650. && s.grainy < 1.2) {
+      float rel = shaped_(q);
+      gorge_ = smoothstep(-12., -22., rel) * smoothstep(1.2, .35, s.grainy) * smoothstep(-20., 20., run_.x) * smoothstep(650., 610., run_.x) * smoothstep(90., 60., abs(run_.y));
+      if (gorge_ > 0.) walls_ = walled(s, q, rel, run_);
+      if (gorge_ >= 1.) return vec4(walls_, 1.);
+    }
+  }
   // some are stirred through and through
   if (signals[23] > 0.) {
     float f = 1.7 / stretch, far = signals[23] * stretch;
@@ -510,40 +551,22 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   c = mix(c * mix(vec3(1.), BANDS[set + 1] * 1.2, .5), c, max(smoothstep(.25, .6, h), smoothstep(.4, 1.6, s.grainy)));
   vec3 lit_ = c * (mix(vec3(1.05, .62, .40), vec3(1.06, 1.02, .96), smoothstep(.0, .45, high)) * day * (.35 + .75 * max(0., high) + 1.3 * (max(0., dot(lean, sun)) - max(0., high))) * shape * (1. - .16 * dent - .6 * low_) + NIGHT * 1.5 * shape);
   // (the canyon that the light runs in is dark but for that)
-  float lane_ = 1.;
-  if (fuses()) { vec4 f = fuse_(q / stretch); lane_ = 1. - .82 * smoothstep(-60., 0., f.x) * (1. - smoothstep(600., 680., f.x)) * (1. - smoothstep(60., 130., abs(f.y))); }
+  float lane_ = 1. - .82 * smoothstep(-60., 0., run_.x) * smoothstep(680., 600., run_.x) * smoothstep(130., 60., abs(run_.y));
   // (far down there is a glow under it)
   lit_ += mix(BANDS[set + 1] * vec3(1.5, .8, .5), LIGHTS[set / 4], dark) * low_ * (.10 + .5 * dark) * (.6 + .8 * h) * lane_;
   lit_ += LIGHTS[set / 4] * (LIGHTS[set / 4] * .75 + .25) * seam * dark * 1.8 * lane_;
-  if (fuses()) {
-    // white where it is, and a tail of its color. And where it ends all lights up
-    vec4 f = fuse_(q / stretch);
-    if (abs(f.y) < 260. && f.x > -200. && f.x < 820.) {
-      float x = abs(bent_(q * .6)) * 62., on = smoothstep(-20., 20., f.x) * (1. - smoothstep(550., 575., f.x)) * (1. - smoothstep(60., 90., abs(f.y)));
-      float gone = f.w * FUSE_FAST, come = (FUSE_EVERY - f.w) * FUSE_FAST, near_ = smoothstep(1.2, .35, s.grainy), te = fuseEnd_();
-      float flash = max(1. - smoothstep(.8, 4.2, te), smoothstep(FUSE_EVERY - .4, FUSE_EVERY, te));
-      vec3 own = LIGHTS[set / 4], pale = mix(own, vec3(1.), .7);
-      if (near_ > 0.) {
-        // In the gorge. Its folds stay where they are, dark ones and lit ones, and fly past; threads of lightning run in them with the front, and never stand still
-        // (\`wide_\` goes from one wall through the middle to the other: no seam where they meet)
-        float wide_ = bent_(q * .6) * 62., tail = max(exp(-gone / 46.), .55 * exp(-come / 7.)), head = max(exp(-gone / 4.5), exp(-come / 3.));
-        float fold = .55 * grain(vec3(f.x * .12 + .9 * grain(vec3(f.x * .05, rel * .07, wide_ * .04)), rel * .03, wide_ * .05)) + .30 * grain(vec3(f.x * .34, rel * .08, wide_ * .12) + 9.) + .15 * mix(.5, grain(vec3(f.x * 1.1, rel * .25, wide_ * .3)), seen(.9, s.grainy));
-        fold = smoothstep(.34, .68, fold);
-        // (they run lengthways, each in kinks, and jump nine times a second)
-        float beat = floor(time * 9.) * .37, jag = .55 * (grain(vec3(gone * .42, rel * .16, beat)) - .5) + .28 * (grain(vec3(gone * 1.3, rel * .4, beat + 7.)) - .5);
-        float one = 1. - abs(2. * grain(vec3(gone * .035 + .3 * beat, rel * .13 + jag, wide_ * .09 + .5 * beat)) - 1.), two = 1. - abs(2. * grain(vec3(gone * .06 + 5., rel * .24 + 1.4 * jag, wide_ * .17 - .8 * beat)) - 1.);
-        float fine_ = clamp(s.grainy * .5, 0., .06), thread = (smoothstep(.955 - fine_, .998, one) + .55 * smoothstep(.965 - fine_, .999, two)) * exp(-gone / 30.) * smoothstep(-2., -20., rel);
-        lit_ = mix(lit_, lit_ * (.45 + .55 * fold), near_ * on * smoothstep(-8., -30., rel));
-        lit_ += near_ * on * (own * tail * (.05 + .95 * fold) * (.70 * exp(-x / 22.) + .16 * exp(-x / 60.)) + pale * 1.5 * thread + pale * head * (.35 + .9 * fold) * 1.7 * exp(-x / 15.));
-      }
-      if (near_ < 1.) {
-        // From space a runner: a bright head, and a tail that grows thin and goes out along the lane behind it
-        float thin_ = mix(17., 6., smoothstep(0., 230., gone)), head = exp(-(min(gone, come) * min(gone, come) + x * x) / 420.);
-        lit_ += (1. - near_) * on * (mix(pale, own, smoothstep(0., 60., gone)) * 2.4 * exp(-gone / 120.) * exp(-x * x / (2. * thin_ * thin_)) + pale * 2.6 * head + own * .5 * exp(-(min(gone, come) * min(gone, come) + x * x) / 3200.));
-      }
-      lit_ += mix(own, vec3(1.), .3) * flash * (1.3 * exp(-f.z * f.z / 5200.) + .45 * exp(-f.z / 120.)) * (.6 + .8 * h) + own * .25 * exp(-f.z * f.z / 1800.);
+  if (abs(run_.y) < 260. && run_.x > -200. && run_.x < 820.) {
+    float te = fuseEnd_(), flash = max(1. - smoothstep(.8, 4.2, te), smoothstep(FUSE_EVERY - .4, FUSE_EVERY, te)), far_ = smoothstep(.35, 1.2, s.grainy);
+    vec3 own = LIGHTS[set / 4];
+    if (far_ > 0. && abs(run_.y) < 90.) {
+      // From space a runner: a bright head, and a tail that grows thin and goes out along the lane behind it
+      float x = abs(bent_(q * .6)) * 62., gone = run_.w * FUSE_FAST, by = min(gone, (FUSE_EVERY - run_.w) * FUSE_FAST), thin_ = mix(17., 6., smoothstep(0., 230., gone)), off = by * by + x * x;
+      lit_ += far_ * smoothstep(-20., 20., run_.x) * smoothstep(575., 550., run_.x) * smoothstep(90., 60., abs(run_.y)) * (mix(mix(own, vec3(1.), .7), own, smoothstep(0., 60., gone)) * 2.4 * exp(-gone / 120.) * exp(-x * x / (2. * thin_ * thin_)) + mix(own, vec3(1.), .7) * 2.6 * exp(-off / 420.) + own * .5 * exp(-off / 3200.));
     }
+    // and where it ends all lights up
+    lit_ += mix(own, vec3(1.), .3) * flash * (1.3 * exp(-run_.z * run_.z / 5200.) + .45 * exp(-run_.z / 120.)) * (.6 + .8 * h) + own * .25 * exp(-run_.z * run_.z / 1800.);
   }
+  lit_ = mix(lit_, walls_, gorge_);
   // lightning, somewhere, now and then
   vec3 cell_ = floor(q * .006);
   float spark = pow(max(0., sin(time * .9 + hash(dot(cell_, vec3(1., 57., 113.))) * 400.)), 220.) * (.6 + .4 * sin(time * 41.));

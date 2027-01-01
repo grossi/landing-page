@@ -425,7 +425,7 @@ priv fn pillar_spots(g: Ground) -> Vec<Pillar> {
 }
 
 /// What stands or hangs in the hall of a planet, and what of model `i` of that is solid.
-pub fn hung_or_stood(g: Ground, lat: [f32]) -> Vec<Stand> { if g.hall() == LANTERNS { lantern_stands(g) } else { pillar_stands(g, lat) } }
+pub fn hung_or_stood(g: Ground, lat: [f32]) -> Vec<Stand> { if g.fuse.there { [tree_stand(g)] } else if g.hall() == LANTERNS { lantern_stands(g) } else { pillar_stands(g, lat) } }
 pub fn hall_hull(g: Ground, i: u64) -> Vec<Block> { if g.hall() == LANTERNS { lantern_hull(i) } else { pillar_hull(i) } }
 
 /// Whether a ship at `q`, local km, is in the floor of a hall or in a pillar; and where it is out of that: for a flight that was

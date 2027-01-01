@@ -198,12 +198,16 @@ pub fn giant_signals(g: Ground) -> [f32; 32] {
     out[28] = form[13].to_f32()
     // which it is, for what its deck is shaped like: `giant_relief`
     out[29] = (g.sort % 8).to_f32()
-    // (where light runs in a dark one, in the places of a figure and of a well, and told from those by less than 0)
+    // (where light runs in a dark one: where that begins and which way it goes, in the places of a figure, of a well, of cells and of haze, which it has none of. The first
+    // two are told from those by being less than 0)
     if g.fuse.there {
-        out[24] = -1.0
-        out[25] = g.fuse.lat.to_f32()
-        out[30] = (g.fuse.lon - 7.0).to_f32()
-        out[31] = g.fuse.turn.to_f32()
+        let (a, b) = (g.fuse.at, g.fuse.ahead)
+        out[24] = (a.x - 2.0).to_f32()
+        out[30] = (a.y - 2.0).to_f32()
+        out[25] = a.z.to_f32()
+        out[27] = b.x.to_f32()
+        out[28] = b.y.to_f32()
+        out[31] = b.z.to_f32()
     }
     // what is under its clouds, and the well that leads there (`well_of`), each one whole number
     if g.hall() != NO_HALL {
@@ -238,6 +242,8 @@ test "the deck of a giant is shaped by its form, stays over the glow, and has no
         let r = Rng.new(form + 1)
         for _ in 0..30000 {
             let d = unit(v3(r.mid(), r.mid(), r.mid()))
+            // (the canyon that the light of a dark one runs in goes deeper, and so does the floor there: 8_dark.blood has its own test)
+            if fuse_deep(g, d) > 0.0 { continue }
             let h = giant_relief(g, d.scale(g.stretch), 100.0)
             lo = std.f64.min(lo, h)
             hi = std.f64.max(hi, h)
