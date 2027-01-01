@@ -405,7 +405,7 @@ pub fn Surface.step(
             // who goes straight up from in there would be held by it
             if g.long.kind != 0 && off.dot(up) < -0.5 {
                 let way = (clock.age / 1.3).floor() * 2.1
-                let to = turn(rig.q, v3(way.sin(), way.cos(), 0.0))
+                let to = if long_out(g, q) is .Some(out) { turn(spin, out) } else { turn(rig.q, v3(way.sin(), way.cos(), 0.0)) }
                 let by = unit(madd(to, up, -to.dot(up))).scale(4.5 * dt * g.scale)
                 rig.pos = rig.pos.add(by)
                 rig.cam = rig.cam.add(by)

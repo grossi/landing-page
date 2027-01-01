@@ -209,7 +209,11 @@ export function createLooks(meshes) {
           }
         };
         const reach = ([0, 1, 2, 3].map((l) => meshes.get(mesh + l)).find((m) => m?.born >= 0)?.reach ?? 1) * size;
-        const { much, of } = since(`${id} ${mesh}`, mesh, spot, reach + 2 * unit, now, id === SCENERY && !(d[at + PLANET.swims] > 0.5) && outside(x, y, z, reach));
+        // What stands along a long thing of a bare planet (`stands_where` in src/scatter.blood) is known by its place alone: the next of its kind is nearer
+        // than one of them reaches, and would be taken for it. And it comes in by how far off it is, over what is seen of it from afar, which goes soon
+        // after: on the burn it would have holes for some frames if it had to come in by time as well
+        const along = isKit(mesh) && kindOf(mesh) >= FIRST_SORT && d[at + PLANET.params + 2] === 1, itself = along && d[at + HEAD.alpha] < 0.999;
+        const { much, of } = since(`${id} ${mesh}`, mesh, spot, along ? 4 * unit : reach + 2 * unit, now, id === SCENERY && !(d[at + PLANET.swims] > 0.5) && (itself || outside(x, y, z, reach)));
         if (id > EFFECT) { put(at, mesh, d[at + HEAD.alpha] * much, 0); continue; }
         // (what swims is not where its model stands, but where its shader has it swim)
         if (d[at + PLANET.swims] > 0.5) { if (meshes.get(mesh)?.born >= 0) put(at, mesh, d[at + HEAD.alpha] * much, 0); continue; }

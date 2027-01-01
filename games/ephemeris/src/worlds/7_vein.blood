@@ -175,8 +175,6 @@ pub fn vein_clears(g: Ground, d: math.DVec3, wide: f64, large: bool) -> bool {
 const CUBE: u64 = 0
 const PAIR: u64 = 1
 const BROKE: u64 = 2
-const GATE: u64 = 3
-const HEAP: u64 = 4
 const WELL: u64 = 5
 const LAST: u64 = 6
 const BUD: u64 = 8
