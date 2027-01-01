@@ -21,11 +21,13 @@ const out = option('--out'), root = option('--root'), DAY = '20261127', W = 1280
 const MOST = 6;
 /** So many of a thousand points may stand at an edge between two such squares, over as many as do by chance. */
 const SQUARES = 3;
+/** So much of it must have something to see from one point to the next, or nothing was looked at; on the layered planets, with their wide smooth beds, less. */
+const LEAST = 0.1, SMOOTH = { sort03: 0.06 };
 /** How far the ship goes, planet m. */
 const STEPS = [4, 16, 60];
 /** Where a home world is looked at, if not where a flight from its start comes down: on the Choir that is bare ice, and this is its snow. */
 const PLACES = { 3: [5, -80, 0.6, 0, -18] };
-const asked = args.length ? args : ['sort01', 'sort00', 'sort08', 'sort09', '5', '3', '1'];
+const asked = args.length ? args : ['sort01', 'sort00', 'sort03', 'sort07', 'sort08', 'sort09', '5', '3', '1'];
 if (out) mkdirSync(out, { recursive: true });
 
 /** In the page: the picture from here and from a little farther on, and what is left over between them. */
@@ -154,9 +156,9 @@ for (const what of asked) {
     if (!p || !(await stand(page, p, hall ? closeTo(hall) : 'near'))) { say(false, `${what}: not there`); continue; }
   }
   await ripe(page);
-  const { results, urls, squares, error } = await page.evaluate(compare, [W, H, STEPS, !!out]), least = Math.min(...results.map((r) => r.share)), most = Math.max(...results.map((r) => r.off)), rough = Math.min(...results.map((r) => r.rough));
+  const { results, urls, squares, error } = await page.evaluate(compare, [W, H, STEPS, !!out]), least = Math.min(...results.map((r) => r.share)), most = Math.max(...results.map((r) => r.off)), rough = Math.min(...results.map((r) => r.rough)), bare = rough <= (SMOOTH[what] ?? LEAST);
   if (out) urls.forEach((url, i) => writeFileSync(`${out}/${what}-${i === 0 ? 'here' : `${STEPS[(i - 1) >> 1]}m${i % 2 ? '' : '-left'}`}.png`, Buffer.from(url.split(',')[1], 'base64')));
-  say(!error && least > 0.2 && rough > 0.1 && most < MOST && Math.abs(squares) < SQUARES, `${what}: ${squares.toFixed(1)} of 1000 points at the edge of a square, ${results.map((r) => `${r.off.toFixed(1)}% off after ${r.moved.toFixed(0)} m`).join(', ')}${least > 0.2 ? '' : `, but only ${(least * 100).toFixed(0)}% of the picture could be compared`}${rough > 0.1 ? '' : `, but there is hardly anything to see (${(rough * 100).toFixed(0)}%)`}${error ? `, GL error ${error}` : ''}`);
+  say(!error && least > 0.2 && !bare && most < MOST && Math.abs(squares) < SQUARES, `${what}: ${squares.toFixed(1)} of 1000 points at the edge of a square, ${results.map((r) => `${r.off.toFixed(1)}% off after ${r.moved.toFixed(0)} m`).join(', ')}${least > 0.2 ? '' : `, but only ${(least * 100).toFixed(0)}% of the picture could be compared`}${!bare ? '' : `, but there is hardly anything to see (${(rough * 100).toFixed(0)}%)`}${error ? `, GL error ${error}` : ''}`);
 }
 await browser.close();
 finish();

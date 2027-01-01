@@ -27,9 +27,14 @@ export const sortName = (text) => (/^\d+$/.test(text) ? `sort${text.padStart(2, 
 /** The planets of one cell on a day: name, place, size, seed, star, and `sort`. */
 export function planetsOf(day, x, y, z) {
   const seed = seedOf(day), { pois } = JSON.parse(string((p, n) => e.eph_cell(seed, x, y, z, p, n)));
-  const planets = pois.filter((p) => p.seed && /-\d+$/.test(p.name)), star = pois.find((p) => p.seed && !/-\d+$/.test(p.name))?.name ?? null;
+  const planets = pois.filter((p) => p.seed && /-\d+$/.test(p.name)), star = pois.find((p) => p.seed && !/-\d+$|·/.test(p.name))?.name ?? null;
   // (a planet that is alone is number 0, and those of a star count from 1)
   return planets.map((p, i) => { const dealt = e.eph_make(seed, x, y, z, star ? i + 1 : 0, p.radius), make = dealt % 1024, its = markOf({ ...p, make: dealt }); return { ...p, ...its, body: BODIES[make % 16 === 7 && ![10, 21, 25].includes(make >> 4) ? dealt >> 16 : 0], hue: make % 16 === 7 ? HUES[(dealt >> 10) % 8] : null, dealt, star, cell: [x, y, z], make, sort: madeAs(make), far: Math.hypot(p.x, p.y, p.z) }; });
+}
+/** The moon that has a ground on a day (`moon_ground` in src/world.blood), and the planet it goes round. Where it is now one has to ask the game. */
+export function groundedMoon(day) {
+  for (const planet of near(day, 4)) { const moon = !planet.star && JSON.parse(string((p, n) => e.eph_cell(seedOf(day), ...planet.cell, p, n))).pois.find((p) => p.seed && p.name.includes('·')); if (moon) return { planet, moon }; }
+  return null;
 }
 /** All those up to `reach` cells from home, the nearest first. */
 export function near(day, reach = 3) {
