@@ -20,7 +20,7 @@ pub fn place_mesh(kind: u32, i: u64) -> u32 { M_KIT + kind * KIT_ROOM + 1024 + i
 /// What a world has standing about (`Stand`) as it is from very far off, among what grows: the
 /// last two beds are never a crop's.
 /// (of the movers only the first few stand about, and the last: what the likes have, that is among the first here)
-pub fn speck_mesh(make: u32, mover: u64) -> u32 { crop_mesh(make, 6, if mover >= LONG_FROM { mover - 96 } else { mover }) }
+pub fn speck_mesh(make: u32, mover: u64) -> u32 { crop_mesh(make, 6, if mover >= LANTERN_FROM { mover - 96 } else { mover }) }
 /// Room for as many movers as a world may have.
 pub const MOVERS: u64 = 128
 
@@ -360,6 +360,11 @@ pub fn kit_part(kit: u32, part: u64) -> Vec<KitMesh> {
             for i in 0..all.len() {
                 fan_out(mut out, mover_mesh(make, PILLAR_FROM + i), all[i], 0.0, true)
                 out.push(KitMesh { id: speck_mesh(make, PILLAR_FROM + i), reach: 1.0, cell: 1.0, words: packed(speck(all[i].verts, 3)) })
+            }
+            let hung = lantern_models()
+            for i in 0..hung.len() {
+                fan_out(mut out, mover_mesh(make, LANTERN_FROM + i), hung[i], 0.0, true)
+                out.push(KitMesh { id: speck_mesh(make, LANTERN_FROM + i), reach: 1.0, cell: 1.0, words: packed(speck(hung[i].verts, 3)) })
             }
         }
         // (and what stands along the long thing of such a planet: src/worlds/7_long.blood)

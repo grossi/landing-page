@@ -1,6 +1,7 @@
 /// What is under the clouds of some giants: a hall, clear from the deck down to a floor far below. One finds it by
-/// its well, where the deck is open and light comes up. Three forms have one so far: a stirred giant has a broken
-/// core down there, plates with light in the gaps; one in cells or in bands has pillars, from the floor up through the clouds.
+/// its well, where the deck is open and light comes up. Five forms have one so far: a stirred giant has a broken
+/// core down there, plates with light in the gaps; one in cells or in bands has pillars, from the floor up through the clouds; a smooth
+/// one and one that is spun flat have lanterns, that hang from the clouds (8_lanterns.blood).
 /// The rest are as they were: cloud, and a glow under it (`giant_deep`).
 /// How it looks is in web/worlds/8_giant.js, which has the same sums for the well (`wellOff`).
 namespace eph
@@ -14,8 +15,9 @@ pub const HALL_CLOSE: f64 = 34.0
 pub const NO_HALL: u32 = 0
 pub const CORE: u32 = 1
 pub const PILLARS: u32 = 2
+pub const LANTERNS: u32 = 3
 /// By form, as `GIANT_FORMS`.
-const HALLS: [u32; 8] = [PILLARS, NO_HALL, NO_HALL, NO_HALL, CORE, NO_HALL, NO_HALL, PILLARS]
+const HALLS: [u32; 8] = [PILLARS, LANTERNS, NO_HALL, NO_HALL, CORE, NO_HALL, LANTERNS, PILLARS]
 
 /// What hall a planet has.
 pub fn Ground.hall(g: Ground) -> u32 { if g.kind == 8 { HALLS[(g.sort % 8).to_u64()] } else { NO_HALL } }
@@ -90,8 +92,8 @@ pub fn well_deck(off: f64, high: f64) -> f64 {
     mix(-24.0 * (1.0 - smoothstep(off, 1.0, 1.65)) + 13.0 * (-c * c).exp(), high, smoothstep(off, 1.9, 2.7))
 }
 
-/// The floor: `base` is how high it lies there, by how flat the planet is.
-pub fn hall_land(g: Ground, lat: [f32], n: math.DVec3, base: f64) -> Land {
+/// The floor at `q`, where noise is read at `n`: `base` is how high it lies there, by how flat the planet is.
+pub fn hall_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, base: f64) -> Land {
     let low = base + HALL_DEEP
     if g.hall() == CORE {
         // Plates, each as high as it came to rest and a little aslant, and between them gaps that one can fly along. They
@@ -111,6 +113,12 @@ pub fn hall_land(g: Ground, lat: [f32], n: math.DVec3, base: f64) -> Land {
         let top = stands + 0.20 * off.dot(way) + 5.0 * ridges(lat, n, 0.035, 2)
         let bed = -36.0 + 3.0 * noise(lat, n, 0.06)
         return Land { height: low + mix(bed, std.f64.max(top, bed + 12.0), up), matter: smoothstep(t, 0.0, 0.25), wear: clamp01(1.0 - edge / (gap + 3.0)) }
+    }
+    if g.hall() == LANTERNS {
+        // dark land, lit by what hangs over it, and heaped right under each
+        let (light, heap) = lantern_light(g, unit(q))
+        let hills = fbm(lat, n, 0.014, 3)
+        return Land { height: low + 16.0 * hills + 6.0 * ridges(lat, n, 0.03, 2) + 11.0 * heap, matter: clamp01(0.5 + 1.2 * hills), wear: light }
     }
     // another deck, far down and lit from under
     let soft = fbm(lat, n, 0.012, 3)
@@ -213,7 +221,7 @@ pub fn pillar_models() -> Vec<Model> {
 }
 /// A limb of it: round and worn, its hollows running on from ring to ring. Its colors are its planet's (`scenery` in the
 /// shader): what a corner has for its color is the way it faces, each of the three from 0 to 1, for it is lit as a round thing.
-priv fn pillar_rock(mut m: Model, path: [math.DVec3], thick: [f64], n: u64, seed: f64) {
+pub fn pillar_rock(mut m: Model, path: [math.DVec3], thick: [f64], n: u64, seed: f64) {
     let side = math.DVec3.X
     let before: Vec<math.DVec3> = []
     let cap = path[path.len() - 1]
@@ -341,6 +349,10 @@ pub fn pillar_stands(g: Ground, lat: [f32]) -> Vec<Stand> {
     out
 }
 
+/// What stands or hangs in the hall of a planet, and what of model `i` of that is solid.
+pub fn hung_or_stood(g: Ground, lat: [f32]) -> Vec<Stand> { if g.hall() == LANTERNS { lantern_stands(g) } else { pillar_stands(g, lat) } }
+pub fn hall_hull(g: Ground, i: u64) -> Vec<Block> { if g.hall() == LANTERNS { lantern_hull(i) } else { pillar_hull(i) } }
+
 /// Whether a ship at `q`, local km, is in the floor of a hall or in a pillar; and where it is out of that: for a flight that was
 /// left where one is now. (What this version kept is never in one.) Out of a pillar it goes to its side, for that stands
 /// through the deck.
@@ -348,14 +360,15 @@ pub fn hall_frees(g: Ground, lat: [f32], q: math.DVec3) -> Option<math.DVec3> {
     if g.hall() == NO_HALL { return .None }
     let p = q
     let near: Vec<Stand> = []
-    for t in pillar_stands(g, lat) { if dist(t.at.t, q) < PILLAR_REACH * 1.5 { near.push(t.clone()) } }
-    let hulls: Vec<Vec<Block>> = [if near.len() > 0 { pillar_hull(i) } else { [] } for i in 0..PILLAR_MODELS]
+    for t in hung_or_stood(g, lat) { if dist(t.at.t, q) < PILLAR_REACH * 1.5 { near.push(t.clone()) } }
+    let first = if g.hall() == LANTERNS { LANTERN_FROM } else { PILLAR_FROM }
+    let hulls: Vec<Vec<Block>> = [if near.len() > 0 { hall_hull(g, i) } else { [] } for i in 0..PILLAR_MODELS]
     // (one that only leans on a pillar stays where it is, to the last bit)
     let inside = q.length() < g.stretch + g.probe(lat, unit(q)).land.height
     for t in near {
         let size = t.at.x.length()
         let off = q.sub(t.at.t).scale(1.0 / (size * size))
-        for b in hulls[t.model - PILLAR_FROM] {
+        for b in hulls[t.model - first] {
             let at = v3(off.dot(t.at.x), off.dot(t.at.y), off.dot(t.at.z))
             if b.clear(mut at, 0.0) { inside = true }
         }
@@ -372,7 +385,7 @@ pub fn hall_frees(g: Ground, lat: [f32], q: math.DVec3) -> Option<math.DVec3> {
         for t in near {
             let size = t.at.x.length()
             let off = p.sub(t.at.t).scale(1.0 / (size * size))
-            for b in hulls[t.model - PILLAR_FROM] {
+            for b in hulls[t.model - first] {
                 let at = v3(off.dot(t.at.x), off.dot(t.at.y), off.dot(t.at.z))
                 if !b.clear(mut at, 0.6 / size) { continue }
                 p = t.at.at(at)
@@ -405,7 +418,7 @@ test "a hall has its well in the light, no two alike, and a deck over it that is
         }
     } }
     assert shapes.len() == 40
-    for form in [1u32, 2, 3, 5, 6] { assert Ground.new(5, 900.0, 8 + 16 * form, false).hall() == NO_HALL }
+    for form in [2u32, 3, 5] { assert Ground.new(5, 900.0, 8 + 16 * form, false).hall() == NO_HALL }
 }
 
 test "the floor of a hall stays far under its deck, and no gap of a core is shut" {
