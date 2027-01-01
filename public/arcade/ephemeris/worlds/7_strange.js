@@ -8,7 +8,7 @@ const rgb = (hex) => `vec3(${[16, 8, 0].map((k) => (((parseInt(hex, 16) >> k) & 
 export const palettes = (name, sets) => `const vec3 ${name}[${sets.flat().length}] = vec3[](${sets.flat().map(rgb).join(', ')});`;
 
 // the sorts that have something of their own here, as src/worlds/7_strange.blood numbers them
-const SORTS = { STRUCK: 0, FROZEN: 1, BURNING: 2, LAYERED: 3, SALT: 4, SPRINGS: 9, SPLASHED: 10, SINKS: 12, COLUMNS: 13, BALLS: 14, GLACIERS: 15 };
+const SORTS = { STRUCK: 0, FROZEN: 1, BURNING: 2, LAYERED: 3, SALT: 4, ARCHES: 6, SPRINGS: 9, SPLASHED: 10, SLABS: 11, SINKS: 12, COLUMNS: 13, BALLS: 14, GLACIERS: 15 };
 
 export default {
   air: [0.6, 0.6, 0.6], night: [0.17, 0.18, 0.23], thick: 0.8, steep: true, tinted: true, thins: 'thinned()', fuller: 18, meets: 7,
@@ -290,7 +290,10 @@ void common_(in Site s, int sort, inout Skin k) {
   if (sort == GLACIERS) { float snow = smoothstep(2.5, 6., s.height - lie(s.up) + 3. * (patch_ - .5)) * smoothstep(.62, .84, s.flat_); color = mix(color, ELSE_ * (.8 + .25 * grit), snow); }
   if (signals[12] > 0. && s.grainy < .2) {
     // ripples in what is loose
-    float x = dot(s.q, vec3(1.9, 1.1, -1.5)) + 1.5 * grain(s.q * .8), wave_ = abs(2. * fract(x) - 1.), there = seen(.17, s.grainy) * signals[12] * (sort == 6 ? s.matter : 1. - .5 * s.wear) * (1. - wall);
+    // (from so near every step there is in a number is an edge: not the card's own noise, which goes in 256 of them, and not
+    // from the middle of the planet, for that is good to 6 cm)
+    const vec3 ACROSS = vec3(1.9, 1.1, -1.5);
+    float x = dot(s.p, ACROSS) + fract(dot(anchor, ACROSS)) + 1.5 * smoothly(s.q * .8), wave_ = abs(2. * fract(x) - 1.), there = seen(.17, s.grainy) * signals[12] * (sort == 6 ? s.matter : 1. - .5 * s.wear) * (1. - wall);
     k.bump += .035 * there * wave_ * wave_;
     color *= 1. + .13 * there * (wave_ - .5);
   }
@@ -614,7 +617,7 @@ void scenery(vec3 from_, inout vec3 color, inout float glow) {
   int sort = sort_();
   vec3 q = transpose(mat3(model)) * (from_ - model[3].xyz) / unit;
   // (what stands along a long thing is drawn by itself near by, and says where it is: \`stands_where\` in src/scatter.blood)
-  if (signals[12] < 0. && params[2] > .5) q = vec3(params[4], params[5], params[6]) * spot.x + vec3(params[7], params[8], params[9]) * spot.y + vec3(params[10], params[11], params[12]) * spot.z + vec3(params[13], params[14], params[15]);
+  if ((signals[12] < 0. || sort == ARCHES || sort == SLABS) && params[2] > .5) q = vec3(params[4], params[5], params[6]) * spot.x + vec3(params[7], params[8], params[9]) * spot.y + vec3(params[10], params[11], params[12]) * spot.z + vec3(params[13], params[14], params[15]);
   float px = max(length(dFdx(from_)), length(dFdy(from_))) / unit, other, pale;
   // (each thing has a tint of its own by now)
   vec3 made = color / max(own_, .01);
@@ -632,6 +635,9 @@ void scenery(vec3 from_, inout vec3 color, inout float glow) {
     float t = mix(mix(a, b, smoothstep(1. - min(.9, .15 + w), 1., fract(x))), .5, smoothstep(.7, 2.5, w));
     stone = mix(stone, sort == LAYERED ? MOST : MARKS, smoothstep(.55, .85, t) * .6) * (.72 + .56 * t) * (.62 + .76 * thin((length(q) - stretch) / bed, q));
   }
+  // the crystals of a wall (src/worlds/7_wall.blood) shine by night alone, each group in its own measure, and along some stretches, now on one side and now
+  // on the other, hardly at all: so the same piece of it is never the same twice. (The crust that they grow out of glows less, and is far fainter yet)
+  if (glow > .02 && (sort == ARCHES || sort == SLABS)) glow *= (1. - smoothstep(.02, .5, dayAt(normalize(from_ - model[3].xyz)))) * (.07 + .93 * smoothstep(.27, .42, grain(q * .12 + 90.))) * smoothstep(.18, .62, grain(q * 1.1)) * min(1.9, glow * glow * 1.5);
   // (and what has a light in it, in the halls of src/worlds/7_halls.blood; or is stone that such a light falls on: by day that is hardly seen)
   vec3 second = glow > .02 && sort == SINKS && glow < .5 ? mix(STONE, FIRE, mix(.85, .16, dayAt(normalize(from_ - model[3].xyz)))) : glow > .02 && (sort == SINKS || sort == GLACIERS) ? FIRE : glow > .02 && sort == COLUMNS ? MARKS * 1.5 : sort == GLACIERS ? ELSE_ : sort == SPRINGS ? ELSE_ : sort == SPLASHED ? MARKS : sort == FROZEN || sort == SALT ? mix(STONE, FIRE, .45) : sort == BURNING || sort == BALLS ? FIRE : MARKS;
   color = mix(stone, second, other) * pale * max(.12, .55 + .9 * n);

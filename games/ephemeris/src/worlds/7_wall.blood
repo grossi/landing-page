@@ -1,0 +1,623 @@
+/// The long thing of the lands of slabs and of arches: a wall. Rock rose in a crack there and froze, at its two faces first,
+/// and wind has since taken away the ground that it stood in. The faces are harder than what is between them, so that is worn
+/// down: along the top of the wall runs a lane between two parapets, and that is the way along it. Sand has come up
+/// against one side, and the other is blown bare. Through the wall go gates, down to the ground, and sand runs out of
+/// them; over the lane stand gateways; and in places a parapet has fallen.
+///
+/// It begins at the neck that the rock came up in, which is hollow, and falls to ruin toward its end: lower and lower, and more of it
+/// down than standing. The last piece has gone over whole, and one flies through that from end to end, past a last tooth that still stands.
+/// By night crystals shine along both edges of the lane. No two are alike: `Long.own` says how high it is, which side the sand is on, and
+/// what one meets on the way, in what order (`Rank`).
+namespace eph
+
+/// Km: half as wide as it is at the lane, where its parapets begin, and how high the lane and they are, on one of size 1.
+const WALL_HALF: f64 = 6.4
+const WALL_LANE: f64 = 4.1
+const WALL_FLOOR: f64 = 9.0
+const PARAPET: f64 = 12.6
+/// How high the crust that crystals grow out of goes up at the foot of a parapet, at most.
+const WALL_SEAM: f64 = 1.1
+/// Half as long as the piece is that has fallen over.
+const WRECK_LONG: f64 = 28.0
+/// How long a piece of it is, and from the middle of one to the next.
+const WALL_PIECE: f64 = 26.0
+const WALL_STEP: f64 = 24.0
+/// How far it goes down into the ground, which may be aslant.
+const WALL_ROOT: f64 = -5.0
+/// The neck: how wide it is at the ground, and how high its rim.
+const NECK_WIDE: f64 = 27.0
+const NECK_HIGH: f64 = 25.0
+
+/// What there is most of: gateways one after another, long breaches, gates side by side, or something of everything.
+const AVENUE: u64 = 0
+const BROKEN: u64 = 1
+const ARCADE: u64 = 2
+const MANY: u64 = 3
+/// What tells one from another.
+struct Rank {
+    size: f64
+    /// The side that the sand is on, 1 or -1.
+    side: f64
+    what: u64
+    /// How many pieces of a kind stand together at most, and how many plain ones between those.
+    some: f64
+    plain: f64
+    /// From which part of the way on it falls to ruin.
+    ruin: f64
+    /// How high the sand lies before it.
+    sand: f64
+}
+priv fn rank_of(l: Long) -> Rank {
+    let o = l.own
+    Rank {
+        size: mix(0.88, 1.22, o[0]), side: if o[1] < 0.5 { -1.0 } else { 1.0 }, what: std.num.min(3, (o[7] * 4.0).to_u64()), some: mix(3.0, 8.0, o[2]), plain: mix(1.5, 6.0, o[3])
+        ruin: mix(0.66, 0.86, o[5]), sand: mix(1.6, 3.2, o[6])
+    }
+}
+/// How much of it still stands at the part `part` of the way.
+priv fn wall_left(how: Rank, part: f64) -> f64 { 1.0 - 0.72 * smoothstep(part, how.ruin, 1.0) }
+
+// ---- its land ----
+
+/// Where a way up is beside it: how far across, km, less than nothing on the side with the sand; how far along, 0 to 1; km behind its beginning and
+/// km left to its end, less than nothing past that; how far the two ends are; and where the nearest place of it is.
+@derive(Copy)
+struct Beside { x: f64, part: f64, behind: f64, left: f64, from: f64, to: f64, u: f64 }
+priv fn beside_wall(g: Ground, d: math.DVec3, within: f64) -> Option<Beside> {
+    let s = g.long.runs[0]
+    let (u, x) = run_beside(s, d, g.stretch, within)
+    if x > 9.0e5 { return .None }
+    let k = g.stretch * g.drawn(d)
+    .Some(Beside {
+        x: x * g.drawn(d) * rank_of(g.long).side, part: clamp01((u - s.from) / (s.to - s.from)), behind: std.f64.max(0.0, s.from - u) * k, left: (s.to - u) * k
+        from: dist(d, run_point(s, s.from)) * k, to: dist(d, run_point(s, s.to)) * k, u
+    })
+}
+
+pub fn wall_land(g: Ground, lat: [f32], d: math.DVec3, n: math.DVec3, base: Land) -> Land {
+    // (on a large planet it is dyed farther to both sides, or nobody would see it from space)
+    let broad = std.f64.clamp(g.stretch / 620.0, 1.0, 2.2)
+    // (where the body lies low all is nearer together than on the ball, and it reaches farther round)
+    let .Some(b) = beside_wall(g, d, 80.0 * broad / g.drawn(d)) else { return base }
+    let how = rank_of(g.long)
+    let far = b.x.abs()
+    // (behind the neck it all runs out, and before the last piece)
+    let there = (1.0 - smoothstep(b.behind, 6.0, 56.0)) * smoothstep(b.left, 4.0, 60.0)
+    // the ground of the plain goes over into its own over some twenty km, on both sides
+    let last = 1.0 - smoothstep(b.to, 40.0, 66.0)
+    let near = 1.0 - smoothstep(far + 9.0 * noise(lat, n, 0.02), 26.0, 58.0)
+    let lean = wall_left(how, b.part) * how.size
+    // Sand has come up before it, and crests some km from its foot: the wind that it turns back keeps a hollow there, and the gates open.
+    // On the other side the ground is blown out, and rises again
+    let up = if b.x < 0.0 { how.sand * lean * smoothstep(far, 2.0, 15.0) * (-std.f64.max(0.0, far - 15.0) / 15.0).exp() * (1.0 - smoothstep(far, 56.0, 78.0)) * (0.86 + 0.3 * noise(lat, n, 0.03)) } else { -1.5 * smoothstep(far, WALL_HALF, 17.0) * (1.0 - smoothstep(far, 20.0, 42.0)) }
+    let ring = 1.0 - smoothstep(b.from, NECK_WIDE + 4.0, NECK_WIDE + 34.0)
+    let own = base.height - g.lie(d)
+    // (the body may slope across it: it stands on a terrace that does not, or a gate would be shut on the side that is uphill)
+    let flat = std.f64.max(std.f64.max((1.0 - smoothstep(far, 9.0, 44.0)) * there, 1.0 - smoothstep(b.from, NECK_WIDE, NECK_WIDE + 36.0)), last * (1.0 - smoothstep(far, 9.0, 44.0)))
+    let low = if flat > 0.0 { mix(g.lie(d), wall_foot(g, b.u) - g.stretch, flat) } else { g.lie(d) }
+    // where it has gaps, and where there is none of it, the two lands run into each other, and there is no line between them
+    let ragged = std.f64.max(smoothstep(b.part, how.ruin - 0.05, how.ruin + 0.05), smoothstep(b.behind, 0.0, 16.0))
+    let sandy = 1.0 - smoothstep(b.x + 9.0 * ragged * noise(lat, n, 0.07) + 5.0 * ragged * noise(lat, n, 0.19), -1.5 - 9.0 * ragged, 1.5 + 9.0 * ragged)
+    let dyed = (1.0 - smoothstep(far / broad + 10.0 * noise(lat, n, 0.02), 40.0, 66.0)) * there
+    Land {
+        height: low + own * (1.0 - 0.88 * std.f64.max(std.f64.max(near * there, last), ring)) + up * there * (1.0 - 0.7 * ring)
+        matter: mix(base.matter, sandy, dyed), wear: mix(base.wear, 1.0 - sandy, dyed), side: base.side
+    }
+}
+
+pub fn wall_clears(g: Ground, d: math.DVec3, wide: f64, large: bool) -> bool {
+    let .Some(b) = beside_wall(g, d, 90.0) else { return false }
+    let far = b.x.abs()
+    // (the piece that has fallen, and the tooth behind it)
+    if b.left < WRECK_LONG + 4.0 + wide && b.left > -44.0 - wide && far < 18.0 + wide { return true }
+    b.behind <= 0.0 && b.left >= 0.0 && far < WALL_HALF * 1.3 + (if large { 7.0 + wide } else { 0.5 }) || b.from < NECK_WIDE + 3.0 + wide
+}
+
+// ---- what stands on it ----
+
+const WHOLE: u64 = 0
+const GATE: u64 = 3
+const TWIN: u64 = 4
+const WAY: u64 = 5
+const BREACH: u64 = 6
+const RUIN: u64 = 7
+const NECK: u64 = 9
+const WRECK: u64 = 10
+const OPEN: u64 = 11
+
+pub fn wall_things() -> Vec<Thing> {
+    [wall_piece(9700, 0, 0), wall_piece(9701, 0, 0), wall_piece(9702, 0, 0), wall_piece(9703, 1, 0), wall_piece(9704, 2, 0), wall_way(), wall_piece(9706, 0, 1), wall_piece(9707, 0, 2), wall_piece(9708, 1, 2), wall_neck(), wall_wreck(), wall_piece(9711, 0, 3)]
+}
+
+/// Where a gate is open at `z`, how high it goes there; less than nothing where the wall is whole. One gate, or two side by side.
+priv fn open_to(gates: u64, z: f64) -> f64 {
+    let (at, half) = match gates { 0 => { return -1.0 }, 1 => (z, 5.4f64), _ => (z.abs() - 6.2, 3.7f64) }
+    if at.abs() >= half { -1.0 } else { 3.6 + 3.2 * (1.0 - (at / half) * (at / half)).sqrt() }
+}
+
+/// Half as wide as it is at height `y`: it stands on a broader foot.
+priv fn wall_half(y: f64) -> f64 { WALL_HALF + std.f64.max(0.0, 6.0 - y) * 0.13 }
+
+/// What it is across at `z`, from its foot on the left over both parapets to its foot on the right: fourteen points. `foot` is where it begins.
+priv fn wall_ring(z: f64, foot: f64, crest: [f64; 2], crust: [f64; 2], rough: f64, slim: f64, sunk: f64) -> Vec<math.DVec3> {
+    let ledge = std.f64.max(5.6, foot + 0.05)
+    let out: Vec<math.DVec3> = []
+    for (x, y) in [(-wall_half(foot), foot), (-wall_half(ledge) - 0.45, ledge), (-WALL_HALF + 0.35, ledge + 0.7), (-WALL_HALF + 0.65, crest[0]), (-WALL_LANE - 0.5, crest[0] - 0.1), (-WALL_LANE - 0.1, std.f64.min(crest[0] - 0.12, WALL_FLOOR + crust[0])), (-WALL_LANE, WALL_FLOOR)
+                   (WALL_LANE, WALL_FLOOR), (WALL_LANE + 0.1, std.f64.min(crest[1] - 0.12, WALL_FLOOR + crust[1])), (WALL_LANE + 0.5, crest[1] - 0.1), (WALL_HALF - 0.65, crest[1]), (WALL_HALF - 0.35, ledge + 0.7), (wall_half(ledge) + 0.45, ledge), (wall_half(foot), foot)] {
+        out.push(v3(if x.abs() > WALL_LANE + 0.6 { slim * x + rough } else { x }, y - sunk, z))
+    }
+    out
+}
+/// Closes it there, the core and each parapet by itself: seen from -Z, or from +Z.
+priv fn wall_cap(mut t: Thing, ring: [math.DVec3], ahead: bool) {
+    for (a, b, c, d) in [(0u64, 1u64, 12u64, 13u64), (1, 2, 11, 12), (2, 6, 7, 11), (2, 3, 4, 6), (7, 9, 10, 11)] {
+        if ahead { t.m.quad(ring[a], ring[d], ring[c], ring[b]) } else { t.m.quad(ring[a], ring[b], ring[c], ring[d]) }
+    }
+}
+/// A column as `Thing.stack` has it, but solid no farther up than it is seen: a rod is round at its end, and goes on by as much as it is thick.
+priv fn wall_post(mut t: Thing, at: math.DVec3, rings: [(f64, f64)], n: u64, rough: f64) {
+    let had = t.hull.len()
+    t.stack(at, rings, n, rough)
+    while t.hull.len() > had { let _ = t.hull.pop() ?? Block.Ball { at, r: 0.0 } }
+    for i in 1..rings.len() {
+        let r = 0.46 * (rings[i - 1].1 + rings[i].1)
+        let to = if i + 1 == rings.len() { std.f64.max(rings[i - 1].0 - 0.5 * r, rings[i].0 - r) } else { rings[i].0 }
+        let from = std.f64.min(rings[i - 1].0, to)
+        t.hull.push(Block.Rod { a: at.add(v3(0.0, from, 0.0)), b: at.add(v3(0.0, to, 0.0)), r })
+    }
+}
+
+/// A piece of it along Z. `fallen`: 0 whole, 1 with a breach in the parapet at +X, 2 a ruin, whose parapets are mostly down,
+/// 3 without the parapet at +X from end to end. A gate in a ruin has fallen in: it is a gap, for the wall has sunk there, and under a roof there would
+/// be no room.
+priv fn wall_piece(seed: u32, gates: u64, fallen: u64) -> Thing {
+    let t = Thing.new(seed)
+    let n = 13u64
+    let long = WALL_PIECE / n.to_f64()
+    let wave = t.m.span(0.0, 6.0)
+    // (across it at every node: down to the ground, and as it is over a gate)
+    let (nodes, vaults): (Vec<Vec<math.DVec3>>, Vec<Vec<math.DVec3>>) = ([], [])
+    let arches: Vec<f64> = []
+    let tops: Vec<(f64, f64)> = []
+    for j in 0..n + 1 {
+        let z = (j.to_f64() / n.to_f64() - 0.5) * WALL_PIECE
+        let end = j == 0 || j == n
+        // its crest is out of true, and here and there a stone of it is gone
+        let crest: [f64; 2] = [0.0; 2]
+        for k in 0..2u64 {
+            let gone = !end && t.m.rand() < (if fallen == 2 { 0.62 } else { 0.10 })
+            let open = k == 1 && (fallen == 3 || fallen == 1 && z.abs() < 7.0)
+            crest[k] = if open { WALL_FLOOR + 0.15 + (if fallen == 3 && !end && t.m.rand() < 0.3 { 0.9 } else { 0.0 }) } else if gone { WALL_FLOOR + t.m.span(0.5, 1.5) } else if end { PARAPET - 0.4 } else { PARAPET + 0.8 * (0.9 * j.to_f64() + wave + 2.0 * k.to_f64()).sin() + t.m.span(-0.3, 0.3) }
+        }
+        // (ragged along its upper edge)
+        let crust: [f64; 2] = [WALL_SEAM * mix(0.12, 1.0, t.m.rand() * t.m.rand() * 1.5), WALL_SEAM * mix(0.12, 1.0, t.m.rand() * t.m.rand() * 1.5)]
+        let b = open_to(gates, z)
+        let rough = if end { 0.0 } else { t.m.span(-0.22, 0.22) }
+        // (the end of a piece goes in between the faces of the next: two faces in one place would flicker)
+        let (slim, sunk): (f64, f64) = if end { (0.90, 0.08) } else { (1.0, 0.0) }
+        nodes.push(wall_ring(z, WALL_ROOT, crest, crust, rough, slim, sunk))
+        vaults.push(wall_ring(z, std.f64.max(b, WALL_ROOT), crest, crust, rough, slim, sunk))
+        arches.push(b)
+        tops.push((crest[0], crest[1]))
+    }
+    let colors: [u32; 13] = [STONE, DIM, OTHER, STONE, OTHER, OTHER, DIM, OTHER, OTHER, STONE, OTHER, DIM, STONE]
+    let run: u64 = 0
+    let gap = fallen == 2
+    let was = false
+    for j in 0..n {
+        // (a gate is open from node to node, and its sides go straight down there: what is solid is what one sees)
+        let open = arches[j] > 0.0 && arches[j + 1] > 0.0
+        if open != was {
+            t.m.paint(DIM)
+            if gap { wall_cap(mut t, nodes[j], open) } else {
+                let p = [nodes[j][0], vaults[j][0], vaults[j][13], nodes[j][13]]
+                if open { t.m.quad(p[0], p[3], p[2], p[1]) } else { t.m.quad(p[0], p[1], p[2], p[3]) }
+            }
+            was = open
+        }
+        if !(open && gap) { for k in 0..13u64 {
+            // (the crust glows here and there, as its shader has it)
+            if (k == 5 || k == 7) && t.m.rand() < 0.75 { t.m.light(OTHER, t.m.span(0.3, 0.9)) } else { t.m.paint(colors[k]) }
+            if open { t.m.quad(vaults[j][k], vaults[j + 1][k], vaults[j + 1][k + 1], vaults[j][k + 1]) } else { t.m.quad(nodes[j][k], nodes[j + 1][k], nodes[j + 1][k + 1], nodes[j][k + 1]) }
+        } }
+        let z = (nodes[j][0].z + nodes[j + 1][0].z) * 0.5
+        // the parapets, each stretch as high as the lower of its two ends
+        for (x, a, b) in [(-1.0f64, tops[j].0, tops[j + 1].0), (1.0, tops[j].1, tops[j + 1].1)] {
+            let top = std.f64.min(a, b)
+            if top > WALL_FLOOR + 0.3 && !(open && gap) { t.hull.push(Block.Slab { at: v3(x * 0.5 * (WALL_HALF + WALL_LANE), 0.5 * (top + WALL_FLOOR), z), half: v3(0.5 * (WALL_HALF - WALL_LANE), 0.5 * (top - WALL_FLOOR), 0.5 * long), turn: 0.0 }) }
+        }
+        if open && !gap {
+            // the roof of a gate
+            t.m.paint(DIM)
+            t.m.quad(vaults[j][0], vaults[j][13], vaults[j + 1][13], vaults[j + 1][0])
+            let b = 0.5 * (arches[j] + arches[j + 1])
+            t.hull.push(Block.Slab { at: v3(0.0, 0.5 * (WALL_FLOOR + b), z), half: v3(WALL_HALF, 0.5 * (WALL_FLOOR - b), 0.5 * long), turn: 0.0 })
+        }
+        // (one block for all that is whole on end)
+        if !open { run += 1 }
+        if run > 0 && (open || j + 1 == n) {
+            let last = if open { j } else { j + 1 }
+            let (a, b) = (nodes[last - run][0].z, nodes[last][0].z)
+            t.hull.push(Block.Slab { at: v3(0.0, 0.5 * (WALL_FLOOR + WALL_ROOT), 0.5 * (a + b)), half: v3(WALL_HALF + 0.35, 0.5 * (WALL_FLOOR - WALL_ROOT), 0.5 * (b - a)), turn: 0.0 })
+            run = 0
+        }
+    }
+    // both its ends are closed: the lane goes on
+    t.m.paint(DIM)
+    wall_cap(mut t, nodes[0], false)
+    wall_cap(mut t, nodes[n], true)
+    // crystals along both edges of the lane, on each side in groups of its own, and none where the parapet is down
+    for k in 0..2u64 {
+        let x = if k == 0 { -1.0 } else { 1.0 }
+        let z = -0.5 * WALL_PIECE + t.m.span(0.6, 4.0)
+        while z < 0.5 * WALL_PIECE - 1.2 {
+            let on = ((z / WALL_PIECE + 0.5) * n.to_f64()).floor().to_u64()
+            let top = if k == 0 { std.f64.min(tops[on].0, tops[on + 1].0) } else { std.f64.min(tops[on].1, tops[on + 1].1) }
+            if top > WALL_FLOOR + 0.9 && (fallen != 2 || gates == 0) { crystals(mut t, v3(x * (WALL_LANE - 0.05), WALL_FLOOR, z), v3(-x * 0.42, 1.0, 0.0), 1.0) }
+            z += t.m.span(1.1, 2.7) + (if t.m.rand() < 0.18 { t.m.span(2.5, 6.0) } else { 0.0 })
+        }
+    }
+    // what has fallen lies at its foot, and never in the lane
+    let down: u64 = match fallen { 0 => 1, 1 | 3 => 5, _ => 6 }
+    for k in 0..down {
+        let side = if fallen == 1 || fallen == 3 || k % 2 == 0 { 1.0 } else { -1.0 }
+        let s = t.m.span(1.2, if fallen == 0 { 1.8 } else { 2.9 })
+        t.m.paint(if k % 2 == 0 { STONE } else { OTHER })
+        let at = v3(side * t.m.span(9.0, 12.0), -0.9 - 0.15 * s, if gates > 0 { (if k % 4 < 2 { 1.0 } else { -1.0 }) * t.m.span(11.0, 12.5) } else { t.m.span(-10.0, 10.0) })
+        let turned = v3(t.m.rand(), 3.0 * t.m.rand(), t.m.rand())
+        t.lump(at, v3(s, 0.8 * s, 1.3 * s), turned, 0.22)
+    }
+    t.m.paint(STONE)
+    t
+}
+
+/// A group of crystals that grow out of the stone at `foot`, about the way `up`, some much larger and brighter than others. Their shader
+/// has them shine by night alone, and in some places hardly at all.
+priv fn crystals(mut t: Thing, foot: math.DVec3, up: math.DVec3, size: f64) {
+    let many = 3 + (5.0 * t.m.rand() * t.m.rand()).to_u64()
+    let tall = size * mix(0.7, 2.3, t.m.rand() * t.m.rand())
+    for k in 0..many {
+        let high = tall * (if k == 0 { 1.0 } else { t.m.span(0.28, 0.8) })
+        let at = foot.add(v3(t.m.span(-0.15, 0.15), 0.0, (k.to_f64() - 0.5 * many.to_f64()) * t.m.span(0.14, 0.30) * size))
+        let q = arc(UP, unit(up.add(v3(t.m.span(-0.35, 0.35), 0.0, t.m.span(-0.8, 0.8)))))
+        let w = high * t.m.span(0.11, 0.18)
+        t.m.light(OTHER, t.m.span(0.7, 1.5) * (if t.m.rand() < 0.3 { 2.2 } else { 1.0 }))
+        t.m.frame(Xf.of(at.sub(turn(q, v3(0.0, 0.1 * size, 0.0))), q, v3(w, 0.66 * high + 0.1 * size, w)))
+        t.m.prism(5, 0.85)
+        t.m.frame(Xf.of(at.add(turn(q, v3(0.0, 0.66 * high, 0.0))), q, v3(0.85 * w, 0.34 * high, 0.85 * w)))
+        t.m.prism(5, 0.0)
+        t.m.whole()
+    }
+    t.hull.push(Block.Ball { at: foot.add(up.scale(0.25 * tall)), r: 0.3 * tall })
+}
+
+/// A gateway over the lane: two towers on the parapets, a stone across them, and another set on that, none too straight.
+priv fn wall_way() -> Thing {
+    let t = wall_piece(9705, 0, 0)
+    for x in [-1.0f64, 1.0] {
+        t.m.paint(STONE)
+        wall_post(mut t, v3(x * 5.6, 0.0, 0.0), [(8.0, 2.0), (13.0, 1.75), (17.0, 1.45), (20.6, 1.7)], 7, 0.10)
+    }
+    for (y, wide, thick, turned, color) in [(21.7f64, 19.0f64, 2.3f64, 0.05f64, OTHER), (23.9, 12.0, 2.0, -0.09, STONE), (25.8, 6.4, 1.8, 0.14, OTHER)] {
+        t.m.paint(color)
+        t.m.put(v3(0.4 * turned.signum(), y, 0.0), v3(0.0, turned, 0.5 * turned), v3(wide, thick, 4.4 + thick))
+        t.m.box()
+        t.m.whole()
+        t.hull.push(Block.Slab { at: v3(0.0, y, 0.0), half: v3(0.5 * wide, 0.5 * thick + 0.1, 0.5 * (4.4 + thick)), turn: turned })
+    }
+    t.m.paint(STONE)
+    t
+}
+
+/// The neck: a ring of columns about a hollow that is open at its top. On the side where the wall leaves it (+Z) there is a way in.
+priv fn wall_neck() -> Thing {
+    let t = Thing.new(9720)
+    let n = 17u64
+    for k in 0..n {
+        let a = ring_at(k, n)
+        // (+Z is where `a` is 0: there the lane goes in over the stumps of three)
+        let gate = k < 2 || k + 1 == n
+        // (low: on a slope the lane may run down to it)
+        let high = if gate { 2.6 } else { NECK_HIGH * (0.74 + 0.26 * (2.0 * a + 0.8).sin().abs()) * t.m.span(0.90, 1.06) }
+        let r = if gate { 4.3 } else { t.m.span(3.7, 4.5) }
+        t.m.paint(if k % 3 == 0 { OTHER } else { STONE })
+        wall_post(mut t, polar(a, 14.4, 0.0), [(WALL_ROOT, 1.55 * r), (0.25 * high, 1.18 * r), (0.62 * high, r), (0.94 * high, 0.92 * r), (high, 0.62 * r)], 7, 0.07)
+        // and lower ones that lean on them from without
+        if !gate {
+            let low = high * t.m.span(0.30, 0.62)
+            t.m.paint(DIM)
+            wall_post(mut t, polar(a + 0.18, 20.5, 0.0), [(WALL_ROOT, 4.6), (0.6 * low, 3.1), (low, 1.7)], 6, 0.10)
+        }
+    }
+    // what is left of the rock that came up last, in the middle of it
+    t.m.light(OTHER, 0.9)
+    wall_post(mut t, math.DVec3.ZERO, [(WALL_ROOT, 3.4), (3.2, 2.5), (5.6, 1.2)], 6, 0.12)
+    t.m.paint(STONE)
+    t
+}
+
+/// The very end: a piece that has gone over whole and lies with its lane down, broken in three. One flies through it lengthwise, in and out
+/// of the light that falls in where it is broken, by a few crystals, and behind its far end stands the last tooth of the wall.
+priv fn wall_wreck() -> Thing {
+    let t = Thing.new(9730)
+    let outer = [(-10.2f64, WALL_ROOT), (-9.3, 5.0), (-7.0, 10.4), (-2.5, 12.6), (2.5, 12.9), (7.1, 10.1), (9.4, 4.6), (10.2, WALL_ROOT)]
+    let inner = [(-6.8f64, WALL_ROOT), (-6.5, 4.0), (-4.8, 7.7), (-1.6, 9.2), (1.6, 9.2), (4.8, 7.7), (6.5, 4.0), (6.8, WALL_ROOT)]
+    for (from, to, aside, turned) in [(-WRECK_LONG, -9.5f64, 0.5f64, 0.05f64), (-5.0, 10.0, -0.9, -0.07), (14.5, WRECK_LONG, 0.7, 0.06)] {
+        let mid = 0.5 * (from + to)
+        let n = ((to - from) / 3.2).ceil().to_u64()
+        let place = Xf.of(v3(aside, 0.0, mid), math.DQuat.from_rotation_y(turned), math.DVec3.ONE)
+        let (outs, ins): (Vec<Vec<math.DVec3>>, Vec<Vec<math.DVec3>>) = ([], [])
+        for j in 0..n + 1 {
+            let z = (j.to_f64() / n.to_f64() - 0.5) * (to - from)
+            let end = j == 0 || j == n
+            let (a, b): (Vec<math.DVec3>, Vec<math.DVec3>) = ([], [])
+            for k in 0..8u64 {
+                // (a broken end is ragged, and its two faces break alike)
+                let off = if end { t.m.span(-1.1, 1.1) } else { 0.0 }
+                let r = 1.0 + t.m.span(-0.03, 0.03)
+                a.push(place.at(v3(outer[k].0 * r, if k == 0 || k == 7 { outer[k].1 } else { outer[k].1 * r }, z + off)))
+                b.push(place.at(v3(inner[k].0, inner[k].1, z + off)))
+            }
+            outs.push(move a)
+            ins.push(move b)
+        }
+        for j in 0..n { for k in 0..7u64 {
+            t.m.paint(if k % 3 == 1 { OTHER } else { STONE })
+            t.m.quad(outs[j][k], outs[j + 1][k], outs[j + 1][k + 1], outs[j][k + 1])
+            t.m.paint(if k == 3 { OTHER } else { DIM })
+            t.m.quad(ins[j][k + 1], ins[j + 1][k + 1], ins[j + 1][k], ins[j][k])
+        } }
+        t.m.paint(OTHER)
+        for k in 0..7u64 {
+            t.m.quad(outs[0][k], outs[0][k + 1], ins[0][k + 1], ins[0][k])
+            t.m.quad(outs[n][k + 1], outs[n][k], ins[n][k], ins[n][k + 1])
+        }
+        // a few crystals on both sides, and here and there some that hang from overhead
+        let z = -0.5 * (to - from) + t.m.span(1.0, 3.0)
+        while z < 0.5 * (to - from) - 1.0 {
+            let pick = t.m.rand()
+            let (x, y, way): (f64, f64, math.DVec3) = if pick < 0.4 { (-6.45f64, 0.9f64, v3(0.8, 0.8, 0.0)) } else if pick < 0.8 { (6.45, 0.9, v3(-0.8, 0.8, 0.0)) } else { (t.m.span(-1.0, 1.0), 9.15, v3(0.0, -1.0, 0.0)) }
+            crystals(mut t, place.at(v3(x, y, z)), way, 1.15)
+            z += t.m.span(1.2, 3.6)
+        }
+        let half = 0.5 * (to - from)
+        for (x, y, wide, tall) in [(-8.3f64, 0.5f64, 1.7f64, 5.5f64), (8.3, 0.5, 1.7, 5.5), (-6.4, 7.9, 1.5, 2.3), (6.4, 7.9, 1.5, 2.3), (0.0, 11.0, 5.4, 1.75)] {
+            t.hull.push(Block.Slab { at: place.at(v3(x, y, 0.0)), half: v3(wide, tall, half), turn: turned })
+        }
+    }
+    t.m.paint(STONE)
+    wall_post(mut t, v3(-9.5, 0.0, 35.5), [(WALL_ROOT, 4.2), (3.0, 3.2), (9.0, 2.5), (14.5, 3.0), (18.0, 2.0)], 6, 0.10)
+    for k in 0..8u64 {
+        let s = t.m.span(1.2, 2.8)
+        t.m.paint(if k % 3 == 0 { OTHER } else { STONE })
+        t.lump(v3((if k % 2 == 0 { 1.0 } else { -1.0 }) * t.m.span(13.0, 17.0), -0.4, -24.0 + 7.0 * k.to_f64()), v3(s, 0.75 * s, 1.35 * s), v3(0.4 * k.to_f64(), 2.0 * k.to_f64(), 0.2), 0.22)
+    }
+    t.m.paint(STONE)
+    t
+}
+
+/// A piece of it: how far along, which model, how much of it stands, a number of its own, and whether it is turned about.
+struct WallPiece { u: f64, model: u64, left: f64, own: f64, back: bool }
+/// The pieces of it, from the neck on.
+priv fn wall_row(g: Ground) -> Vec<WallPiece> {
+    let how = rank_of(g.long)
+    let s = g.long.runs[0]
+    let r = Rng.new(g.number ^ 0x3a11)
+    let out: Vec<WallPiece> = []
+    let u = s.from + 27.0 / (g.stretch * g.drawn(run_point(s, s.from)))
+    // so many more of this kind come, and then so many plain ones
+    let (kind, more, plain, back) = (WHOLE, 0u64, 2u64, false)
+    while u < s.to {
+        let km = g.stretch * g.drawn(run_point(s, u))
+        let part = (u - s.from) / (s.to - s.from)
+        let (pick, which, own, many) = (r.next(), r.next(), r.next(), r.next())
+        if more == 0 && plain == 0 {
+            // what comes next: mostly what there is most of here, in a row
+            let what = if how.what == MANY || pick < 0.22 { (pick * 90.0).to_u64() % 3 } else { how.what }
+            let row = if how.what == MANY { 1.0 + 2.4 * many } else if what == how.what { mix(0.5, 1.0, many) * how.some } else { 1.0 }
+            // (nobody finds a gateway on one that is broken, or that has been full of them for long)
+            kind = if what == AVENUE && how.what != BROKEN { WAY } else if what == ARCADE || what == AVENUE { if which < 0.55 { GATE } else { TWIN } } else if row < 2.0 { BREACH } else { OPEN }
+            more = std.num.max(1, row.round().to_u64())
+            plain = std.num.max(1, (how.plain * mix(0.5, 1.2, own)).round().to_u64())
+            back = many * 7.0 % 1.0 < 0.5
+        }
+        let model = WHOLE + (which * 3.0).to_u64() % 3
+        if more > 0 {
+            model = kind
+            more -= 1
+        } else { plain -= 1 }
+        if part > how.ruin + 0.04 { model = RUIN + (if which < 0.35 { 1 } else { 0 }) }
+        // toward its end more and more of it is missing
+        if !(part > how.ruin && own < 0.75 * smoothstep(part, how.ruin, 1.0)) && (s.to - u) * km > WRECK_LONG + 32.0 { out.push(WallPiece { u, model, left: wall_left(how, part), own, back }) }
+        u = wall_next(g, u, WALL_STEP * how.size)
+    }
+    out
+}
+/// Where it is so many km on from `u`, as one goes: aslant, and up or down a slope.
+priv fn wall_next(g: Ground, u: f64, step: f64) -> f64 {
+    let s = g.long.runs[0]
+    let here = run_point(s, u).scale(wall_foot(g, u))
+    let on = step / g.stretch
+    for _ in 0..3 {
+        on *= step / dist(here, run_point(s, u + on).scale(wall_foot(g, u + on)))
+    }
+    u + on
+}
+
+pub fn wall_stands(g: Ground) -> Vec<Stand> {
+    let s = g.long.runs[0]
+    let how = rank_of(g.long)
+    let out: Vec<Stand> = []
+    let from = run_point(s, s.from)
+    out.push(stand_on(from, run_way(s, s.from), wall_foot(g, s.from), math.DQuat.IDENTITY, 1.0, NECK, 0.3))
+    for p in wall_row(g) {
+        let d = run_point(s, p.u)
+        let (turned, high) = along_slope(g, p.u, WALL_STEP * how.size)
+        if p.back && (p.model == BREACH || p.model == OPEN) { turned = turned.mul(math.DQuat.from_rotation_y(std.f64.PI)) }
+        // (where little of it stands the rest is in the ground)
+        out.push(stand_on(d, run_way(s, p.u), high - (1.0 - p.left) * WALL_FLOOR * how.size, turned, how.size, p.model, p.own))
+    }
+    let (turned, high) = along_slope(g, s.to, 2.0 * WRECK_LONG)
+    out.push(stand_on(run_point(s, s.to), run_way(s, s.to), high, turned, 1.0, WRECK, 0.6))
+    out
+}
+/// How something `long` km that lies along the slope at `u` is turned, and how high its middle is.
+priv fn along_slope(g: Ground, u: f64, long: f64) -> (math.DQuat, f64) {
+    let s = g.long.runs[0]
+    let e = 0.5 * long / (g.stretch * g.drawn(run_point(s, u)))
+    let (behind, before) = (wall_foot(g, u - e), wall_foot(g, u + e))
+    (math.DQuat.from_rotation_x(-std.f64.atan2(before - behind, long)), 0.5 * (behind + before))
+}
+/// Which way out it is for a ship at `q` that is caught under a roof: along the piece that has fallen, and out of a gate to the side that it is nearer to.
+pub fn wall_out(g: Ground, q: math.DVec3) -> Option<math.DVec3> {
+    for t in wall_stands(g) {
+        let off = q.sub(t.at.t)
+        let size = t.at.x.length()
+        let model = t.model - LONG_FROM
+        let (x, z) = (off.dot(t.at.x) / (size * size), off.dot(t.at.z) / (size * size))
+        if model == WRECK && x.abs() < 10.0 && z.abs() < WRECK_LONG + 1.0 {
+            // (to the nearest of its four openings)
+            let (best, least) = (0.0f64, 1.0e9f64)
+            for to in [-WRECK_LONG - 3.0, -7.2, 12.2, WRECK_LONG + 3.0] { if (to - z).abs() < least { best = to - z ; least = best.abs() } }
+            return .Some(unit(t.at.z).scale(if best < 0.0 { -1.0 } else { 1.0 }))
+        }
+        if (model == GATE || model == TWIN) && x.abs() < WALL_HALF + 2.0 && z.abs() < 0.5 * WALL_PIECE { return .Some(unit(t.at.x).scale(if x < 0.0 { -1.0 } else { 1.0 })) }
+    }
+    .None
+}
+/// How high the ground of the body is that it stands on at `u`, from the middle of the planet.
+priv fn wall_foot(g: Ground, u: f64) -> f64 { g.stretch + g.lie(run_point(g.long.runs[0], std.f64.clamp(u, g.long.runs[0].from, g.long.runs[0].to))) }
+priv fn stand_on(d: math.DVec3, on: math.DVec3, r: f64, turned: math.DQuat, size: f64, model: u64, own: f64) -> Stand {
+    Stand { model: LONG_FROM + model, at: Xf.of(d.scale(r), from_basis(d.cross(on), d, on).mul(turned), math.DVec3.splat(size)), size: 66.0, own }
+}
+
+// ---- the sand ----
+
+/// A place where sand runs out of it, or over it: the ground there, the ways up, along and away from the sand, how large it all is, which model stands
+/// there and a number of its own.
+pub struct Blow { at: math.DVec3, up: math.DVec3, on: math.DVec3, lee: math.DVec3, size: f64, model: u64, own: f64 }
+pub fn wall_blows(g: Ground) -> Vec<Blow> {
+    let how = rank_of(g.long)
+    let s = g.long.runs[0]
+    let out: Vec<Blow> = []
+    for p in wall_row(g) {
+        let gate = p.model == GATE || p.model == TWIN
+        if p.left < 0.9 || !(gate || p.own > 0.72) { continue }
+        let (d, on) = (run_point(s, p.u), run_way(s, p.u))
+        out.push(Blow { at: d.scale(wall_foot(g, p.u)), up: d, on, lee: on.cross(d).scale(how.side), size: how.size, model: p.model, own: p.own })
+    }
+    out
+}
+/// Sand that runs: out of the gates to the side that is blown bare, and in veils over the parapets here and there, all of it with the wind.
+pub fn wall_sand(blows: [Blow], q: math.DVec3, t: f64, mut out: Airs) {
+    for b in blows {
+        let far = dist(b.at, q)
+        if far > 420.0 { continue }
+        let seen = 1.0 - smoothstep(far, 260.0, 420.0)
+        if b.model == GATE || b.model == TWIN {
+            for k in 0..16u64 {
+                let x = std.f64.rem_euclid(t / 7.0 + k.to_f64() / 16.0 + b.own, 1.0)
+                let aside = (if b.model == TWIN { if k % 2 == 0 { 6.2 } else { -6.2 } } else { 0.0 }) + 2.6 * (k.to_f64() * 2.4).sin() * (0.7 + x)
+                let at = b.at.add(b.lee.scale(b.size * (4.0 + 22.0 * x))).add(b.on.scale(b.size * aside)).add(b.up.scale(1.4 + 1.6 * x))
+                air_puff(mut out.dust, at, seen * 0.55 * smoothstep(x, 0.0, 0.12) * (1.0 - smoothstep(x, 0.45, 1.0)), 2.2 + 4.0 * x)
+            }
+            continue
+        }
+        // a veil: over the crest, and down behind it
+        let much = smoothstep((t / 9.0 + b.own * 40.0).sin(), -0.1, 0.7)
+        for k in 0..14u64 {
+            let x = std.f64.rem_euclid(t / 5.0 + k.to_f64() / 14.0, 1.0)
+            let at = b.at.add(b.lee.scale(b.size * (WALL_HALF + 0.5 + 5.0 * x))).add(b.on.scale(7.0 * (k.to_f64() * 2.4 + b.own * 9.0).sin())).add(b.up.scale(b.size * (PARAPET - (PARAPET - 0.5) * x * x)))
+            air_puff(mut out.dust, at, seen * much * 0.42 * smoothstep(x, 0.0, 0.15) * (1.0 - smoothstep(x, 0.6, 1.0)), 1.5 + 2.4 * x)
+        }
+    }
+}
+
+test "a wall stands from its neck to its ruins, with sand on one side, and no two are alike" {
+    let lat = make_lattice()
+    let (seen, gates, ways, breaches, left) = (0u64, 0u64, 0u64, 0u64, 0u64)
+    let kinds: [u64; 4] = [0; 4]
+    for seed in 0u32..40 { for sort in [SLABS, ARCHES] { for kind in 1u32..9 {
+        let g = Ground.new(seed * 131 + kind, 140.0 + 40.0 * seed.to_f64(), STRANGE_BARE + 16 * sort + BODY_FROM * kind, false)
+        if g.long.kind == 0 { continue }
+        assert g.long.kind == WALL && g.long.many == 1
+        seen += 1
+        let how = rank_of(g.long)
+        if how.side < 0.0 { left += 1 }
+        kinds[how.what] += 1
+        let all = wall_stands(g)
+        assert all.len() > 12 && all.len() < 160 && all[0].model == LONG_FROM + NECK
+        for t in all {
+            assert t.model < LONG_FROM + LONG_MODELS
+            if t.model == LONG_FROM + GATE || t.model == LONG_FROM + TWIN { gates += 1 }
+            if t.model == LONG_FROM + WAY { ways += 1 }
+            if t.model == LONG_FROM + BREACH || t.model == LONG_FROM + OPEN { breaches += 1 }
+            assert how.what != BROKEN || t.model != LONG_FROM + WAY
+        }
+        // the sand is on one side of it, and it lies higher there
+        let s = g.long.runs[0]
+        let u = mix(s.from, s.to, 0.35)
+        let (d, on) = (run_point(s, u), run_way(s, u))
+        let across = d.cross(on).scale(9.0 / g.stretch)
+        let (a, b) = (g.probe(lat, unit(d.add(across))).land, g.probe(lat, unit(d.sub(across))).land)
+        assert (a.matter - b.matter).abs() > 0.9 && (a.wear - b.wear).abs() > 0.9
+    } } }
+    assert seen > 60 && left * 4 > seen && left * 4 < 3 * seen && gates > 2 * seen && ways > seen && breaches > seen
+    for k in kinds { assert k * 8 > seen }
+}
+
+test "there is no step in the ground of a wall, past its ends and round them, and its pieces reach each other" {
+    let lat = make_lattice()
+    let (walked, steps, joints) = (0u64, 0u64, 0u64)
+    for seed in 0u32..14 { for kind in 1u32..9 {
+        let g = Ground.new(seed * 131 + kind, 150.0 + 90.0 * seed.to_f64(), STRANGE_BARE + 16 * (if seed % 2 == 0 { SLABS } else { ARCHES }) + BODY_FROM * kind, false)
+        if g.long.kind == 0 { continue }
+        let s = g.long.runs[0]
+        let plain = Ground { long: Long {}, ..g.clone() }
+        for mid in [run_point(s, s.from), run_point(s, s.to)] {
+            let (a, b) = (across(mid), mid.cross(across(mid)))
+            for r in [8.0f64, 20.0, 34.0, 56.0, 82.0] {
+                let (was, had) = (mid, Land {})
+                let n = (r * std.f64.TAU / 0.25).to_u64()
+                for k in 0..n {
+                    let w = ring_at(k, n)
+                    let d = unit(mid.add(a.scale(r / g.stretch * w.cos())).add(b.scale(r / g.stretch * w.sin())))
+                    let its = g.probe(lat, d).land
+                    if k > 0 && ((its.height - had.height).abs() > 0.12 || (its.matter - had.matter).abs() > 0.3) {
+                        // (what is only steep is level once it is looked at closely enough)
+                        let (from, to, low, high) = (was, d, had, its)
+                        for _ in 0..12 {
+                            let half = unit(from.add(to))
+                            let m = g.probe(lat, half).land
+                            if (m.height - low.height).abs() + (m.matter - low.matter).abs() > (high.height - m.height).abs() + (high.matter - m.matter).abs() {
+                                to = half
+                                high = m
+                            } else {
+                                from = half
+                                low = m
+                            }
+                        }
+                        // (slabs lie over each other, with a wall or without)
+                        let (one, two) = (plain.probe(lat, from).land, plain.probe(lat, to).land)
+                        let own = (one.height - two.height).abs() > 0.1 * (high.height - low.height).abs() + 0.001 || (one.matter - two.matter).abs() > 0.5 * (high.matter - low.matter).abs()
+                        if ((high.height - low.height).abs() > 0.02 || (high.matter - low.matter).abs() > 0.05) && !own { steps += 1 }
+                    }
+                    walked += 1
+                    was = d
+                    had = its
+                }
+            }
+        }
+        // (from the end of one to the beginning of the next, in the middle of the lane: they lie over each other)
+        let all = wall_row(g)
+        let size = rank_of(g.long).size
+        for i in 1..all.len() {
+            let (p, q) = (run_point(s, all[i - 1].u), run_point(s, all[i].u))
+            let far = dist(p.scale(wall_foot(g, all[i - 1].u)), q.scale(wall_foot(g, all[i].u)))
+            if far > 1.5 * WALL_STEP * size { continue }
+            joints += 1
+            assert far < (WALL_PIECE - 1.2) * size
+        }
+    } }
+    assert walked > 50000 && joints > 500 && steps == 0
+}

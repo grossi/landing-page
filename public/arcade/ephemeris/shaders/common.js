@@ -34,6 +34,20 @@ void main() {
 }`;
 
 export const fragment = (text) => `${HEAD}out vec4 pixel;\n${text}`;
+/** How far off the clouds of a world are goes in two bytes beside their color, up to so many of its km. */
+export const CLOUDS_AWAY = '64.';
+/** What the clouds lay over a point of the ship, its flames and its trails, \`away\` in front of the eye: their color, which
+ *  is multiplied already, and how much they hide. They are a shell with no thickness, and the ship flies some km ahead
+ *  of the eye: so they close over it bit by bit, as it goes on behind them, and not at a stroke. They have to be done by
+ *  half the way from it to the eye, for by then they thin out round that. \`beyond\`: what one pixel is of the picture;
+ *  a km of that world here, 0 where no cloud can be in the way; and how far off the ship is. */
+export const CLOUDED = `uniform sampler2D layer, layerAway; uniform vec4 beyond;
+vec4 cloudsOver(float away) {
+  if (beyond.z <= 0.) return vec4(0.);
+  vec2 at = gl_FragCoord.xy * beyond.xy, far = texture(layerAway, at).rg;
+  away /= beyond.z;
+  return texture(layer, at) * smoothstep(0., clamp(.5 * away, .5, 4.), away - (far.x + far.y / 255.) * ${CLOUDS_AWAY});
+}`;
 const DEPTH_AT = `in float reach; uniform float depthBy;
 #ifdef REVERSED
 float depthAt(float away) { return min(1., depthBy / max(away, 1e-9)); }

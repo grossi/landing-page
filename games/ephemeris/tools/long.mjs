@@ -18,8 +18,8 @@ export function longOf(p) {
 }
 /** The same without what must be asked of the module (`on`, `land`, `lamps`): only numbers, and nothing to free. */
 export function longTold(p) { const l = longOf(p); if (!l) return null; l.free(); const { kind, runs, joint, things, R, scale } = l; return { kind, runs, joint, things, R, scale }; }
-/** The first of these planets that has one, and it, to be freed: null if none has. */
-export function firstLong(planets) { for (const p of planets) { const l = longOf(p); if (l) return { p, l }; } return null; }
+/** The first of these planets that has one of a kind (1 a vein, 2 a wall), and it, to be freed: null if none has. */
+export function firstLong(planets, kind) { for (const p of planets) { const l = longOf(p); if (l?.kind === kind) return { p, l }; l?.free(); } return null; }
 /** What of a model is solid. */
 const solids = new Map();
 const solid = (kind, model) => { const key = `${kind} ${model}`; if (!solids.has(key)) { let n = 0; const v = numbers([], 7 * 400, (a, c, o, m) => { n = e.eph_along_hull(kind, model, o, m); }); solids.set(key, Array.from({ length: n }, (_, i) => v.slice(i * 7, i * 7 + 7))); } return solids.get(key); };
@@ -29,6 +29,9 @@ const toBlock = (x, r) => {
 };
 /** How far `q`, local km from the planet's middle, is from the nearest solid thing along it. */
 export const clear = (l, q) => { let least = 1e9; for (const t of l.things) { const off = sub(q, t.at); if (long(off) > 48 * t.size) continue; const at = t.axes.map((a) => dot(off, a) / (t.size * t.size)); for (const b of solid(l.kind, t.model)) least = Math.min(least, toBlock(at, b) * t.size); } return least; };
+
+/** The stick of somebody who flies `to`, in the planet's frame, with `f` from `frameOf`. */
+export function steer(g, f, to) { const d = g.debug(), way = sub(f.world(to), d.p), n = long(way), v = way.map((c) => c / n), side = [d.nose[1] * d.crown[2] - d.nose[2] * d.crown[1], d.nose[2] * d.crown[0] - d.nose[0] * d.crown[2], d.nose[0] * d.crown[1] - d.nose[1] * d.crown[0]], held = (x) => Math.max(-1, Math.min(1, 3 * x)); return dot(v, d.nose) < 0 ? [1, 0.2] : [held(dot(v, side)), held(dot(v, d.crown))]; }
 
 /** The planet `p` as it stands now. */
 export const now = (g, p) => { const off = (w) => long(sub([w.x, w.y, w.z], [p.x, p.y, p.z])); return g.text(2).filter((w) => w.name === p.name).sort((a, b) => off(a) - off(b))[0]; };

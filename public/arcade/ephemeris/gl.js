@@ -23,7 +23,7 @@ import { inView } from './vectors.js';
 import { wallOf, worldsBehind } from './wall.js';
 import { worlds } from './worlds/index.js';
 
-const { HOLE, GROUND, FLOOD, AIR, SKY, DOTS, WEATHER, CLOUDS, STAR, SCENERY, MOTES, PIECE } = PROGRAM;
+const { HOLE, GROUND, FLOOD, AIR, SKY, DOTS, WEATHER, CLOUDS, STAR, SCENERY, MOTES, PIECE, SHIP, STREAM } = PROGRAM;
 const FAR = 1000000, NEAR = 0.008; // planet km; without EXT_clip_control nothing is seen past the first
 // Samples to a pixel. It never changes: every shader would have to be made again for it.
 const SAMPLES = 4;
@@ -223,6 +223,9 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     };
     for (let at = 0; at < count * STRIDE; at += STRIDE) if (isSoft(d, at)) soft = at;
     const unseen = worldsBehind(wall, d, count);
+    // the ship in the list; and a km of the world whose clouds are laid already, where ship and eye can be on two sides of them
+    let hull = -1, cloudy = 0, off = 0;
+    const among = (p, its = true) => gl.uniform4f(p.at.beyond, 1 / canvas.width, 1 / canvas.height, its ? cloudy : 0, off);
     for (let at = 0; at < count * STRIDE; at += STRIDE) {
       const id = d[at];
       // soft effects are painted all at once, where the last of them stands
@@ -253,6 +256,19 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
         if (!p || !choice.find(d, at)) continue;
         cover(false);
         small.layHaze(p, d, at, s);
+        // (the ship once more, as far as they close over it: they are laid over all alike)
+        const ship = id === CLOUDS && hull >= 0 && s.ground?.altitude > 2 * s.ground?.scale && s.ground.altitude < 60 * s.ground.scale && d[at + PLANET.under] <= 0 && choice.find(d, hull);
+        if (ship) {
+          cloudy = s.ground.scale;
+          off = -[0, 1, 2].reduce((sum, k) => sum + s.view[2 + 3 * k] * d[hull + HEAD.place + k], 0);
+          blend(gl, MIX.NONE);
+          cull(gl, d[hull + HEAD.cull]);
+          gl.depthMask(false);
+          small.lendClouds();
+          begin(ship, s);
+          among(ship);
+          draw(ship, d, hull, s);
+        }
         forget();
         continue;
       }
@@ -274,6 +290,9 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       // the sea is seen through but still stands in front of what is behind it
       gl.depthMask((mix === MIX.NONE && id !== SKY) || id === FLOOD || id === HOLE || id === GROUND);
       drawUniforms(p, d, at, s);
+      if (id === SHIP) hull = at;
+      // (its flames and its two trails, but not what else is a ribbon)
+      if (p.at.beyond) { if (cloudy) small.lendClouds(); among(p, id !== STREAM || d[at + HEAD.mesh] === MESH.FIRE || d[at + HEAD.mesh] === MESH.MIST); }
       cover(id === SCENERY || id === PIECE);
       if (id === HOLE) bend.tell(p.at, d, at);
       if (tile !== undefined) small.tellTile(p.at, tile, d, at);

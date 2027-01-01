@@ -74,7 +74,8 @@ const OWN = [
   { id: P.WEATHER, name: 'weather', laid: true, plain: [LAID] },
   { name: 'weatherDeep', plain: [LAID] },
   { name: 'weatherLaid', picture: [LAID] },
-  { id: P.CLOUDS, name: 'clouds', laid: true, plain: [LAID] },
+  // (and how far off they are, for the ship that goes through them)
+  { id: P.CLOUDS, name: 'clouds', laid: true, pair: [LAID] },
   { name: 'cloudsLaid', picture: [LAID] },
   { id: P.SCENERY, name: 'scenery', picture: [COVER] },
   { name: 'sceneryDeep', picture: [COVER] },
@@ -99,6 +100,6 @@ export const mixOf = (effect, asked = OVER) => (effect?.over ? LAID : effect?.ad
 export function looksOf(key) {
   const [name, kind] = key.split(':'), world = worlds[kind], effect = name.startsWith('effect') && world.effects[name.slice(6) - 1];
   if (effect) return effect.soft ? [['plain', VEIL]] : [['picture', mixOf(effect)]];
-  const row = TABLE.find((r) => r.name === name) ?? {}, into = row.small && world.small ? ['small'] : ['sheet', 'picture', 'plain', 'shadow', 'light', 'screen'];
+  const row = TABLE.find((r) => r.name === name) ?? {}, into = row.small && world.small ? ['small'] : ['sheet', 'picture', 'plain', 'pair', 'shadow', 'light', 'screen'];
   return into.flatMap((what) => ((typeof row[what] === 'function' ? row[what](Number(kind)) : row[what]) ?? []).map((mix) => [what, mix]));
 }
