@@ -1,7 +1,8 @@
 // Nothing on a world may change its size, rise or slide to come into view: it is there from
 // far off, or it is let in, grain by grain, while it is small.
-//   node checks/still.mjs [world 0..6, or sort00..sort15, pair00..pair11, more00..more10 ...] [--numbers | --shader] [--sudden]
-// The bare planets beyond home are looked at by their sort (1 and 3: they draw nothing by themselves).
+//   node checks/still.mjs [world 0..6, or sort00..sort15, pair00..pair11, more00..more10, or a like by its name ...] [--numbers | --shader] [--sudden]
+// The bare planets beyond home are looked at by their sort (1 and 3: they draw nothing by themselves),
+// and the likes of the seven by 3 alone: they are larger than those, and there is more to sow on the same way down.
 // --numbers does without a browser (1 to 3), --shader is only what needs one (4); --sudden
 // lists what is drawn from some height on, and how large it would have been before.
 //
@@ -21,8 +22,10 @@ import { args, finish, flag, say } from '../tools/common.mjs';
 import { near as planets } from '../tools/planets.mjs';
 import { Game, e, numbers } from './core.mjs';
 
-const numbersOnly = flag('--numbers'), shaderOnly = flag('--shader'), sudden_ = flag('--sudden'), asked = args.length ? args : [0, 1, 2, 3, 4, 5, 6, ...Array.from({ length: 16 }, (_, i) => `sort${String(i).padStart(2, '0')}`), ...Array.from({ length: 12 }, (_, i) => `pair${String(i).padStart(2, '0')}`), ...Array.from({ length: 11 }, (_, i) => `more${String(i).padStart(2, '0')}`)];
-const sorts = asked.filter((a) => /^(sort|pair|more)/.test(a)), kinds = asked.filter((a) => !/^(sort|pair|more)/.test(a)).map(Number);
+/** Large likes of worlds 2 and 1: before the sowing went by how much is to be seen, one in twenty and one in twelve of the trees came late on the first two. */
+const LIKES = ['VELCAL-1', 'SENCAL-8', 'TAUDUV-8'];
+const numbersOnly = flag('--numbers'), shaderOnly = flag('--shader'), sudden_ = flag('--sudden'), asked = args.length ? args : [0, 1, 2, 3, 4, 5, 6, ...Array.from({ length: 16 }, (_, i) => `sort${String(i).padStart(2, '0')}`), ...Array.from({ length: 12 }, (_, i) => `pair${String(i).padStart(2, '0')}`), ...Array.from({ length: 11 }, (_, i) => `more${String(i).padStart(2, '0')}`), ...LIKES];
+const sorts = asked.filter((a) => /^(sort|pair|more)/.test(a)), likes = asked.filter((a) => /^[A-Z]+-\d+$/.test(a)), kinds = asked.filter((a) => !sorts.includes(a) && !likes.includes(a)).map(Number);
 // (all bare planets have one shader, and that is world 7 here)
 if (shaderOnly && !kinds.length) say(false, `--shader looks at worlds, and ${args.join(', ')} is none: 7 is the bare planets`);
 const LENS = 841; // pixels of 1080 that a thing as large as it is far off is high
@@ -199,6 +202,17 @@ for (const sort of shaderOnly ? [] : sorts) {
   f.frame(0, 0, 0, false);
   descends(sort, f, mid, p.radius);
   e.eph_free(g.h);
+  e.eph_free(f.h);
+}
+
+for (const name of shaderOnly ? [] : likes) {
+  const p = planets('20261127', 5).find((q) => q.name === name && /^like/.test(q.sort)), f = open();
+  if (!p) { say(false, `${name} is no like of the seven on that day`); continue; }
+  const mid = [p.x, p.y, p.z], way = [0.61, 0.5, 0.615];
+  f.start(-1);
+  f.frame(0, 0, 0, false);
+  e.eph_warp(f.h, ...mid.map((v, i) => v + way[i] * p.radius * 4.2), ...mid);
+  descends(`${name}, a like of world ${p.sort.slice(4)}`, f, mid, p.radius);
   e.eph_free(f.h);
 }
 
