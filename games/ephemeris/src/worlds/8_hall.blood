@@ -8,6 +8,8 @@ namespace eph
 
 /// How far down the floor lies, local km.
 const HALL_DEEP: f64 = -190.0
+/// And so low the lowest of it lies, where it has no gaps.
+pub const HALL_LOW: f64 = -215.0
 /// Under the deck the ship counts as no higher over the floor than this, local km: so the speed law and the view hold in
 /// the middle of the hall as they do near the ground. (Less, and the view would tip up through the clouds right under them)
 pub const HALL_CLOSE: f64 = 34.0
