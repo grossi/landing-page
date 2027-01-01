@@ -238,27 +238,56 @@ priv fn past_edge(g: Ground, q: math.DVec3, tall: f64) -> f64 {
 /// How far the land of a sort may lie under the body it is on, local km: through there one sees past it.
 priv fn rough(sort: u32) -> f64 { match sort { 3 => 18.0, 0 | 2 | 7 | 8 | 9 | 13 | 15 => 12.0, 4 | 5 => 2.5, _ => 5.0 } }
 /// Whether the body of a planet hides a patch from the eye: its middle and its four sides, `tall` over the ground.
-/// In cells, `cell` km each. What is near by is never asked for.
+/// In cells, `cell` km each. What is near by is never asked for. A landmark goes far deeper than the land of any sort,
+/// and stands higher: a ship at the bottom of a basin sees what stands there, and from afar one sees what stands on a tower.
 priv fn hidden(g: Ground, cell: f64, eye: math.DVec3, mid: math.DVec3, wide: f64, tall: f64) -> bool {
     let (up, ball) = (unit(mid), g.stretch / cell)
     if dist(mid, eye) * cell < 30.0 + wide * cell { return false }
     let (u, v) = sides(up)
     let far = 0.55 * wide / ball
-    let room = rough(g.sort) / cell
+    let room = std.f64.max(rough(g.sort), if g.other == ALONE { 0.0 } else { rough(g.other) }) / cell
+    let marked_ = g.mark.kind != 0
     for side in 0..5u64 {
         let d = if side == 0 { up } else { unit(madd(up, if side < 3 { u } else { v }, if side % 2 == 0 { far } else { -far })) }
         // (the middle of the cube may be well over or under the ground in it)
-        let to = d.scale(ball * g.drawn(d) + tall).sub(eye)
+        let to = d.scale(ball * g.drawn(d) + tall + (if marked_ { mark_room(g, d).1 / cell } else { 0.0 })).sub(eye)
         let free = true
         for k in 1..10u64 {
             if !free { continue }
             let p = madd(eye, to, k.to_f64() / 10.0)
             let r = p.length()
-            free = r >= ball * g.drawn(p.scale(1.0 / r)) - room
+            let under = p.scale(1.0 / r)
+            free = r >= ball * g.drawn(under) - room - (if marked_ { mark_room(g, under).0 / cell } else { 0.0 })
         }
         if free { return false }
     }
     true
+}
+
+/// How far off the farthest is that one sees from `q` on a body with a landmark, local km: what is `tall` there, over all that lies
+/// between, in eight directions. From a peak on a corner one looks down along whole sides, which are flatter than a ball is, and
+/// from the rim of a rift over all the low half of a planet. 0 for any other planet, and from high up (`ASLANT`).
+priv fn sees(g: Ground, q: math.DVec3, tall: f64) -> f64 {
+    let low = 1.0 - smoothstep((g.evened(q).length() - g.stretch) / g.stretch, ASLANT_FROM[0], ASLANT_FROM[1])
+    if g.body.kind == 0 || g.mark.kind == 0 || low <= 0.0 { return 0.0 }
+    let up = unit(q)
+    let (u, v) = sides(up)
+    let most = 0.0f64
+    for k in 0..8u64 {
+        let w = ring_at(k, 8)
+        let on = u.scale(w.cos()).add(v.scale(w.sin()))
+        let high = -1.0e9f64
+        for i in 1..15u64 {
+            let a = i.to_f64() * 0.05
+            let d = up.scale(a.cos()).add(on.scale(a.sin()))
+            let (_, rise) = mark_room(g, d)
+            let ground = g.stretch + g.lie(d)
+            let (x, y) = (ground * a.sin(), ground * a.cos() - q.length())
+            if (y + (tall + rise) * a.cos()) / x >= high { most = std.f64.max(most, (x * x + y * y).sqrt()) }
+            high = std.f64.max(high, (y - rough(g.sort)) / x)
+        }
+    }
+    most * low
 }
 
 /// How far off what grows is still drawn from high up: see `ASLANT`.
@@ -307,15 +336,18 @@ priv fn Stood.step(mut t: Stood, g: Ground, q: math.DVec3, mut depot: Depot) {
 pub struct Scatter {
     pub beds: Vec<Bed>
     pub stands: Vec<Stood>
-    /// What a like of a home world has of its own (`like_stands`), and what of each model of that is solid.
+    /// What a like of a home world has of its own (`like_stands`), or what stands along the long thing of a bare planet
+    /// (`long_stands`); what of each model of that is solid, from the model `solid_from` on, and how far from its foot any of that is.
     likes: Vec<Stand>
     solid: Vec<Vec<Block>>
+    solid_from: u64
+    reach: f64
     fresh: bool
     /// Which halls stand about: asked again and again by all that has to keep out of them.
     halls_: Halls
 }
 
-pub fn Scatter.none() -> Scatter { Scatter { beds: [], stands: [], likes: [], solid: [], fresh: true, halls_: Halls.new() } }
+pub fn Scatter.none() -> Scatter { Scatter { beds: [], stands: [], likes: [], solid: [], solid_from: LIKE_FROM, reach: LIKE_REACH, fresh: true, halls_: Halls.new() } }
 
 /// `fresh`: the ship is there already, and all of it is wanted as soon as may be.
 pub fn Scatter.new(make: u32, crops: Vec<Sown>, fresh: bool, mut depot: Depot) -> Scatter {
@@ -331,13 +363,19 @@ pub fn Scatter.new(make: u32, crops: Vec<Sown>, fresh: bool, mut depot: Depot) -
         let bands = [Band { patches: [], due: [], at: v3(1.0e9, 0.0, 0.0) } for _ in 0..c.bands.len()]
         beds.push(Bed { crop: c.clone(), bands: move bands, meshes: move meshes, lists: move lists, counts: move counts, stale: false, waited: 0, looked: 0.0, listed: v3(1.0e9, 0.0, 0.0), above: false })
     }
-    Scatter { beds: move beds, stands: [], likes: [], solid: [], fresh, halls_: Halls.new() }
+    Scatter { beds: move beds, stands: [], likes: [], solid: [], solid_from: LIKE_FROM, reach: LIKE_REACH, fresh, halls_: Halls.new() }
 }
 
 /// Puts up what a world has standing about.
 pub fn Scatter.stand(mut s: Scatter, g: Ground, lat: [f32], mut depot: Depot) {
     s.likes = like_stands(g, lat)
     if s.likes.len() > 0 { s.solid = [like_hull(g.kind, i) for i in 0..LIKE_MODELS] }
+    if g.long.kind != 0 {
+        s.likes = long_stands(g)
+        s.solid = [t.hull.clone() for t in long_things(g.long.kind)]
+        s.solid_from = LONG_FROM
+        s.reach = LONG_REACH
+    }
     let all = stands_of(g)
     for t in s.likes { all.push(t.clone()) }
     let most: u64 = 0
@@ -358,7 +396,7 @@ pub fn Scatter.stand(mut s: Scatter, g: Ground, lat: [f32], mut depot: Depot) {
         let count = rows.len() / INSTANCE
         if count == 0 { continue }
         let lists = [depot.add(PLANTED, Vec.filled<f32>(INSTANCE, 0.0), 0), depot.add(PLANTED, Vec.filled<f32>(INSTANCE, 0.0), 0), depot.add(PLANTED, Vec.filled<f32>(INSTANCE, 0.0), 0)]
-        s.stands.push(Stood { rows: move rows, meshes: [mover_mesh(g.kind, m) + 2, mover_mesh(g.kind, m) + 3, speck_mesh(g.kind, m)], lists, counts: [0, 0, 0], size: size / count.to_f64(), at: v3(1.0e9, 0.0, 0.0), founded: m >= LIKE_FROM })
+        s.stands.push(Stood { rows: move rows, meshes: [mover_mesh(g.make(), m) + 2, mover_mesh(g.make(), m) + 3, speck_mesh(g.make(), m)], lists, counts: [0, 0, 0], size: size / count.to_f64(), at: v3(1.0e9, 0.0, 0.0), founded: m >= LIKE_FROM })
     }
 }
 
@@ -487,6 +525,7 @@ priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32]
             // (the ground under a seat may be another's, and is then made round that one)
             if c.seated && !seat_holds(g, lat, root.scale(g.stretch), c.spacing, id) { continue }
             let probe = g.probe(lat, root)
+            if g.long.kind != 0 && long_clears(g, root, c.sizes[0], c.hulls.len() > 0) { continue }
             // (heights are told from the body, and so is how deep a thing is sunk)
             let low = g.lie(root)
             let falls = g.falls(root)
@@ -703,13 +742,15 @@ pub fn Scatter.step(mut s: Scatter, g: Ground, lat: [f32], flood: Flood, q: math
     let at_once = s.fresh
     let left = if at_once { AT_ONCE } else { tries }
     // (as far as the horizon, and what stands up from behind it)
+    let reach = sees(g, q, OVER_EDGE)
+    let seen = std.f64.max(seen_edge(g, q), reach)
     for i in 0..s.beds.len() { for k in 0..s.beds[i].bands.len() {
         let its = s.beds[i].crop.bands[k]
         let spacing = s.beds[i].crop.spacing
         let wet = s.beds[i].crop.wet
         let tallest = OVER_EDGE
         for size in s.beds[i].crop.sizes { tallest = std.f64.max(tallest, 1.6 * size) }
-        let edge = std.f64.min(past_edge(g, q, tallest), seen_edge(g, q) + tallest)
+        let edge = std.f64.min(std.f64.max(past_edge(g, q, tallest), reach), seen + tallest)
         if plan(mut s.beds[i].bands[k], g, its.wide, g.stretch / spacing, std.f64.min(its.far, THINS * g.stretch) / spacing, edge / spacing, s.beds[i].eye(g, flood, q), tallest / spacing) && wet { s.beds[i].stale = true }
     } }
     // first whatever is the farthest within its sight, of all the crops
@@ -863,12 +904,12 @@ pub fn Scatter.clear(s: Scatter, mut q: math.DVec3, r: f64) -> bool {
     for t in s.likes {
         let size = t.at.x.length()
         let off = q.sub(t.at.t)
-        if off.length_sq() > (LIKE_REACH * size + r) * (LIKE_REACH * size + r) { continue }
+        if off.length_sq() > (s.reach * size + r) * (s.reach * size + r) { continue }
         // (as large every way: only turned, and made larger or smaller)
         let k = 1.0 / (size * size)
         let at = v3(off.dot(t.at.x) * k, off.dot(t.at.y) * k, off.dot(t.at.z) * k)
         let was = at
-        for b in s.solid[t.model - LIKE_FROM] { if b.clear(mut at, r / size) { hit = true } }
+        for b in s.solid[t.model - s.solid_from] { if b.clear(mut at, r / size) { hit = true } }
         if at != was { q = t.at.at(at) }
     }
     hit
@@ -885,7 +926,7 @@ pub fn Scatter.show_likes(s: Scatter, g: Ground, q: math.DVec3, mut show: Show) 
     for t in s.likes {
         let far = dist(t.at.t, q)
         let there = stands_near(far)
-        if there <= 0.0 || far > past_edge(g, q, OVER_EDGE + LIKE_REACH) { continue }
+        if there <= 0.0 || far > past_edge(g, q, OVER_EDGE + s.reach) { continue }
         // (the second number is its world's affair: in a Library the season, on a Sea it would have it swim)
         show.mover(t.model, t.at, stands_where(t.at, 0.0, if g.kind == 2 { 1.0 + t.own } else { 0.0 }))
         show.let_in(there)

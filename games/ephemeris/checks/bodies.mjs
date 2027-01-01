@@ -48,6 +48,13 @@ function footing(p, { R, land }, things) {
     const feet = ends.filter((b) => b[1] < foot + 0.1), spots = feet.map((b) => { const q = turn([qx, qy, qz, qw], [b[0] * wide, b[1] * tall, b[2] * wide]); return [x + q[0], y + q[1], z + q[2]]; }), h = land(spots.map(unit)); gaps.push({ gap: Math.max(...spots.map((s, i) => Math.hypot(...s) - R - h[i][0])), wide, key }); }
   return gaps;
 }
+/** Of what stands in plain sight from 3 km over each of `eyes`, how much is not made there, though it is for a ship elsewhere: so far off, radii. */
+function sight(p, { k, R, land }, eyes, fars) {
+  const made = (d, up) => { const r = R + land([d])[0][0] + up; new Float64Array(e.memory.buffer, IN, 3).set(d.map((c) => c * r)); const n = e.eph_things(k, p.make, IN, 3, OUT, BIG), v = Array.from(new Float64Array(e.memory.buffer, OUT, n * 12)); return { eye: d.map((c) => c * r), its: Array.from({ length: n }, (_, i) => v.slice(i * 12, i * 12 + 12)) }; }, named = (t) => t.slice(0, 5).map((x) => x.toFixed(1)).join();
+  let plain = 0, lost = 0; for (const d of eyes) { const { eye, its } = made(d, 3), had = new Set(its.map(named)), more = new Map(), [u, w] = sides(d); for (const far of fars) for (let a = 0; a < 6; a++) for (const t of made(unit(d.map((c, i) => c + far * (Math.cos(a * 1.0472) * u[i] + Math.sin(a * 1.0472) * w[i]))), 6).its) more.set(named(t), t);
+    for (const [key, t] of more) { const foot = t.slice(2, 5), top = foot.map((c) => c * (1 + (0.8 * t[10]) / Math.hypot(...foot))), off = Math.hypot(...top.map((c, i) => c - eye[i])), size = Math.max(t[9], t[10]); if (off > 170 * size || off > 700) continue; const line = Array.from({ length: 50 }, (_, i) => eye.map((c, j) => c + (top[j] - c) * ((i + 1) / 51))), g = land(line.map(unit)); if (!line.every((q, i) => Math.hypot(...q) - R > g[i][0])) continue; plain++; if (!had.has(key)) { lost++; if (process.env.SAY) console.log('  lost:', off.toFixed(0), 'km off,', size.toFixed(1), 'large, crop', t[0], 'ship', (Math.hypot(...eye) - R).toFixed(0), 'foot', (Math.hypot(...foot) - R).toFixed(0)); } } }
+  return [plain, lost];
+}
 /** A flight near a planet: `over` is where the eye is, `put` puts the ship over a way up, on its way to another. */
 function flight(p, { land, scale, R }) {
   const g = new Game(DAY); g.start(-1); e.eph_warp(g.h, p.x + p.radius * 1.8, p.y, p.z, p.x, p.y, p.z); for (let i = 0; i < 3; i++) g.frame(1 / 60, 0, 0, false);
@@ -70,6 +77,9 @@ function landmark(p) {
   // what stands in it
   const free = (g) => { const things = []; for (const d of [p.way, ...about(p.way, wide * R, 4)]) { let n = 0; const v = numbers(d.map((c) => c * (R + g.land([d])[0][0] + 12)), 60000, (a, c, o, m) => { n = e.eph_things(g.k, p.make, a, c, o, m); }); for (let i = 0; i < n; i++) things.push(v.slice(i * 12, i * 12 + 12)); } const gaps = footing(p, g, things); return [gaps.filter((x) => x.gap > 0.10 * x.wide).length, gaps.length]; };
   const [[a, n], [b, m]] = [free(its), free(was)]; if (n) say(a / n <= (m ? b / m : 0) + 0.04 + 2 / n, `${name}: of ${n} things with feet ${a} have one over the ground; as a ball ${b} of ${m}`);
+  // what stands in plain sight from where it is lowest, from its middle, and from its rim or the edge of its top
+  { const rim = about(p.way, 1.15 * wide * R, 1500), up = land(rim).map((x) => x[0]), eyes = [spots[h.reduce((x, v, i) => (v[0] < h[x][0] ? i : x), 0)], p.way, rim[up.indexOf(Math.max(...up))]], fars = [0.08, 0.16, 0.3, 0.5], [plain, lost] = sight(p, its, eyes, fars), [plain_, lost_] = sight(p, was, eyes, fars);
+    say(lost <= 2 + plain * 0.01, `${name}: of ${plain} things in plain sight from its lowest place, its middle and its rim ${lost} are not made; as a ball ${lost_} of ${plain_}`); }
   if (p.mark === 'tower') { const top = land(about(p.way, 0.7 * wide * R, 200)).map((x) => x[0]), ball = was.land(about(p.way, 0.7 * wide * R, 200)).map((x) => x[0]), d = top.map((x, i) => x - ball[i]); say(Math.max(...d) - Math.min(...d) < 0.02 || [2, 3, 4, 9, 12, 13].includes(sort), `${name}: its top is as level as on a ball (${(Math.max(...d) - Math.min(...d)).toFixed(2)} km)`); }
   // flown: into it or at it on the burn from outside, stick at rest; a stop where it is lowest or on top of it, a look round, and away
   const { g, over, put } = flight(p, its), [u, w] = sides(p.way), high = ['basin', 'rift'].includes(p.mark) ? null : p.way, best = high ?? spots[h.reduce((x, v, i) => (v[0] < h[x][0] ? i : x), 0)], from = unit(p.way.map((c, i) => c + 1.5 * Math.max(wide, 0.1) * (p.mark === 'rift' || p.mark === 'half' || p.mark === 'meet' ? p.pole[i] : 0.6 * u[i] + 0.8 * w[i])));
@@ -103,9 +113,7 @@ for (const shape of MARKED.includes(part) ? [] : SHAPES) {
   const gaps = footing(p, planet, things);
   const free = gaps.filter((g) => g.gap > 0.10 * g.wide); if (gaps.length) say(free.length <= gaps.length * HANG[sort] + 2, `${name}: of ${gaps.length} things with feet ${free.length} have one more than a tenth of their width over the ground; the most ${at(gaps.map((g) => g.gap), 1).toFixed(2)} km${free.length ? ` (${free.slice(0, 3).map((g) => `${g.key}: ${g.gap.toFixed(2)} of ${g.wide.toFixed(1)}`).join('; ')})` : ''}`);
   // ---- 5: from the foot of the slope and from the lowest place, against what is made for a ship elsewhere ----
-  const made = (d, up) => { const r = R + land([d])[0][0] + up; new Float64Array(e.memory.buffer, IN, 3).set(d.map((c) => c * r)); const n = e.eph_things(k, p.make, IN, 3, OUT, BIG), v = Array.from(new Float64Array(e.memory.buffer, OUT, n * 12)); return { eye: d.map((c) => c * r), its: Array.from({ length: n }, (_, i) => v.slice(i * 12, i * 12 + 12)) }; }, named = (t) => t.slice(0, 5).map((x) => x.toFixed(1)).join();
-  let plain = 0, lost = 0; for (const d of [steep[0], low]) { const { eye, its } = made(d, 3), had = new Set(its.map(named)), more = new Map(), [u, w] = sides(d); for (const far of [0.25, 0.5]) for (let a = 0; a < 6; a++) for (const t of made(unit(d.map((c, i) => c + far * (Math.cos(a * 1.0472) * u[i] + Math.sin(a * 1.0472) * w[i]))), 6).its) more.set(named(t), t);
-    for (const [key, t] of more) { const foot = t.slice(2, 5), top = foot.map((c) => c * (1 + (0.8 * t[10]) / Math.hypot(...foot))), off = Math.hypot(...top.map((c, i) => c - eye[i])), size = Math.max(t[9], t[10]); if (off > 170 * size || off > 700) continue; const line = Array.from({ length: 50 }, (_, i) => eye.map((c, j) => c + (top[j] - c) * ((i + 1) / 51))), g = land(line.map(unit)); if (!line.every((q, i) => Math.hypot(...q) - R > g[i][0])) continue; plain++; if (!had.has(key)) { lost++; if (process.env.SAY) console.log('  lost:', off.toFixed(0), 'km off,', size.toFixed(1), 'large, crop', t[0], 'ship', (Math.hypot(...eye) - R).toFixed(0), 'foot', (Math.hypot(...foot) - R).toFixed(0)); } } }
+  const [plain, lost] = sight(p, planet, [steep[0], low], [0.25, 0.5]);
   // (over a ball some two of a hundred needles are late)
   say(lost <= 2 + plain * 0.01, `${name}: of ${plain} things in plain sight ${lost} are not made`);
   // ---- 3 and 4: flown ----
@@ -124,6 +132,10 @@ for (const shape of MARKED.includes(part) ? [] : SHAPES) {
   }
   e.eph_free(g.h); e.eph_baker_free(k); e.eph_baker_free(bare);
 }
-for (const shape of MARKED.includes(part) ? SHAPES : []) for (const p of all.filter((q) => q.mark === part && q.body === shape).slice(0, Number(process.env.EACH ?? 1))) { met++; landmark(p); }
+for (const shape of MARKED.includes(part) ? SHAPES : []) {
+  // (first one of needles or salt: their land hardly goes under the body, so a landmark is by far the deepest thing there)
+  const flat = (q) => ['sort05', 'more03', 'sort04', 'more08'].includes(q.sort), its = all.filter((q) => q.mark === part && q.body === shape);
+  for (const p of [...its.filter(flat), ...its.filter((q) => !flat(q))].slice(0, Number(process.env.EACH ?? 1))) { met++; landmark(p); }
+}
 say(met > 0, `${MARKED.includes(part) ? '' : 'sort '}${part}: ${met} planets, of eight shapes`);
 finish();

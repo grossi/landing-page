@@ -282,7 +282,9 @@ pub fn strange_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land
     if g.mark.kind == 0 {
         let (land, _) = sort_land(g.sort, g, lat, q, n)
         // (what steps down it, or has water in it that must lie level, has the body in its own sums)
-        return if g.body.kind == 0 || lies_level(g.sort) { land } else { Land { height: land.height + g.lie(d), ..land } }
+        let all = if g.body.kind == 0 || lies_level(g.sort) { land } else { Land { height: land.height + g.lie(d), ..land } }
+        // (a long thing lies only where there is no landmark and one land: `long_of`)
+        return if g.long.kind == 0 { all } else { long_land(g, lat, d, n, all) }
     }
     if g.other != ALONE {
         let (land, low) = meeting(g, lat, q, n)
