@@ -220,6 +220,8 @@ priv fn weather_of(g: Ground) -> ([f64; 5], f64) {
     let four = WEATHER_OF[g.sort.to_u64() % 16]
     let (best, least) = (0u64, 99i64)
     for k in 0..4u64 {
+        // (a closed deck of cloud would have the gateways of a wall stand on nothing)
+        if g.long.kind == WALL && (four[k][0] == IN_SWIRLS || four[k][0] == IN_STORM) { continue }
         let on = (SKY_AT[four[k][0].to_u64()] - (g.look / 8).to_i64() + 64) % 8
         if on < least {
             least = on

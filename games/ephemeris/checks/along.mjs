@@ -1,4 +1,4 @@
-// The long things of the bare planets (src/worlds/7_long.blood), without a browser, on a body of each shape and on one with an arm:
+// The veins of the salt planets (src/worlds/7_long.blood, 7_vein.blood), without a browser, on a body of each shape and on one with an arm:
 // 1. The brine lies level in its pools, however steep the ground is, and the way through what stands along it is open.
 // 2. A ship on the burn flies it from end to end, both ways, and hardly touches anything. It is never in the ground.
 // 3. From anywhere in it, its two ends too, one gets away straight up, and neither ship nor camera is in the ground for a frame:
@@ -19,12 +19,13 @@ const WEDGE = { name: 'MIRRHO-4', day: '20270101', at: [-340.2952, 268.1325, -18
 let state = 11;
 const random = () => (state = (state * 48271) % 2147483647) / 2147483647;
 
+const vein = (p) => { const l = longTold(p); return l?.kind === 1 ? l : null; };
 const BODIES = [...SHAPES.slice(1), 'arm'], wanted = args.length && !BODIES.includes(args[0]) ? args.map((a) => a.split(':')) : null, picked = [];
-if (args[0] === 'every') picked.push(...all.filter((p) => p.make % 16 === 7 && longTold(p)));
-else if (wanted) for (const [name, r] of wanted) picked.push(...all.filter((p) => p.name === name && (!r || Math.round(p.radius) === Number(r)) && longTold(p)).slice(0, 1));
+if (args[0] === 'every') picked.push(...all.filter((p) => p.make % 16 === 7 && vein(p)));
+else if (wanted) for (const [name, r] of wanted) picked.push(...all.filter((p) => p.name === name && (!r || Math.round(p.radius) === Number(r)) && vein(p)).slice(0, 1));
 else {
   // (what there is none of on that day there is on another)
-  const days = [DAY, '20261231', '20270203', '20270420', '20270601'], its = new Map(), of = (day) => { if (!its.has(day)) its.set(day, near(day, 4).filter((p) => p.make % 16 === 7).map((p) => ({ ...p, day, l: longTold(p) })).filter((p) => p.l)); return its.get(day); };
+  const days = [DAY, '20261231', '20270203', '20270420', '20270601'], its = new Map(), of = (day) => { if (!its.has(day)) its.set(day, near(day, 4).filter((p) => p.make % 16 === 7).map((p) => ({ ...p, day, l: vein(p) })).filter((p) => p.l)); return its.get(day); };
   const one = (what, test) => { for (const day of days) { const p = of(day).find((q) => test(q) && !picked.includes(q)); if (p) return picked.push(p); } return say(false, `${what}: none near home on ${days.length} days`); };
   for (const body of SHAPES.slice(1).filter((b) => !args.length || args.includes(b))) one(body, (p) => p.body === body);
   if (!args.length || args.includes('arm')) { const p = of(DAY).findLast((q) => q.l.runs.length > 1 && !picked.includes(q)); if (p) picked.push(p); else one('with an arm', (q) => q.l.runs.length > 1); }

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { createKits } from '../../public/arcade/ephemeris/kits.js';
-import { KIT } from '../../public/arcade/ephemeris/layout.js';
+import { createKits, createLooks } from '../../public/arcade/ephemeris/kits.js';
+import { HEAD, KIT, PLANET, PROGRAM, STRIDE } from '../../public/arcade/ephemeris/layout.js';
 
 const SEA = 6, OWN = 9, FIRST = KIT.FIRST + SEA * KIT.ROOM + 512 + 28 * 4;
 type Mesh = { id: number; bytes: Uint8Array };
@@ -29,4 +29,43 @@ it('has what the likes of a home world alone have, all of it again on a second v
     expect(kits.hasAll(planet(0))).toBe(true);
     expect(over([])).toBe(0);
   }
+});
+
+it('has a piece of a long thing there as much as its planet says, and eases in all else that is new', () => {
+  const mesh = KIT.FIRST + 20 * KIT.ROOM + 512 + 112 * 4;
+  const looks = createLooks(new Map([[mesh, { born: 0, reach: 1, cell: 0 }]]));
+  const scene = { now: 0, lens: [1, 1.8, 0, 0], view: [1, 0, 0, 0, 1, 0, 0, 0, 1] };
+  /** How much of it is drawn in the frame it is first told of. */
+  const first = (now: number, alpha: number, own: number) => {
+    const draw = new Float32Array(STRIDE);
+    draw[0] = PROGRAM.SCENERY; draw[HEAD.mesh] = mesh; draw[HEAD.alpha] = alpha; draw[PLANET.unit] = 1; draw[PLANET.params + 2] = own;
+    for (const axis of [0, 5, 10]) draw[HEAD.model + axis] = 1;
+    draw[HEAD.place + 2] = -5;
+    const { list, count } = looks.unfold(draw, 1, { ...scene, now }, 1080);
+    return count ? list[HEAD.alpha] : 0;
+  };
+  looks.unfold(new Float32Array(STRIDE), 0, scene, 1080);
+  expect(first(10, 0.6, 1)).toBeCloseTo(0.6);
+  expect(first(20, 0.6, 0)).toBeLessThan(0.01);
+});
+
+it('knows each piece of a row by its place, so that none goes out when another comes onto the list before it', () => {
+  const mesh = KIT.FIRST + 20 * KIT.ROOM + 512 + 117 * 4;
+  const looks = createLooks(new Map([[mesh, { born: 0, reach: 27, cell: 0 }]]));
+  /** How much is drawn of each that stands so far off, 24 km from one to the next. */
+  const drawn = (now: number, far: number[]) => {
+    const list = new Float32Array(far.length * STRIDE);
+    far.forEach((z, i) => {
+      const at = i * STRIDE;
+      list[at] = PROGRAM.SCENERY; list[at + HEAD.mesh] = mesh; list[at + HEAD.alpha] = 1; list[at + PLANET.unit] = 1; list[at + PLANET.params + 2] = 1;
+      for (const axis of [0, 5, 10]) list[at + HEAD.model + axis] = 1;
+      list[at + HEAD.place + 2] = -z;
+    });
+    const out = looks.unfold(list, far.length, { now, lens: [1, 1.8, 0, 0], view: [1, 0, 0, 0, 1, 0, 0, 0, 1] }, 1080);
+    return Array.from({ length: out.count }, (_, i) => [-out.list[i * STRIDE + HEAD.place + 2], out.list[i * STRIDE + HEAD.alpha]]);
+  };
+  for (let i = 0; i <= 60; i++) drawn(10 + i / 60, [124, 100]);
+  const now = new Map(drawn(11 + 1 / 60, [148, 124, 100]) as [number, number][]);
+  expect(now.get(124)).toBeCloseTo(1);
+  expect(now.get(100)).toBeCloseTo(1);
 });
