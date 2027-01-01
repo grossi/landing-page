@@ -12,6 +12,7 @@
 //            range, vec3 ray)`, what is seen through it; `vec3 reaching(vec3 from)`, how
 //            much of the day gets down to a point; `bool closed(float range)`, if nothing is seen. Without it: murk and murky
 //   beside   true if `begins` has a `vec3 beside(vec3 n, vec3 up, vec3 shone)`: more light on all that is there, of something that stands in its sky, or less; `shone` is what the sun throws there
+//   faces    true if what stands there has for its color the way that each of its corners faces, each of the three from 0 to 1
 //   unseen   GLSL: `bool unseen(vec3 at, vec3 eye)`, whether nothing is seen of what stands at a place, both local km in the planet's frame: that
 //            is not drawn at all. For what has a deck of cloud over it, and only an opening to look in by
 //   hall     GLSL, for a deck of cloud with clear air under it: `bool hall_()`, whether this planet has that; `vec3 sunk(vec3
@@ -695,8 +696,8 @@ void main() {
   }` : 'discard;'}
   vec3 up = mat3(model) * s.up, ray = -normalize(eye);
   vec4 f = spread(s, up, ray, over, deep);
-${w.hall ? '  // (an opening is left out, by noise along its rim, and all else is solid: a card that knows so paints nothing under it. 1 ms)\n  if (f.a < .02 + .96 * texelFetch(atlas, ivec2(gl_FragCoord.xy) & 255, 0).r) discard;\n' : ''}  f.rgb = aired(f.rgb, up, ray, s.range);
-  pixel = vec4(${drowned(w, 'f.rgb', 's.range', 'ray')}, ${w.hall ? '1.' : 'f.a'});${w.small ? '\n  pixel.rgb *= pixel.a; // so that an edge can be averaged with nothing' : ''}
+${w.hall ? '  // (an opening is left out, and all else is solid: a card that knows so paints nothing under it, 1 ms. Along its rim a part of a pixel is covered: gl.js)\n  if (f.a <= 0.) discard;\n' : ''}  f.rgb = aired(f.rgb, up, ray, s.range);
+  pixel = vec4(${drowned(w, 'f.rgb', 's.range', 'ray')}, f.a);${w.small ? '\n  pixel.rgb *= pixel.a; // so that an edge can be averaged with nothing' : ''}
 }`)],
     scenery: [`${SCENERY_VERTEX(w).replace(/^/, '#version 300 es\nprecision highp float; precision highp sampler2D;\n')}
 out float reach; out vec3 from, color, own_; out float glow, come_, lot_, foot;${w.legs ? ' out vec3 root_;' : ''}
@@ -707,7 +708,9 @@ void main() {
   reach = 1. + gl_Position.w;
   from = world; glow = ${w.grown ? 'light_' : 'aux.x'};
   own_ = listed > .5 ? own.rgb + .5 : vec3(0.);
-  color = listed > .5 ? tint.rgb * own_ : tint.rgb;
+  color = listed > .5 ? tint.rgb * own_ : tint.rgb;${w.faces ? `
+  // (here that is the way it faces there, and each of a list is turned in its own way)
+  if (listed > .5) { vec3 way = color * 2. - 1.; way += 2. * cross(turned.xyz, cross(turned.xyz, way) + turned.w * way); color = way * .5 + .5; }` : ''}
   come_ = come;
   lot_ = own.w;
   foot = listed > .5 ? length(mat3(model) * root) : 0.;${w.legs ? '\n  root_ = root;' : ''}
