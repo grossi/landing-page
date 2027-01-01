@@ -103,14 +103,15 @@ void begins() {
 }
 // what the planet of a moon throws on it, in its own color (\`tell_planet\`): the more the more of its lit side is turned here, and that is most by night. It is so
 // wide that its light comes round an edge, and goes down by and by
-vec3 beside(vec3 n, vec3 up) {
+vec3 beside(vec3 n, vec3 up, vec3 shone) {
   if (signals[28] >= 0.) return vec3(0.);
   vec3 to = vec3(signals[29], signals[30], signals[31]);
   vec3 tone_ = unpacked(signals[26]);
-  // (by day the sun outdoes it. And as there is no air to soften that, a wall that faces it would burn out: some of it is taken back, and most of what the sky gives. Less on struck land, which is dull enough, and more on salt)
+  // (by day the sun outdoes it. And no air softens that: a little of it is taken back, and some of what the sky gives, or pale ground would burn out)
   float day = smoothstep(-.05, .2, dot(up, sun));
   return tone_ * sqrt(tone_) * 1.7 * mix(1., .15, day) * (.5 - .5 * dot(sun, to)) * smoothstep(-.29, .29, dot(up, to)) * max(0., (dot(n, to) + .29) / 1.29)
-    - day * (signals[0] < .5 ? .3 : signals[0] == 4. ? 1.35 : 1.) * (.62 * max(0., dot(n, sun)) + vec3(.5, .6, .9) * .45 * max(0., .4 + .6 * dot(n, vec3(-.79, .6, .13))));
+    - .12 * shone
+    - day * vec3(.07, .08, .12) * max(0., .4 + .6 * dot(n, vec3(-.79, .6, .13)));
 }
 // What lies lowest on the body of its planet has more of the color that is least like most of its ground. It is a
 // patch on one side, never the half of what one sees of it: src/worlds/7_body.blood has a test for that. (\`torn\` is noise of some 90 km)
@@ -460,8 +461,21 @@ void landmark(Site s, int sort, inout Skin k) {
     float layer = s.height / 2.3, w = s.grainy / 2.3;
     k.color *= 1. + wall * step(x, 1.3) * .5 * (mix(.5, three(vec3(floor(layer) + 128., 9., 5.)).x, 1. - smoothstep(.4, 1.2, w)) - .5);
   }
-  // (over a moon no air softens the sun: a wall that faces it would burn out, and its edges shine)
-  if (signals[28] < 0. && mark > HALF) { k.color *= 1. - .38 * wall; k.shine *= .25; }
+  // (over a moon no air softens the sun, and the edges of a wall would shine)
+  if (signals[28] < 0. && mark > HALF) {
+    k.shine *= .25;
+    if (mark != TOWER) {
+      // the ring is laid down in beds, some hard and some soft, no two as thick, that wander; water never cut it, so it stands in folds; and its foot is dark
+      vec3 a = normalize(cross(at, abs(at.y) < .8 ? vec3(0., 1., 0.) : vec3(1., 0., 0.))), b = cross(at, a);
+      float ring = smoothstep(.45, .75, x) * (1. - smoothstep(1.25, 1.5, x)), along = atan(dot(s.up, b), dot(s.up, a)) * signals[22] * length(s.q);
+      float rise = s.height / 3.1 + 1.6 * grain(vec3(along * .035, 5., 2.)) + .9 * grain(vec3(s.height * .21, 9., 40.)), part = fract(rise), there_ = ring * smoothstep(.1, .4, wall) * seen(2.2, s.grainy); vec3 lot = three(vec3(floor(rise) + 128., 3., 7.));
+      float edge = smoothstep(0., .16, part) * (1. - .5 * smoothstep(.80, 1., part)), fold = smoothstep(.25, .7, grain(vec3(along * .16, s.height * .03, 21.)) * .7 + .3 * grain(vec3(along * .43, s.height * .06, 33.)));
+      // (one in three is of what lies open on the floor in places)
+      k.color = mix(k.color, MARKS * (.7 + .5 * grit), there_ * step(.64, lot.y) * .75);
+      k.color *= mix(1., mix(.62, 1.25, lot.x) * mix(.42, 1., edge), there_);
+      k.color *= mix(1., mix(.72, 1.1, fold) * (.62 + .38 * smoothstep(.04 * tall, .45 * tall, s.height)), ring * smoothstep(.0, .3, wall + .3 * smoothstep(.7, 1., x)));
+    }
+  }
   k.color = mix(was.color, k.color, there); k.glow = mix(was.glow, k.glow, there); k.shine = mix(was.shine, k.shine, there);
 }
 #endif
@@ -522,7 +536,8 @@ float mistOver(vec3 ray) { return signals[28] <= 0. ? 0. : .96 * (1. - exp(-abov
 
 // Light in the air round its magnetic poles, where the ice and the glass are. \`d\` is a way
 // up on the planet: the same from under it and from space.
-bool lit_() { int s = sort_(); return s == FROZEN || s == SPLASHED || s == GLACIERS; }
+// (not over a moon: it has no air that could, and those numbers say where its planet is)
+bool lit_() { int s = sort_(); return signals[28] >= 0. && (s == FROZEN || s == SPLASHED || s == GLACIERS); }
 // (one light over all of a planet, whichever land is under it)
 #ifdef MEETS
 vec3 tint_() { return unpacked(across.y); }

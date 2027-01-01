@@ -511,14 +511,18 @@ pub fn eph_airs(h: u64, x: [f64], mut out: [f64]) -> u32 {
 
 /// What stands about `x` on the planet of a baker and has a hull, twelve numbers each (`Scatter.hulls`). Answers how many.
 @export("eph_things")
-pub fn eph_things(h: u64, make: u32, x: [f64], mut out: [f64]) -> u32 {
+pub fn eph_things(h: u64, make: u32, x: [f64], mut out: [f64]) -> u32 { things_about(h, make, x, false, mut out) }
+/// The same of all that stands there, with a hull or without (`Scatter.footed`).
+@export("eph_footed")
+pub fn eph_footed(h: u64, make: u32, x: [f64], mut out: [f64]) -> u32 { things_about(h, make, x, true, mut out) }
+priv fn things_about(h: u64, make: u32, x: [f64], footed: bool, mut out: [f64]) -> u32 {
     let k = std.hot.box_take<Baker>(h)
     let depot = Depot.new()
     let s = Scatter.new(make, sown_of(make), true, mut depot)
     let q = math.DVec3.new(x[0], x[1], x[2])
     for _ in 0..200 { if s.step(k.ground, k.lat, Flood {}, q, 0.0, 20000, mut depot) == 20000 { break } }
+    let all = if footed { s.footed(k.ground) } else { s.hulls() }
     std.hot.box_put(h, move k)
-    let all = s.hulls()
     let n = std.num.min(all.len(), out.len()) / 12
     for i in 0..n * 12 { out[i] = all[i] }
     n.to_u32()

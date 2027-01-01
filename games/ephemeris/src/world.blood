@@ -576,11 +576,12 @@ fn moon_ground(cell: (i64, i64, i64), radius: f64, salt: u32, day: u32) -> Optio
 }
 /// The middle of a landmark.
 fn mark_place(g: Ground) -> math.DVec3 { if g.mark.kind == RIFT { g.mark.ahead } else { g.mark.at } }
-/// Where the planet stands in the sky of a moon, in the moon's frame: some 15 degrees over the edge of its landmark.
+/// Where the planet stands in the sky of a moon, in the moon's frame: some 15 degrees up at its landmark, and 30 at a tower or in a ring of peaks, whose walls would hide it.
 fn planet_from(g: Ground) -> math.DVec3 {
     let at = mark_place(g)
     let flat = std.f64.hypot(at.x, at.z)
-    let aside = std.f64.clamp(0.27 / std.f64.max(flat, 0.28), -1.0, 1.0).acos()
+    let high = if g.mark.kind == TOWER { 0.50 } else if g.mark.kind == CROWN { 0.46 } else { 0.27 }
+    let aside = std.f64.clamp(high / std.f64.max(flat, 0.28), -1.0, 1.0).acos()
     let about = std.f64.atan2(at.z, at.x)
     let (one, other) = (about + aside, about - aside)
     let along = g.mark.at.cross(at)

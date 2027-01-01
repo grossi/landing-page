@@ -253,6 +253,8 @@ priv fn moonlike(all: [u32; 6]) -> [u32; 6] {
         for shift in [16u32, 8, 0] { c = c | ((((all[i] >> shift) & 255).to_f64() * k).round().to_u32() << shift) }
         out[i] = c
     }
+    // (and no air: its color would lie over all that is seen from the side, as the lit rim of a world does)
+    out[5] = 0x000000
     out
 }
 const MOON_BRIGHT: f64 = 0.53
@@ -298,6 +300,12 @@ pub fn tell_planet(to: math.DVec3, tone: u32, mut out: [f32; 32]) {
     out[29] = to.x.to_f32()
     out[30] = to.y.to_f32()
     out[31] = to.z.to_f32()
+}
+
+/// How much of the light of its planet gets to a place on a moon, 0 to 1: the more the more of the lit side is turned here; it goes down with the planet; and by day
+/// the sun leaves little of it. `beside` in web/worlds/7_strange.js has the same three.
+pub fn planet_much(sun: math.DVec3, up: math.DVec3, to: math.DVec3) -> f64 {
+    (1.0 - 0.85 * smoothstep(up.dot(sun), -0.05, 0.2)) * (0.5 - 0.5 * sun.dot(to)) * smoothstep(up.dot(to), -0.29, 0.29)
 }
 
 /// The same for what stands on the second of two lands: all of it as on a planet of that sort,
@@ -926,4 +934,19 @@ test "a set sea is as smooth on a body as on a ball, and so is the bed of a rift
         }
     } }
     assert seas > 2000 && beds > 100 && worst < 0.1 && worst_bed < 0.8
+}
+
+/// Places of sun, up and planet, and how much of the planet's light there is. The ship is held to them here, and the ground by tests/arcade/ephemerisShaders.test.ts, out of the shader's own text.
+const SHONE: [([f64; 3], [f64; 3], [f64; 3], f64); 6] = [
+    ([0.0, 0.0, -1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0], 1.0)
+    ([0.5, 0.5, 0.7], [0.0, 1.0, 0.0], [0.0, 0.3, 1.0], 0.0136)
+    ([0.9, 0.1, -0.4], [0.2, 1.0, 0.1], [-0.6, 0.8, 0.0], 0.1099)
+    ([-0.2, -1.0, 0.3], [0.0, 1.0, 0.0], [0.1, 0.6, 1.0], 0.6286)
+    ([0.3, 1.0, 0.0], [0.0, 1.0, 0.0], [0.0, -0.2, 1.0], 0.0062)
+    ([-0.7, 0.7, -0.5], [0.1, 0.9, 0.4], [0.8, 0.3, 0.5], 0.116)
+]
+test "the ship by a moon has as much of its planet's light as the ground there" {
+    for (sun, up, to, much) in SHONE {
+        assert (planet_much(unit(v3(sun[0], sun[1], sun[2])), unit(v3(up[0], up[1], up[2])), unit(v3(to[0], to[1], to[2]))) - much).abs() < 0.0001
+    }
 }
