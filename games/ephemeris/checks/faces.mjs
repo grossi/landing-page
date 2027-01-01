@@ -4,9 +4,11 @@
 // sine: a giant changed its colors and its bands from frame to frame.
 //   node checks/faces.mjs [OUT_DIR]
 // Draws the same spots twice: as they are, and as a card would that comes to other bits.
+// Then the wells of some giants: the card has to read out of two whole numbers what the rules do.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { launch, openGame, serve } from '../tools/browser.mjs';
 import { args, finish, say } from '../tools/common.mjs';
+import { wellOf } from '../tools/hall.mjs';
 import { near } from '../tools/planets.mjs';
 import { turn } from '../tools/turn.mjs';
 
@@ -73,5 +75,38 @@ Object.keys(SPOTS).forEach((name, i) => {
   say(there && lit > 5000 && far < 0.002 * (a.length / 4), `${name} has one face, whatever a card makes of a sine: ${((400 * far) / a.length).toFixed(2)}% of the picture differs`);
   if (out) for (const [what, of] of [['one', mine], ['other', theirs]]) writeFileSync(`${out}/${name.replaceAll(' ', '-')}-${what}.png`, Buffer.from(of[i].url.split(',')[1], 'base64'));
 });
+
+// by the giant's own shader: where its well is, how it lies, how long and how wide it is
+const LARGE = 2 ** 23, wells = ['20270317', '20270519', '20270204'].flatMap((day) => near(day, 3).map((p) => ({ ...p, day, well: p.sort === 'giant' && wellOf(p) })).filter((p) => p.well)), told = [];
+for (const day of new Set(wells.map((p) => p.day))) {
+  const page = await openGame(browser, url, { size: [320, 180], seed: day });
+  told.push(...await page.evaluate(async (all) => {
+    const b = window.__EPHEMERIS_BLOOD, e = b.exports, { PLANET, PROGRAM, SIGNALS, STRIDE } = await import('/arcade/ephemeris/layout.js'), own = b.renderer.render;
+    let drawn = null;
+    b.renderer.render = (d, count, s) => { drawn = d.slice(0, count * STRIDE); own(d, count, s); };
+    b.stop();
+    e.eph_start(b.game, -1);
+    const { default: giant } = await import('/arcade/ephemeris/worlds/8_giant.js'), well = giant.wave.slice(giant.wave.indexOf('#ifndef WELL'), giant.wave.indexOf('#endif') + 6);
+    const c = new OffscreenCanvas(3, 1).getContext('webgl2'), program = c.createProgram(), to = (type, text) => { const s = c.createShader(type); c.shaderSource(s, `#version 300 es\n${text}`); c.compileShader(s); if (!c.getShaderParameter(s, c.COMPILE_STATUS)) throw new Error(c.getShaderInfoLog(s)); c.attachShader(program, s); };
+    to(c.VERTEX_SHADER, `precision highp float; precision highp int; uniform float signals[32], stretch;\n${well}\nout vec4 at_, a_, b_; void main() { wellKnow_(); at_ = vec4(wellAt_, wellIs_.x); a_ = vec4(wellA_, wellIs_.y); b_ = vec4(wellB_, 0.); gl_Position = vec4(0., 0., 0., 1.); }`);
+    to(c.FRAGMENT_SHADER, 'precision highp float; out vec4 c; void main() { c = vec4(1.); }');
+    c.transformFeedbackVaryings(program, ['at_', 'a_', 'b_'], c.INTERLEAVED_ATTRIBS); c.linkProgram(program); c.useProgram(program);
+    const back = c.createBuffer(), got = new Float32Array(12); c.bindBuffer(c.TRANSFORM_FEEDBACK_BUFFER, back); c.bufferData(c.TRANSFORM_FEEDBACK_BUFFER, 48, c.STREAM_READ); c.bindBufferBase(c.TRANSFORM_FEEDBACK_BUFFER, 0, back); c.enable(c.RASTERIZER_DISCARD);
+    return all.map((p) => {
+      e.eph_warp(b.game, p.x + 3 * p.radius, p.y, p.z, p.x, p.y, p.z);
+      let signals = null;
+      for (let i = 0; i < 40 && !signals; i++) { b.step(0); for (let at = 0; at < (drawn?.length ?? 0); at += STRIDE) if (drawn[at] === PROGRAM.GROUND && Math.abs(drawn[at + PLANET.radius] - p.radius) < 1 && drawn[at + SIGNALS + 30] > 0) signals = drawn.slice(at + SIGNALS, at + SIGNALS + 32); }
+      if (!signals) return null;
+      c.uniform1fv(c.getUniformLocation(program, 'signals'), signals); c.uniform1f(c.getUniformLocation(program, 'stretch'), p.well.R);
+      c.beginTransformFeedback(c.POINTS); c.drawArrays(c.POINTS, 0, 1); c.endTransformFeedback(); c.getBufferSubData(c.TRANSFORM_FEEDBACK_BUFFER, 0, got);
+      return { shape: signals[31], got: Array.from(got) };
+    });
+  }, wells.filter((p) => p.day === day).map(({ x, y, z, radius, well: { R } }) => ({ x, y, z, radius, well: { R } }))));
+  await page.context().close();
+}
+const off = told.map((t, i) => { if (!t) return 1e9; const w = wells[i].well, g = t.got; return w.R * Math.max(Math.abs(g[7] - w.wide), Math.abs(g[3] - w.long) * w.wide, ...[0, 1, 2].flatMap((k) => [Math.abs(g[k] - w.at[k]), w.wide * Math.abs(g[4 + k] - w.a[k]), w.wide * Math.abs(g[8 + k] - w.b[k])])); });
+const worst = off.indexOf(Math.max(...off)), hard = told.filter((t) => t?.shape > LARGE && t.shape % 2).length;
+if (process.env.SAY) wells.forEach((p, i) => console.log('  ', p.day, p.name, told[i]?.shape, `${(p.well.wide * p.well.R).toFixed(1)} km by the rules, ${told[i] ? (told[i].got[7] * p.well.R).toFixed(1) : '-'} by the card`));
+say(wells.length > 9 && hard > 1 && off[worst] < 1, `the wells of ${wells.length} giants, ${hard} of them odd numbers past 2^23, lie for a card where the rules have them, to ${off[worst].toFixed(2)} km (${wells[worst].name})`);
 await browser.close();
 finish();

@@ -18,7 +18,7 @@ const well = /* glsl */ `
 // the well, out of two whole numbers as in 8_hall.blood: where it is, how far it is long each way, half how wide, its bays
 bool wellKnown_ = false; vec3 wellAt_, wellA_, wellB_; vec4 wellIs_; float wellFrom_;
 void wellKnow_() {
-  float place = signals[30] - 1., lat = floor(place / 4096.), lon = place - lat * 4096.; int k = int(signals[31] + .5);
+  float place = signals[30] - 1., lat = floor(place / 4096.), lon = place - lat * 4096.; int k = int(signals[31]); // (whole as it is: with a half added, a number over 2^23 may round to the next)
   lat *= 1.5707963268 / 2047.; lon *= 6.2831853072 / 4095.;
   wellAt_ = vec3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon));
   vec3 side = vec3(cos(lon), 0., -sin(lon)), over = cross(wellAt_, side); float turn_ = float((k >> 9) & 63) * .0490873852;
