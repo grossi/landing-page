@@ -143,6 +143,8 @@ pub struct Ground {
     pub sites: Vec<Site>
     /// Where pillars stand in the floor of its hall, if it is a giant that has them: `src/worlds/8_hall.blood`.
     pub feet: Vec<Foot>
+    /// Where light runs in a dark giant: `src/worlds/8_dark.blood`.
+    pub fuse: Fuse = Fuse {}
 }
 
 /// Home worlds are the same every day: they are places to know. A wild planet
@@ -170,6 +172,7 @@ pub fn Ground.new(seed: u32, radius: f64, make: u32, home: bool) -> Ground {
     g.body = body_of(g, make / BODY_FROM % 16)
     g.long = long_of(g, seed)
     g.feet = pillar_feet(g)
+    g.fuse = fuse_of(g)
     g
 }
 

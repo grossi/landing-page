@@ -377,6 +377,11 @@ pub fn Surface.step(
         let over = height - top
         if over <= CLEARANCE { above = std.f64.min(above, HALL_CLOSE) } else if eye > 0.0 { above = std.f64.min(height - land, over + HALL_CLOSE * eye) }
     }
+    // (nor in the canyon where light runs, whose floor lies deep: a ship that stops there is to go round with its planet. And there it is for the law much the same height
+    // over something, however deep it is: so a glide goes as fast as the light does, `FUSE_FAST`, and who holds no key stays in it. checks/dark.mjs)
+    if g.fuse.there && height < 20.0 && fuse_deep(g, s.dir) > 1.0 { above = mix(std.f64.min(above, HALL_CLOSE), FUSE_LIKE + FUSE_LESS * (std.f64.min(above, HALL_CLOSE) - FUSE_LIKE), 1.0 - smoothstep(height, -16.0, 2.0)) }
+    // (and about the tree at its end it is near that, up to its top: from 75 km over a floor nothing is asked for that is solid)
+    if g.fuse.there { above = mix(above, std.f64.min(above, HALL_CLOSE), tree_near(g, s.dir, height)) }
     s.altitude = std.f64.max(above, CLEARANCE) * g.scale
     let low = s.altitude * k
     s.proximity = 1.0 - smoothstep(low, 32.0, 112.0)
@@ -572,6 +577,21 @@ priv fn Surface.lens_side(mut s: Surface, ship_in: bool, r: f64, top: f64) -> f6
     smoothstep(s.apart, PARTED, 2.0 * PARTED)
 }
 
+/// Takes the lens out of what is solid.
+/// What stands along a long thing, or hangs in a hall, is made of many blocks side by side: out of one it may be in the next, or in the ground. Then once more, and if it finds no room
+/// at all there it comes in toward the ship, which is in none of them. One that lies against stone as near as it may is free: half the room is asked for
+priv fn lens_out(mut s: Surface, g: Ground, lat: [f32], mut p: math.DVec3) {
+    if !clear_blocks(mut s, g, mut p, LENS_ROOM) || !(g.long.kind != 0 || g.hall() != NO_HALL || g.fuse.there) { return }
+    let from = p
+    for n in 0..13u64 {
+        if n > 3 { p = from.lerp(s.q, (n.to_f64() - 3.0) * 0.1) }
+        p = over_ground(g, lat, p, 0.16)
+        let at = p
+        if !clear_blocks(mut s, g, mut at, 0.5 * LENS_ROOM) { break }
+        let _ = clear_blocks(mut s, g, mut p, LENS_ROOM)
+    }
+}
+
 /// Where the camera goes: close in behind the shrunken ship, tipped down
 /// toward the ground, and never under it.
 pub fn Surface.chase(mut s: Surface, g: Ground, lat: [f32], anchor: Xf, rig: Rig, t: f64, age: f64) -> (math.DVec3, math.DQuat) {
@@ -591,18 +611,7 @@ pub fn Surface.chase(mut s: Surface, g: Ground, lat: [f32], anchor: Xf, rig: Rig
     s.arm = if free < s.arm { mix(s.arm, free, 0.35) } else { std.f64.min(free, s.arm + 0.015) }
     if s.arm < 1.0 { p = s.q.lerp(p, s.arm) }
     p = over_ground(g, lat, p, 0.16)
-    // (What stands along a long thing, or hangs in a hall, is made of many blocks side by side: out of one it may be in the next, or in the ground. Then once more, and if it finds no room
-    // at all there it comes in toward the ship, which is in none of them. One that lies against stone as near as it may is free: half the room is asked for)
-    if clear_blocks(mut s, g, mut p, LENS_ROOM) && (g.long.kind != 0 || g.hall() != NO_HALL) {
-        let from = p
-        for n in 0..13u64 {
-            if n > 3 { p = from.lerp(s.q, (n.to_f64() - 3.0) * 0.1) }
-            p = over_ground(g, lat, p, 0.16)
-            let at = p
-            if !clear_blocks(mut s, g, mut at, 0.5 * LENS_ROOM) { break }
-            let _ = clear_blocks(mut s, g, mut p, LENS_ROOM)
-        }
-    }
+    lens_out(mut s, g, lat, mut p)
     if s.flood.stuff == .Liquid {
         // never half in: the picture is drawn as from over the water or as from under it, all of it. The lens goes
         // through where its own way does, and is not put on the other side as soon as the ship is there
@@ -672,6 +681,8 @@ pub fn Surface.chase(mut s: Surface, g: Ground, lat: [f32], anchor: Xf, rig: Rig
                 p = over_ground(g, lat, p, 0.16)
             }
         }
+        // (and where a tree of glass stands in the cloud it may be in that again)
+        if g.fuse.there { lens_out(mut s, g, lat, mut p) }
         top = g.stretch + surface_at(g, s.flood, p, t, age)
         s.cam_deep = std.f64.max(0.0, top - p.length())
     }

@@ -400,6 +400,12 @@ pub fn Scatter.stand(mut s: Scatter, g: Ground, lat: [f32], mut depot: Depot) {
         s.solid_from = PILLAR_FROM
         s.reach = PILLAR_REACH
     }
+    if g.fuse.there {
+        s.likes = [tree_stand(g)]
+        s.solid = [tree_hull()]
+        s.solid_from = TREE_MODEL
+        s.reach = TREE_REACH
+    }
     if g.hall() == LANTERNS {
         s.likes = lantern_stands(g)
         s.solid = [lantern_hull(i) for i in 0..LANTERN_MODELS]

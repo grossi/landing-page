@@ -728,6 +728,8 @@ pub fn eph_pillars(seed: u32, make: u32, radius: f64, mut out: [f64]) -> u32 {
 @export("eph_pillar_hull")
 pub fn eph_pillar_hull(model: u32, mut out: [f64]) -> u32 {
     let i = model.to_u64()
+    // (and after them the tree of a dark giant)
+    if i == LANTERN_MODELS + PILLAR_MODELS { return hull_numbers(tree_hull(), mut out) }
     if i >= LANTERN_MODELS + PILLAR_MODELS { return 0 }
     hull_numbers(if i < LANTERN_MODELS { lantern_hull(i) } else { pillar_hull(i - LANTERN_MODELS) }, mut out)
 }
