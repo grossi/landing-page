@@ -11,6 +11,33 @@ const BANDS = [['e8d8bc', 'a8683e', 'c89a64', 'f4ece0'], ['c8dce4', '3c6a94', '7
 // what shines through the clouds of a dark one, a color for each set
 const LIGHTS = ['e87838', '4a94e0', '84c860', 'd84a58', '8c62dc', 'e0a438', '3cc4a8', 'b86cc0'].map((hex) => [hex]);
 
+// The well of those that have a hall under their clouds. Both the deck and all that is seen in the hall ask for it.
+const well = /* glsl */ `
+#ifndef WELL
+#define WELL
+// the well, out of two whole numbers as in 8_hall.blood: where it is, how far it is long each way, half how wide, its bays
+bool wellKnown_ = false; vec3 wellAt_, wellA_, wellB_; vec4 wellIs_; float wellFrom_;
+void wellKnow_() {
+  float place = signals[30] - 1., lat = floor(place / 4096.), lon = place - lat * 4096.; int k = int(signals[31] + .5);
+  lat *= 1.5707963268 / 2047.; lon *= 6.2831853072 / 4095.;
+  wellAt_ = vec3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon));
+  vec3 side = vec3(cos(lon), 0., -sin(lon)), over = cross(wellAt_, side); float turn_ = float((k >> 9) & 63) * .0490873852;
+  wellA_ = side * cos(turn_) + over * sin(turn_); wellB_ = over * cos(turn_) - side * sin(turn_);
+  wellIs_ = vec4(1. + .07 * float((k >> 6) & 7), (65. + 65. * float(k & 63) / 63.) / stretch, 2. + float((k >> 15) & 3), .02 * float((k >> 17) & 7));
+  wellFrom_ = float((k >> 20) & 15) * .3926990817; wellKnown_ = true;
+}
+// how far from its middle that is, 1 at the edge of the opening; past 3 it is only known to be far
+float wellOff(vec3 d) {
+  if (!wellKnown_) wellKnow_();
+  float most = 3.1 * wellIs_.x * wellIs_.y;
+  if (dot(d, wellAt_) < 1. - .5 * most * most) return 9.;
+  vec2 o = vec2(dot(d, wellA_) / wellIs_.x, dot(d, wellB_) * wellIs_.x); float r = length(o) / wellIs_.y;
+  return r > 3. ? r : r * (1. + wellIs_.w * sin(wellIs_.z * atan(o.y, o.x) + wellFrom_));
+}
+float eyeOf(vec3 d) { return signals[30] < .5 ? 0. : 1. - smoothstep(.94, 1.06, wellOff(d)); }
+#endif
+`;
+
 export default {
   air: [0.7, 0.7, 0.7], night: [0.09, 0.09, 0.14], thick: 0.9,
   // inside, its own dark band is all there is
@@ -20,7 +47,7 @@ export default {
   slopes: true,
   // its deck is shaped, and a tile takes that shape up from its parent's bit by bit
   eases: true,
-  wave: /* glsl */ `
+  wave: /* glsl */ `${well}
 #ifndef RELIEF
 #define RELIEF
 float bent_(vec3 q) {
@@ -28,7 +55,7 @@ float bent_(vec3 q) {
   return sin(dot(q, vec3(-.0094, .0127, .0109)) + 1.2 * b + .5 * c);
 }
 // how its deck is shaped, by its form: giant_relief in the Blood
-float relief(vec3 q) {
+float relief_(vec3 q) {
   vec3 d = q / stretch;
   int form = int(signals[29] + .5);
   float own = signals[2];
@@ -60,6 +87,11 @@ float relief(vec3 q) {
   float t = smoothstep(.7, 2.5, sin(dot(q, vec3(.041, .023, 0.)) + own) + sin(dot(q, vec3(0., .047, -.019)) + 2. * own) + sin(dot(q, vec3(-.021, 0., .044)) + 3. * own));
   return 32. * t * (.82 + .18 * sin(.09 * q.x + .06 * q.z + 1.3 * sin(.043 * q.y + own)) * sin(.08 * q.y - .07 * q.x + 1.1 * sin(.039 * q.z - own))) - 2.;
 }
+float relief(vec3 q) {
+  if (signals[30] < .5) return relief_(q);
+  float off = wellOff(q / stretch), high = off < 1.9 ? 0. : relief_(q), c = (off - 1.85) / .30;
+  return off >= 2.7 ? high : mix(-24. * (1. - smoothstep(1., 1.65, off)) + 13. * exp(-c * c), high, smoothstep(1.9, 2.7, off));
+}
 // a pixel asks for its spot more than once: the first answer is kept
 vec3 shapedAt_ = vec3(1e9); float shapedBy_ = 0.;
 float shaped_(vec3 q) { if (q != shapedAt_) { shapedAt_ = q; shapedBy_ = relief(q); } return shapedBy_; }
@@ -74,13 +106,119 @@ ${palettes('LIGHTS', LIGHTS)}
 // (a dark one has its own light in its air)
 void begins() { AIR = mix(mix(vec3(.62), BANDS[set_() * 4 + 2], .7), LIGHTS[set_()] * .5 + .06, signals[26] * .8); }`,
 
+  // under the clouds of some it is clear, down to a floor of its own: src/worlds/8_hall.blood
+  hall: /* glsl */ `${well}
+#define HALL
+bool hall_() { return signals[30] > .5; }
+float above_ = 1.; // how much of the way to a point is over the deck
+// (what stands about says itself where it is)
+vec3 at_, eye_, sun_;
+#ifdef THING
+vec3 placeOf(vec3 from) { return at_; } vec3 eyePlace() { return eye_; } vec3 sunPlace() { return sun_; }
+#elif defined(DOME)
+// (its frame is turned as the planet is, but it is as large as it likes, and has the eye in its middle)
+vec3 eyePlace() { vec3 d = normalize(transpose(mat3(model)) * skyUp); return d * (stretch - signals[20] * d.y * d.y * stretch - under); }
+vec3 placeOf(vec3 from) { return eyePlace() + transpose(mat3(model)) * from / (length(model[0].xyz) * unit); } vec3 sunPlace() { return transpose(mat3(model)) * sun / length(model[0].xyz); }
+#else
+vec3 placeOf(vec3 from) { return transpose(mat3(model)) * (from - model[3].xyz) / unit; } vec3 eyePlace() { return placeOf(vec3(0.)); } vec3 sunPlace() { return transpose(mat3(model)) * sun; }
+#endif
+// over the level of the deck, local km
+float overDeck(vec3 p) { float r = length(p); return r - stretch + signals[20] * p.y * p.y / (r * r) * stretch; }
+// the color of its light: of its bands, and a little of what shines through the clouds of dark ones
+vec3 glowing() { int at = set_(); return mix(BANDS[at * 4 + 2], LIGHTS[at], .35); }
+vec3 hazed(float up) { return glowing() * (.15 + .30 * smoothstep(.30, -.30, up)); }
+// in the clouds themselves nothing is seen but them, up to some km under their top
+float clouded() { return under <= 0. ? 0. : (1. - smoothstep(5., 15., under)) * (1. - eyeOf(normalize(eyePlace()))); }
+vec3 sunk(vec3 color, float range, vec3 ray) {
+  if (!hall_()) return sink(color, range);
+  float thick = clouded();
+  if (thick <= 0.) return color;
+  float light = exp(-under * MURKY * .35) * (.15 + .85 * dayAt(skyUp));
+  return mix(color, mix(hazed(dot(ray, skyUp)), MURK * (.12 + 1.1 * light), thick), 1. - exp(-range * MURKY * 2. * thick));
+}
+// how much of the day gets to a point: a beam through the well, and the light from under for all else
+vec3 reaching(vec3 from) {
+  if (!hall_()) return vec3(1.);
+  vec3 p = placeOf(from); float deep = -overDeck(p);
+  if (deep <= 0.) return vec3(1.);
+  vec3 d = normalize(p), to = sunPlace(); float high = dot(to, d), beam = high > .03 ? eyeOf(normalize(p + to * deep / max(high, .08))) * smoothstep(.03, .15, high) : 0.;
+  return mix(vec3(1.), .45 + 1.4 * glowing() + beam * 1.6, smoothstep(0., 7., deep));
+}
+// Whether the eye's way to a point far behind goes in through the well: where it comes down to the deck
+bool through(vec3 from) {
+  vec3 e = eyePlace(), r = normalize(placeOf(from) - e); float b = dot(e, r), high = stretch - 18., d = b * b - dot(e, e) + high * high;
+  return d > 0. && wellOff(normalize(e + r * max(0., -b - sqrt(d)))) < 1.5;
+}
+vec4 halled(vec4 sky, vec3 ray) {
+  if (!hall_() || under <= 0.) return sky;
+  // There is sky where one looks out through the well. For the rest there is the ceiling, and behind it its color: two tiles of
+  // it do not meet to the last bit, and there a line of stars would show
+  vec3 e = eyePlace(), to = normalize(placeOf(ray * unit) - e); float b = dot(e, to), high = stretch - 12., d = b * b - dot(e, e) + high * high;
+  float out_ = d > 0. && length(e) < high ? 1. - smoothstep(1.45, 1.75, wellOff(normalize(e + to * (sqrt(d) - b)))) : 1. - smoothstep(1.45, 1.75, wellOff(normalize(e)));
+  sky = mix(vec4(glowing() * .36 + .02, 1.), sky, max(out_, 1. - smoothstep(0., 3., under)));
+  return mix(sky, vec4(sunk(vec3(0.), 1e3, ray), 1.), smoothstep(0., .1, clouded()));
+}`,
+  mist: /* glsl */ `
+vec3 misted(vec3 color, vec3 from) {
+  if (!hall_()) return color;
+  // as much of the way as is under the deck
+  float to = overDeck(placeOf(from)), at = overDeck(eyePlace()), share = to >= 0. ? at >= 0. ? 0. : at / (at - to) : at <= 0. ? 1. : to / (to - at);
+  above_ = 1. - share;
+  return mix(color, hazed(dot(normalize(from), skyUp)), 1. - exp(-length(from) / unit * share * .0042));
+}
+float mistOver(vec3 ray) { return 0.; }`,
+
   // far down, something that glows, seen by whoever goes to look for it
   surface: /* glsl */ `
+void halls(in Site s, inout Skin k) {
+  // from over the clouds one sees it through the well only: what they hide need not be painted
+  if (under <= 0.) {
+    vec3 way = s.up;
+    if (tiled > .5) { vec3 from = eyePlace(); float a = overDeck(from), b = overDeck(s.q); way = normalize(mix(from, s.q, clamp((a + 16.) / max(1., a - b), 0., 1.))); }
+    if (wellOff(way) > 1.6) { k.color = vec3(0.); return; }
+  }
+  float rough_ = drift_(s.q, .09), fine_ = s.range < 90. ? mix(.5, grain(s.q * .7), seen(1.4, s.grainy)) : .5, grit = s.range < 20. ? mix(.5, grain(s.p * 4.), seen(.25, s.grainy)) : .5;
+  if (signals[25] < 1.5) {
+    // the broken core: dark rock in beds, and the light in its gaps, that comes some way up their walls
+    float low = s.height + signals[20] * s.up.y * s.up.y * stretch + 226., bed = bands(s.height * .22 + 1.4 * rough_);
+    vec3 hot = mix(LIGHTS[set_()], vec3(1., .62, .25), .45), stone = mix(vec3(.10, .09, .10), BANDS[set_() * 4 + 1] * .45, .5);
+    float vein = pow(1. - abs(2. * drift_(s.q + vec3(0., time * .15, 0.), .045) - 1.), 3.), up_ = exp(-max(0., low) / 13.);
+    k.color = stone * (.45 + .6 * rough_ + .5 * fine_) * (.75 + .5 * bed);
+    // (the bed is a crust with the light in its cracks: near by one sees that, from afar it is all bright)
+    float near_ = seen(6., s.grainy), crack = near_ > 0. ? smoothstep(.10, .02, abs(drift_(s.q + 31., .16) - .5)) * .8 + (s.range < 90. ? smoothstep(.06, .01, abs(fine_ - .5)) * .35 : 0.) : 0.;
+    k.glow = hot * up_ * mix(.24 + .4 * rough_, mix(1.3 + 1.2 * vein, .22 + .35 * vein + 1.5 * crack, near_), 1. - s.matter) * (.8 + .4 * grit) + stone * .10;
+    k.bump = .3 * fine_ * s.matter + .06 * grit;
+    return;
+  }
+  // another deck, lit from under, with threads of light in it
+  float shine = smoothstep(.15, .9, s.wear), thread = pow(1. - abs(2. * drift_(s.q + vec3(0., time * .12, 0.), .02) - 1.), 6.);
+  k.color = BANDS[set_() * 4] * .3;
+  // (from afar it is through some haze, and may be brighter)
+  float billow = .30 * drift_(s.q, .05) + .40 * rough_ + .2 * fine_ + .1 * grit;
+  k.glow = mix(BANDS[set_() * 4 + 1] * .26, BANDS[set_() * 4 + 2] * .85, shine * smoothstep(.25, .75, billow)) * mix(1.25, .80, seen(5., s.grainy)) * (.55 + .9 * billow) + LIGHTS[set_()] * thread * (.35 + .5 * billow);
+  k.bump = .5 * rough_ + .12 * fine_ + .03 * grit;
+}
 void surface(in Site s, inout Skin k) {
+  if (hall_()) { halls(s, k); return; }
   float slow = drift_(s.q + vec3(0., time * .2, 0.), .05), vein = pow(1. - abs(2. * grain(s.q * .09 + slow * 2.) - 1.), 5.);
   vec3 tone = BANDS[set_() * 4 + 1];
   k.color = tone * .12;
   k.glow = mix(tone * .25, mix(vec3(1.3, .5, .16), tone * 2., .35), vein * .8 + .3 * smoothstep(.5, .8, slow)) * .8;
+}`,
+
+  scenery: /* glsl */ `
+// a pillar: the stone of its planet in beds, that is lit from under and from the day over the clouds
+void scenery(vec3 from, inout vec3 color, inout float glow) {
+  vec3 off = transpose(mat3(model)) * (from - model[3].xyz) / (unit * length(model[0].xyz)), back = transpose(mat3(model)) * -model[3].xyz / (unit * length(model[0].xyz)), to = transpose(mat3(model)) * sun / length(model[0].xyz);
+  at_ = off; eye_ = back; sun_ = to;
+  // (near by each is drawn by itself, and the draw says where on the planet it stands)
+  if (foot <= 0. && params[2] > .5) {
+    mat3 stands_ = mat3(params[4], params[5], params[6], params[7], params[8], params[9], params[10], params[11], params[12]); vec3 base = vec3(params[13], params[14], params[15]);
+    at_ = base + stands_ * off; eye_ = base + stands_ * back; sun_ = stands_ * to;
+  }
+  int i = set_() * 4; float low = overDeck(at_), bed = grain(vec3(low * .085 + 1.6 * grain(at_ * .045), 3.5, 7.5)), far = length(from) / unit, fine_ = mix(.5, .7 * grain(at_ * .5) + .3 * grain(at_ * 2.3), smoothstep(400., 60., far)), pale = color.r;
+  color = mix(BANDS[i + 1] * .5, BANDS[i] * .95, smoothstep(.28, .72, bed + .5 * (pale - .55))) * (.6 + .65 * fine_);
+  glow = smoothstep(-90., -200., low) * .55 + .04;
 }`,
 
   flood: /* glsl */ `
@@ -217,6 +355,16 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   vec3 cell_ = floor(q * .006);
   float spark = pow(max(0., sin(time * .9 + hash(dot(cell_, vec3(1., 57., 113.))) * 400.)), 220.) * (.6 + .4 * sin(time * 41.));
   lit_ += vec3(.55, .6, 1.) * spark * max(1. - day, dark) * (1. + 2. * dark) * (.2 + h) * exp(-dot(fract(q * .006) - .5, fract(q * .006) - .5) * 22.);
-  return vec4(lit_, 1.);
+  if (!hall_()) return vec4(lit_, 1.);
+  // Light comes up through the well. And from below it is a ceiling: lit by the floor, and a little of the day comes through
+  // (its rim is ragged, and as sharp as a pixel: what is half clear would still hide what is behind it)
+  float off_ = wellOff(s.up), rim = off_ - 1. + .10 * (h - .55), soft_ = max(1e-4, fwidth(rim));
+  if (off_ > 3. && dot(ray, up) <= 0.) return vec4(lit_, 1.);
+  if (dot(ray, up) > 0.) {
+    vec3 tone = mix(glowing(), BANDS[set], .35);
+    lit_ = tone * (.20 + .60 * h) * (.75 + .55 * drift_(q, .02)) * (1. - .35 * clamp(rel / 30., -1., 1.)) + c * day * .10;
+    lit_ = mix(lit_, hazed(dot(ray, skyUp)), 1. - exp(-s.range * .0042));
+  } else lit_ += mix(BANDS[set + 3], LIGHTS[set / 4], .45) * .95 * exp(-max(0., off_ - 1.) * 2.6) * (.5 + .8 * h) * smoothstep(2.6, 1.7, off_);
+  return vec4(lit_, clamp(rim / soft_ + .5, 0., 1.));
 }`,
 };

@@ -56,6 +56,12 @@ pub fn giant_low(g: Ground, q: math.DVec3) -> f64 { if g.kind != 8 { 0.0 } else 
 /// deep that the ground that glows under it (`giant_deep`) could stand out, swell and all.
 pub fn giant_relief(g: Ground, at: math.DVec3, age: f64) -> f64 {
     if g.kind != 8 { return 0.0 }
+    if g.hall() == NO_HALL { return giant_form_relief(g, at, age) }
+    // (about its well it is shaped otherwise)
+    let off = well_of(g).off(at.scale(1.0 / g.stretch))
+    well_deck(off, if off < 1.9 { 0.0 } else { giant_form_relief(g, at, age) })
+}
+priv fn giant_form_relief(g: Ground, at: math.DVec3, age: f64) -> f64 {
     let d = at.scale(1.0 / g.stretch)
     // (from space the mesh has a corner every 30 km: what is sharper than that would be sawn)
     let q = at.scale(match g.sort % 8 { 0 => 0.5, 7 => 0.75, 4 | 5 => 0.6, _ => 1.0 })
@@ -138,7 +144,8 @@ priv fn giant_bent(q: math.DVec3) -> f64 {
 }
 
 /// What there is far under its clouds.
-pub fn giant_deep(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land { Land { height: -52.0 + 9.0 * fbm(lat, n, 0.018, 3) - giant_low(g, q), matter: 0.0, wear: 0.0 } }
+pub fn giant_deep(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land { if g.hall() != NO_HALL { return hall_land(g, lat, n, -giant_low(g, q)) }
+    Land { height: -52.0 + 9.0 * fbm(lat, n, 0.018, 3) - giant_low(g, q), matter: 0.0, wear: 0.0 } }
 /// Its clouds hang where the ground of another world would be.
 pub fn giant_clouds() -> Flood { Flood { stuff: .Vapor, level: 0.0 } }
 /// They heave, slowly. The same sum as in `wave` in web/worlds/8_giant.js.
@@ -191,6 +198,13 @@ pub fn giant_signals(g: Ground) -> [f32; 32] {
     out[28] = form[13].to_f32()
     // which it is, for what its deck is shaped like: `giant_relief`
     out[29] = (g.sort % 8).to_f32()
+    // what is under its clouds, and the well that leads there (`well_of`), each one whole number
+    if g.hall() != NO_HALL {
+        let (place, shape) = well_told(g)
+        out[25] = g.hall().to_f32()
+        out[30] = (1 + place).to_f32()
+        out[31] = shape.to_f32()
+    }
     out
 }
 
@@ -235,6 +249,7 @@ test "a flattened giant is as wide as ever, and nowhere so low that it no longer
         let g = Ground.new(seed * 977 + 3, 721.0, 8 + 16 * form, false)
         assert giant_low(g, math.DVec3.X.scale(g.stretch)) == 0.0
         assert giant_low(g, UP.scale(g.stretch)) < 0.1201 * g.stretch
-        assert g.probe(lat, UP).height > 0.78 * g.radius
+        // (over a hall it is the deck that hides it: from space the ball is as high as that, but in the eye)
+        assert (if g.hall() == NO_HALL { g.probe(lat, UP).height } else { g.scale * (g.stretch - giant_low(g, UP.scale(g.stretch)) - 30.0) }) > 0.78 * g.radius
     } }
 }

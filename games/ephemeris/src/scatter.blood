@@ -372,6 +372,12 @@ pub fn Scatter.new(make: u32, crops: Vec<Sown>, fresh: bool, mut depot: Depot) -
 pub fn Scatter.stand(mut s: Scatter, g: Ground, lat: [f32], mut depot: Depot) {
     s.likes = like_stands(g, lat)
     if s.likes.len() > 0 { s.solid = [like_hull(g.kind, i) for i in 0..LIKE_MODELS] }
+    if g.hall() == PILLARS {
+        s.likes = pillar_stands(g)
+        s.solid = [pillar_hull(i) for i in 0..PILLAR_MODELS]
+        s.solid_from = PILLAR_FROM
+        s.reach = PILLAR_REACH
+    }
     if g.long.kind != 0 {
         s.likes = long_stands(g)
         s.solid = [t.hull.clone() for t in long_things(g.long.kind)]

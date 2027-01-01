@@ -4,6 +4,7 @@
 //   node checks/keep.mjs [part of a name ...]
 import { args, finish, picked, say } from '../tools/common.mjs';
 import { clear, firstLong, frameOf, over as above, putAt } from '../tools/long.mjs';
+import { pillarsOf, wellOf } from '../tools/hall.mjs';
 import { near } from '../tools/planets.mjs';
 import { Game, e } from './core.mjs';
 import { DT, add, len, sub, toward, unit } from './gates.mjs';
@@ -66,6 +67,10 @@ const MOMENTS = {
 /** One planet of the day that has a long thing, or null. */
 const VEINED = firstLong(near(DAY, 4));
 MOMENTS['in a vein of salt'] = (g) => { const { p, l } = VEINED, a = l.on(0, 0.1), up = a.d.map((c) => c * (l.R + l.land([a.d])[0][0] + 3)); g.start(-1); e.eph_warp(g.h, p.x + p.radius * 1.6, p.y, p.z, p.x, p.y, p.z); run(g, 3, () => [0, 0, false]); putAt(g, p, up, up.map((c, i) => c + 20 * a.way[i])); run(g, 200, low); };
+/** Against a pillar under the clouds of a giant, on the burn; and down in a gap of a core. */
+const halled = (kind, at) => (g) => { const p = near(DAY, 6).find((q) => wellOf(q)?.kind === kind), w = wellOf(p), [from, to] = at(p, w); g.start(-1); e.eph_warp(g.h, p.x + p.radius * 1.6, p.y, p.z, p.x, p.y, p.z); run(g, 3, () => [0, 0, false]); putAt(g, p, from, to); run(g, 240, () => [0, 0, true]); };
+MOMENTS['against a pillar'] = halled('pillars', (p) => { const r = pillarsOf(p)[9].rods[8], up = unit(r.a), a = unit([up[1], -up[0], 0.1]); return [r.a.map((c, i) => c + 50 * a[i]), r.a]; });
+MOMENTS['through the eye of a well'] = halled('core', (p, w) => [w.at.map((c) => c * (w.R + 20)), w.at.map((c, i) => c * (w.R - 200) + 30 * w.a[i])]);
 const same = (a, b) => (!a || !b ? a === b : a.length === b.length && a.every((v, i) => v === b[i] || (Number.isNaN(v) && Number.isNaN(b[i]))));
 /** What must be the same in the numbers of a frame: all but how much of the ground and the models is made, and whether the page has news. */
 const seen = (v) => [...v.slice(0, 17), ...v.slice(22)];

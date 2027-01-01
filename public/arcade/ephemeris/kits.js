@@ -12,7 +12,7 @@ import { apart, largest } from './vectors.js';
 
 // (from FIRST_SORT on a kit is that of one sort of bare planet, of two that meet, or of one with its second family of things: `kit_of` in src/kit.blood)
 export const KINDS = 48;
-const PLACES = 7, FIRST_SORT = 9, OWN = 9; // (OWN: the part that only the likes of a home world have)
+const PLACES = 7, GIANT = 8, FIRST_SORT = 9, OWN = 9; // (OWN: the part that only the likes of a home world have)
 const NEAR = 55, FAR = 28; // pixels of a world's radius from which its models are had, and let go
 const EASE = 0.45; // seconds for what came late, or stands there all at once, to come in
 const COARSE = 1.1; // pixels of coarseness from which the finer likeness begins to come, and by twice that is there
@@ -29,7 +29,7 @@ const kindOf = (id) => Math.floor((id - KIT.FIRST) / KIT.ROOM);
 const isPlace = (part) => part >= 2 && part !== OWN;
 const partOf = (id) => { const at = (id - KIT.FIRST) % KIT.ROOM; return at < 512 ? 0 : at < 1024 ? 1 : 2 + Math.floor((at - 1024) / 4); };
 // (what stands where a flight begins comes first)
-const partsOf = (kind) => (kind < 7 ? [2, 0, 1].concat(Array.from({ length: PLACES - 1 }, (_, i) => i + 3)) : kind >= FIRST_SORT ? [0] : []);
+const partsOf = (kind) => (kind < 7 ? [2, 0, 1].concat(Array.from({ length: PLACES - 1 }, (_, i) => i + 3)) : kind >= FIRST_SORT || kind === GIANT ? [0] : []);
 
 /** `ask(kind, part, done)` has a worker make one part of a kit; `renderer()` takes the meshes. */
 export function createKits({ ask, renderer }) {
