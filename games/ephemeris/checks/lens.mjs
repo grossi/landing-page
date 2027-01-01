@@ -15,8 +15,9 @@ const len = (a) => Math.hypot(...a), dot = (a, b) => a[0] * b[0] + a[1] * b[1] +
 const OUT = [0.5211, 0.471, 0.7115], ALONG = [-0.6709, 0.7416, 0];
 
 /** Flies in at `slope` degrees and out again; or with `level` stays about so deep, km, and `swing` more or less, going through again and again; and
- *  with `stop` it is brought to a stand from that second on, and looks about from two seconds later by `look`, heights of the picture a second. */
-function fly(name, { kind, slope = 25, level, swing = 0, hz = 60, stop = Infinity, look = 0 }) {
+ *  with `stop` it is brought to a stand from that second on, and looks about from two seconds later by `look`, heights of the picture a second;
+ *  with `loop` it goes round and round there from that second on, the stick held. */
+function fly(name, { kind, slope = 25, level, swing = 0, hz = 60, stop = Infinity, look = 0, loop = Infinity }) {
   const DT = 1 / hz;
   const giant = kind < 0 && near(DAY, 4).find((p) => p.sort === 'giant' && p.radius > 300), g = new Game(DAY);
   g.start(kind);
@@ -39,7 +40,7 @@ function fly(name, { kind, slope = 25, level, swing = 0, hz = 60, stop = Infinit
     const rise = level === undefined ? Math.sin(a) * (now60 < 640 ? -1 : 1) : Math.max(-0.7, Math.min(0.7, 0.4 * ((d.deep > 0 ? d.deep : -(was?.high ?? 40)) - level - swing * Math.sin(now60 / 50))));
     const flat = ALONG.map((c, k) => c - dot(ALONG, up) * up[k]), way = up.map((c, k) => c * rise + (flat[k] / len(flat)) * Math.sqrt(1 - rise * rise));
     const x = dot(way, cross(d.nose, d.crown)), y = dot(way, d.crown), turn = Math.min(1, 3 * Math.acos(Math.min(1, dot(way, d.nose)))) / (Math.hypot(x, y) || 1);
-    const numbers = g.frame(DT, x * turn, y * turn, i * DT < stop && now60 % 90 < (level === undefined ? 60 : 20), { slow: i * DT >= stop, look: [0, i * DT >= stop + 2 ? look * DT : 0] }), s = read(numbers), km = s.scale || 1, V = s.view, deep = g.debug().deep;
+    const numbers = g.frame(DT, i * DT >= loop ? 0 : x * turn, i * DT >= loop ? -1 : y * turn, i * DT < stop && now60 % 90 < (level === undefined ? 60 : 20), { slow: i * DT >= stop, look: [0, i * DT >= stop + 2 ? look * DT : 0] }), s = read(numbers), km = s.scale || 1, V = s.view, deep = g.debug().deep;
     // the ship as the lens has it
     const at = [0, 1, 2].map((k) => V[k] * s.ship[0] + V[3 + k] * s.ship[1] + V[6 + k] * s.ship[2]);
     const now = { far: len(at) / km, x: at[0] / -at[2], y: at[1] / -at[2], high: s.altitude / km, in: deep > 0.01, deep, lens: numbers[28], back: [V[2], V[5], V[8]], nose: d.nose };
@@ -63,7 +64,7 @@ function fly(name, { kind, slope = 25, level, swing = 0, hz = 60, stop = Infinit
   if (aside.much > ASIDE) faults.push(`the ship leaps by ${(aside.much * 100).toFixed(0)}% of half the picture ${aside.say}`);
   if (turned.much > TURN) faults.push(`the view turns by ${turned.much.toFixed(1)} degrees ${turned.say}`);
   // (who looks straight down or up from there has it between: the lens would have to leave the ship)
-  if (!look && most > MOMENT) faults.push(`a layer is between lens and ship for ${most.toFixed(2)} s`);
+  if (!look && loop === Infinity && most > MOMENT) faults.push(`a layer is between lens and ship for ${most.toFixed(2)} s`);
   if (half) faults.push(`the lens is half in for ${half} frames`);
   say(!faults.length, `${name}  ${faults.join('; ') || `${through} times through, ${(far.much * 100).toFixed(0)}% farther and ${(aside.much * 100).toFixed(0)}% aside in 1/60 s at most, turned by ${turned.much.toFixed(1)} degrees more than the ship, a layer between for ${most.toFixed(2)} s`}`);
 }
@@ -78,7 +79,10 @@ for (const [name, kind] of [[WORLDS[4], 4], ['giant', -1]]) {
   FLIGHTS[`${name} beside the surface, 30 pictures a second`] = { kind, level: 0.5, hz: 30 };
   // (wherever it comes to a stand by then: about the surface, over it or inside)
   for (const stop of [10, 11.5, 13]) FLIGHTS[`${name}, brought to a stand after ${stop} s`] = { kind, level: 0.8, stop };
-  for (const [way, look] of [['down', 0.3], ['up', -0.3]]) for (const hz of [60, 30]) FLIGHTS[`${name}, at a stand and looking ${way}, ${hz} pictures a second`] = { kind, level: 0.8, stop: 11.5, look, hz };
+  for (const hz of [60, 30]) {
+    for (const [way, look] of [['down', 0.3], ['up', -0.3]]) FLIGHTS[`${name}, at a stand and looking ${way}, ${hz} pictures a second`] = { kind, level: 0.8, stop: 11.5, look, hz };
+    for (const level of [1.5, 6]) FLIGHTS[`${name}, loops from ${level} km deep, ${hz} pictures a second`] = { kind, level, loop: 12, hz };
+  }
 }
 for (const name in FLIGHTS) if (picked(name)) fly(name, FLIGHTS[name]);
 finish();

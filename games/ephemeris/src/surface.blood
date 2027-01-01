@@ -579,8 +579,9 @@ pub fn Surface.chase(mut s: Surface, g: Ground, lat: [f32], anchor: Xf, rig: Rig
         s.span = if reach < s.span { mix(s.span, reach, quick) } else { std.f64.min(reach, s.span + 1.5 * s.tick) }
         if s.span < 1.0 { p = s.q.lerp(p, s.span) }
         // and where that is not enough, for a ship that stays just inside, the lens swings round the ship to its side, as
-        // far from it as it was, and the view with it: the ship stays where it is in the picture. (No farther than 50
-        // degrees: who looks straight down from there has the deck between. And no faster than the eye can follow)
+        // far from it as it was, and the view with it: the ship stays where it is in the picture. (Where that
+        // would be more than 60 degrees it is left alone: who looks straight down from there has the deck between, but looks
+        // down. And no faster than the eye can follow)
         let (up, arm) = (unit(s.q), p.sub(s.q))
         let far = arm.length()
         if far > 1.0e-3 {
@@ -589,11 +590,17 @@ pub fn Surface.chase(mut s: Surface, g: Ground, lat: [f32], anchor: Xf, rig: Rig
             let axis = unit(madd(across, up, -across.dot(up)))
             let there = s.q.add(turn(math.DQuat.from_axis_angle(axis, s.held), arm))
             top = g.stretch + surface_at(g, s.flood, there, t, age)
-            let is = std.f64.atan2(arm.dot(up), arm.dot(up.cross(axis)))
-            let to = std.num.clamp(((if s.deep > 0.0 { top - 0.3 } else { top + 0.3 }) - s.q.length()) / far, -1.0, 1.0).asin()
-            let wants = if drawn == 0.0 && s.lens_in != (s.deep > 0.0) { 0.0 } else if s.deep > 0.0 { std.f64.min(0.0, to - is) } else { std.f64.max(0.0, to - is) }
+            // (how high the lens may be over the ship, and whether it is beyond that: in the middle of a loop it hangs the
+            // other way up, and is where it should be all the same)
+            let edge = (if s.deep > 0.0 { top - 0.3 } else { top + 0.3 }) - s.q.length()
+            let beyond = if s.deep > 0.0 { arm.dot(up) > edge } else { arm.dot(up) < edge }
+            let wants = 0.0
+            if beyond && (drawn > 0.0 || s.lens_in == (s.deep > 0.0)) {
+                wants = std.num.clamp(edge / far, -1.0, 1.0).asin() - std.f64.atan2(arm.dot(up), arm.dot(up.cross(axis)))
+                wants *= 1.0 - smoothstep(wants.abs(), 0.95, 1.25)
+            }
             let most = 2.5 * s.tick
-            s.held += std.f64.max(-most, std.f64.min(most, (std.f64.max(-0.9, std.f64.min(0.9, wants)) - s.held) * quick))
+            s.held += std.f64.max(-most, std.f64.min(most, (wants - s.held) * quick))
             if s.held.abs() > 1.0e-4 {
                 let swing = math.DQuat.from_axis_angle(axis, s.held)
                 p = s.q.add(turn(swing, arm))
