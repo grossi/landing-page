@@ -847,8 +847,6 @@ void scenery(vec3 from_, inout vec3 color, inout float glow) {
     // light goes through what is ice, or salt, or glass
     if (sort == FROZEN || sort == SALT || sort == SPLASHED || sort == GLACIERS) glow += (.10 + .35 * other) * shine * (sort == GLACIERS ? 3. * other : 1.) * (.3 + .7 * pow(max(0., dot(-eye, sun)), 2.));
   }
-  if (signals[12] < 0.) {
-    glow += lamplight(q) * (.7 + 1.1 * (1. - dayAt(skyUp))) * (sort == SPLASHED ? .5 : 1.);
-  }
+  if (signals[12] < 0.) glow += lamplight(q) * (.7 + 1.1 * (1. - dayAt(skyUp)));
 }`,
 };
