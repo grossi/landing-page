@@ -475,11 +475,12 @@ test "a world's numbers are finite everywhere, at any tide" {
     for k in 0u32..9 {
         for home in [true, false] {
             if home && k > 6 { continue }
-            let g = Ground.new(977, 500.0, k, home)
+            // (no giant is smaller)
+            let g = Ground.new(977, if k == 8 { 620.0 } else { 500.0 }, k, home)
             for _ in 0..200 {
                 let d = unit(math.DVec3.new(r.mid(), r.mid(), r.mid()))
                 let p = g.probe(lat, d)
-                assert p.height > g.radius * 0.7 && p.height < g.radius * 1.4
+                assert p.height > g.radius * (if g.hall() == NO_HALL { 0.7 } else { 0.6 }) && p.height < g.radius * 1.4
                 assert p.land.matter >= 0.0 && p.land.matter <= 1.0 && p.land.wear >= 0.0 && p.land.wear <= 1.0
             }
         }

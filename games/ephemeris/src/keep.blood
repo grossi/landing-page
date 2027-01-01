@@ -571,9 +571,9 @@ priv fn stand_free(mut g: Game) {
         let anchor = g.anchor((p, i))
         let by = math.DVec3.ZERO
         if g.places[p].bodies[i].ground is .Some(gr) {
-            if gr.long.kind == 0 || dist(g.rig.pos, anchor.t) > gr.radius * 1.2 { continue }
+            if (gr.long.kind == 0 && gr.hall() == NO_HALL) || dist(g.rig.pos, anchor.t) > gr.radius * 1.2 { continue }
             let q = turn(spin_of(anchor).conjugate(), g.rig.pos.sub(anchor.t)).scale(1.0 / gr.scale)
-            if long_frees(gr, g.lat, q) is .Some(to) { by = turn(spin_of(anchor), to.sub(q)).scale(gr.scale) }
+            if (if gr.hall() == NO_HALL { long_frees(gr, g.lat, q) } else { hall_frees(gr, g.lat, q) }) is .Some(to) { by = turn(spin_of(anchor), to.sub(q)).scale(gr.scale) }
         }
         if by.length_sq() == 0.0 { continue }
         g.rig.pos = g.rig.pos.add(by)

@@ -67,6 +67,16 @@ A form is a row of `GIANT_FORMS` in `8_giant.blood`: how flat, how many bands, h
 
 What one finds close over its clouds is the shape of the deck: `giant_relief` in Blood and `relief` in the shader, the same sums, a branch for each form (billows, tables, arms that wind in to an eye that goes down to the glow, steps about a sunken plain, crests, canyons, holes, towers). A wall there wants to be at least 30 km wide: from far off the mesh has a corner every seventeenth of the distance, and a narrower one gets teeth. Never let it rise as one comes near. (`eases` has the shader lead a tile's clouds from its parent's shape to its own; the corners on a tile's border still move at once, so the walls have to be wide all the same.) `flood` asks for it once a pixel (`shaped_`) and takes the slope from the pixels beside it, but from space it asks two steps aside as well: the pixels beside it go by twos, and there a wall had a comb for an edge.
 
+## What is under the clouds of a giant
+
+Some giants have a hall there (`8_hall.blood`, `HALLS` says which form has which): the deck is a ceiling, and it is clear down to a floor 190 km lower. Its well is two whole numbers in `signals`, and both sides take its place and shape out of those (`well_of`, `wellOff` in `8_giant.js`: change both). In the eye there is no deck for anybody: the ship counts to the floor, the lens is free, and the shader leaves the deck out. For another hall: a name there, its floor in `hall_land`, its colors in `halls`; a form that says `NO_HALL` is as it always was, to the last bit.
+
+- All that is seen in there asks where a *point* lies, never on which side of the deck the eye is (`hall` in `web/shaders/world.js`), or it would change at a stroke as one passes through. `node checks/hall.mjs` flies through the eye and the clouds, at pillars and along gaps.
+- The deck has to stay solid to the card, its opening left out and the rest drawn with a cover of 1: half clear, all that lies under it is painted first, and that took over a millisecond.
+- What is painted on a steep wall goes by where the wall itself is (`placeOf(-eye)`), not by `s.q` or `s.height`: a skin has one height for some hundred meters of ground, and that is a saw on a wall.
+- `Skin.bump` takes its slope from one pixel to the next, and a card reads `grain` in 256 steps a lump: where a pixel is finer than such a step, each is a row of dots. `leaning` in `8_giant.js` takes the slope over an eighth of a lump, for four reads instead of one.
+- Pillars are limbs, a path and how thick it is, for model and hull alike. They are as large one way as the other: what is solid is reckoned so.
+
 ## The shader side
 
 `web/shaders/world.js` says what a module exports and what its GLSL can call. Things that bite:

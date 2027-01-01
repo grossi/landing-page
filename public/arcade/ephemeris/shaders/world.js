@@ -11,6 +11,11 @@
 //   water    GLSL, for a sea so deep that one color will not do: `vec3 sunk(vec3 color, float
 //            range, vec3 ray)`, what is seen through it; `vec3 reaching(vec3 from)`, how
 //            much of the day gets down to a point; `bool closed(float range)`, if nothing is seen. Without it: murk and murky
+//   hall     GLSL, for a deck of cloud with clear air under it: `bool hall_()`, whether this planet has that; `vec3 sunk(vec3
+//            color, float range, vec3 ray)` and `vec3 reaching(vec3 from)` as above, for all heights; `vec4 halled(vec4 sky, vec3 ray)`,
+//            the sky as it is seen from in there; `bool through(vec3 from)`, whether one sees a point of the far side in through an
+//            opening of the near one; and `mist`, which says in above_ how much of the way to a point is over the deck.
+//            The sky is a dome about the eye, drawn with DOME defined. What stands about is drawn with THING defined, and its `scenery` says where it is (at_, eye_, sun_)
 //   surface  GLSL: `void surface(in Site s, inout Skin k)`: what the ground is made of
 //   steep    true if its ground has high walls: they are lit and colored by the mesh
 //   wave     GLSL: `float wave(vec3 q)`, the same sum as `*_wave` in Blood. It may
@@ -219,17 +224,27 @@ vec3 sink(vec3 color, float range) {
   return mix(color * mix(vec3(1.), MURK / max(max(MURK.r, MURK.g), max(MURK.b, .001)), .55 * smoothstep(0., 1., under)), MURK * (.12 + 1.1 * light), 1. - exp(-range * MURKY));
 }
 ${w.water ?? ''}
+${w.hall ?? ''}
 ${w.mist ?? ''}
 `;
 /** The end of every shader of what is under a flood, or may be: what is left of a color. */
-const drowned = (w, color, range, ray) => (w.water ? `(under > 0. ? sunk(${color}, ${range}, ${ray}) : ${color})` : `sink(${color}, ${range})`);
+const drowned = (w, color, range, ray) => (w.water ? `(under > 0. ? sunk(${color}, ${range}, ${ray}) : ${color})` : w.hall ? `sunk(${color}, ${range}, ${ray})` : `sink(${color}, ${range})`);
 /** What the air does to all that is seen from over it. */
 const AIRED = `
 // a color seen through the air: the lit rim of a world, and its haze
+#ifdef HALL
+// (in the eye of a well the open air is left behind by and by; all else in there says by above_ that it has none of it)
+#define INSIDE (hall_() ? smoothstep(0., 45., under) : smoothstep(0., .2, under))
+#else
+#define INSIDE smoothstep(0., .2, under)
+#endif
 vec3 aired(vec3 color, vec3 up, vec3 ray, float range) {
+#ifdef HALL
+  range *= above_;
+#endif
   float rim = 1. - clamp(-dot(up, ray), 0., 1.);
   color += AIR * (.12 * rim * rim + .7 * pow(rim, 4.)) * (.05 + .95 * dayAt(up)) * (1. - pressure());
-  return mix(color, horizon(ray), veil(range) * (1. - smoothstep(0., .2, under)));
+  return mix(color, horizon(ray), veil(range) * (1. - INSIDE));
 }
 // the light a flood has at night, seen from space
 vec3 nightly(vec3 up) { return (AIR * .1 + vec3(.02, .03, .05)) * (1. - dayAt(up)) * (1. - pressure()); }`;
@@ -290,7 +305,7 @@ vec3 lit(vec3 color, vec3 n, vec3 up, float shine, vec3 from, float sunny) {
   float direct = max(0., facing * .94 + .06) * smoothstep(-.12, .1, dot(up, sun)) * sunny;
   vec3 sky = mix(NIGHT, AIR * .34 + vec3(.1), day);
   vec3 bounce = sky * (.62 + .38 * dot(n, up)) + AIR * .05 * day;
-  vec3 out_ = color * (bounce + 1.18 * direct * sunColor(max(0., dot(up, sun)) * 2.))${w.water ? ' * reaching(from)' : ''};
+  vec3 out_ = color * (bounce + 1.18 * direct * sunColor(max(0., dot(up, sun)) * 2.))${w.water || w.hall ? ' * reaching(from)' : ''};
   vec3 eye = -normalize(from);
   if (shine > 0.) {
     float glint = pow(max(0., dot(reflect(-sun, n), eye)), mix(12., 90., shine));
@@ -339,12 +354,12 @@ vec3 settled() {
     // from afar the flood is part of the shape
     vec3 d = normalize(position);
     vec3 at = MESHED(position);
-    float high = wave(d * stretch);${w.eases ? `
+    float high = wave(d * stretch);${w.hall ? '\n    float open_ = eyeOf(d);' : ''}${w.eases ? `
     // (the corners lie a sixtieth of the radius apart: each has the mean of what is round it, or a crest would be sawn)
     vec3 a = normalize(abs(d.y) < .9 ? vec3(d.z, 0., -d.x) : vec3(0., -d.z, d.y)), b = cross(d, a);
     for (int i = 0; i < 6; i++) { float t = float(i) * 1.0471976; high += wave(normalize(d + (a * cos(t) + b * sin(t)) * .013) * stretch); }
     high /= 7.;` : ''}
-    return stuff > .5 ? d * max(length(at), (stretch + level + high) * unit) : at;
+${w.hall ? '    high -= 400. * open_; // (there one sees down to the floor)\n' : ''}    return stuff > .5 ? d * max(length(at), (stretch + level + high) * unit) : at;
   }
   vec3 d = normalize(position), at = position;
   if (width > 0.) {
@@ -607,7 +622,7 @@ ${SPREAD(w)}
 void main() {
   writeDepth();
   // the far side of the world, seen through the near one
-  if (under <= 0. && dot(normalize(local), transpose(mat3(model)) * skyUp) < -.2) discard;
+  if (under <= 0. && dot(normalize(local), transpose(mat3(model)) * skyUp) < -.2${w.hall ? ' && !(hall_() && through(-eye))' : ''}) discard;
   Site s = siteAt();
   pixel_ = s.grainy;
   float over = level + wave(s.up * stretch);
@@ -624,8 +639,8 @@ void main() {
   }` : 'discard;'}
   vec3 up = mat3(model) * s.up, ray = -normalize(eye);
   vec4 f = spread(s, up, ray, over, deep);
-  f.rgb = aired(f.rgb, up, ray, s.range);
-  pixel = vec4(${drowned(w, 'f.rgb', 's.range', 'ray')}, f.a);${w.small ? '\n  pixel.rgb *= pixel.a; // so that an edge can be averaged with nothing' : ''}
+${w.hall ? '  // (an opening is left out, by noise along its rim, and all else is solid: a card that knows so paints nothing under it. 1 ms)\n  if (f.a < .02 + .96 * texelFetch(atlas, ivec2(gl_FragCoord.xy) & 255, 0).r) discard;\n' : ''}  f.rgb = aired(f.rgb, up, ray, s.range);
+  pixel = vec4(${drowned(w, 'f.rgb', 's.range', 'ray')}, ${w.hall ? '1.' : 'f.a'});${w.small ? '\n  pixel.rgb *= pixel.a; // so that an edge can be averaged with nothing' : ''}
 }`)],
     scenery: [`${SCENERY_VERTEX(w).replace(/^/, '#version 300 es\nprecision highp float; precision highp sampler2D;\n')}
 out float reach; out vec3 from, color, own_; out float glow, come_, lot_, foot;${w.legs ? ' out vec3 root_;' : ''}
@@ -640,8 +655,8 @@ void main() {
   come_ = come;
   lot_ = own.w;
   foot = listed > .5 ? length(mat3(model) * root) : 0.;${w.legs ? '\n  root_ = root;' : ''}
-}`, fragment(`${DEPTH} ${kit} ${SHADOW} ${LIGHT(w)}
-in vec3 from, color, own_; in float glow, come_, lot_, foot; uniform float addGlow, samples, foots; uniform vec3 shipAt, stands;${w.grown ? '\nin vec4 leaf, mine;' : ''}${w.grown || w.legs ? '\nuniform float params[16];' : ''}${w.legs ? ' in vec3 root_;' : ''}${w.pierces ? `
+}`, fragment(`${DEPTH}${w.hall ? '\n#define THING\n' : ''} ${kit} ${SHADOW} ${LIGHT(w)}
+in vec3 from, color, own_; in float glow, come_, lot_, foot; uniform float addGlow, samples, foots; uniform vec3 shipAt, stands;${w.grown ? '\nin vec4 leaf, mine;' : ''}${w.grown || w.legs || w.hall ? '\nuniform float params[16];' : ''}${w.legs ? ' in vec3 root_;' : ''}${w.pierces ? `
 ${waves(w)}
 ${CLOUDS(w)}` : ''}
 // How much of it is there: it comes in over the last of the way down (\`alpha\`),
@@ -709,14 +724,14 @@ ${w.grown ? `  // a round thing has the slope it was given, on whichever side is
   spot = q / (length(model[0].xyz) * unit);
   vec3 c = color; float g = glow;
   scenery(from, c, g);
-  g += addGlow;
+${w.hall ? '  if (dot(round_, round_) > 0.) n = normalize(round_);\n' : ''}  g += addGlow;
   // (a lamp that is half gone has gone dim first, or what is left of it would be bright dots)
   float sunny = shadow(from, n);
   vec3 out_ = lit(c, n, up, .06, from, sunny) + c * g * there * (1.25 - .55 * dayAt(up))${w.grown ? ' + through(c, n, from, sunny)' : ''};
   float range = length(from) / unit, rim = 1. - clamp(-dot(up, normalize(from)), 0., 1.);
 ${w.mist ? '  out_ = misted(out_, from);\n' : ''}  // from over the air it has the same lit rim as the ground (\`aired\`)
   out_ += AIR * (.12 * rim * rim + .7 * pow(rim, 4.)) * (.05 + .95 * dayAt(up)) * (1. - pressure());
-  out_ = mix(out_, horizon(normalize(from)), veil(range, normalize(from)) * (1. - min(.6, g * .4)) * (1. - smoothstep(0., .2, under)));
+  out_ = mix(out_, horizon(normalize(from)), veil(range${w.hall ? ' * above_' : ''}, normalize(from)) * (1. - min(.6, g * .4)) * (1. - smoothstep(0., .2, under)));
 ${w.pierces ? `  // The clouds are a shell with no thickness, and what stands up through it would be cut in two at one
   // height. So it takes on their color bit by bit, on the side of them where the eye is. Only what a like
   // of a home world has: the draw says where on the planet that stands (\`Scatter.show_likes\`)
@@ -750,7 +765,7 @@ void main() {
   vec3 tone = AIR + vec3(1., .42, .16) * back * .8;
   pixel = vec4(tone, alpha * outside * (.05 + (.27 * day + .5 * back)) * halo * halo * halo);
 }`)],
-    weather: [vertex('eye = -world;', 'out vec3 eye;'), fragment(`${DEPTH} ${kit}
+    weather: [vertex('eye = -world;', 'out vec3 eye;'), fragment(`${DEPTH}${w.hall ? '\n#define DOME\n' : ''} ${kit}
 in vec3 eye;
 vec3 sight, sunFrom;
 #define sun sunFrom
@@ -763,7 +778,7 @@ ${w.heaven || `vec3 heaven(vec3 ray, vec3 up, float day) {
 void main() {
   writeDepth();
   vec3 ray = -normalize(eye);
-  if (under > 0.) {${w.water ? '\n    // (the surface, seen from below, hides all that is over it)\n    if (under < 46. && dot(ray, skyUp) > .12) discard;\n    pixel = vec4(sunk(vec3(0.), 1e3, ray), 1.);\n    return;' : ''}
+  if (under > 0.${w.hall ? ' && !hall_()' : ''}) {${w.water ? '\n    // (the surface, seen from below, hides all that is over it)\n    if (under < 46. && dot(ray, skyUp) > .12) discard;\n    pixel = vec4(sunk(vec3(0.), 1e3, ray), 1.);\n    return;' : ''}
     // looking up through it, the light comes from a bright round overhead
     float up = dot(ray, skyUp);
     float glow = smoothstep(.55, 1., up) * exp(-under * MURKY * .8) * (.2 + .8 * dayAt(skyUp));
@@ -783,7 +798,7 @@ void main() {
   float h = dot(skyUp, to);
   float opacity = mix(.25 + .68 * day, 1., 1. - smoothstep(.015, .28, h));
 ${w.mist ? '  opacity = max(opacity, mistOver(ray));\n' : ''}  pixel = sunned(color, opacity, ray) * pressure();
-}`)],
+${w.hall ? '  pixel = halled(pixel, ray);\n' : ''}}`)],
     motes: [`#version 300 es
 precision highp float;
 layout(location = 0) in vec3 position; layout(location = 1) in vec4 extra;

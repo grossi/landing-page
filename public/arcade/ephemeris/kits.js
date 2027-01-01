@@ -12,7 +12,7 @@ import { apart, largest } from './vectors.js';
 
 // (from FIRST_SORT on a kit is that of one sort of bare planet, of two that meet, or of one with its second family of things: `kit_of` in src/kit.blood)
 export const KINDS = 48;
-const PLACES = 7, FIRST_SORT = 9, OWN = 9, LIKE_FROM = 124; // (OWN: the part that only the likes of a home world have, and LIKE_FROM the first of the movers in it, as in src/worlds/9_likes.blood)
+const PLACES = 7, GIANT = 8, FIRST_SORT = 9, OWN = 9, LIKE_FROM = 124; // (OWN: the part that only the likes of a home world have, and LIKE_FROM the first of the movers in it, as in src/worlds/9_likes.blood)
 const NEAR = 55, FAR = 28; // pixels of a world's radius from which its models are had, and let go
 const EASE = 0.45; // seconds for what came late, or stands there all at once, to come in
 const COARSE = 1.1; // pixels of coarseness from which the finer likeness begins to come, and by twice that is there
@@ -31,7 +31,7 @@ const partOf = (id) => { const at = (id - KIT.FIRST) % KIT.ROOM; return at < 512
 /** Whether it is one of the large things that stand on the likes of a home world. */
 const isLike = (id) => kindOf(id) < 7 && partOf(id) === 1 && (id - KIT.FIRST) % KIT.ROOM - 512 >= 4 * LIKE_FROM;
 // (what stands where a flight begins comes first)
-const partsOf = (kind) => (kind < 7 ? [2, 0, 1].concat(Array.from({ length: PLACES - 1 }, (_, i) => i + 3)) : kind >= FIRST_SORT ? [0] : []);
+const partsOf = (kind) => (kind < 7 ? [2, 0, 1].concat(Array.from({ length: PLACES - 1 }, (_, i) => i + 3)) : kind >= FIRST_SORT || kind === GIANT ? [0] : []);
 
 /** `ask(kind, part, done)` has a worker make one part of a kit; `renderer()` takes the meshes. */
 export function createKits({ ask, renderer }) {
@@ -215,8 +215,8 @@ export function createLooks(meshes) {
         // than one of them reaches, and would be taken for it. And it comes in by how far off it is, over what is seen of it from afar, which goes soon
         // after: on the burn it would have holes for some frames if it had to come in by time as well
         const stands = isKit(mesh) && d[at + PLANET.params + 2] === 1, along = stands && kindOf(mesh) >= FIRST_SORT, itself = along && d[at + HEAD.alpha] < 0.999;
-        // (two of a kind of what stands on the likes of a home world may be as near to each other. Those ease in as all else does)
-        const placed = along || (stands && isLike(mesh));
+        // (two of a kind of what stands on the likes of a home world, or of the pillars under the clouds of a giant, may be as near to each other. Those ease in as all else does)
+        const placed = along || (stands && (isLike(mesh) || kindOf(mesh) === GIANT));
         const { much, of } = since(`${id} ${mesh}`, mesh, spot, placed ? 4 * unit : reach + 2 * unit, now, id === SCENERY && !(d[at + PLANET.swims] > 0.5) && (itself || outside(x, y, z, reach)));
         if (id > EFFECT) { put(at, mesh, d[at + HEAD.alpha] * much, 0); continue; }
         // (what swims is not where its model stands, but where its shader has it swim)
