@@ -2571,6 +2571,7 @@ test "the ground of a Choir has no step in it that stands out of the ice, at hom
     for k in 0..5u32 {
         let g = if k == 0 { Ground.of_home(3) } else { Ground.new(4177 * k + 9, 620.0, 3 + 16 * (k - 1), false) }
         let r = Rng.new(77 + k)
+        let most = 0.0f64
         for _ in 0..120u64 {
             let d = unit(v3(r.mid(), r.mid(), r.mid()))
             let way = unit(d.cross(v3(r.mid(), r.mid(), r.mid())))
@@ -2580,10 +2581,11 @@ test "the ground of a Choir has no step in it that stands out of the ice, at hom
                 let now = std.f64.max(g.probe(lat, p).land.height, choir_flood(TIDE_SECONDS).level + choir_wave(g.form, p.scale(g.stretch), 0.0, 0.0))
                 let f = facet_at(g.form, p)
                 // (the steepest walls are some 800 m in 20. And where the second deepest cut changes, the way to the edge of a facet does too, in the shader as well)
-                if was < 1.0e8 && (f.edge - edge).abs() < 0.1 { assert (now - was).abs() < 1.0 }
+                if was < 1.0e8 && (f.edge - edge).abs() < 0.1 { most = std.f64.max(most, (now - was).abs()) }
                 was = now
                 edge = f.edge
             }
         }
+        assert most > 0.01 && most < 1.0
     }
 }

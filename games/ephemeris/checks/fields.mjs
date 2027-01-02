@@ -65,13 +65,18 @@ const tell = (b) => (b.worst ? `${b.worst} of the ${b.of} that are in the pictur
 say(borders.n === 5 && borders.seen > 5 && !borders.worst, `rocks over two pixels, ${borders.n} fields at the border where they are let go: ${tell(borders)}`);
 say(plain.n === 5 && plain.seen > 5 && !plain.worst, `the same from ${3200} km off to ${3200 + 170 * STEP}: ${tell(plain)}`);
 { // (the dot, and what is there, from 12,300 km from the near side of a cell to 8,900)
-  let asked = 0, bare = 0, least = 9; const names = [];
+  let asked = 0, bare = 0, least = 9, fast = 9, flown = 0, quick = 0; const names = [];
   for (const c of cells) {
-    const told = JSON.parse(string((p, n) => e.eph_cell(seedOf(DAY), ...c, p, n))), [x, y, z, bright] = told.beacon ?? []; if (asked > 9 || !(bright < 1) || told.grand || [0.85, 0.9, 0.95, 1].includes(bright)) continue;
+    const told = JSON.parse(string((p, n) => e.eph_cell(seedOf(DAY), ...c, p, n))), [x, y, z, bright] = told.beacon ?? []; if (asked > 9 || !(bright < 1) || [0.85, 0.9, 0.95, 1].includes(bright)) continue;
     const row = []; for (let off = 12300; off > 8900; off -= 200) { e.eph_warp(g.h, (c[0] + 1) * SECTOR + off, y, z, x, y, z); for (let i = 0; i < 30; i++) g.frame(1 / 15, 0, 0, false, { slow: true }); row.push(signs(g, dots, [x, y, z])); }
     if (Math.max(...row.slice(0, 2).map((v) => v.dot)) < 0.1 || row.at(-1).much < 0.5) continue; // (of a planet or a star, or nothing that is drawn in one piece)
     asked++; const low = Math.min(...row.map((v) => v.dot / bright + v.much)); least = Math.min(least, low); if (low < 0.6) { bare++; names.push(told.name); }
+    // and at full speed, where what is there comes late, for it takes its time as well
+    const all = row.at(-1).much, from = (c[0] + 2) * SECTOR + 9000; e.eph_warp(g.h, from, y, z, x, y, z); let was = from, near = 9;
+    for (let i = 0; i < 1500 && was > (c[0] + 1) * SECTOR + 2000; i++) { g.frame(1 / 60, 0, 0, true); const now = g.debug().p[0]; if (Math.abs(was - now) > 500) break; quick = Math.max(quick, (was - now) * 60); was = now; const v = signs(g, dots, [x, y, z]); near = Math.min(near, v.dot / bright + v.much / all); }
+    flown++; fast = Math.min(fast, near);
   }
   say(asked > 5 && !bare, `${asked} sectors without planet or star on the way in: dot and what is there add up to ${least.toFixed(2)} at the least${bare ? `, and ${names.join(', ')} are not there for a while` : ''}`);
+  say(flown > 5 && quick > 1000 && fast > 0.9, `the same on the burn, at up to ${quick.toFixed(0)} km/s: ${fast.toFixed(2)} at the least`);
 }
 finish();
