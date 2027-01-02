@@ -16,6 +16,10 @@ const well = /* glsl */ `
 #ifndef WELL
 #define WELL
 // the well, out of two whole numbers as in 8_hall.blood: where it is, how much longer one way, half how wide, and the three waves of its outline
+// (where \`begins\` is, that has seen to it: once, and not at each place that asks)
+#ifndef KNOW_WELL
+#define KNOW_WELL if (!wellKnown_) wellKnow_();
+#endif
 bool wellKnown_ = false; vec3 wellAt_, wellA_, wellB_; vec3 wellIs_, wellFrom_;
 void wellKnow_() {
   float place = signals[30] - 1., lat = floor(place / 4096.), lon = place - lat * 4096.; int k = int(signals[31]); // (whole as it is: with a half added, a number over 2^23 may round to the next)
@@ -28,7 +32,7 @@ void wellKnow_() {
 }
 // how far from its middle that is, 1 at the edge of the opening; past 3 it is only known to be far
 float wellOff(vec3 d) {
-  if (!wellKnown_) wellKnow_();
+  KNOW_WELL
   float most = 3.1 * wellIs_.x * wellIs_.y;
   if (dot(d, wellAt_) < 1. - .5 * most * most) return 9.;
   vec2 o = vec2(dot(d, wellA_) / wellIs_.x, dot(d, wellB_) * wellIs_.x); float r = length(o) / wellIs_.y;
@@ -163,8 +167,10 @@ float wave(vec3 q) { return shaped_(q) - signals[20] * q.y * q.y / stretch + 1.5
 int set_() { return int(signals[0] + .5); }
 ${palettes('BANDS', BANDS)}
 ${palettes('LIGHTS', LIGHTS)}
+#define KNOW_WELL
+void wellKnow_();
 // (a dark one has its own light in its air)
-void begins() { AIR = mix(mix(vec3(.62), BANDS[set_() * 4 + 2], .7), LIGHTS[set_()] * .5 + .06, signals[26] * .8); }`,
+void begins() { if (signals[30] > .5) wellKnow_(); AIR = mix(mix(vec3(.62), BANDS[set_() * 4 + 2], .7), LIGHTS[set_()] * .5 + .06, signals[26] * .8); }`,
 
   // (`pillar_rock` in src/worlds/8_hall.blood writes it so)
   faces: true,
@@ -232,7 +238,7 @@ vec3 reaching(vec3 from) {
   return mix(vec3(1.), .45 + 1.4 * glowing() + beam * 1.6, smoothstep(0., 7., deep));
 }
 // how far from the middle of the planet the deck is about the well: one that is spun flat is much lower there
-float wellHigh() { if (!wellKnown_) wellKnow_(); return stretch * (1. - signals[20] * wellAt_.y * wellAt_.y); }
+float wellHigh() { KNOW_WELL return stretch * (1. - signals[20] * wellAt_.y * wellAt_.y); }
 // Whether the eye's way to a point far behind goes in through the well: where it comes down to the deck
 bool through(vec3 from) {
   vec3 e = eyePlace(), r = placeOf(from) - e; float far = length(r); r /= far; float b = dot(e, r), high = wellHigh() - 18., d = b * b - dot(e, e) + high * high;
