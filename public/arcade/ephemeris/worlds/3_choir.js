@@ -44,7 +44,13 @@ const cuts = /* glsl */ `
 #define GEM_CUT signals[31]
 const mat3 GEM0 = mat3(.32932, .64086, -.69344, .09841, .70711, .70023, .93908, -.29884, .16979);
 ${CUTS.map((c, i) => `const mat3 GEM${i + 1} = mat3(${c.gem.flat().map((x) => x.toFixed(6)).join(', ')});`).join('\n')}
-mat3 gem_() { return ${byForm((i) => `GEM${i}`)}; }
+// (in steps: one choice within another, of matrices, and wherever GEM is written again, is so deep that the compiler of Direct3D
+// runs out of stack, and Chrome on Windows loses the picture)
+mat3 gem_() {
+  mat3 g = GEM0;
+  if (GEM_CUT > 2.5) g = GEM3; else if (GEM_CUT > 1.5) g = GEM2; else if (GEM_CUT > .5) g = GEM1;
+  return g;
+}
 #define GEM gem_()
 // keeps the two facets that cut deepest, each with how deep in w
 void cut(vec3 f, vec3 m, inout vec4 a, inout vec4 b) {
@@ -120,15 +126,16 @@ ${CUTS.map((c, i) => `  else ${i < 2 ? `if (GEM_CUT < ${i + 1.5}) ` : ''}{ ${c.f
 vec4 bladeAt(vec3 d) {
   // (nearer than this the models stand there: choir_stands in Blood)
   if (length(model[3].xyz) < 5. * stretch * unit) return vec4(d, 0.);
+  // (whoever asks for a blade has asked \`facetAt\` for \`d\` just before)
+  vec3 m = GEM * (cutA.xyz * (step(0., d * GEM) * 2. - 1.));
   for (int i = 0; i < 15; i++) {
     vec3 root = ${byForm((i) => `ROOTS${i || ''}[i]`)};
     if (dot(d, root) < (GEM_CUT < .5 ? .984 : .97)) continue;
     vec3 open = ${byForm((i) => `OPENS${i || ''}[i]`)}, side = cross(root, open);
     vec2 p = vec2(dot(d, side), dot(d, open)) * 660.;
     if (GEM_CUT > .5) {
-      // (both are on one facet, whose plane is in \`cutA\`)
-      facetAt(d);
-      vec3 m = GEM * (cutA.xyz * (step(0., d * GEM) * 2. - 1.)), at = (d / dot(d, m) - root / dot(root, m)) * 660.;
+      // (both are on one facet)
+      vec3 at = (d / dot(d, m) - root / dot(root, m)) * 660.;
       side = cross(normalize(m), open); p = vec2(dot(at, side), dot(at, open));
     }
     float k = clamp(round(atan(p.x, p.y) / .24), -3., 3.), c = cos(k * .24), s = sin(k * .24);
@@ -595,6 +602,7 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   mat3 back = transpose(mat3(model));
   if (tiled < .5) {
     // the great blades, which are models once the ship is near
+    if (GEM_CUT > .5) facetAt(s.up);
     vec4 blade = bladeAt(s.up);
     if (blade.w > .5) {
       vec3 face = mat3(model) * blade.xyz, c = bare(s.q, -s.up, .12 + .02 * blade.w, s.grainy, vec3(0.));
