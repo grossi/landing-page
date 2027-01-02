@@ -1,5 +1,5 @@
 #!/bin/sh
-# Everything that can be checked, side by side. Build first.
+# Everything that can be checked, four at a time, or JOBS=8 of them. Build first.
 set -u
 cd "$(dirname "$0")"
 PATH="$HOME/.blood/bin:$PATH"
@@ -7,7 +7,10 @@ logs="$(mktemp -d)"
 trap 'rm -rf "$logs"' EXIT
 jobs=
 try() { name="$1"; shift; "$@" > "$logs/$name" 2>&1 || echo "$name" >> "$logs/failed"; }
-run() { try "$@" & jobs="$jobs $!"; }
+# whoever wants to begin takes a line out of the pipe, and gives it back at the end
+mkfifo "$logs/pool" && exec 3<>"$logs/pool"
+i=0; while [ "$i" -lt "${JOBS:-4}" ]; do echo >&3; i=$((i + 1)); done
+run() { read -r _ <&3; { try "$@"; echo >&3; } & jobs="$jobs $!"; }
 run 1-language sh -c 'blood check && blood test && blood lint'
 run 2-universe node checks/universe.mjs
 run 2-fall node checks/fall.mjs --numbers

@@ -23,7 +23,7 @@ export function createClock(gl, programs) {
     },
     /** Marks the end of a frame. Only for frames the browser asks for: a fence is not
      *  seen to pass before the page has gone back to it. */
-    owe() { owed.push({ fence: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), since: performance.now() }); },
+    owe() { const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); if (fence) owed.push({ fence, since: performance.now() }); }, // (none of a GPU that is lost)
     /** True while the GPU is stuck on something, this page's or another's. More
      *  work would only pile up, and the page would have to wait for room. */
     behind() {

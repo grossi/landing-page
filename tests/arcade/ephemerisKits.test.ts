@@ -71,3 +71,12 @@ it.each([
   const now = new Map(drawn(11 + 1 / 60, stand) as [number, number][]);
   for (const z of stand.slice(1)) expect(now.get(z)).toBeCloseTo(1);
 });
+
+it('waits for the models of a bare planet that a flight goes on over, which has one of many kits', () => {
+  const asked: number[] = [], BARE = 7, kit = 23;
+  const kits = createKits({ ask: (kind: number) => { asked.push(kind); }, renderer: () => ({ kitMesh() {}, kitDrop() {} }) });
+  kits.hurry(BARE);
+  kits.turn([{ kind: 8, kit: 8, pixels: 40 }, { kind: BARE, kit, pixels: 30 }], performance.now() / 1000);
+  expect(asked).toContain(kit);
+  expect(kits.waits).toBe(true);
+});
