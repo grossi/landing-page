@@ -81,7 +81,7 @@ No world opens or closes in the view by more than about six degrees a second, wh
 
 ## How a flight is kept
 
-`src/keep.blood` lists what cannot be worked out again, about 10 to 20 KB; meshes, tiles, plants and lists are made anew. A struct that says `@derive(Keep)` is kept whole, so a new field of the hole's, or of a world's memory, needs nothing more. What is kept has a fingerprint of its names and types, and a flight with another is refused. What the lens is about (`lens_pages`) came later and stands behind all that, outside the fingerprint: a flight from before it just ends there. `web/shelf.js` is where it lies.
+`src/keep.blood` lists what cannot be worked out again, about 10 to 20 KB; meshes, tiles, plants and lists are made anew. A struct that says `@derive(Keep)` is kept whole, so a new field of the hole's, or of a world's memory, needs nothing more. What is kept has a fingerprint of its names and types, and a flight with another is refused. What the lens is about (`lens_pages`) came later and stands behind all that, outside the fingerprint: a flight from before it just ends there. Behind that again is `ducks`, in the quarter of a second in which it is not 0. `web/shelf.js` is where it lies, under a name with the number of its format: two pages may be of two builds, and none takes away what it does not know. So a new `KEEP_VERSION`, or another number beside it, wants a new `FORMAT` there (a test holds them together).
 
 ## How a world loads
 

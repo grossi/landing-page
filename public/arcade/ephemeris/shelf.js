@@ -1,8 +1,11 @@
 // The flights that were left, one for each day, under the day whose system it is in. The
 // module writes a flight down and takes it up again (src/keep.blood); here it only lies.
 // The game may be open in two pages: each replaces and takes away only its own flight.
-const KEY = /^ephemeris\.flight\.([^.]+)$/, VERSION = 2, MOST = 8;
-const key = (day) => `ephemeris.flight.${day}`;
+// The pages may be of two builds. So the format of a flight (KEEP_VERSION in src/keep.blood, and a test holds the two together) is part of its name: a page
+// looks only at the names that it knows, and leaves all others where they lie. Up to 2027-01-02 a name had no format. Those are still read, and one of them
+// makes room for what comes after it.
+const FORMAT = 6, KEY = new RegExp(`^ephemeris\\.flight\\.([^.]+)(\\.${FORMAT})?$`), VERSION = 2, MOST = 8;
+const plain = (day) => `ephemeris.flight.${day}`, key = (day) => `${plain(day)}.${FORMAT}`;
 /** What the game kept while it still was a loop of four minutes. Nothing reads it now. */
 const OF_THE_LOOP = /^ephemeris\.(log\..+|atlas\..+|flight\..+\.(loop|drift)|charted|forgot)$/;
 
@@ -13,21 +16,25 @@ export function createShelf(storage, day) {
       const it = JSON.parse(storage.getItem(name));
       if (it?.v !== VERSION || typeof it.state !== 'string' || !it.state) return null;
       // (the kind of world under it, if there is one)
-      return { ...it, world: Number.isInteger(it.world) && it.world >= 0 && it.world < 9 ? it.world : -1, day: KEY.exec(name)[1] };
+      return { ...it, world: Number.isInteger(it.world) && it.world >= 0 && it.world < 9 ? it.world : -1, day: KEY.exec(name)[1], name };
     } catch { return null; }
   };
+  /** Whether a later build has laid it down in a way of its own: that is no junk. */
+  const later = (name) => { try { return JSON.parse(storage.getItem(name)).v > VERSION; } catch { return false; } };
   const remove = (name) => { try { storage.removeItem(name); } catch { /* it stays, or nothing lies there */ } };
-  const drop = (of = day) => remove(key(of));
+  const drop = (of = day) => { remove(key(of)); remove(plain(of)); };
   const names = () => { try { return Object.keys(storage); } catch { return []; } };
   const all = () => names().filter((name) => KEY.test(name)).map((name) => [name, read(name)]);
-  const newest = (list) => list.sort((a, b) => b.at - a.at);
+  const newest = (list) => list.filter(Boolean).sort((a, b) => b.at - a.at);
+  const lying = () => newest(all().map(([, it]) => it));
+  const today = () => lying().filter((it) => it.day === day), others = () => lying().filter((it) => it.day !== day);
   // junk goes, and what is left lying for longer than anyone goes back to
   for (const name of names()) if (OF_THE_LOOP.test(name)) remove(name);
-  for (const [name, it] of all()) if (!it) remove(name);
-  for (const it of newest(all().map(([, it]) => it)).slice(MOST)) drop(it.day);
+  for (const [name, it] of all()) if (!it && !later(name)) remove(name);
+  for (const it of lying().slice(MOST)) remove(it.name);
   // the flight of this page: the one that it went on with or laid down last
   let own = null;
-  const moved = () => own !== null && read(key(day))?.id !== own;
+  const moved = () => own !== null && read(own.name)?.id !== own.id;
   return {
     /** Lays a flight down. The first of a page takes the place of whatever lies there. False if the
      *  browser would not have it, or if it is another page's now. */
@@ -38,20 +45,23 @@ export function createShelf(storage, day) {
       try {
         const at = Date.now(), id = `${at} ${Math.random()}`;
         storage.setItem(key(day), JSON.stringify({ v: VERSION, id, at, world, state: btoa(state) }));
-        own = id;
+        own = { id, name: key(day) };
+        remove(plain(day));
         return true;
       } catch { return false; }
     },
-    get: () => read(key(day)),
+    get: () => today()[0] ?? null,
     drop,
     /** Whether the flight of this page was given up, begun anew or gone on with in another. */
     moved,
     /** This page goes on with that one. */
-    take(it) { own = it.id; },
+    take({ id, name }) { own = { id, name }; },
     /** No flight is this page's any more: what lies there is for whoever goes on with it. */
     letGo() { own = null; },
     /** The one last left in the system of another day. */
-    elsewhere: () => newest(all().map(([, it]) => it).filter((it) => it && it.day !== day))[0] ?? null,
+    elsewhere: () => others()[0] ?? null,
+    /** All that were left, in the order in which they are to be offered: those of this day first, and the last one before the others. */
+    offers: () => [...today(), ...others()],
     bytes(it) {
       try { return Uint8Array.from(atob(it.state), (c) => c.charCodeAt(0)); } catch { return new Uint8Array(0); }
     },

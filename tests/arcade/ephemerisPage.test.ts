@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 // The parts of EPHEMERIS's page that hold no picture: the hands, the shelf of
 // flights that were left, and the workers that make the worlds.
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createFlights } from '../../public/arcade/ephemeris/flights.js';
 import { createInput } from '../../public/arcade/ephemeris/input.js';
 import { createShelf } from '../../public/arcade/ephemeris/shelf.js';
 import { createSkins } from '../../public/arcade/ephemeris/skins.js';
@@ -211,6 +213,84 @@ describe('the shelf', () => {
     // but a new flight of a page takes the place of any
     other.letGo();
     expect([other.put(some, 5), there()]).toEqual([true, 5]);
+  });
+});
+
+describe('the flights that were left', () => {
+  const storage = () => {
+    const kept: Record<string, string> = {};
+    return Object.defineProperties(kept, {
+      getItem: { value: (key: string) => kept[key] ?? null },
+      setItem: { value: (key: string, value: string) => { kept[key] = value; } },
+      removeItem: { value: (key: string) => { delete kept[key]; } },
+    });
+  };
+  const today = '20261127', plain = (day: string) => `ephemeris.flight.${day}`;
+  /** As a build lays one down: its first byte is the version, and the second is 0 where it is damaged. */
+  const lay = (kept: Storage, key: string, at: number, bytes: number[]) => kept.setItem(key, JSON.stringify({ v: 2, id: `${at}`, at, world: -1, state: btoa(String.fromCharCode(...bytes)) }));
+  /** A page of a build that knows the version 6, with nothing at hand. */
+  const page = (kept: Storage, flying = () => false) => createFlights({ module: { knows: (_: unknown, b: Uint8Array) => b[0] === 6 && b[1] === 1, putDown: () => new Uint8Array([6, 1, 9]), takeUp: (_: unknown, b: Uint8Array) => b[2] !== 0 }, game: 0, shelf: createShelf(kept, today), flying, world: () => -1 });
+
+  it('are not taken away by a page that does not know them', () => {
+    const kept = storage();
+    lay(kept, plain(today), 5, [7, 1, 1]);
+    const older = page(kept);
+    older.look();
+    expect([older.left, kept.getItem(plain(today)) !== null]).toEqual([null, true]);
+  });
+
+  it('lie under a name that older builds do not look at, and no build touches one of a later format', () => {
+    const kept = storage(), later = `${plain(today)}.7`;
+    lay(kept, later, 9, [7, 1, 1]);
+    createShelf(kept, today).put(new Uint8Array([6, 1, 1]), -1);
+    const name = Object.keys(kept).find((key) => key !== later)!;
+    // (what the shelf of every build before this one goes by)
+    expect(/^ephemeris\.flight\.([^.]+)$/.test(name) || /^ephemeris\.(log\..+|atlas\..+|flight\..+\.(loop|drift)|charted|forgot)$/.test(name)).toBe(false);
+    for (let day = 20; day < 32; day++) createShelf(kept, `202612${day}`).put(new Uint8Array([6, 1, 1]), -1);
+    const one = page(kept);
+    one.look();
+    one.drop();
+    expect(kept.getItem(later)).not.toBeNull();
+  });
+
+  it('have the format of the module in their name', () => {
+    const src = readFileSync('games/ephemeris/src/keep.blood', 'utf8'), kept = storage();
+    createShelf(kept, today).put(new Uint8Array([1]), -1);
+    expect(Object.keys(kept)).toEqual([`${plain(today)}.${/^const KEEP_VERSION: u64 = (\d+)$/m.exec(src)![1]}`]);
+    // (another number beside it is another format as well)
+    expect(src.match(/^const KEEP_\w+: u64 = .*$/gm)).toEqual(['const KEEP_VERSION: u64 = 6', 'const KEEP_ONE: u64 = KEEP_VERSION + 100', 'const KEEP_MOON: u64 = KEEP_VERSION + 200']);
+  });
+
+  it('are gone on with from before they had one, and then there is that one only', () => {
+    const kept = storage();
+    lay(kept, plain(today), 5, [6, 1, 1]);
+    let flies = false;
+    const one = page(kept, () => flies);
+    one.look();
+    expect(one.takeUp(one.left!)).toBe(true);
+    flies = true;
+    expect([one.moved, one.keep(), one.moved, Object.keys(kept)]).toEqual([false, true, false, [`${plain(today)}.6`]]);
+  });
+
+  it('are found behind one that is whole and cannot be gone on with', () => {
+    const kept = storage();
+    lay(kept, `${plain(today)}.6`, 9, [6, 1, 0]);
+    lay(kept, plain(today), 8, [6, 1, 1]);
+    const one = page(kept);
+    one.look();
+    expect(one.takeUp(one.left!)).toBe(false);
+    one.look();
+    expect(one.left?.at).toBe(8);
+  });
+
+  it('are found behind a damaged one, of this day and of others', () => {
+    const kept = storage();
+    lay(kept, plain(today), 9, [6, 0, 1]);
+    lay(kept, plain('20261126'), 8, [6, 0, 1]);
+    lay(kept, plain('20261125'), 7, [6, 1, 1]);
+    const one = page(kept);
+    one.look();
+    expect(one.left?.day).toBe('20261125');
   });
 });
 

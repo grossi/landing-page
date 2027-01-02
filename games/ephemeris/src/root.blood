@@ -328,7 +328,7 @@ pub fn eph_kit_take(h: u64, mut out: [u32]) {
 
 // ---- for checks/ ----
 
-/// The ship, the Eyelet and the tide, as numbers: checks/core.mjs has their names.
+/// The ship, the Eyelet and the tide, as numbers: web/module.js has their names.
 @export("eph_debug")
 pub fn eph_debug(h: u64, mut out: [f64]) {
     std.hot.with_box<App, ()>(h) { a =>

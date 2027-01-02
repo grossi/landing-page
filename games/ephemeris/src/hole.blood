@@ -38,9 +38,9 @@ const FAR_OFF: f64 = 160.0
 /// smaller, and slower by the root of that, so that one burn is as strong
 /// against either.
 const ROUND: f64 = 9100.0
-/// The burn, km/s². Straight up it holds a ship still at the point of no return.
 /// Nearer than this nothing keeps the ship on a circle: there is too little room for a slip.
 pub const HOLD_LEAST: f64 = 3.0
+/// The burn, km/s². Straight up it holds a ship still at the point of no return.
 pub const THRUST: f64 = ROUND * ROUND / (NO_RETURN * NO_RETURN * MOUTH_HOME)
 /// As fast as the burn alone takes a ship, once it is far away again.
 const BURN_TOP: f64 = 4000.0

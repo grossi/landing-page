@@ -170,7 +170,7 @@ async function leaving(name, options, touch) {
   await page.waitForTimeout(150);
   const before = await at(page);
   await page.screenshot({ path: `${out}/page-${name}-pause.png` });
-  check(`${name}: the pause offers to save the flight and leave it`, /^Save/.test(await text(page, 'leave')) && (await kept()) === 'ephemeris.flight.20261127');
+  check(`${name}: the pause offers to save the flight and leave it`, /^Save/.test(await text(page, 'leave')) && (await kept()) === 'ephemeris.flight.20261127.6');
   await press(page, 'leave');
   await page.waitForTimeout(250);
   await page.screenshot({ path: `${out}/page-${name}-again.png` });
@@ -221,7 +221,7 @@ async function leaving(name, options, touch) {
   await rest(page);
   await press(page, 'leave');
   await page.waitForTimeout(200);
-  check(`${name}: and there is that one only`, (await kept()) === 'ephemeris.flight.20261127' && (await text(page, 'play')) === 'Continue');
+  check(`${name}: and there is that one only`, (await kept()) === 'ephemeris.flight.20261127.6' && (await text(page, 'play')) === 'Continue');
   await page.context().close();
 }
 /** A flight in the system of another day; one that is damaged; and what the game kept when it was a loop. */
@@ -245,7 +245,7 @@ async function otherFlights() {
   await other.waitForTimeout(500);
   await other.keyboard.press('Escape');
   await other.waitForSelector('#pause[open]');
-  const today = `ephemeris.flight.${new Date().toISOString().slice(0, 10).replaceAll('-', '')}`, kept = (await stored(other)).filter((k) => k.includes('.flight.')).join();
+  const today = `ephemeris.flight.${new Date().toISOString().slice(0, 10).replaceAll('-', '')}.6`, kept = (await stored(other)).filter((k) => k.includes('.flight.')).join();
   check('and whoever starts over there is back in today’s', off && kept === today, kept);
   // one of another day is not lost to a new one of this
   await other.evaluate(() => { localStorage.setItem('ephemeris.flight.20261126', localStorage.getItem(Object.keys(localStorage).find((k) => k.includes('.flight.')))); });
@@ -341,7 +341,7 @@ async function intoTheSun() {
     let last = performance.now();
     const look = (now) => {
       const d = b.module.debug(b.game);
-      seen.push({ now, late: now - last, dark: Number(getComputedStyle(el('dark')).opacity), age: d.age, speed: d.speed, y: d.p[1], z: d.p[2], burns: b.input.read()[7], loading: el('loading').dataset.open === 'true', dialog: !!document.querySelector('dialog[open]'), phase: el('page').dataset.phase, bright: window.__bright(), kept: localStorage.getItem('ephemeris.flight.20261127') });
+      seen.push({ now, late: now - last, dark: Number(getComputedStyle(el('dark')).opacity), age: d.age, speed: d.speed, y: d.p[1], z: d.p[2], burns: b.input.read()[7], loading: el('loading').dataset.open === 'true', dialog: !!document.querySelector('dialog[open]'), phase: el('page').dataset.phase, bright: window.__bright(), kept: localStorage.getItem('ephemeris.flight.20261127.6') });
       last = now;
       if (seen.length < 1500 && !window.__enough) requestAnimationFrame(look);
     };
@@ -370,7 +370,7 @@ async function intoTheSun() {
   await page.keyboard.up('KeyW');
   console.log(`     the latest frame of it ${Math.max(...all.slice(first, clear).map((s) => s.late)).toFixed(0)} ms, that of the new flight ${Math.max(...all.slice(born - 1, born + 3).map((s) => s.late)).toFixed(0)}`);
   // paused in the middle of it, hidden, and left there
-  const dying = async () => { await page.evaluate(() => { window.__flight = localStorage.getItem('ephemeris.flight.20261127'); }); await over(1.2); await until(() => Number(getComputedStyle(document.getElementById('dark')).opacity) > 0.3); };
+  const dying = async () => { await page.evaluate(() => { window.__flight = localStorage.getItem('ephemeris.flight.20261127.6'); }); await over(1.2); await until(() => Number(getComputedStyle(document.getElementById('dark')).opacity) > 0.3); };
   await dying();
   await page.keyboard.press('Escape');
   await page.waitForTimeout(100);
@@ -378,7 +378,7 @@ async function intoTheSun() {
   await page.waitForTimeout(700);
   const says = await text(page, 'leave');
   await page.evaluate(() => dispatchEvent(new Event('pagehide')));
-  check('paused in the middle of the black it stands still, and that flight is not kept', stood > 0.3 && (await dark()) === stood && says === 'Leave' && (await page.evaluate(() => window.__flight === localStorage.getItem('ephemeris.flight.20261127'))), `${stood} black, "${says}"`);
+  check('paused in the middle of the black it stands still, and that flight is not kept', stood > 0.3 && (await dark()) === stood && says === 'Leave' && (await page.evaluate(() => window.__flight === localStorage.getItem('ephemeris.flight.20261127.6'))), `${stood} black, "${says}"`);
   await page.keyboard.press('Escape');
   await until(() => Number(getComputedStyle(document.getElementById('dark')).opacity) === 0);
   check('and goes on from there to the new flight', (await phase(page)) === 'flight' && (await at(page)).p[2] > 12000);
