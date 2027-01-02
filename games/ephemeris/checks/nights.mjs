@@ -6,13 +6,13 @@
 import { near } from '../tools/planets.mjs';
 import { finish, say } from '../tools/common.mjs';
 import { PLANET, PROGRAM, SIGNALS, STRIDE } from '../web/layout.js';
-import { nightOf, seeNights, standsOut, vivid } from '../web/nights.js';
+import { landsOf, nightOf, seeNights, standsOut, vivid } from '../web/nights.js';
 import { Game, e } from './core.mjs';
 
 /** So much of it has to be left at least (the rest is rounding, and what the land beside it takes), and below so many (Lab) two nights are one. */
 const LEFT = 0.9, ONE = 8;
 let drawn = 0, missed = 0;
-const two_ = [], unpacked = (n) => [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => v / 255), sets = new Map();
+const two_ = [], sets = new Map();
 for (const day of ['20261127', '20270102', '20270103', '20270107', '20270420']) {
   const g = new Game(day);
   g.start(-1);
@@ -28,8 +28,7 @@ for (const day of ['20261127', '20270102', '20270103', '20270107', '20270420']) 
     for (let at = 0; at < g.draws * STRIDE; at += STRIDE) if (d[at] === PROGRAM.GROUND && d[at + PLANET.kind] === 7 && d[at + PLANET.radius] === Math.fround(p.radius)) best = d.slice(at, at + STRIDE);
     if (!best) { missed++; continue; }
     seeNights(d, g.draws);
-    const land = (from) => { const [most, other, marks, stone, fire] = [0, 1, 2, 3, 4].map((i) => unpacked(best[from + i])); return { most, other, marks, stone, fire }; };
-    const two = (best[SIGNALS + 18] & 15) === 7, lands = two ? [land(SIGNALS + 2), land(PLANET.params + 1)] : [land(SIGNALS + 2)], tone = nightOf(best, 0), airs = best[SIGNALS + 1];
+    const lands = landsOf(best, 0), tone = nightOf(best, 0), airs = best[SIGNALS + 1];
     for (let at = 0; at < g.draws * STRIDE; at += STRIDE) if ([PROGRAM.GROUND, PROGRAM.AIR, PROGRAM.WEATHER, PROGRAM.CLOUDS, PROGRAM.SCENERY, PROGRAM.MOTES].includes(d[at]) && d[at + PLANET.kind] === 7 && d[at + PLANET.radius] === Math.fround(p.radius)) { drawn++; if (nightOf(d, at).some((v, i) => v !== tone[i])) two_.push(set); }
     sets.set(set, { name: p.name, tone, lands, left: Math.min(...lands.map((l) => standsOut(l, airs, tone) / standsOut(l, airs))), least: Math.min(...lands.map((l) => standsOut(l, airs, tone))) });
   }

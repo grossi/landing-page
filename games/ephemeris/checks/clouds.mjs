@@ -35,7 +35,7 @@ async function look([p, W, H, keep, DARK]) {
   const b = window.__EPHEMERIS_BLOOD, r = b.renderer, gl = r.gl, whole = r.render, { EXTRA, HEAD, PLANET, PROGRAM, MESH, STRIDE } = await import('/arcade/ephemeris/layout.js'), { exports: e, game } = b, last = {};
   const unit = (a) => { const n = Math.hypot(...a); return a.map((v) => v / n); }, cross = (a, c) => [a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]];
   const list = () => { r.render = (d, n, s) => Object.assign(last, { d: d.slice(0, n * STRIDE), n, s: { ...s } }); b.step(0); r.render = whole; };
-  const only = (keeps, more = []) => { const rows = []; for (let at = 0; at < last.d.length; at += STRIDE) { const row = last.d.subarray(at, at + STRIDE); if (keeps(row)) rows.push(row); } rows.push(...more); const d = new Float32Array(rows.length * STRIDE); rows.forEach((row, i) => d.set(row, i * STRIDE)); return d; };
+  const only = (keeps, more = []) => { const rows = []; for (let at = 0; at < last.d.length; at += STRIDE) { const row = last.d.subarray(at, at + STRIDE); if (keeps(row)) rows.push(row); } rows.push(...more); return rowsOf(rows); };
   const rowsOf = (rows) => { const d = new Float32Array(rows.length * STRIDE); rows.forEach((row, i) => d.set(row, i * STRIDE)); return d; };
   const picture = (d) => { whole(d, d.length / STRIDE, { ...last.s }); const c = new Uint8Array(W * H * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, c); return c; };
   const shot = (d) => { whole(d, d.length / STRIDE, { ...last.s }); return document.getElementById('view').toDataURL('image/png'); };

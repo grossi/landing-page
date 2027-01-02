@@ -32,7 +32,7 @@ function lab(c) {
   const [x, y, z] = [(0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.9505, 0.2126 * r + 0.7152 * g + 0.0722 * b, (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.089].map((t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116));
   return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
 }
-export const apart = (a, b) => { const p = lab(a), q = lab(b); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
+const apart = (a, b) => { const p = lab(a), q = lab(b); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
 /** What a color looks like low down by night (`lit` in shaders/world.js): with a tone, or in the light that all had. `airs` is how much air there is. */
 function seen(c, tone, airs) {
   const open = 0.28 * (1 - airs), grey = light(c);
@@ -53,7 +53,7 @@ export function toneOf(lands, air, airs, sort = 0) {
   const least = Math.min(...hue) / top(hue), deep = hue.map((v) => v ** Math.min(5, Math.max(1, Math.log(1 - DEEP) / Math.log(Math.min(0.97, least)))));
   const own = times(deep, 1 / light(deep)), capped = times(own, Math.min(1, MOST / top(own)));
   // as dark as its colors happen to say
-  const level = Math.min(BRIGHT / Math.max(0.01, light(most.map((v, i) => (0.6 * v + 0.25 * other[i] + 0.15 * marks[i]) * capped[i]))), LEVELS[Math.floor(((Math.round(255 * (7 * most[0] + 5 * air[1] + 3 * stone[2] + 2 * other[1]))) % 3 + 3) % 3)]);
+  const level = Math.min(BRIGHT / Math.max(0.01, light(most.map((v, i) => (0.6 * v + 0.25 * other[i] + 0.15 * marks[i]) * capped[i]))), LEVELS[Math.round(255 * (7 * most[0] + 5 * air[1] + 3 * stone[2] + 2 * other[1])) % 3]);
   const blue = times(SKY, 1 / DARK), needs = lands.map((land) => { const was = standsOut(land, airs); return Math.max(LEFT * was, Math.min(APART, 1.6 * was)); });
   // and a little lighter, or with less color, until the stone is seen; and much lighter where that is not enough
   let best = blue, short = Infinity;
@@ -65,19 +65,23 @@ export function toneOf(lands, air, airs, sort = 0) {
   return best;
 }
 
+/** The colors of the one or two lands of a planet, from the draw of its ground. */
+export function landsOf(d, at) {
+  const land = (from) => { const [most, other, marks, stone, fire] = [0, 1, 2, 3, 4].map((i) => unpacked(d[from + i])); return { most, other, marks, stone, fire }; }, first = land(at + SIGNALS + 2);
+  return twoLands(d, at) ? [first, land(at + PLANET.params + 1)] : [first];
+}
+const twoLands = (d, at) => (d[at + SIGNALS + 18] & 15) === 7;
+
 const known = new Map();
 /** The same for the draw of its ground, which alone has the colors of both its lands. Each is reckoned once. (A great moon has the light of its planet, and no tone.) */
 function toneAt(d, at) {
-  const own = at + SIGNALS, two = (d[own + 18] & 15) === 7, its = at + PLANET.params;
+  const own = at + SIGNALS, two = twoLands(d, at), its = at + PLANET.params;
   if (d[own + 28] < 0) return WHITE;
   let key = `${d[own]} ${d[own + 1]}`;
   for (let i = 2; i < 8; i++) key += ` ${d[own + i]}`;
   if (two) for (let i = 1; i < 6; i++) key += ` ${d[its + i]}`;
   let tone = known.get(key);
-  if (!tone) {
-    const land = (from) => { const [most, other, marks, stone, fire] = [0, 1, 2, 3, 4].map((i) => unpacked(d[from + i])); return { most, other, marks, stone, fire }; };
-    known.set(key, tone = toneOf(two ? [land(own + 2), land(its + 1)] : [land(own + 2)], unpacked(d[own + 7]), d[own + 1], Math.round(d[own])));
-  }
+  if (!tone) known.set(key, tone = toneOf(landsOf(d, at), unpacked(d[own + 7]), d[own + 1], Math.round(d[own])));
   return tone;
 }
 const tones = new Map();

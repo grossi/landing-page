@@ -280,8 +280,9 @@ void frozen(in Site s, inout Skin k) {
   }
   // the sea under it is not quite dark, and by night it shows where the lid is thin
   float dark_ = 1. - dayAt(normalize(mat3(model) * s.up));
-  // (its cracks, that is: where there are many they are a field of light from afar)
-  k.glow += mix(raft, FIRE, .8) * (stain * .38 + web * .15) * dark_ * (1. + .3 * figure());
+  // (its cracks, that is: where there are many they are a field of light from afar. A great moon keeps the night it had)
+  if (signals[28] < 0.) k.glow += mix(raft, FIRE, .6) * (stain * .22 + web * .12) * dark_;
+  else k.glow += mix(raft, FIRE, .8) * (stain * .38 + web * .15) * dark_ * (1. + .3 * figure());
 }
 void burning(in Site s, inout Skin k) {
   float broad = drift_(s.q, .013), patch_ = drift_(s.q + 210., .045), grit = drift_(s.q + 30., .3);
@@ -361,8 +362,8 @@ void common_(in Site s, int sort, inout Skin k) {
       still_ = 1. - vein;
     }
     // (a pan is lit along its rim, and hardly in the middle: a net of light. From so far that the two are no more to be told apart there is what they come to. A vein
-    // has its own: in a pan what is wet and what is rim come to 1 at most, by a vein to more)
-    if (sort == SALT) k.glow += FIRE * dark_ * (1. - smoothstep(1.03, 1.13, s.matter + s.wear)) * mix(.24 * marked, marked * (.06 + 2.2 * (1. - marked)), seen(7., s.grainy)) * (1. + .9 * figure());
+    // has its own: in a pan what is wet and what is rim come to 1 at most, by a vein to more. And a great moon keeps the night it had)
+    if (sort == SALT && signals[28] >= 0.) k.glow += FIRE * dark_ * (1. - smoothstep(1.03, 1.13, s.matter + s.wear)) * mix(.24 * marked, marked * (.06 + 2.2 * (1. - marked)), seen(7., s.grainy)) * (1. + .9 * figure());
     // (and by night the lake lights the walls of its shaft)
     if (sort == SINKS) k.glow += FIRE * color * (.10 + .55 * dark_) * smoothstep(.1, .8, s.matter) * (1. - pool);
   }
@@ -388,11 +389,11 @@ void common_(in Site s, int sort, inout Skin k) {
     // it is as black as it is deep, and the rings are thin enough for light to go through
     color = mix(MOST * (.7 + .5 * broad), ELSE_, s.wear * .8);
     color = mix(color, MARKS, s.matter * s.matter * .55 * (signals[12] < 0. ? mix(.3, 1., smoothstep(.12, 1.1, s.grainy)) : 1.));
-    float rings_ = 1. - dayAt(normalize(mat3(model) * s.up));
-    k.glow += FIRE * (.10 * s.matter * s.matter + .05 * s.wear) * (.35 + .65 * rings_) + FIRE * .6 * s.wear * rings_ * figure();
+    float dark_ = 1. - dayAt(normalize(mat3(model) * s.up));
+    k.glow += FIRE * (.10 * s.matter * s.matter + .05 * s.wear) * (.35 + .65 * dark_) + FIRE * .6 * s.wear * dark_ * figure();
     // where a stone skipped it is hotter from crown to crown, and the stone lights all about it (src/worlds/7_skips.blood)
     if (signals[12] < 0.) {
-      float dark_ = 1. - dayAt(normalize(mat3(model) * s.up)), heat = smoothstep(.5, 1., s.matter), wake = smoothstep(.46, 1., s.wear);
+      float heat = smoothstep(.5, 1., s.matter), wake = smoothstep(.46, 1., s.wear);
       // (and its rings are brighter than those of all other crowns: from orbit they are one wake)
       // (from low down they are waves with light on them, and little more)
       wake *= mix(.22, 1., smoothstep(.12, 1.1, s.grainy));
