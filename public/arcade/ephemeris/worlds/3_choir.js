@@ -44,11 +44,10 @@ const cuts = /* glsl */ `
 #define GEM_CUT signals[31]
 const mat3 GEM0 = mat3(.32932, .64086, -.69344, .09841, .70711, .70023, .93908, -.29884, .16979);
 ${CUTS.map((c, i) => `const mat3 GEM${i + 1} = mat3(${c.gem.flat().map((x) => x.toFixed(6)).join(', ')});`).join('\n')}
-// (in steps: one choice within another, of matrices, and wherever GEM is written again, is so deep that the compiler of Direct3D
-// runs out of stack, and Chrome on Windows loses the picture)
+// (in steps, not by byForm: nested choices of a mat3 overflow the stack of Direct3D's compiler, and Chrome on Windows loses the picture)
 mat3 gem_() {
   mat3 g = GEM0;
-  if (GEM_CUT > 2.5) g = GEM3; else if (GEM_CUT > 1.5) g = GEM2; else if (GEM_CUT > .5) g = GEM1;
+  ${CUTS.map((_, i) => `if (GEM_CUT > ${i + .5}) g = GEM${i + 1};`).join(' ')}
   return g;
 }
 #define GEM gem_()
@@ -598,11 +597,10 @@ float grains(in Site s, vec3 m, vec3 r) {
 }
 vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   vec3 up = tiled > .5 ? skyUp : normalize(n);
-  float day = dayAt(up);
+  float day = dayAt(up), edge = facetAt(s.up).y;
   mat3 back = transpose(mat3(model));
   if (tiled < .5) {
     // the great blades, which are models once the ship is near
-    if (GEM_CUT > .5) facetAt(s.up);
     vec4 blade = bladeAt(s.up);
     if (blade.w > .5) {
       vec3 face = mat3(model) * blade.xyz, c = bare(s.q, -s.up, .12 + .02 * blade.w, s.grainy, vec3(0.));
@@ -638,7 +636,6 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
     dust = smoothstep(-soft, soft, lie + (.36 + .5 * close) * (fray - .5)) * (1. - far_);
   }
   if (far_ > 0.) dust += far_ * .22 * smoothstep(.42, .8, .7 * speck(streak(s.q) * .15, 6.7, s.grainy) + .3 * speck(streak(s.q) * .6, 1.7, s.grainy));
-  float edge = facetAt(s.up).y;
   float light = .1 + .9 * dayAt(n) * (.35 + .65 * max(0., dot(n, sun)));
   float thick = 1. - exp(-deep * .6);
   float tone = smoothstep(0., .22, s.matter);
