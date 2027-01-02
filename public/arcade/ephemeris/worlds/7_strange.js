@@ -135,7 +135,8 @@ void begins() {
   CLOUD = mix(CLOUD, vec3(dot(CLOUD, vec3(.36))), .28) * vec3(.86, .84, .82);
   AIRS = signals[1];
   // Its night has a color of its own (nights.js). A great moon has the light of its planet instead
-  if (signals[28] >= 0.) { NIGHT = .182 * nightTone; NEBULA = .6 * nightTone; OWN = .22 * nightTone * AIRS; HUES = .85; }
+  // (its light on the ground may be strong, for stone has to be seen there: its sky and its clouds are in that color too, and as dark as all nights are)
+  if (signals[28] >= 0.) { NIGHT = .182 * nightTone; GLOOM = NIGHT * min(.182 / dot(NIGHT, vec3(.3, .6, .1)), .28 / max(NIGHT.r, max(NIGHT.g, NIGHT.b))); NEBULA = .6 * nightTone; OWN = .22 * nightTone * AIRS; HUES = .85; }
 }
 // what glows low down is one large figure from afar: the same light in the same place, and only brighter, by night, the higher one is
 float figure() { return smoothstep(30., 800., altitude / unit); }
@@ -575,7 +576,7 @@ float above(float h) {
 }
 // (And in the dust between the beds, and between the columns, one must still see what stands there.)
 float misty(vec3 q) { int sort = sort_(); return (sort == SINKS ? .15 : sort == LAYERED ? .07 : sort == COLUMNS ? .12 : .42) * smoothstep(.36, .62, grain(q * .011 + vec3(0., time * .002, 0.))); }
-vec3 mistColor(vec3 up) { float day = dayAt(up); return mix(NIGHT * 1.15 + AIR * .05, (AIR * .30 + vec3(.52)) * sunColor(day), day); }
+vec3 mistColor(vec3 up) { float day = dayAt(up); return mix(GLOOM * 1.15 + AIR * .05, (AIR * .30 + vec3(.52)) * sunColor(day), day); }
 vec3 misted(vec3 color, vec3 from) {
   if (signals[28] <= 0.) return color;
   mat3 back = transpose(mat3(model));
@@ -670,7 +671,7 @@ float cover(vec3 q) {
 vec3 heaven(vec3 ray, vec3 up, float day) {
   float h = max(0., dot(up, ray));
   vec3 noon = AIR * vec3(.32, .52, .7) + vec3(.016, .036, .089);
-  vec3 c = mix(horizon(ray), mix(NIGHT * .5 + vec3(.004, .008, .03), noon, day), pow(h, .58));
+  vec3 c = mix(horizon(ray), mix(GLOOM * .5 + vec3(.004, .008, .03), noon, day), pow(h, .58));
   int sort = sort_();
   float low = dot(sun, up), off = acos(clamp(dot(ray, sun), -1., 1.));
   if (sort == SALT || sort == FROZEN || sort == GLACIERS) {
