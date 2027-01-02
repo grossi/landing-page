@@ -77,7 +77,7 @@ export function createSound() {
     anew = false;
     master.gain.setTargetAtTime(volume, ctx.currentTime, 0.025);
     ctx.resume().catch(() => {});
-    if (player.paused) player.play().catch(() => {});
+    if (player.paused) player.play().then(() => { free = true; }, () => {});
   }
   /** Something that happens once, unless nobody could hear it. */
   const once = (name) => (value) => { if (scene && audible() && ctx.state === 'running') scene[name](value); };
@@ -96,7 +96,7 @@ export function createSound() {
     unlock() {
       if (!active || !volume || !make() || (audible() ? !player.paused && ctx.state === 'running' : free)) return;
       ctx.resume().catch(() => {});
-      player.play().then(() => { free = true; if (!audible()) { player.pause(); ctx.suspend().catch(() => {}); } }, () => {});
+      player.play().then(() => { free = true; sync(); }, () => {});
     },
     running(value) { if (value !== running) { running = value; sync(); } },
     volume(value) { volume = value; sync(); },
