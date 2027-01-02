@@ -249,7 +249,7 @@ void struck(in Site s, inout Skin k) {
   // what was thrown out lies in streaks away from where it was struck
   float streak = drift_(s.q * 1.7 + 90., .16);
   k.color = mix(k.color, MARKS, smoothstep(.25, 1.05, s.matter * (.45 + 1.1 * streak)) * .75);
-  if (s.range < 70.) {
+  if (tiled > .5 && s.range < 70.) {
     float near_ = 1. - smoothstep(30., 70., s.range), h = 0.;
     for (int i = 0; i < 3; i++) {
       float f = i == 0 ? .14 : i == 1 ? .5 : 2., there = seen(.4 / f, s.grainy);
@@ -273,7 +273,7 @@ void frozen(in Site s, inout Skin k) {
   k.shine = .5 * (1. - stain) * (1. - .7 * s.matter);
   leant(s, k, 4., .02);
   float grain_ = leant(s, k, 16., .006);
-  if (s.range < 60.) {
+  if (tiled > .5 && s.range < 60.) {
     float left = 1. - smoothstep(25., 60., s.range);
     k.color = mix(k.color, line * .8 + ice * .1, cracks(s.p, 1., .018 * left, s.grainy, k) * left * .35);
     k.color *= .9 + .2 * grain_;

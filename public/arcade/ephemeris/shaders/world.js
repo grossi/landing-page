@@ -498,6 +498,8 @@ vec4 corners_(ivec2 at, float z, out vec4 rise) {
 // \`grain\` with nothing rounded (the card blends in 256 steps): its slope, and itself in w; less and less as it is \`there\`
 vec4 sloping(vec3 p, float there) {
   if (there <= 0.) return vec4(0., 0., 0., .5);
+  // (a ball is seen from 200 local km up, and more, but where two planets pass close by each other: nobody asks for a slope there)
+  if (tiled < .5) return vec4(0., 0., 0., mix(.5, grain(p), there));
   p += mod(seed * vec3(37., 61., 89.), 256.);
   vec3 cell = floor(p), f = p - cell, u = f * f * (3. - 2. * f), du = f * (1. - f) * (6. * there);
   vec4 rise, k = corners_(ivec2(cell.xy + vec2(37., 17.) * cell.z), u.z, rise);
@@ -508,6 +510,7 @@ vec4 sloping(vec3 p, float there) {
 // only how it goes along x, and itself in y
 vec2 alongX(vec3 p, float there) {
   if (there <= 0.) return vec2(0., .5);
+  if (tiled < .5) return vec2(0., mix(.5, grain(p), there));
   p += mod(seed * vec3(37., 61., 89.), 256.);
   vec3 cell = floor(p), f = p - cell, u = f * f * (3. - 2. * f);
   vec4 rise, k = corners_(ivec2(cell.xy + vec2(37., 17.) * cell.z), u.z, rise);
@@ -624,7 +627,7 @@ ${w.water ? `  // what the water has closed over is water
   Skin k = Skin(vec3(.5), vec3(0.), 0., 0.${w.leans ? ', vec3(0.)' : ''});${w.leans ? '\n  right_ = transpose(mat3(model)) * dFdx(eye) / unit; down_ = transpose(mat3(model)) * dFdy(eye) / unit;' : ''}
   surface(s, k);
 ${w.last ? '  up = turn * s.up; // (it may have looked past what stands there)\n' : ''}  vec3 n = turn * s.n;
-  if (s.range < 40.) ${w.leans ? `{
+  if (tiled > .5 && s.range < 40.) ${w.leans ? `{
     vec3 g = turn * k.leans * (1. - smoothstep(16., 40., s.range));
     n = normalize(n - g + n * dot(g, n));
   }` : 'n = normalize(mix(n, bumped(n, from / unit, k.bump), 1. - smoothstep(16., 40., s.range)));'}
