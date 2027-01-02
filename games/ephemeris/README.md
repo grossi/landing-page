@@ -1,6 +1,6 @@
 # EPHEMERIS
 
-The space flight game at [grossi.tech/arcade/ephemeris](https://grossi.tech/arcade/ephemeris/index.html), written in [Blood](https://github.com/anomalyco/blood) 0.0.28 and compiled to WebAssembly. It began as a port of a TypeScript game, which is under the git tag `ephemeris-typescript`.
+The space flight game at [grossi.tech/arcade/ephemeris](https://grossi.tech/arcade/ephemeris/index.html), written in [Blood](https://github.com/anomalyco/blood) 0.0.30 and compiled to WebAssembly. It began as a port of a TypeScript game, which is under the git tag `ephemeris-typescript`.
 
 The rules are here; the page that shows them is in [public/arcade/ephemeris](../../public/arcade/ephemeris), which `web/` links to. Vercel has no Blood, so the built module is in the repository beside the page. After a change to a `.blood` file, build and commit `web/ephemeris.wasm` and `built.json` with it: `npm test` fails if they do not belong together.
 

@@ -6,6 +6,6 @@ Package {
     entry: "eph.root"
     deps: [Dep { name: "math", source: .Blood, caps: [] }]
     caps: []
-    toolchain: "0.0.28"
+    toolchain: "0.0.30"
     ffi: Ffi { symbols: ["eph_*"] }
 }
