@@ -122,6 +122,7 @@ ${CUTS.map((c, i) => `  else ${i < 2 ? `if (GEM_CUT < ${i + 1.5}) ` : ''}{ ${c.f
 }
 // The blades of the fans as they look from space, where they are no models:
 // how high they stand here, and which way the face looks (in w and xyz).
+vec4 blade_; // (the last that \`wave\` asked for)
 vec4 bladeAt(vec3 d) {
   // (nearer than this the models stand there: choir_stands in Blood)
   if (length(model[3].xyz) < 5. * stretch * unit) return vec4(d, 0.);
@@ -335,7 +336,7 @@ float wave(vec3 q) {
   }
 #endif
   float high = f.x - 60. * gone;
-  if (tiled < .5) return high + bladeAt(d).w;
+  if (tiled < .5) { blade_ = bladeAt(d); return high + blade_.w; }
   calm = f.y > 8. && gone <= 0. && min(pitFar(d), distance(d, STAR) * 660.) > 60.;
   return high;
 }`;
@@ -475,7 +476,8 @@ void surface(inout Site s, inout Skin k) {
   }
 }
 void surface_(in Site s, inout Skin k) {
-  float grit = .5, ribs = .5, near_ = 1. - smoothstep(44., 68., s.range);
+  // (a ball is seen from 200 local km up, and more: it is the plain one, and no pane or bubble shows in its ice)
+  float grit = .5, ribs = .5, near_ = tiled < .5 ? 0. : 1. - smoothstep(44., 68., s.range);
   // a long way off the ground is thin slivers, each paid for in full: there it is plain
   vec3 c = vec3(0.), plain = mix(mix(vec3(.03, .14, .29), vec3(.22, .5, .62), smoothstep(.1, .42, s.matter)), vec3(.86, .88, .91) * mix(.84, 1.04, smoothstep(.74, .96, s.matter)) * mix(.78, 1., pressure()), smoothstep(.42, .66, s.matter));
   if (near_ < 1.) plain *= .9 + .2 * speck(streak(s.q) * .5, 2., s.grainy);
@@ -601,7 +603,8 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   mat3 back = transpose(mat3(model));
   if (tiled < .5) {
     // the great blades, which are models once the ship is near
-    vec4 blade = bladeAt(s.up);
+    // (\`wave\` has just been asked for this very spot)
+    vec4 blade = blade_;
     if (blade.w > .5) {
       vec3 face = mat3(model) * blade.xyz, c = bare(s.q, -s.up, .12 + .02 * blade.w, s.grainy, vec3(0.));
       return vec4(lit(c, face, up, .3, ray * s.range, 1.) + c * .2 * (1. - day), 1.);
@@ -625,7 +628,7 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   }
   // rime dusted over it by the wind: it lies in streams, and their edges are needles
   vec3 along = ${STREAKS};
-  float fray = .5, dust = 0., close = 1. - smoothstep(1.5, 6., s.range);
+  float fray = .5, dust = 0., close = tiled < .5 ? 0. : 1. - smoothstep(1.5, 6., s.range);
   // from higher up it is a paler ice, not a scatter of dots
   float far_ = smoothstep(.1, .27, s.grainy);
   if (far_ < 1.) {
@@ -640,9 +643,9 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   float thick = 1. - exp(-deep * .6);
   float tone = smoothstep(0., .22, s.matter);
   vec3 c = mix(vec3(.1, .44, .56), mix(vec3(.003, .026, .085), vec3(.008, .085, .2), tone), thick);
-  if (s.range < 80.) c += (1. - s.range / 80.) * vec3(.0, .035, .05) * (speck(s.q * .37, 2.7, s.grainy) + speck(s.q * 1.4 + 3., .7, s.grainy) - .8) * thick;
+  if (tiled > .5 && s.range < 80.) c += (1. - s.range / 80.) * vec3(.0, .035, .05) * (speck(s.q * .37, 2.7, s.grainy) + speck(s.q * 1.4 + 3., .7, s.grainy) - .8) * thick;
   c *= light;
-  if (s.range < 140. && dust < .97) {
+  if (tiled > .5 && s.range < 140. && dust < .97) {
     // the panes that stand in it, each seen down through the ice
     vec3 in_ = refract(r, m, .763);
     float w = flaws(s.q, s.up, in_, s.grainy, s.range);

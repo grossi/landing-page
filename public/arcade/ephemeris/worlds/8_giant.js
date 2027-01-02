@@ -16,6 +16,10 @@ const well = /* glsl */ `
 #ifndef WELL
 #define WELL
 // the well, out of two whole numbers as in 8_hall.blood: where it is, how much longer one way, half how wide, and the three waves of its outline
+// (where \`begins\` is, that has seen to it: once, and not at each place that asks)
+#ifndef KNOW_WELL
+#define KNOW_WELL if (!wellKnown_) wellKnow_();
+#endif
 bool wellKnown_ = false; vec3 wellAt_, wellA_, wellB_; vec3 wellIs_, wellFrom_;
 void wellKnow_() {
   float place = signals[30] - 1., lat = floor(place / 4096.), lon = place - lat * 4096.; int k = int(signals[31]); // (whole as it is: with a half added, a number over 2^23 may round to the next)
@@ -28,7 +32,7 @@ void wellKnow_() {
 }
 // how far from its middle that is, 1 at the edge of the opening; past 3 it is only known to be far
 float wellOff(vec3 d) {
-  if (!wellKnown_) wellKnow_();
+  KNOW_WELL
   float most = 3.1 * wellIs_.x * wellIs_.y;
   if (dot(d, wellAt_) < 1. - .5 * most * most) return 9.;
   vec2 o = vec2(dot(d, wellA_) / wellIs_.x, dot(d, wellB_) * wellIs_.x); float r = length(o) / wellIs_.y;
@@ -92,7 +96,11 @@ float fused(vec3 d, float b, float base) {
 // how its deck is shaped, by its form: giant_relief in the Blood
 float relief_(vec3 q) {
   vec3 d = q / stretch;
+#ifdef FULLER
+  const int form = 5;
+#else
   int form = int(signals[29] + .5);
+#endif
   float own = signals[2];
   q *= form == 0 ? .5 : form == 7 ? .75 : form == 4 || form == 5 ? .6 : 1.;
   if (form == 0) {
@@ -117,19 +125,39 @@ float relief_(vec3 q) {
     return north * 7. * exp(-w * w) - 36. * in_ + (1. - in_) * (27. * (s - smoothstep(.68, 1., s)) - 9.);
   }
   if (form == 4) { float a = bent_(q), b = 1. - sqrt(a * a + .15); return 30. * b * b - 4.; }
+#ifndef PLAIN
   if (form == 5) { float b = bent_(q); return fused(d, b, -34. * (1. - smoothstep(0., .75, abs(b)))); }
+#endif
   if (form == 6) return -39. * smoothstep(.30, .80, sin(dot(q, vec3(.0131, .0052, 0.)) + own) * sin(dot(q, vec3(0., .0127, -.0061)) + 2. * own) * sin(dot(q, vec3(-.0047, 0., .0139)) + 3. * own));
   float t = smoothstep(.7, 2.5, sin(dot(q, vec3(.041, .023, 0.)) + own) + sin(dot(q, vec3(0., .047, -.019)) + 2. * own) + sin(dot(q, vec3(-.021, 0., .044)) + 3. * own));
   return 32. * t * (.82 + .18 * sin(.09 * q.x + .06 * q.z + 1.3 * sin(.043 * q.y + own)) * sin(.08 * q.y - .07 * q.x + 1.1 * sin(.039 * q.z - own))) - 2.;
 }
 float relief(vec3 q) {
+#ifdef FULLER
+  return relief_(q);
+#else
   if (signals[30] < .5) return relief_(q);
   float off = wellOff(q / stretch), high = off < 1.9 ? 0. : relief_(q), c = (off - 1.85) / .30;
   return off >= 2.7 ? high : mix(-24. * (1. - smoothstep(1., 1.65, off)) + 13. * exp(-c * c), high, smoothstep(1.9, 2.7, off));
+#endif
 }
 // a pixel asks for its spot more than once: the first answer is kept
 vec3 shapedAt_ = vec3(1e9); float shapedBy_ = 0.;
+#if defined(WHOLE) && !defined(MESH)
+// (a ball wants its slope as well, by a pixel aside this way and that: all three in one loop)
+mat2x3 aside_; vec2 beside_;
+float shaped_(vec3 q) {
+  vec3 u = normalize(q);
+  aside_[0] = normalize(abs(u.y) < .9 ? vec3(u.z, 0., -u.x) : vec3(0., -u.z, u.y)); aside_[1] = cross(u, aside_[0]);
+  for (int i = 0; i < 3; i++) {
+    float high = relief(i == 0 ? q : q + (i == 1 ? aside_[0] : aside_[1]) * pixel_);
+    if (i == 0) shapedBy_ = high; else if (i == 1) beside_.x = high; else beside_.y = high;
+  }
+  return shapedBy_;
+}
+#else
 float shaped_(vec3 q) { if (q != shapedAt_) { shapedAt_ = q; shapedBy_ = relief(q); } return shapedBy_; }
+#endif
 #endif
 float smooth_(vec3 q) { return -signals[20] * q.y * q.y / stretch; }
 float wave(vec3 q) { return shaped_(q) - signals[20] * q.y * q.y / stretch + 1.5 * sin(dot(q, vec3(.031, .017, .024)) + .06 * time) + 1.1 * sin(dot(q, vec3(-.019, .047, .033)) - .05 * time) + .7 * sin(dot(q, vec3(.071, -.029, .052)) + .08 * time); }`,
@@ -139,15 +167,21 @@ float wave(vec3 q) { return shaped_(q) - signals[20] * q.y * q.y / stretch + 1.5
 int set_() { return int(signals[0] + .5); }
 ${palettes('BANDS', BANDS)}
 ${palettes('LIGHTS', LIGHTS)}
+#define KNOW_WELL
+void wellKnow_();
 // (a dark one has its own light in its air)
-void begins() { AIR = mix(mix(vec3(.62), BANDS[set_() * 4 + 2], .7), LIGHTS[set_()] * .5 + .06, signals[26] * .8); }`,
+void begins() { if (signals[30] > .5) wellKnow_(); AIR = mix(mix(vec3(.62), BANDS[set_() * 4 + 2], .7), LIGHTS[set_()] * .5 + .06, signals[26] * .8); }`,
 
   // (`pillar_rock` in src/worlds/8_hall.blood writes it so)
   faces: true,
   // under the clouds of some it is clear, down to a floor of its own: src/worlds/8_hall.blood
   hall: /* glsl */ `${well}
 #define HALL
+#ifdef FULLER
+bool hall_() { return false; }
+#else
 bool hall_() { return signals[30] > .5; }
+#endif
 float above_ = 1.; // how much of the way to a point is over the deck
 // (what stands about says itself where it is)
 vec3 at_, eye_, sun_, round_ = vec3(0.); float pierces_ = 1.; // (and how much of the mist its light does not get through)
@@ -204,7 +238,7 @@ vec3 reaching(vec3 from) {
   return mix(vec3(1.), .45 + 1.4 * glowing() + beam * 1.6, smoothstep(0., 7., deep));
 }
 // how far from the middle of the planet the deck is about the well: one that is spun flat is much lower there
-float wellHigh() { if (!wellKnown_) wellKnow_(); return stretch * (1. - signals[20] * wellAt_.y * wellAt_.y); }
+float wellHigh() { KNOW_WELL return stretch * (1. - signals[20] * wellAt_.y * wellAt_.y); }
 // Whether the eye's way to a point far behind goes in through the well: where it comes down to the deck
 bool through(vec3 from) {
   vec3 e = eyePlace(), r = placeOf(from) - e; float far = length(r); r /= far; float b = dot(e, r), high = wellHigh() - 18., d = b * b - dot(e, e) + high * high;
@@ -265,6 +299,7 @@ void halls(inout Site s, inout Skin k) {
     if (tiled > .5) { vec3 from = eyePlace(); float a = overDeck(from), b = overDeck(s.q); way = normalize(mix(from, s.q, clamp((a + 16.) / max(1., a - b), 0., 1.))); }
     if (wellOff(way) > 1.6) { k.color = vec3(0.); return; }
   }
+  if (tiled > .5) s.n = gravel(s, s.n); // (a ball is too far off for it)
   if (signals[25] < 1.5) {
     // The broken core: dark rock in beds, and the light in its gaps, that comes some way up their walls. All of it goes by where the
     // wall itself is: a skin has one height for some hundred meters of ground, and on a wall that is a saw of kilometers
@@ -287,13 +322,11 @@ void halls(inout Site s, inout Skin k) {
     k.glow = hot * up_ * mix(.24 + .4 * rough_, mix(1.3 + 1.2 * vein, .22 + .35 * vein + 1.5 * crack, near_), bed_) * (.8 + .4 * grit) + stone * .10 * (.6 + .8 * bed);
     // (and it lights the walls over it, the lower the more)
     k.glow += k.color * hot * upright * 1.5 * exp(-max(0., low) / 34.);
-    s.n = gravel(s, s.n);
     return;
   }
   if (signals[25] > 2.5) {
     // dark land, and the light of what hangs over it: how much falls here comes with the ground (lantern_light in 8_lanterns.blood)
     float rough_ = drift_(s.q, .07), fine_ = s.range < 90. ? mix(.5, grain(s.q * .7), seen(1.4, s.grainy) * smoothstep(90., 50., s.range)) : .5;
-    s.n = gravel(s, s.n);
     float light = clamp(s.wear, 0., 1.); // (at the edge of a face it may be a little under 0)
     pierces_ = mix(1., .45, light);
     float fallen = pow(light, 1.5) * (.25 + .75 * smoothstep(.45, 1., dot(s.n, s.up)));
@@ -312,23 +345,24 @@ void halls(inout Site s, inout Skin k) {
   k.glow = mix(BANDS[set_() * 4 + 1] * .26, BANDS[set_() * 4 + 2] * .85, shine * smoothstep(.25, .75, billow)) * mix(1.25, .80, seen(5., s.grainy)) * (.55 + .9 * billow) + LIGHTS[set_()] * thread * (.35 + .5 * billow);
   // (and what stands there has its shade on it)
   float shade = 1. - .45 * clamp(s.matter, 0., 1.); k.glow *= shade; k.color *= shade;
-  s.n = gravel(s, s.n);
 }
 void surface(inout Site s, inout Skin k) {
   if (hall_()) {
     // From space a planet is a ball, and its corners are too far apart to go down through the well: there the ball is shut, and each pixel
     // looks on for itself, to where its way comes down to the floor
+    Site t = s; vec3 r = s.up; float to = 0.;
     if (tiled < .5 && under <= 0. && wellOff(s.up) < 1.3) {
-      Site t = s; vec3 p = placeOf(-eye), r = normalize(p - eyePlace()); float b = dot(p, r), deep = length(p) - overDeck(p) - 192., d = b * b - dot(p, p) + deep * deep, to = d > 0. ? -b - sqrt(d) : 900.;
+      vec3 p = placeOf(-eye); r = normalize(p - eyePlace()); float b = dot(p, r), deep = length(p) - overDeck(p) - 192., d = b * b - dot(p, p) + deep * deep; to = d > 0. ? -b - sqrt(d) : 900.;
       t.up = normalize(p + r * to); t.range = s.range + to; looked_ = true;
       vec3 x = dFdx(s.up), y = dFdy(s.up); vec4 one = textureGrad(skinA, t.up, x, y); vec2 two = textureGrad(skinB, t.up, x, y).rg;
       // (from far off there is no skin yet, and it goes by the corners)
       t.n = normalize(mix(s.n, one.xyz * 2. - 1., skinned)); t.matter = mix(s.matter, one.w, skinned); t.height = mix(s.height, two.r, skinned); t.wear = mix(s.wear, two.g, skinned); t.q = t.up * (stretch + t.height); t.p = t.q - anchor; t.flat_ = clamp(dot(t.n, t.up), 0., 1.);
-      halls(t, k);
-      float mist_ = 1. - exp(-to * .0042 * pierces_); pierces_ = 1.; k.color *= .5 * (1. - mist_); k.glow *= 1.5; k.glow = mix(k.glow, hazed(dot(r, skyUp)), mist_);
-      return;
     }
-    halls(s, k); return;
+    halls(t, k); // (in one place, for it is long)
+    if (looked_) {
+      float mist_ = 1. - exp(-to * .0042 * pierces_); pierces_ = 1.; k.color *= .5 * (1. - mist_); k.glow *= 1.5; k.glow = mix(k.glow, hazed(dot(r, skyUp)), mist_);
+    } else s.n = t.n;
+    return;
   }
   float slow = drift_(s.q + vec3(0., time * .2, 0.), .05), vein = pow(1. - abs(2. * grain(s.q * .09 + slow * 2.) - 1.), 5.);
   vec3 tone = BANDS[set_() * 4 + 1];
@@ -449,9 +483,22 @@ vec3 walled(in Site s, vec3 q, float rel, vec4 f) {
 vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   // (from in the clouds no wall of the canyon is seen, or its edges would be lines in them)
   float in_ = fuses() ? smoothstep(1., 10., under) : 0.;
-  if (in_ >= 1.) return vec4(fogged(ray), 1.);
+  vec3 fog_ = in_ > 0. ? fogged(ray) : vec3(0.);
+  if (in_ >= 1.) return vec4(fog_, 1.);
   int set = set_() * 4;
-  float y = s.up.y, many = signals[1], storm = 0., great = 0., arms = 0., dark = signals[26], welled = fuses() ? 0. : signals[27], smooth_ = fuses() ? 0. : signals[28];
+  float y = s.up.y, many = signals[1], storm = 0., great = 0., arms = 0.;
+  // (what its form settles is said in the text, where a program is for the dark ones alone, FULLER, or for all but them, PLAIN: Direct3D's compiler
+  // takes seconds for what is never used)
+#ifdef FULLER
+  const float dark = 1., welled = 0., smooth_ = 0., about_ = 0.;
+#else
+#ifdef PLAIN
+  const float dark = 0.;
+#else
+  float dark = signals[26];
+#endif
+  float welled = fuses() ? 0. : signals[27], smooth_ = fuses() ? 0. : signals[28], about_ = signals[24];
+#endif
   vec3 q = s.up * stretch, at = q;
   // In the canyon that the light runs in there is that and dark cloud, and none of all that follows: most of what one sees in there is its walls
   float gorge_ = 0.; vec3 walls_ = vec3(0.); vec4 run_ = vec4(-999., 999., 999., 0.);
@@ -459,10 +506,10 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
     run_ = fuse_(s.up);
     if (tiled > .5 && abs(run_.y) < 90. && run_.x > -20. && run_.x < 650. && s.range < 750.) {
       // (by how far off it is, and not by how much a pixel shows of it: a wall that is seen along itself would be taken for one seen from space)
-      float rel = shaped_(q);
+      float rel = shapedBy_;
       gorge_ = smoothstep(-12., -22., rel) * smoothstep(750., 220., s.range) * smoothstep(-20., 20., run_.x) * smoothstep(650., 610., run_.x) * smoothstep(90., 60., abs(run_.y));
       if (gorge_ > 0.) walls_ = walled(s, q, rel, run_);
-      if (gorge_ >= 1.) return vec4(in_ > 0. ? mix(walls_, fogged(ray), in_) : walls_, 1.);
+      if (gorge_ >= 1.) return vec4(in_ > 0. ? mix(walls_, fog_, in_) : walls_, 1.);
     }
   }
   // some are stirred through and through
@@ -501,7 +548,7 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   y = at.y / stretch;
   // about the pole of some they go round in a figure with straight sides, that turns slowly
   float figure = 0., side = 1., curl_ = grain(at * .02) - .5;
-  if (signals[24] > 0. && s.up.y > 0.) {
+  if (about_ > 0. && s.up.y > 0.) {
     float part = 6.2831853 / signals[25], a = atan(s.up.x, s.up.z) + .004 * time, far = length(s.up.xz), k = mod(a, part) - .5 * part;
     side = far * mix(cos(k) / cos(.5 * part), 1., smoothstep(.75, 1.25, far / signals[24]));
     figure = 1. - smoothstep(.96, 1.04, side / signals[24] + .05 * curl_);
@@ -515,10 +562,10 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   c = mix(c, BANDS[set + 2], smoothstep(.52, .66, two + .4 * curl) * .85);
   c *= .55 + .75 * drift_(drawn + 300., .05) + .25 * mix(.5, grain(drawn * .115), seen(8.7, s.grainy));
   // the poles are duller, and broken
-  if (signals[24] <= 0.) c = mix(c, mix(BANDS[set + 1], BANDS[set + 2], .5 + curl), smoothstep(.72, .97, abs(y)) * .7 * (1. - smooth_));
+  if (about_ <= 0.) c = mix(c, mix(BANDS[set + 1], BANDS[set + 2], .5 + curl), smoothstep(.72, .97, abs(y)) * .7 * (1. - smooth_));
   // inside the figure it is dark, with a pale rim
   c = mix(c, BANDS[set + 1] * .55, figure * .6);
-  if (signals[24] > 0.) c = mix(c, BANDS[set + 3], .8 * smoothstep(.09, .02, side));
+  if (about_ > 0.) c = mix(c, BANDS[set + 3], .8 * smoothstep(.09, .02, side));
   if (welled > 0.) {
     // each wells up in a tone of its own and sinks where it meets the next; torn there, for it is cloud
     vec3 torn = mix(vec3(.5), vec3(grain(at * .06), grain(at.yzx * .06 + 7.3), grain(at.zxy * .06 + 3.1)), seen(16., s.grainy)) - .5;
@@ -544,14 +591,12 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   }
   // how far down this is, and the slope of what its deck is shaped like. (From space each pixel looks a step
   // aside for that. The pixels beside it know it for less, but by twos: there a wall had a comb for an edge)
-  float rel = shaped_(q);
+  // (whoever asks for the flood has just asked \`wave\` for this very spot)
+  float rel = shapedBy_;
   vec3 lean = bumped(normalize(mat3(model) * s.up), -eye / unit, rel);
-  if (tiled < .5) {
-    mat2x3 aside; aside[0] = normalize(abs(s.up.y) < .9 ? vec3(s.up.z, 0., -s.up.x) : vec3(0., -s.up.z, s.up.y)); aside[1] = cross(s.up, aside[0]);
-    vec3 slope = s.up;
-    for (int i = 0; i < 2; i++) slope -= aside[i] * (relief(q + aside[i] * s.grainy) - rel) / s.grainy;
-    lean = normalize(mat3(model) * slope);
-  }
+#ifdef WHOLE
+  lean = normalize(mat3(model) * (s.up - (aside_[0] * (beside_.x - rel) + aside_[1] * (beside_.y - rel)) / s.grainy));
+#endif
   float low_ = smoothstep(-6., -40., rel), dent = smoothstep(4., -16., rel);
   // (from space what is a few pixels wide is only hinted at; and where it is rows upon rows, left to the bands)
   float rows = signals[29] < .5 || abs(signals[29] - 2.) < .5 ? smoothstep(1.2, 4.5, s.grainy) * smoothstep(-30., -22., rel) : .55 * smoothstep(3., 11., s.grainy);
@@ -581,7 +626,7 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
     lit_ += mix(own, vec3(1.), .3) * flash * (1.3 * exp(-run_.z * run_.z / 5200.) + .45 * exp(-run_.z / 120.) * smoothstep(258., 130., run_.z)) * (.6 + .8 * h) + own * .25 * exp(-run_.z * run_.z / 1800.);
   }
   lit_ = mix(lit_, walls_, gorge_);
-  if (in_ > 0.) lit_ = mix(lit_, fogged(ray), in_);
+  if (in_ > 0.) lit_ = mix(lit_, fog_, in_);
   // lightning, somewhere, now and then
   vec3 cell_ = floor(q * .006);
   float spark = pow(max(0., sin(time * .9 + hash(dot(cell_, vec3(1., 57., 113.))) * 400.)), 220.) * (.6 + .4 * sin(time * 41.));

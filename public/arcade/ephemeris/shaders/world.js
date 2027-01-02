@@ -46,6 +46,7 @@
 //   roofed   true if no sun falls on the ground under its flood
 //   gapless  true if its flood closes the gaps to the sky that would be near the edge of the world,
 //            where hills stand out of it that the mesh far off does not have
+//   stays    true if its flood never stands as high as its clouds do elsewhere, so that these need not ask for it
 //   last     true if `surface` may turn the spot it was given into another one, that is seen past
 //            something, and `vec3 last(vec3 color)` has a say in what comes of that
 //   scenery  GLSL: `void scenery(vec3 from, inout vec3 color, inout float glow)`, or
@@ -72,8 +73,8 @@
 //            `vec3 lights(vec3 d, vec3 up)` what shines over the clouds, `d` in the planet's frame
 //   fuller   which of the `signals` is over 0 for a planet that has something others of its kind
 //            have not: its ground then has a program of its own, where FULLER is defined, and the
-//            others need not pay for it
-//   plain    true if its flood has such a program too. In those of the others PLAIN is defined
+//            others need not pay for it: in theirs PLAIN is defined
+//   plain    true if its flood has such a program too. (WHOLE is in those that draw it as a ball, from space)
 //   meets    what that number is, in its last four bits, for a planet with two lands. Its ground is drawn once for each
 //            (gl.js), in a program where MEETS is defined, and `surface` leaves out what is the other's
 //   tinted   true if `begins` sets CLOUD, the color of its clouds from space too
@@ -163,11 +164,20 @@ float fine(in Site s, float f) { return mix(.5, grain(s.p * f), seen(1. / f, s.g
 float pixel_ = 0.; // km across a pixel here
 // each octave is turned against the last, so that no grid shows through
 const mat3 TURN = mat3(0., .8, .6, -.8, .36, -.48, -.6, -.48, .64);
+// (one loop, and not five sums: Direct3D's compiler writes this out at each of the many places that call it. It goes round
+// five times whatever is to be seen: one that ends early had the giants 15 to 25% dearer on an M4)
 float drift_(vec3 q, float f) {
-  vec3 p = q * f, p2 = TURN * p * 2.07 + 13., p3 = TURN * p2 * 2.03, p4 = TURN * p3 * 2.05 + 5.;
-  float n = .51 * mix(.5, grain(p), seen(1. / f, pixel_)) + .26 * mix(.5, grain(p2), seen(.48 / f, pixel_));
-  n += .14 * mix(.5, grain(p3), seen(.24 / f, pixel_)) + .065 * mix(.5, grain(p4), seen(.12 / f, pixel_));
-  return n + .025 * mix(.5, grain(TURN * p4 * 2.1), seen(.055 / f, pixel_));
+  vec3 p = q * f;
+  float n = 0., much = .51, size = 1. / f;
+  // what each octave after the first has: how much of the sum it is, its lumps, and how much finer and how far aside it is read
+  vec4 parts = vec4(.26, .14, .065, .025), sizes = vec4(.48, .24, .12, .055) / f, finer = vec4(2.07, 2.03, 2.05, 2.1), aside = vec4(13., 0., 5., 0.);
+  for (int i = 0; i < 5; i++) {
+    n += much * mix(.5, grain(p), seen(size, pixel_));
+    p = TURN * p * finer.x + aside.x;
+    much = parts.x; size = sizes.x;
+    parts = parts.yzww; sizes = sizes.yzww; finer = finer.yzww; aside = aside.yzww;
+  }
+  return n;
 }
 // a place, stirred: noise read at it runs in curls and shreds. \`f\` lumps a km, by \`far\` km
 vec3 stirred(vec3 q, float f, float far) { return q + far * (vec3(grain(q * f), grain(q.yzx * f + 7.3), grain(q.zxy * f + 3.1)) * 2. - 1.); }
@@ -185,7 +195,7 @@ vec3 horizon(vec3 ray) {
   return mix(GLOOM * 1.1 + AIR * .035, AIR * .72 + vec3(.2, .19, .15), day)
     + dusk * vec3(.95, .42, .17) * (.18 + .8 * toward) + vec3(.45, .31, .2) * pow(toward, 6.) * day${w.sunside ? ` + ${w.sunside}` : ''};
 }
-float pressure() { return AIRS${w.thins ? ` * ${w.thins}` : ''} * (1. - smoothstep(9., 152., altitude / unit)); }
+${w.thins ? 'float thins_ = 1.; // `thins`, worked out once\n' : ''}float pressure() { return AIRS${w.thins ? ' * thins_' : ''} * (1. - smoothstep(9., 152., altitude / unit)); }
 // From a height the edge of the world lies under level: this far, as a sine.
 float dip() { float r = radius / (radius + max(0., altitude)); return sqrt(1. - r * r); }
 // How high a ray stands over that edge: 0 there, 1 overhead.
@@ -284,7 +294,9 @@ const OVER = (w) => `${w.tinted ? `// 0 past the edge of the world, seen from sp
 // ground. The same for the ball and for the shell, or the one could not take over from the other
 float inside_(vec3 ray) { return 1. - painted() * smoothstep(stretch - 13., stretch - 3., length(cross(model[3].xyz, ray)) / unit${w.lies ? ' - edge_(ray)' : ''}); }
 ` : ''}// how much darker the clouds make what is under them: less and less toward the night
-float shaded_(float c, vec3 up, mat3 back) { return dayAt(up) > 0. ? .45 * smoothstep(0., .4, dayAt(up)) * cover(normalize(back * (up + sun * .012)) * (stretch + ALOFT)) * (1. - c) * painted() : 0.; }
+// (\`over\` is the cover between it and the sun, and \`c\` what lies over it itself)
+float shade_(float over, float c, float day) { return .45 * smoothstep(0., .4, day) * over * (1. - c) * painted(); }
+float shaded_(float c, vec3 up, mat3 back) { float day = dayAt(up); return day > 0. ? shade_(cover(normalize(back * (up + sun * .012)) * (stretch + ALOFT)), c, day) : 0.; }
 // what is seen of a spot of the ball, \`from\` the eye, through its weather and its air
 vec3 aloft(vec3 color, vec3 up, vec3 from, float range) {
   vec3 ray = normalize(from);${w.clouds ? `
@@ -294,8 +306,14 @@ vec3 aloft(vec3 color, vec3 up, vec3 from, float range) {
   float r = length(q), high = stretch + deckAt(q / r), b = dot(q, way);
   // (what stands up through it has the clouds of its own place)
   if (r < high) q -= way * (b + sqrt(b * b + (high - r) * (high + r)));
-  float c = cover(normalize(q) * (stretch + ALOFT));${w.tinted ? '\n  // (what stands up through it is seen over it)\n  c *= inside_(ray) * (1. - smoothstep(0., 2., r - high));' : ''}${w.tinted ? '\n  // (over the tiles the clouds are laid on a picture that knows nothing brighter than white)\n  color = min(color, vec3(1.));' : ''}
-  color = mix(color * (1. - shaded_(c, up, back)), clouded(c, up, ray, range), c * .9);${w.mist ? '\n  color += lights(back * up, up);' : ''}` : ''}
+  // the clouds over this spot, and those between it and the sun: one loop, for \`cover\` is most of this shader
+  float c = 0., dim = 0., day = dayAt(up);
+  for (int i = 0; i < 2; i++) {
+    if (i > 0 && (day <= 0. || painted() <= 0.)) break;
+    float one = cover(normalize(i == 0 ? q : back * (up + sun * .012)) * (stretch + ALOFT));
+    if (i == 0) c = one; else dim = one;
+  }${w.tinted ? '\n  // (what stands up through it is seen over it)\n  c *= inside_(ray) * (1. - smoothstep(0., 2., r - high));' : ''}${w.tinted ? '\n  // (over the tiles the clouds are laid on a picture that knows nothing brighter than white)\n  color = min(color, vec3(1.));' : ''}
+  color = mix(color * (1. - shade_(dim, c, day)), clouded(c, up, ray, range), c * .9);${w.mist ? '\n  color += lights(back * up, up);' : ''}` : ''}
   return aired(color, up, ray, range);
 }`;
 const SHADOW = `
@@ -415,7 +433,7 @@ const groundMain = `
 const groundDecl = (w) => `layout(location = 2) in vec4 slope4; layout(location = 3) in vec2 aux; layout(location = 4) in vec4 elder; layout(location = 5) in vec2 elderLand; layout(location = 6) in vec2 gaps; ${groundVertex(w)}`;
 /** How high the clouds are, local km over the datum: over a tide that stands higher
  *  than they do elsewhere, they ride up. */
-const DECK = (w) => `const float ALOFT = 16.;\nfloat deckAt(vec3 up) { return stuff > .5 ? max(ALOFT, level + wave(up * stretch) + 3.) : ALOFT${w.lies ? ' + lie(up)' : ''}; }`;
+const DECK = (w) => `const float ALOFT = 16.;\nfloat deckAt(vec3 up) { return ${w.stays ? 'ALOFT' : `stuff > .5 ? max(ALOFT, level + wave(up * stretch) + 3.) : ALOFT${w.lies ? ' + lie(up)' : ''}`}; }`;
 const waves = (w) => w.wave || 'float wave(vec3 q) { return 0.; }';
 
 const site = `
@@ -498,6 +516,8 @@ vec4 corners_(ivec2 at, float z, out vec4 rise) {
 // \`grain\` with nothing rounded (the card blends in 256 steps): its slope, and itself in w; less and less as it is \`there\`
 vec4 sloping(vec3 p, float there) {
   if (there <= 0.) return vec4(0., 0., 0., .5);
+  // (a ball is seen from 200 local km up, and more, but where two planets pass close by each other: nobody asks for a slope there)
+  if (tiled < .5) return vec4(0., 0., 0., mix(.5, grain(p), there));
   p += mod(seed * vec3(37., 61., 89.), 256.);
   vec3 cell = floor(p), f = p - cell, u = f * f * (3. - 2. * f), du = f * (1. - f) * (6. * there);
   vec4 rise, k = corners_(ivec2(cell.xy + vec2(37., 17.) * cell.z), u.z, rise);
@@ -508,6 +528,7 @@ vec4 sloping(vec3 p, float there) {
 // only how it goes along x, and itself in y
 vec2 alongX(vec3 p, float there) {
   if (there <= 0.) return vec2(0., .5);
+  if (tiled < .5) return vec2(0., mix(.5, grain(p), there));
   p += mod(seed * vec3(37., 61., 89.), 256.);
   vec3 cell = floor(p), f = p - cell, u = f * f * (3. - 2. * f);
   vec4 rise, k = corners_(ivec2(cell.xy + vec2(37., 17.) * cell.z), u.z, rise);
@@ -624,7 +645,7 @@ ${w.water ? `  // what the water has closed over is water
   Skin k = Skin(vec3(.5), vec3(0.), 0., 0.${w.leans ? ', vec3(0.)' : ''});${w.leans ? '\n  right_ = transpose(mat3(model)) * dFdx(eye) / unit; down_ = transpose(mat3(model)) * dFdy(eye) / unit;' : ''}
   surface(s, k);
 ${w.last ? '  up = turn * s.up; // (it may have looked past what stands there)\n' : ''}  vec3 n = turn * s.n;
-  if (s.range < 40.) ${w.leans ? `{
+  if (tiled > .5 && s.range < 40.) ${w.leans ? `{
     vec3 g = turn * k.leans * (1. - smoothstep(16., 40., s.range));
     n = normalize(n - g + n * dot(g, n));
   }` : 'n = normalize(mix(n, bumped(n, from / unit, k.bump), 1. - smoothstep(16., 40., s.range)));'}
@@ -983,16 +1004,20 @@ ${faded(e)}` : `${DEPTH} ${kit} in vec3 eye; uniform float params[16]; ${faded(e
   out.groundNear = known(out.ground, '1.');
   const more = (key, word) => { out[key + word] = known(out.ground, key === 'ground' ? '0.' : '1.').map((text) => text.replace('#version 300 es\n', `#version 300 es\n#define ${word.toUpperCase()}\n`)); };
   if (w.fuller !== undefined) for (const key of ['ground', 'groundNear']) { more(key, 'Fuller'); if (w.meets) more(key, 'Meets'); }
+  // (the others say that they have none of that)
+  if (w.fuller !== undefined && !w.plain) for (const key of ['ground', 'groundNear']) out[key] = out[key].map((text) => text.replace('#version 300 es\n', '#version 300 es\n#define PLAIN\n'));
   // (and where its flood is what has more, that too, and those of all the others say that they have not)
-  if (w.plain) { out.floodFuller = [...out.flood]; for (const key of ['ground', 'groundNear', 'flood']) out[key] = out[key].map((text) => text.replace('#version 300 es\n', '#version 300 es\n#define PLAIN\n')); }
+  if (w.plain) { out.floodFuller = out.flood.map((text) => text.replace('#version 300 es\n', '#version 300 es\n#define FULLER\n')); for (const key of ['ground', 'groundNear', 'flood']) out[key] = out[key].map((text) => text.replace('#version 300 es\n', '#version 300 es\n#define PLAIN\n')); }
   out.ground = known(out.ground, '0.');
+  // (and what is a ball says so to its world's text as well)
+  for (const key of ['ground', 'groundFuller', 'groundMeets']) if (out[key]) out[key] = out[key].map((text) => text.replace('#version 300 es\n', '#version 300 es\n#define WHOLE\n'));
   for (const key of Object.keys(out)) if (/^(flood|floodFuller|clouds|weather|shadowGround|effect\d+|\w+Deep)$/.test(key)) out[key] = known(out[key], '1.');
   // last of all, a planet beyond home takes its own hue: the same turn of every
   // color, round grey, so that what is laid over what still fits
   for (const key of Object.keys(out)) if (!key.startsWith('shadow') && !key.endsWith('Laid')) {
     out[key][1] = `${out[key][1].replace('void main()', 'void drawn_()')}
 void main() {
-  ${w.begins ? 'begins();' : ''}
+  ${w.begins ? 'begins();' : ''}${w.thins && !/^ground(Fuller|Meets)?$/.test(key) ? ` thins_ = ${w.thins};` : '' /* (1 from as high as a ball is seen) */}
   drawn_();
   ${w.begins ? (key === 'air' ? 'pixel.a *= AIRS;' : '') : `if (seed > 0.) {
     float a = 6.2832 * fract(seed * .381966), dull = .15 + .35 * fract(seed * .7549);

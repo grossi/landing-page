@@ -16,7 +16,7 @@ const watched = async (route) => {
   let text = await res.text();
   const put = (a, b) => { if (!text.includes(a)) throw new Error(`programs.js has changed: no ${a}`); text = text.replace(a, b); };
   put('prologue(text))', `prologue(text) + (type === gl.FRAGMENT_SHADER ? '#define pixel pixel_${salt}\\n' : ''))`);
-  put('.slice(0, side ? most : 1)', '.slice(0, 1)');
+  put(text.match(/\.slice\(0, side \? most : .+\);/)?.[0] ?? '.slice(0, side ? most : ...)', '.slice(0, 1);');
   put('for (const p of trying) rehearse(p);', 'for (const p of trying) { const t = performance.now(); rehearse(p); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); (window.__first ??= []).push([p.key, performance.now() - t, p.light]); }');
   await route.fulfill({ response: res, body: text });
 };

@@ -106,7 +106,7 @@ float grain(vec3 p) {
   vec3 cell = floor(p), f = fract(p);
   f *= f * (3. - 2. * f);
   vec2 uv = cell.xy + vec2(37., 17.) * cell.z + f.xy + .5;
-  vec2 slices = texture(atlas, uv / 256.).rg;
+  vec2 slices = textureLod(atlas, uv / 256., 0.).rg; // (there are no smaller copies of it; and where a slope is asked for, Direct3D writes out every loop)
   return mix(slices.x, slices.y, f.z);
 }
 // five octaves of it
