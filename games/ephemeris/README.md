@@ -128,7 +128,7 @@ On every fourth planet or so there is a small moon that one can fly into (`src/h
 - Which shape, skin and light each gets is dealt from home outward (`Deal`). It is planned first which places get one at all, by building each once: about 10 ms when a game is made.
 - The meshes are made a little in each frame from the title on (`step_nets`). Until then one is drawn as a ball, and by then it is less than a pixel, or else it is made at once.
 - Who is in one goes where it goes, and nothing else takes or pushes the ship there: no great moon that comes by, no beam, no ring (`open_to_space`). So its way may not come near a star (`STAR_CLEAR`).
-- `checks/open.mjs` asks for all of that, and flies out of each from everywhere.
+- `checks/open.mjs` asks for all of that, and flies out of each from everywhere. It goes by the picture: the mesh that is sent and the matrix it is drawn with. Once the rock that held the ship was turned some 25 degrees from the one that is drawn, and a check that asked the sum about itself found nothing. (`spin_of` wants axes of length one; those of a small moon are as long as its radius.)
 
 ## A ring from near by
 

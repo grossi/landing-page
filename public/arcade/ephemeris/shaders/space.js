@@ -628,7 +628,7 @@ vec3 insideOf(int shape, vec3 l, vec3 out_, vec3 n, vec3 own, vec3 bare, float d
   if (shape == 2) {
     // cut through: beds about the middle, one over the other, none as thick as the next, and every third or so still shines
     float deep = length(l) + .06 * (mist(l * 2.6) - .5) + .012 * (fine - .5), t = deep * 10. + 1.1 * sin(deep * 8. + told[0].y), bed = floor(t), at = t - bed, px = fwidth(deep) * 14. + .04;
-    vec2 h = fract(sin(vec2(bed, bed + 1.) * 12.9898 + told[0].y) * 43758.5453), third = step(vec2(.5), 1. - min(vec2(1.), abs(mod(vec2(bed, bed + 1.) + floor(told[0].y), 3.) - 1.)));
+    vec2 h = vec2(hash3(ivec3(int(bed), 5, int(told[0].y))).x, hash3(ivec3(int(bed) + 1, 5, int(told[0].y))).x), third = step(vec2(.5), 1. - min(vec2(1.), abs(mod(vec2(bed, bed + 1.) + floor(told[0].y), 3.) - 1.)));
     float edge = smoothstep(1. - px, 1., at), one = mix(h.x, h.y, edge), lit = mix(third.x, third.y, edge) * (.25 + 3. * at * (1. - at)), seam = smoothstep(.10 + px, 0., at);
     vec3 rock = bare * mix(.40, 1.35, one) * (.7 + .6 * fine) * (1. - .5 * seam);
     // (each lights those beside it)
