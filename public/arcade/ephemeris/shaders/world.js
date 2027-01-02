@@ -73,8 +73,8 @@
 //            `vec3 lights(vec3 d, vec3 up)` what shines over the clouds, `d` in the planet's frame
 //   fuller   which of the `signals` is over 0 for a planet that has something others of its kind
 //            have not: its ground then has a program of its own, where FULLER is defined, and the
-//            others need not pay for it
-//   plain    true if its flood has such a program too. In those of the others PLAIN is defined. (WHOLE is in those that draw it as a ball, from space)
+//            others need not pay for it: in theirs PLAIN is defined
+//   plain    true if its flood has such a program too. (WHOLE is in those that draw it as a ball, from space)
 //   meets    what that number is, in its last four bits, for a planet with two lands. Its ground is drawn once for each
 //            (gl.js), in a program where MEETS is defined, and `surface` leaves out what is the other's
 //   tinted   true if `begins` sets CLOUD, the color of its clouds from space too
@@ -1002,6 +1002,8 @@ ${faded(e)}` : `${DEPTH} ${kit} in vec3 eye; uniform float params[16]; ${faded(e
   out.groundNear = known(out.ground, '1.');
   const more = (key, word) => { out[key + word] = known(out.ground, key === 'ground' ? '0.' : '1.').map((text) => text.replace('#version 300 es\n', `#version 300 es\n#define ${word.toUpperCase()}\n`)); };
   if (w.fuller !== undefined) for (const key of ['ground', 'groundNear']) { more(key, 'Fuller'); if (w.meets) more(key, 'Meets'); }
+  // (the others say that they have none of that)
+  if (w.fuller !== undefined && !w.plain) for (const key of ['ground', 'groundNear']) out[key] = out[key].map((text) => text.replace('#version 300 es\n', '#version 300 es\n#define PLAIN\n'));
   // (and where its flood is what has more, that too, and those of all the others say that they have not)
   if (w.plain) { out.floodFuller = out.flood.map((text) => text.replace('#version 300 es\n', '#version 300 es\n#define FULLER\n')); for (const key of ['ground', 'groundNear', 'flood']) out[key] = out[key].map((text) => text.replace('#version 300 es\n', '#version 300 es\n#define PLAIN\n')); }
   out.ground = known(out.ground, '0.');

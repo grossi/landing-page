@@ -31,6 +31,13 @@ export default {
   lies: /* glsl */ `
 // what tells of a landmark tells of the body under it as well, in one number: its kind + 16 x that of the body
 // + 256 x how this lies to it, and how it is turned, a share of a circle (\`body_under\`)
+#ifdef PLAIN
+// (the ground of a planet without a landmark is drawn by programs of its own: signals[18] is 0 there)
+bool bodied() { return signals[22] > .5; }
+int body_() { return int(signals[22] + .5); }
+float deep_() { return signals[23]; }
+vec3 axis_() { return vec3(signals[19], signals[20], signals[21]); }
+#else
 bool bodied() { return signals[18] < .5 ? signals[22] > .5 : signals[18] > 15.5; }
 int body_() { return signals[18] < .5 ? int(signals[22] + .5) : int(signals[18]) >> 4 & 15; }
 float deep_() {
@@ -48,6 +55,7 @@ vec3 axis_() {
   vec3 side = normalize(cross(at, abs(at.y) < .8 ? vec3(0., 1., 0.) : vec3(1., 0., 0.)));
   return normalize(at * leans + (cross(at, side) * sin(w) + side * cos(w)) * sqrt(1. - leans * leans));
 }
+#endif
 // where on it a way up is, along its axes
 vec3 upon(vec3 d) {
   vec3 a = axis_();
@@ -92,11 +100,13 @@ float lie(vec3 d) {
   if (!bodied()) return 0.;
   float low = low_(upon(d));
   // (a tower stands level: under it the body is all as it is in the middle)
+#if !defined(PLAIN) && !defined(MEETS)
   if ((int(signals[18]) & 15) == 6) {
     vec3 at = vec3(signals[19], signals[20], signals[21]);
     float far_ = distance(d, at) / signals[22];
     if (far_ < 3.2) low = mix(low_(upon(at)), low, smoothstep(1.2, 3.2, far_));
   }
+#endif
   return -stretch * deep_() * low;
 }`,
 
