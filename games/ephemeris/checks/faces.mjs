@@ -86,9 +86,13 @@ for (const day of new Set(wells.map((p) => p.day))) {
     b.renderer.render = (d, count, s) => { drawn = d.slice(0, count * STRIDE); own(d, count, s); };
     b.stop();
     e.eph_start(b.game, -1);
-    const { default: giant } = await import('/arcade/ephemeris/worlds/8_giant.js'), well = giant.wave.slice(giant.wave.indexOf('#ifndef WELL'), giant.wave.indexOf('#endif') + 6);
+    const { default: giant } = await import('/arcade/ephemeris/worlds/8_giant.js'), from = giant.wave.indexOf('#ifndef WELL');
+    // (to the end that belongs to it: there are others in it)
+    let open = 0, end = from;
+    for (const m of giant.wave.slice(from).matchAll(/#(if|endif)/g)) if (!(open += m[1] === 'if' ? 1 : -1)) { end = from + m.index + 6; break; }
+    const well = giant.wave.slice(from, end);
     const c = new OffscreenCanvas(3, 1).getContext('webgl2'), program = c.createProgram(), to = (type, text) => { const s = c.createShader(type); c.shaderSource(s, `#version 300 es\n${text}`); c.compileShader(s); if (!c.getShaderParameter(s, c.COMPILE_STATUS)) throw new Error(c.getShaderInfoLog(s)); c.attachShader(program, s); };
-    to(c.VERTEX_SHADER, `precision highp float; precision highp int; uniform float signals[32], stretch;\n${well}\nout vec4 at_, a_, b_; void main() { wellKnow_(); at_ = vec4(wellAt_, wellIs_.x); a_ = vec4(wellA_, wellIs_.y); float a = float(gl_VertexID) * .0872664626; b_ = vec4(wellB_, 1. / wellOff(normalize(wellAt_ + wellA_ * wellIs_.y * cos(a) * wellIs_.x + wellB_ * wellIs_.y * sin(a) / wellIs_.x))); gl_Position = vec4(0., 0., 0., 1.); }`);
+    to(c.VERTEX_SHADER, `precision highp float; precision highp int; uniform float signals[32], stretch, time;\n${well}\nout vec4 at_, a_, b_; void main() { wellKnow_(); at_ = vec4(wellAt_, wellIs_.x); a_ = vec4(wellA_, wellIs_.y); float a = float(gl_VertexID) * .0872664626; b_ = vec4(wellB_, 1. / wellOff(normalize(wellAt_ + wellA_ * wellIs_.y * cos(a) * wellIs_.x + wellB_ * wellIs_.y * sin(a) / wellIs_.x))); gl_Position = vec4(0., 0., 0., 1.); }`);
     to(c.FRAGMENT_SHADER, 'precision highp float; out vec4 c; void main() { c = vec4(1.); }');
     c.transformFeedbackVaryings(program, ['at_', 'a_', 'b_'], c.INTERLEAVED_ATTRIBS); c.linkProgram(program); c.useProgram(program);
     const back = c.createBuffer(), got = new Float32Array(12 * 72); c.bindBuffer(c.TRANSFORM_FEEDBACK_BUFFER, back); c.bufferData(c.TRANSFORM_FEEDBACK_BUFFER, 48 * 72, c.STREAM_READ); c.bindBufferBase(c.TRANSFORM_FEEDBACK_BUFFER, 0, back); c.enable(c.RASTERIZER_DISCARD);

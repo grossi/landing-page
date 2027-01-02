@@ -20,6 +20,7 @@
 //            the sky as it is seen from in there; `bool through(vec3 from)`, whether one sees a point of the far side in through an
 //            opening of the near one; and `mist`, which says in above_ how much of the way to a point is over the deck.
 //            The sky is a dome about the eye, drawn with DOME defined. What stands about is drawn with THING defined, and its `scenery` says where it is (at_, eye_, sun_)
+//   fogs     GLSL, a condition: where it holds, what one sees from within its clouds is `vec3 fogged(vec3 ray)`, which `hall` has
 //   surface  GLSL: `void surface(in Site s, inout Skin k)`: what the ground is made of
 //   steep    true if its ground has high walls: they are lit and colored by the mesh
 //   wave     GLSL: `float wave(vec3 q)`, the same sum as `*_wave` in Blood. It may
@@ -72,6 +73,7 @@
 //   fuller   which of the `signals` is over 0 for a planet that has something others of its kind
 //            have not: its ground then has a program of its own, where FULLER is defined, and the
 //            others need not pay for it
+//   plain    true if its flood has such a program too. In those of the others PLAIN is defined
 //   meets    what that number is, in its last four bits, for a planet with two lands. Its ground is drawn once for each
 //            (gl.js), in a program where MEETS is defined, and `surface` leaves out what is the other's
 //   tinted   true if `begins` sets CLOUD, the color of its clouds from space too
@@ -839,7 +841,7 @@ void main() {
   writeDepth();
   vec3 ray = -normalize(eye);
   if (under > 0.${w.hall ? ' && !hall_()' : ''}) {${w.water ? '\n    // (the surface, seen from below, hides all that is over it)\n    if (under < 46. && dot(ray, skyUp) > .12) discard;\n    pixel = vec4(sunk(vec3(0.), 1e3, ray), 1.);\n    return;' : ''}
-    // looking up through it, the light comes from a bright round overhead
+${w.fogs ? `    if (${w.fogs}) { pixel = vec4(fogged(ray), 1.); return; }\n` : ''}    // looking up through it, the light comes from a bright round overhead
     float up = dot(ray, skyUp);
     float glow = smoothstep(.55, 1., up) * exp(-under * MURKY * .8) * (.2 + .8 * dayAt(skyUp));
     float light = exp(-under * MURKY * .35) * (.15 + .85 * dayAt(skyUp));
@@ -979,8 +981,10 @@ ${faded(e)}` : `${DEPTH} ${kit} in vec3 eye; uniform float params[16]; ${faded(e
   out.groundNear = known(out.ground, '1.');
   const more = (key, word) => { out[key + word] = known(out.ground, key === 'ground' ? '0.' : '1.').map((text) => text.replace('#version 300 es\n', `#version 300 es\n#define ${word.toUpperCase()}\n`)); };
   if (w.fuller !== undefined) for (const key of ['ground', 'groundNear']) { more(key, 'Fuller'); if (w.meets) more(key, 'Meets'); }
+  // (and where its flood is what has more, that too, and those of all the others say that they have not)
+  if (w.plain) { out.floodFuller = [...out.flood]; for (const key of ['ground', 'groundNear', 'flood']) out[key] = out[key].map((text) => text.replace('#version 300 es\n', '#version 300 es\n#define PLAIN\n')); }
   out.ground = known(out.ground, '0.');
-  for (const key of Object.keys(out)) if (/^(flood|clouds|weather|shadowGround|effect\d+|\w+Deep)$/.test(key)) out[key] = known(out[key], '1.');
+  for (const key of Object.keys(out)) if (/^(flood|floodFuller|clouds|weather|shadowGround|effect\d+|\w+Deep)$/.test(key)) out[key] = known(out[key], '1.');
   // last of all, a planet beyond home takes its own hue: the same turn of every
   // color, round grey, so that what is laid over what still fits
   for (const key of Object.keys(out)) if (!key.startsWith('shadow') && !key.endsWith('Laid')) {

@@ -1,5 +1,6 @@
 // Where the tools that time a frame put the ship, and how: gpu.mjs, versus.mjs.
 import { WORLDS } from './common.mjs';
+import { lightOf } from './light.mjs';
 import { firstLong } from './long.mjs';
 import { near } from './planets.mjs';
 
@@ -22,6 +23,9 @@ for (const [what, [kind, spots]] of Object.entries(LONGS)) {
   }
   its.l.free();
 }
+
+// (and along the light of the nearest dark giant)
+{ const p = near('20261127', 5).find((q) => lightOf(q)), l = p && lightOf(p); if (l) for (const [name, s, y, to, over, x = 0] of [['in its gorge', 200, -44, 260, -46], ['over it', 200, 14, 300, -20, 10], ['its tree', 462, -12, 560, -6, -8], ['high', 200, 70, 420, 0, 30]]) ALONG[`light, ${name}`] = { beyond: p, view: { from: l.way(s, y, x), to: l.way(to, over) } }; }
 
 export const VIEWS = {
   ...ALONG,

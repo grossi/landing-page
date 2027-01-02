@@ -118,7 +118,7 @@ priv fn giant_form_relief(g: Ground, at: math.DVec3, age: f64) -> f64 {
             30.0 * b * b - 4.0
         }
         // dark: canyons, with the light at the bottom of them
-        5 => -34.0 * (1.0 - smoothstep(giant_bent(q).abs(), 0.0, 0.75))
+        5 => fuse_relief(g, at, -34.0 * (1.0 - smoothstep(giant_bent(q).abs(), 0.0, 0.75)), age)
         // smooth: here and there a round hole
         6 => {
             let m = (0.0131 * q.x + 0.0052 * q.y + own).sin() * (0.0127 * q.y - 0.0061 * q.z + 2.0 * own).sin() * (0.0139 * q.z - 0.0047 * q.x + 3.0 * own).sin()
@@ -137,7 +137,7 @@ priv fn giant_form_relief(g: Ground, at: math.DVec3, age: f64) -> f64 {
 }
 /// A wave whose crests wind: where it is 0 there runs a line. (Bent more, it is so steep in places that a crest
 /// has teeth from afar.)
-priv fn giant_bent(q: math.DVec3) -> f64 {
+pub fn giant_bent(q: math.DVec3) -> f64 {
     let b = (0.0083 * q.x - 0.0061 * q.y + 0.0072 * q.z + 1.3).sin()
     let c = (0.0171 * q.y + 0.0119 * q.x - 0.0143 * q.z + b).sin()
     (0.0109 * q.z + 0.0127 * q.y - 0.0094 * q.x + 1.2 * b + 0.5 * c).sin()
@@ -145,7 +145,7 @@ priv fn giant_bent(q: math.DVec3) -> f64 {
 
 /// What there is far under its clouds.
 pub fn giant_deep(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3) -> Land { if g.hall() != NO_HALL { return hall_land(g, lat, q, n, -giant_low(g, q)) }
-    Land { height: -52.0 + 9.0 * fbm(lat, n, 0.018, 3) - giant_low(g, q), matter: 0.0, wear: 0.0 } }
+    Land { height: -52.0 - fuse_deep(g, q.scale(1.0 / g.stretch)) + 9.0 * fbm(lat, n, 0.018, 3) - giant_low(g, q), matter: 0.0, wear: 0.0 } }
 /// Its clouds hang where the ground of another world would be.
 pub fn giant_clouds() -> Flood { Flood { stuff: .Vapor, level: 0.0 } }
 /// They heave, slowly. The same sum as in `wave` in web/worlds/8_giant.js.
@@ -198,6 +198,17 @@ pub fn giant_signals(g: Ground) -> [f32; 32] {
     out[28] = form[13].to_f32()
     // which it is, for what its deck is shaped like: `giant_relief`
     out[29] = (g.sort % 8).to_f32()
+    // (where light runs in a dark one: where that begins and which way it goes, in the places of a figure, of a well, of cells and of haze, which it has none of. The first
+    // two are told from those by being less than 0)
+    if g.fuse.there {
+        let (a, b) = (g.fuse.at, g.fuse.ahead)
+        out[24] = (a.x - 2.0).to_f32()
+        out[30] = (a.y - 2.0).to_f32()
+        out[25] = a.z.to_f32()
+        out[27] = b.x.to_f32()
+        out[28] = b.y.to_f32()
+        out[31] = b.z.to_f32()
+    }
     // what is under its clouds, and the well that leads there (`well_of`), each one whole number
     if g.hall() != NO_HALL {
         let (place, shape) = well_told(g)
@@ -231,6 +242,8 @@ test "the deck of a giant is shaped by its form, stays over the glow, and has no
         let r = Rng.new(form + 1)
         for _ in 0..30000 {
             let d = unit(v3(r.mid(), r.mid(), r.mid()))
+            // (the canyon that the light of a dark one runs in goes deeper, and so does the floor there: 8_dark.blood has its own test)
+            if fuse_deep(g, d) > 0.0 { continue }
             let h = giant_relief(g, d.scale(g.stretch), 100.0)
             lo = std.f64.min(lo, h)
             hi = std.f64.max(hi, h)
