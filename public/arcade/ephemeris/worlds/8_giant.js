@@ -36,16 +36,38 @@ float wellOff(vec3 d) {
   return r * (1. + wellIs_.z * dot(vec3(1.), sin(vec3(3., 4., 5.) * atan(o.y, o.x) + wellFrom_)));
 }
 float eyeOf(vec3 d) { return signals[30] < .5 ? 0. : 1. - smoothstep(.94, 1.06, wellOff(d)); }
+// the light that runs in a dark one (src/worlds/8_dark.blood): how far along its way a place is, how far aside, and how far from its end, km; and how many
+// seconds ago the last front came by
+const float FUSE_LONG = 560., FUSE_FAST = 12.75, FUSE_EVERY = 20.;
+// (the clouds of the others are drawn by a program without all that: it has PLAIN defined)
+#ifdef PLAIN
+bool fuses() { return false; }
+#else
+bool fuses() { return signals[24] < -.5; }
+#endif
+vec3 fuseAt_() { return vec3(signals[24] + 2., signals[30] + 2., signals[25]); }
+vec3 fuseAhead_() { return vec3(signals[27], signals[28], signals[31]); }
+// (far beside it nothing more is asked)
+vec4 fuse_(vec3 d) {
+  vec3 at = fuseAt_(), ahead = fuseAhead_();
+  float x = stretch * dot(d, cross(at, ahead)); if (abs(x) > 270.) return vec4(-999., x, 999., 0.);
+  float s = stretch * atan(dot(d, ahead), dot(d, at));
+  return vec4(s, x, length(vec2(s - FUSE_LONG, x)), mod(time - s / FUSE_FAST, FUSE_EVERY));
+}
+// how many seconds ago the last one came to the end
+float fuseEnd_() { return mod(time - FUSE_LONG / FUSE_FAST, FUSE_EVERY); }
 #endif
 `;
 
 export default {
   air: [0.7, 0.7, 0.7], night: [0.09, 0.09, 0.14], thick: 0.9,
   // inside, its own dark band is all there is
-  murkAt: 'BANDS[set_() * 4 + 1] * .5 + .07', murky: 0.045,
+  murkAt: 'BANDS[set_() * 4 + 1] * .5 + .07', murky: 0.045, fogs: 'fuses()',
 
   // the same sums as giant_swell and giant_low in the Blood
   slopes: true,
+  // a dark one has more than the others (which is 1 there, and 0 for all of them): the light that runs in it
+  fuller: 26, plain: true,
   // its deck is shaped, and a tile takes that shape up from its parent's bit by bit
   eases: true,
   wave: /* glsl */ `${well}
@@ -54,6 +76,18 @@ export default {
 float bent_(vec3 q) {
   float b = sin(dot(q, vec3(.0083, -.0061, .0072)) + 1.3), c = sin(dot(q, vec3(.0119, .0171, -.0143)) + b);
   return sin(dot(q, vec3(-.0094, .0127, .0109)) + 1.2 * b + .5 * c);
+}
+// fuse_relief in the Blood
+float fused(vec3 d, float b, float base) {
+  if (!fuses()) return base;
+  vec4 f = fuse_(d);
+  if (abs(f.y) > 130. || f.x < -60. || f.x > 690.) return base;
+  float o = max(1. - smoothstep(5.5, 9.5, f.w), smoothstep(FUSE_EVERY - 1.4, FUSE_EVERY, f.w)) * smoothstep(-10., 25., f.x) * (1. - smoothstep(540., 580., f.x)) * (1. - smoothstep(55., 85., abs(f.y))), wide = 1. + 19. * o;
+  // (the corners of the mesh lie a seventeenth of their distance apart, and walls that are steeper than that would stand there in shards: as far off as that
+  // the light alone tells of it. How far aside it is and how high the eye is over all that counts, and not how deep the eye is: about a ship it is as in the Blood)
+  vec3 e = -transpose(mat3(model)) * model[3].xyz / unit; float from_ = length(e);
+  float shown = smoothstep(1.2, 3., 14. * wide / max(1., length(vec2(stretch * distance(e / from_, d), max(0., from_ - stretch)))));
+  return min(base - 36. * shown * min(1., (wide - 1.) / 15.) * (1. - smoothstep(.2 * wide, wide, abs(b) * 62.)), -72. * (1. - smoothstep(26., 60., f.z)));
 }
 // how its deck is shaped, by its form: giant_relief in the Blood
 float relief_(vec3 q) {
@@ -83,7 +117,7 @@ float relief_(vec3 q) {
     return north * 7. * exp(-w * w) - 36. * in_ + (1. - in_) * (27. * (s - smoothstep(.68, 1., s)) - 9.);
   }
   if (form == 4) { float a = bent_(q), b = 1. - sqrt(a * a + .15); return 30. * b * b - 4.; }
-  if (form == 5) return -34. * (1. - smoothstep(0., .75, abs(bent_(q))));
+  if (form == 5) { float b = bent_(q); return fused(d, b, -34. * (1. - smoothstep(0., .75, abs(b)))); }
   if (form == 6) return -39. * smoothstep(.30, .80, sin(dot(q, vec3(.0131, .0052, 0.)) + own) * sin(dot(q, vec3(0., .0127, -.0061)) + 2. * own) * sin(dot(q, vec3(-.0047, 0., .0139)) + 3. * own));
   float t = smoothstep(.7, 2.5, sin(dot(q, vec3(.041, .023, 0.)) + own) + sin(dot(q, vec3(0., .047, -.019)) + 2. * own) + sin(dot(q, vec3(-.021, 0., .044)) + 3. * own));
   return 32. * t * (.82 + .18 * sin(.09 * q.x + .06 * q.z + 1.3 * sin(.043 * q.y + own)) * sin(.08 * q.y - .07 * q.x + 1.1 * sin(.039 * q.z - own))) - 2.;
@@ -136,7 +170,25 @@ vec3 hazed(float up) { return glowing() * (.15 + .30 * smoothstep(.30, -.30, up)
 vec3 lantern_(vec3 p) { float own = grain(p * .0035 + 3.7); return mix(mix(LIGHTS[set_()], BANDS[set_() * 4 + 2], .3), vec3(1., .58, .22), .15 + .6 * smoothstep(.35, .65, own)); }
 // in the clouds themselves nothing is seen but them, up to some km under their top
 float clouded() { return under <= 0. ? 0. : (1. - smoothstep(5., 15., under)) * (1. - eyeOf(normalize(eyePlace()))); }
+// In the canyon that the light runs in, when it has closed over one: streaks that one goes by, dark over one and lighter under, and light from where the last front went and
+// the next one comes
+vec3 fogged(vec3 ray) {
+  // (what stands about has a frame of its own, and says itself where it is)
+#ifdef THING
+  vec3 r = normalize(at_ - eye_);
+#else
+  vec3 r = normalize(transpose(mat3(model)) * ray);
+#endif
+  vec3 e = eyePlace(), up = normalize(e), on = normalize(cross(cross(fuseAt_(), fuseAhead_()), up)), own = LIGHTS[set_()];
+  vec4 f = fuse_(up); float to = dot(r, on), high = dot(r, up), here = smoothstep(-60., 20., f.x) * (1. - smoothstep(600., 680., f.x)) * (1. - smoothstep(60., 120., abs(f.y)));
+  vec3 q = e + r * 26., p = e + r * 9.;
+  float n = .5 * grain(vec3(dot(q, on) * .05, q.y * .11, dot(q, up) * .16)) + .3 * grain(vec3(dot(p, on) * .12, p.y * .3, dot(p, up) * .42) + 7.) + .2 * grain(q * .23);
+  float gone = f.w * FUSE_FAST, come = (FUSE_EVERY - f.w) * FUSE_FAST, light = exp(-under * MURKY * .35) * (.15 + .85 * dayAt(skyUp));
+  vec3 c = MURK * (.20 + 1.1 * light) * mix(1.5, .45, smoothstep(-.5, .8, high)) * (.45 + 1.1 * n);
+  return c + here * own * (.35 + 1.1 * n) * (.85 * exp(-gone / 90.) * pow(max(0., .5 + .5 * to), 3.) + .75 * exp(-come / 45.) * pow(max(0., .5 - .5 * to), 3.) + .05);
+}
 vec3 sunk(vec3 color, float range, vec3 ray) {
+  if (fuses()) return under <= 0. ? color : mix(color, fogged(ray), 1. - exp(-range * MURKY * 1.3));
   if (!hall_()) return sink(color, range);
   float thick = clouded();
   if (thick <= 0.) return color;
@@ -317,6 +369,21 @@ void scenery(vec3 from, inout vec3 color, inout float glow) {
   vec3 flat_ = cross(dFdx(from), dFdy(from));
   round_ = dot(way_, way_) > .4 ? mat3(model) * way_ : dot(flat_, from) > 0. ? -flat_ : flat_;
   if (signals[25] > 2.5) { lantern(from, color, glow); return; }
+  if (fuses()) {
+    // the tree where the light ends: dark glass, a little of it always alight within; each front that comes climbs it, faster than it ran, and dies down in it
+    vec3 m = normalize(round_), eye = -normalize(from); if (dot(m, eye) < 0.) m = -m;
+    float y = length(at_) - stretch + 112. - smooth_(at_), on = clamp(dot(m, eye), 0., 1.), rim_ = pow(1. - on, 2.5), te = fuseEnd_(), up_ = te * 75., left_ = up_ - y;
+    vec3 own = LIGHTS[set_()];
+    float lit_ = left_ > 0. ? exp(-left_ / 60.) * exp(-te / 3.) * 1.6 + .5 * exp(-te / 2.) : 0., head_ = exp(-left_ * left_ / 160.) * step(te, 3.6), far_ = length(from) / unit;
+    // veins of light that creep upward: near by there are finer ones between them
+    float vein_ = pow(clamp(1. - abs(2. * grain(at_ * vec3(.16, .05, .16) + vec3(0., -time * .5, 0.)) - 1.), 0., 1.), 5.), less_ = smoothstep(150., 60., far_); if (less_ > 0.) vein_ = mix(vein_, max(pow(vein_, 2.2), .8 * pow(clamp(1. - abs(2. * grain(at_ * vec3(.62, .21, .62) + vec3(5., -time * 1.1, 0.)) - 1.), 0., 1.), 11.)), less_);
+    color = own * (.16 + .5 * own) + horizon(reflect(-eye, m)) * (.10 + .6 * rim_);
+    color = mix(color, mix(own, vec3(1.), .35), clamp(.55 * lit_ + head_ + .5 * vein_ * (.25 + lit_), 0., 1.));
+    glow = .30 + .5 * rim_ + 1.1 * vein_ * (.6 + lit_) + 1.2 * lit_ + 2.6 * head_;
+    // (from far off its crown is a light, that flares as one has climbed it)
+    float crown_ = smoothstep(500., 2600., far_) * smoothstep(110., 190., y); color = mix(color, mix(own, vec3(1.), .5), crown_); glow += crown_ * (1.1 + 4. * exp(-max(0., te - 2.4) / 1.8) * step(2.4, te));
+    return;
+  }
   int i = set_() * 4; float low = overDeck(at_), far = length(from) / unit;
   // in beds, not quite level, with a seam here and there
   float layer = low * .085 + 1.6 * grain(at_ * .045), bed = grain(vec3(layer, 3.5, 7.5)), seam = smoothstep(.07, .0, abs(fract(layer * 1.7) - .5)) * smoothstep(260., 90., far);
@@ -356,10 +423,48 @@ vec2 cells(vec3 d, float f) {
   }
   return vec2(smoothstep(.0, .34, sqrt(z) - sqrt(a)), own);
 }
+// The walls of the canyon that the light runs in. Their folds stay where they are, dark ones and lit ones, and fly past; threads of lightning run in them with the
+// front, lengthways, each in kinks. There are two lots of them, and while the one goes out the other comes, each two and a half times a second: nothing that fills the
+// picture may blink faster than three times, which is hard on the eyes and harms some. \`f\` is \`fuse_\` of the place, \`rel\` how far down it is
+vec3 walled(in Site s, vec3 q, float rel, vec4 f) {
+  vec3 own = LIGHTS[set_()], pale = mix(own, vec3(1.), .7), up = mat3(model) * s.up; float te = fuseEnd_(), flash = max(1. - smoothstep(.8, 4.2, te), smoothstep(FUSE_EVERY - .4, FUSE_EVERY, te));
+  // (\`wide_\` goes from one wall through the middle to the other: no seam where they meet)
+  float wide_ = bent_(q * .6) * 62., x = abs(wide_), on = smoothstep(575., 550., f.x), gone = f.w * FUSE_FAST, come = (FUSE_EVERY - f.w) * FUSE_FAST, day = dayAt(up), high = max(0., dot(up, sun));
+  float tail = max(exp(-gone / 46.), .55 * exp(-come / 7.)), head = max(exp(-gone / 4.5), exp(-come / 3.));
+  float fold = .64 * grain(vec3(f.x * .12 + .9 * grain(vec3(f.x * .05, rel * .07, wide_ * .04)), rel * .03, wide_ * .05)) + .36 * grain(vec3(f.x * .38, rel * .09, wide_ * .14) + 9.);
+  fold = smoothstep(.34, .68, fold);
+  vec3 c = (BANDS[set_() * 4 + 2] * .10 + .010) * (day * (.35 + 1.1 * high) * vec3(1.06, 1., .94) + NIGHT * 1.5) * (.5 + .7 * fold) + own * smoothstep(-6., -40., rel) * .11 * (.5 + .9 * fold);
+  if (gone < 110. || come < 20.) {
+    float thread = 0.;
+    if (gone < 110.) {
+      vec2 turn_ = time * 2.5 + vec2(0., .5), beat = floor(turn_) * .37, lit = sin(3.14159 * fract(turn_)); lit *= lit * 1.5; beat += fract(turn_) * .05;
+      float jag = .75 * (grain(vec3(gone * .5, rel * .2, time * .6)) - .5), fine_ = clamp(s.grainy * .5, 0., .06);
+      float one = 1. - abs(2. * grain(vec3(gone * .035 + .3 * beat.x, rel * .13 + jag, wide_ * .09 + .5 * beat.x)) - 1.), two = 1. - abs(2. * grain(vec3(gone * .06 + 5., rel * .24 + 1.4 * jag, wide_ * .17 - .8 * beat.y)) - 1.);
+      thread = (lit.x * smoothstep(.955 - fine_, .998, one) + .75 * lit.y * smoothstep(.965 - fine_, .999, two)) * exp(-gone / 30.) * smoothstep(-2., -20., rel);
+    }
+    c += on * (own * tail * (.05 + .95 * fold) * (.70 * exp(-x / 22.) + .16 * exp(-x / 60.)) + pale * 1.5 * thread + pale * head * (.35 + .9 * fold) * 1.7 * exp(-x / 15.));
+  }
+  return c + mix(own, vec3(1.), .3) * flash * (1.3 * exp(-f.z * f.z / 5200.) + .45 * exp(-f.z / 120.)) * (.55 + .7 * fold) + own * .25 * exp(-f.z * f.z / 1800.);
+}
 vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
+  // (from in the clouds no wall of the canyon is seen, or its edges would be lines in them)
+  float in_ = fuses() ? smoothstep(1., 10., under) : 0.;
+  if (in_ >= 1.) return vec4(fogged(ray), 1.);
   int set = set_() * 4;
-  float y = s.up.y, many = signals[1], storm = 0., great = 0., arms = 0., dark = signals[26], welled = signals[27], smooth_ = signals[28];
+  float y = s.up.y, many = signals[1], storm = 0., great = 0., arms = 0., dark = signals[26], welled = fuses() ? 0. : signals[27], smooth_ = fuses() ? 0. : signals[28];
   vec3 q = s.up * stretch, at = q;
+  // In the canyon that the light runs in there is that and dark cloud, and none of all that follows: most of what one sees in there is its walls
+  float gorge_ = 0.; vec3 walls_ = vec3(0.); vec4 run_ = vec4(-999., 999., 999., 0.);
+  if (fuses()) {
+    run_ = fuse_(s.up);
+    if (tiled > .5 && abs(run_.y) < 90. && run_.x > -20. && run_.x < 650. && s.range < 750.) {
+      // (by how far off it is, and not by how much a pixel shows of it: a wall that is seen along itself would be taken for one seen from space)
+      float rel = shaped_(q);
+      gorge_ = smoothstep(-12., -22., rel) * smoothstep(750., 220., s.range) * smoothstep(-20., 20., run_.x) * smoothstep(650., 610., run_.x) * smoothstep(90., 60., abs(run_.y));
+      if (gorge_ > 0.) walls_ = walled(s, q, rel, run_);
+      if (gorge_ >= 1.) return vec4(in_ > 0. ? mix(walls_, fogged(ray), in_) : walls_, 1.);
+    }
+  }
   // some are stirred through and through
   if (signals[23] > 0.) {
     float f = 1.7 / stretch, far = signals[23] * stretch;
@@ -459,9 +564,24 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   float shape = mix(clamp(.40 + .85 * h - rise * 1.9, .25, 1.35), .88 + .25 * (h - .5), smoothstep(.6, 2.4, s.grainy));
   c = mix(c * mix(vec3(1.), BANDS[set + 1] * 1.2, .5), c, max(smoothstep(.25, .6, h), smoothstep(.4, 1.6, s.grainy)));
   vec3 lit_ = c * (mix(vec3(1.05, .62, .40), vec3(1.06, 1.02, .96), smoothstep(.0, .45, high)) * day * (.35 + .75 * max(0., high) + 1.3 * (max(0., dot(lean, sun)) - max(0., high))) * shape * (1. - .16 * dent - .6 * low_) + NIGHT * 1.5 * shape);
+  // (the canyon that the light runs in is dark but for that)
+  float lane_ = 1. - .82 * smoothstep(-60., 0., run_.x) * smoothstep(680., 600., run_.x) * smoothstep(130., 60., abs(run_.y));
   // (far down there is a glow under it)
-  lit_ += mix(BANDS[set + 1] * vec3(1.5, .8, .5), LIGHTS[set / 4], dark) * low_ * (.10 + .5 * dark) * (.6 + .8 * h);
-  lit_ += LIGHTS[set / 4] * (LIGHTS[set / 4] * .75 + .25) * seam * dark * 1.8;
+  lit_ += mix(BANDS[set + 1] * vec3(1.5, .8, .5), LIGHTS[set / 4], dark) * low_ * (.10 + .5 * dark) * (.6 + .8 * h) * lane_;
+  lit_ += LIGHTS[set / 4] * (LIGHTS[set / 4] * .75 + .25) * seam * dark * 1.8 * lane_;
+  if (abs(run_.y) < 260. && run_.x > -200. && run_.x < 820.) {
+    float te = fuseEnd_(), flash = max(1. - smoothstep(.8, 4.2, te), smoothstep(FUSE_EVERY - .4, FUSE_EVERY, te)), far_ = smoothstep(220., 750., s.range);
+    vec3 own = LIGHTS[set / 4];
+    if (far_ > 0. && abs(run_.y) < 90.) {
+      // From space a runner: a bright head, and a tail that grows thin and goes out along the lane behind it
+      float x = abs(bent_(q * .6)) * 62., gone = run_.w * FUSE_FAST, by = min(gone, (FUSE_EVERY - run_.w) * FUSE_FAST), thin_ = mix(17., 6., smoothstep(0., 230., gone)), off = by * by + x * x;
+      lit_ += far_ * smoothstep(-20., 20., run_.x) * smoothstep(575., 550., run_.x) * smoothstep(90., 60., abs(run_.y)) * (mix(mix(own, vec3(1.), .7), own, smoothstep(0., 60., gone)) * 2.4 * smoothstep(0., 16., gone) * smoothstep(255., 225., gone) * exp(-gone / 120.) * exp(-x * x / (2. * thin_ * thin_)) + mix(own, vec3(1.), .7) * 2.6 * exp(-off / 420.) + own * .5 * exp(-off / 3200.));
+    }
+    // and where it ends all lights up
+    lit_ += mix(own, vec3(1.), .3) * flash * (1.3 * exp(-run_.z * run_.z / 5200.) + .45 * exp(-run_.z / 120.) * smoothstep(258., 130., run_.z)) * (.6 + .8 * h) + own * .25 * exp(-run_.z * run_.z / 1800.);
+  }
+  lit_ = mix(lit_, walls_, gorge_);
+  if (in_ > 0.) lit_ = mix(lit_, fogged(ray), in_);
   // lightning, somewhere, now and then
   vec3 cell_ = floor(q * .006);
   float spark = pow(max(0., sin(time * .9 + hash(dot(cell_, vec3(1., 57., 113.))) * 400.)), 220.) * (.6 + .4 * sin(time * 41.));

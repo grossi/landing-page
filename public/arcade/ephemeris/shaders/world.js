@@ -20,6 +20,7 @@
 //            the sky as it is seen from in there; `bool through(vec3 from)`, whether one sees a point of the far side in through an
 //            opening of the near one; and `mist`, which says in above_ how much of the way to a point is over the deck.
 //            The sky is a dome about the eye, drawn with DOME defined. What stands about is drawn with THING defined, and its `scenery` says where it is (at_, eye_, sun_)
+//   fogs     GLSL, a condition: where it holds, what one sees from within its clouds is `vec3 fogged(vec3 ray)`, which `hall` has
 //   surface  GLSL: `void surface(in Site s, inout Skin k)`: what the ground is made of
 //   steep    true if its ground has high walls: they are lit and colored by the mesh
 //   wave     GLSL: `float wave(vec3 q)`, the same sum as `*_wave` in Blood. It may
@@ -72,6 +73,7 @@
 //   fuller   which of the `signals` is over 0 for a planet that has something others of its kind
 //            have not: its ground then has a program of its own, where FULLER is defined, and the
 //            others need not pay for it
+//   plain    true if its flood has such a program too. In those of the others PLAIN is defined
 //   meets    what that number is, in its last four bits, for a planet with two lands. Its ground is drawn once for each
 //            (gl.js), in a program where MEETS is defined, and `surface` leaves out what is the other's
 //   tinted   true if `begins` sets CLOUD, the color of its clouds from space too
@@ -839,7 +841,7 @@ void main() {
   writeDepth();
   vec3 ray = -normalize(eye);
   if (under > 0.${w.hall ? ' && !hall_()' : ''}) {${w.water ? '\n    // (the surface, seen from below, hides all that is over it)\n    if (under < 46. && dot(ray, skyUp) > .12) discard;\n    pixel = vec4(sunk(vec3(0.), 1e3, ray), 1.);\n    return;' : ''}
-    // looking up through it, the light comes from a bright round overhead
+${w.fogs ? `    if (${w.fogs}) { pixel = vec4(fogged(ray), 1.); return; }\n` : ''}    // looking up through it, the light comes from a bright round overhead
     float up = dot(ray, skyUp);
     float glow = smoothstep(.55, 1., up) * exp(-under * MURKY * .8) * (.2 + .8 * dayAt(skyUp));
     float light = exp(-under * MURKY * .35) * (.15 + .85 * dayAt(skyUp));
@@ -932,20 +934,29 @@ ${w.mist ? '  vec3 light_ = much > 0. ? lights(transpose(turn) * up_, up_) * muc
   pixel = vec4(aired(clouded(c, up_, ray, range), up_, ray, range) * a${w.mist ? ' + light_' : ''}, 1. - (1. - a) * (1. - dim));
 }`).replace('out vec4 pixel;', 'layout(location = 0) out vec4 pixel; layout(location = 1) out vec4 where_;')];
   // (on a world that may be no ball, by how high they lie where the eye is: far under the height they have over a ball, maybe)
-  if (w.clouds) out.cloudsLaid = w.lies ? [out.clouds[0].replace('void main() {', `flat out float over_;
-// a corner of the shell (mesh.blood cuts it in 160 round and 100 from pole to pole), and how far out its flat faces lie on
-// the way up \`d\`: up to a km from where the clouds would be without them
+  if (w.clouds) out.cloudsLaid = w.lies ? [out.clouds[0].replace('void main() {', `flat out vec4 face_; flat out float near_;
+// a corner of the shell (mesh.blood cuts it in 160 round and 100 from pole to pole), and the flat face of it on the way up \`d\`: which
+// way it looks, out, and how far out it lies there: up to a km from where the clouds would be without such faces
 vec3 corner(vec2 at) { at *= 3.14159265 / vec2(80., 100.); vec3 d = vec3(-cos(at.x) * sin(at.y), cos(at.y), sin(at.x) * sin(at.y)); return d * (stretch + deckAt(d)); }
-float shellAt(vec3 d) {
+vec4 faceAt(vec3 d) {
   vec2 at = floor(vec2(fract(atan(d.z, -d.x) * .159154943), acos(clamp(d.y, -1., 1.)) * .318309886) * vec2(160., 100.));
   vec3 a = corner(at), b = corner(at + vec2(0., 1.)), c = corner(at + vec2(1., 0.)), cut = cross(b, c);
   if (dot(cut, d) * dot(cut, a) <= 0.) a = corner(at + 1.);
-  vec3 n = cross(b - a, c - a);
-  return dot(n, a) / dot(n, d);
+  vec3 n = normalize(cross(b - a, c - a));
+  if (dot(n, d) < 0.) n = -n;
+  return vec4(n, dot(n, a) / dot(n, d));
 }
 void main() {
-  over_ = length(model[3].xyz) / unit > shellAt(normalize(transpose(mat3(model)) * -model[3].xyz)) ? 1. : 0.;`),
-  fragment(`${DEPTH} flat in float over_; ${laid.replace('{', '{ if (gl_FrontFacing != (over_ > .5)) discard;')}`)] : [out.clouds[0], fragment(`${DEPTH} ${laid}`)];
+  // that face as the eye has it, in space: all of it is where dot(face_.xyz, place) is face_.w, which is under 0 for who is over it
+  vec3 up_ = normalize(transpose(mat3(model)) * -model[3].xyz);
+  face_ = faceAt(up_);
+  face_ = vec4(normalize(mat3(model) * face_.xyz), (face_.w * unit - length(model[3].xyz)) * dot(face_.xyz, up_));
+  near_ = depth.y / (1. - depth.x) * (depth.x == 0. ? 1. : -1.);`),
+  // (who is over them sees the outside, and who is under them the inside. But what is nearer than \`near_\` is not drawn: some meters from that
+  // face one looks through it, and sees the other side of those beyond, where they lie aslant. All clouds were gone for that moment)
+  fragment(`${DEPTH} in vec3 eye; flat in vec4 face_; flat in float near_; ${laid.replace('{', `{
+  float cut = face_.w / -dot(face_.xyz, eye) / gl_FragCoord.w;
+  if (gl_FrontFacing != ((face_.w < 0.) != (cut > 0. && cut < near_))) discard;`)}`)] : [out.clouds[0], fragment(`${DEPTH} ${laid}`)];
   // an effect fades with `alpha` as its world comes near, whatever it paints
   const faded = ({ fragment: text, over }) => `${text.replace('void main()', 'void painted_()')}\nvoid main() { painted_(); pixel${over ? '' : '.a'} *= alpha; }`;
   (w.effects ?? []).forEach((e, i) => {
@@ -970,8 +981,10 @@ ${faded(e)}` : `${DEPTH} ${kit} in vec3 eye; uniform float params[16]; ${faded(e
   out.groundNear = known(out.ground, '1.');
   const more = (key, word) => { out[key + word] = known(out.ground, key === 'ground' ? '0.' : '1.').map((text) => text.replace('#version 300 es\n', `#version 300 es\n#define ${word.toUpperCase()}\n`)); };
   if (w.fuller !== undefined) for (const key of ['ground', 'groundNear']) { more(key, 'Fuller'); if (w.meets) more(key, 'Meets'); }
+  // (and where its flood is what has more, that too, and those of all the others say that they have not)
+  if (w.plain) { out.floodFuller = [...out.flood]; for (const key of ['ground', 'groundNear', 'flood']) out[key] = out[key].map((text) => text.replace('#version 300 es\n', '#version 300 es\n#define PLAIN\n')); }
   out.ground = known(out.ground, '0.');
-  for (const key of Object.keys(out)) if (/^(flood|clouds|weather|shadowGround|effect\d+|\w+Deep)$/.test(key)) out[key] = known(out[key], '1.');
+  for (const key of Object.keys(out)) if (/^(flood|floodFuller|clouds|weather|shadowGround|effect\d+|\w+Deep)$/.test(key)) out[key] = known(out[key], '1.');
   // last of all, a planet beyond home takes its own hue: the same turn of every
   // color, round grey, so that what is laid over what still fits
   for (const key of Object.keys(out)) if (!key.startsWith('shadow') && !key.endsWith('Laid')) {

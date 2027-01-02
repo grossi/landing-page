@@ -777,7 +777,7 @@ pub fn eph_pillars(seed: u32, make: u32, radius: f64, mut out: [f64]) -> u32 {
     let n: u64 = 0
     for t in hung_or_stood(Ground.new(seed, radius, make, false), make_lattice()) {
         if (n + 1) * 13 > out.len() { break }
-        out[n * 13] = (t.model - LANTERN_FROM).to_f64()
+        out[n * 13] = (if t.model == TREE_MODEL { LANTERN_MODELS + PILLAR_MODELS } else { t.model - LANTERN_FROM }).to_f64()
         put_at(mut out, n * 13 + 1, t.at.t)
         put_at(mut out, n * 13 + 4, t.at.x)
         put_at(mut out, n * 13 + 7, t.at.y)
@@ -787,10 +787,25 @@ pub fn eph_pillars(seed: u32, make: u32, radius: f64, mut out: [f64]) -> u32 {
     n.to_u32()
 }
 
+/// Where light runs in a giant (src/worlds/8_dark.blood): where it begins and which way, how far, how fast, how often, how far behind it the cloud is wide open,
+/// how flat the planet is, and how deep the foot of its tree stands. Answers how many numbers that are, 0 if none runs there.
+@export("eph_light")
+pub fn eph_light(seed: u32, make: u32, radius: f64, mut out: [f64]) -> u32 {
+    let g = Ground.new(seed, radius, make, false)
+    if !g.fuse.there || out.len() < 12 { return 0 }
+    put_at(mut out, 0, g.fuse.at)
+    put_at(mut out, 3, g.fuse.ahead)
+    let more = [FUSE_LONG, FUSE_FAST, FUSE_EVERY, FUSE_OPEN * FUSE_FAST, giant_flat(g), TREE_DEEP]
+    for i in 0..more.len() { out[6 + i] = more[i] }
+    12
+}
+
 /// The hull of one of its models, as `eph_hull` has that of a crop's.
 @export("eph_pillar_hull")
 pub fn eph_pillar_hull(model: u32, mut out: [f64]) -> u32 {
     let i = model.to_u64()
+    // (and after them the tree of a dark giant)
+    if i == LANTERN_MODELS + PILLAR_MODELS { return hull_numbers(tree_hull(), mut out) }
     if i >= LANTERN_MODELS + PILLAR_MODELS { return 0 }
     hull_numbers(if i < LANTERN_MODELS { lantern_hull(i) } else { pillar_hull(i - LANTERN_MODELS) }, mut out)
 }

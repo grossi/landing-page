@@ -1,0 +1,195 @@
+/// The light that runs in a dark giant: along one of its canyons, always the same way, every `FUSE_EVERY` seconds. Under it the cloud parts, and behind it that comes together
+/// again. Where it ends there is a round room, and in that a tree of glass, like a bolt that stands still, which each of them climbs.
+namespace eph
+
+/// Where it begins and which way it goes: a great circle, in the numbers that the shader has too.
+@derive(Copy)
+pub struct Fuse { pub there: bool = false, pub at: math.DVec3 = math.DVec3.Z, pub ahead: math.DVec3 = math.DVec3.X }
+
+/// Km, and km a second: how far it runs, how fast, and seconds from one to the next.
+pub const FUSE_LONG: f64 = 560.0
+pub const FUSE_FAST: f64 = 12.75
+pub const FUSE_EVERY: f64 = 20.0
+/// Seconds that it stays wide open behind it.
+pub const FUSE_OPEN: f64 = 5.5
+/// Km: as high over something a ship in there counts as, and how much its own height still says of that.
+pub const FUSE_LIKE: f64 = 23.2
+pub const FUSE_LESS: f64 = 0.15
+
+/// The middle of the canyon that is nearest to `q`, by some steps.
+priv fn canyon_mid(q: math.DVec3, r: f64) -> math.DVec3 {
+    let p = q
+    for _ in 0..6u64 {
+        let u = unit(p)
+        let t = canyon_slope(p)
+        t = madd(t, u, -t.dot(u))
+        p = unit(madd(p, t, -0.9 * giant_bent(p.scale(0.6)) / std.f64.max(1.0e-9, t.length_sq()))).scale(r)
+    }
+    p
+}
+priv fn canyon_slope(q: math.DVec3) -> math.DVec3 {
+    let h = 0.5
+    let f = giant_bent(q.scale(0.6))
+    v3(giant_bent(q.add(v3(h, 0.0, 0.0)).scale(0.6)) - f, giant_bent(q.add(v3(0.0, h, 0.0)).scale(0.6)) - f, giant_bent(q.add(v3(0.0, 0.0, h)).scale(0.6)) - f).scale(1.0 / h)
+}
+pub fn fuse_of(g: Ground) -> Fuse {
+    if g.kind != 8 || g.home || g.sort % 8 != 5 { return Fuse {} }
+    let r = Rng.new(g.number ^ 0xda4c)
+    for _ in 0..80u64 {
+        let from = canyon_mid(unit(v3(r.mid(), 0.7 * r.mid(), r.mid())).scale(g.stretch), g.stretch)
+        let (p, way, good) = (from, math.DVec3.ZERO, giant_bent(from.scale(0.6)).abs() < 0.02)
+        let path: Vec<math.DVec3> = [from]
+        for k in 0..(FUSE_LONG / 7.0).to_u64() {
+            if !good { break }
+            let u = unit(p)
+            let on = unit(u.cross(canyon_slope(p)))
+            if k > 0 && on.dot(way) < 0.0 { on = on.neg() }
+            if k > 0 && on.dot(way) < 0.9 { good = false }
+            way = on
+            p = canyon_mid(madd(p, on, 7.0), g.stretch)
+            if giant_bent(p.scale(0.6)).abs() > 0.02 { good = false }
+            path.push(p)
+        }
+        if !good { continue }
+        let f = fuse_told(unit(from), unit(p))
+        // (and it keeps near a straight line, and never turns back)
+        let last = -1.0
+        for q in path {
+            let (s, x) = fuse_along(g, f, unit(q))
+            if x.abs() > 45.0 || s < last { good = false }
+            last = s
+        }
+        if good { return f }
+    }
+    Fuse {}
+}
+priv fn fuse_told(from: math.DVec3, to: math.DVec3) -> Fuse {
+    let way = unit(madd(to, from, -to.dot(from)))
+    Fuse { there: true, at: v3(from.x.to_f32().to_f64(), from.y.to_f32().to_f64(), from.z.to_f32().to_f64()), ahead: v3(way.x.to_f32().to_f64(), way.y.to_f32().to_f64(), way.z.to_f32().to_f64()) }
+}
+/// Km along it, and aside.
+pub fn fuse_along(g: Ground, f: Fuse, d: math.DVec3) -> (f64, f64) { (g.stretch * std.f64.atan2(d.dot(f.ahead), d.dot(f.at)), g.stretch * d.dot(f.at.cross(f.ahead))) }
+/// How far the cloud is parted where the last front came by `since` seconds ago, 0 to 1: a little before it, and then for some 70 km behind it, where a glide
+/// stays (who holds the burn slides forward through that, and on into the cloud ahead); and then it comes together.
+pub fn fuse_open(since: f64) -> f64 { std.f64.max(1.0 - smoothstep(since, FUSE_OPEN, FUSE_OPEN + 4.0), smoothstep(since, FUSE_EVERY - 1.4, FUSE_EVERY)) }
+/// What it makes of the canyon's depth `base` at `q`. The same sums as `fused` in web/worlds/8_giant.js.
+pub fn fuse_relief(g: Ground, at: math.DVec3, base: f64, age: f64) -> f64 {
+    let f = g.fuse
+    if !f.there { return base }
+    let d = at.scale(1.0 / g.stretch)
+    let (s, x) = fuse_along(g, f, d)
+    // (its own canyon keeps within 45 km of the line; others lie beside it)
+    let own = 1.0 - smoothstep(x.abs(), 55.0, 85.0)
+    if x.abs() > 130.0 || s < -60.0 || s > FUSE_LONG + 130.0 { return base }
+    let room = std.f64.hypot(s - FUSE_LONG, x)
+    let o = fuse_open(std.f64.rem_euclid(age - s / FUSE_FAST, FUSE_EVERY)) * smoothstep(s, -10.0, 25.0) * (1.0 - smoothstep(s, FUSE_LONG - 20.0, FUSE_LONG + 20.0)) * own
+    let wide = 1.0 + 19.0 * o
+    // (both its walls come in, and only as it is all but shut it grows shallow: they would be too steep for the mesh else)
+    let gorge = base - 36.0 * std.f64.min(1.0, (wide - 1.0) / 15.0) * (1.0 - smoothstep(giant_bent(at.scale(0.6)).abs() * 62.0, 0.2 * wide, wide))
+    std.f64.min(gorge, -72.0 * (1.0 - smoothstep(room, 26.0, 60.0)))
+}
+/// How much deeper the floor lies under all that: nobody sees it through the cloud.
+pub fn fuse_deep(g: Ground, d: math.DVec3) -> f64 {
+    if !g.fuse.there { return 0.0 }
+    let (s, x) = fuse_along(g, g.fuse, d)
+    let off = std.f64.hypot(x, std.f64.max(0.0, std.f64.max(-s, s - FUSE_LONG)))
+    62.0 * (1.0 - smoothstep(off, 95.0, 190.0))
+}
+
+/// The tree of lightning at its end, of glass: a trunk that goes up in kinks, and what forks from it, and from that again, each finer than the last. From its foot, km.
+pub fn tree_limbs() -> Vec<(Vec<math.DVec3>, Vec<f64>)> {
+    let r = Rng.new(0x7e3e)
+    let out: Vec<(Vec<math.DVec3>, Vec<f64>)> = []
+    let (trunk, wide): (Vec<math.DVec3>, Vec<f64>) = ([], [])
+    for k in 0..19u64 {
+        let f = k.to_f64() / 18.0
+        let off = if k < 2 { 1.0 } else { 15.0 }
+        trunk.push(v3(off * r.mid(), 214.0 * f - 6.0 + (if k > 1 { 5.0 * r.mid() } else { 0.0 }), off * r.mid()))
+        wide.push(mix(7.5, 1.6, f) + 10.0 * (1.0 - smoothstep(f, 0.0, 0.10)))
+    }
+    for k in 4..18u64 {
+        let a = 2.4 * k.to_f64() + 0.6 * r.mid()
+        let (up, long) = (0.28 + 0.3 * r.next(), mix(78.0, 30.0, k.to_f64() / 18.0) * (0.75 + 0.5 * r.next()))
+        bolt(mut out, mut r, trunk[k], v3(a.sin(), up, a.cos()), long, 0.62 * wide[k], 0)
+    }
+    out.push((move trunk, move wide))
+    out
+}
+/// One that goes `way` for `long` km, in kinks, and forks: `deep` is how many times it has.
+priv fn bolt(mut out: Vec<(Vec<math.DVec3>, Vec<f64>)>, mut r: Rng, from: math.DVec3, way: math.DVec3, long: f64, thick: f64, deep: u64) {
+    let n = 7 - 2 * deep
+    let (path, wide): (Vec<math.DVec3>, Vec<f64>) = ([from], [thick])
+    let (p, on) = (from, unit(way))
+    for j in 1..n + 1 {
+        let turn = unit(madd(on, v3(r.mid(), 0.7 * r.mid(), r.mid()), 1.5))
+        p = madd(p, turn, long / n.to_f64() * (0.7 + 0.6 * r.next()))
+        path.push(p)
+        let f = j.to_f64() / n.to_f64()
+        wide.push(std.f64.max(0.32, thick * (1.0 - 0.9 * f)))
+        if deep < 2 && j < n && r.next() < 0.62 {
+            let side = unit(on.cross(v3(r.mid(), r.mid(), r.mid())))
+            let way_ = madd(on, side, if r.next() < 0.5 { 1.0 } else { -1.0 })
+            bolt(mut out, mut r, p, way_, long * (1.0 - 0.75 * f) * 0.62, 0.6 * wide[j], deep + 1)
+        }
+    }
+    out.push((move path, move wide))
+}
+/// Its number among the models of giants, before those of the halls, and how far it reaches from its foot, km.
+pub const TREE_MODEL: u64 = 95
+pub const TREE_REACH: f64 = 240.0
+/// How far under the level of the deck its foot is.
+pub const TREE_DEEP: f64 = 112.0
+pub fn tree_model() -> Model {
+    let m = Model.new(8300)
+    m.whole()
+    // (the thicker the rounder)
+    for (path, thick) in tree_limbs() { pillar_rock(mut m, path, thick, if thick[0] > 6.0 { 28 } else if thick[0] > 2.6 { 14 } else if thick[0] > 1.0 { 8 } else { 5 }, 2.3) }
+    m
+}
+/// What of it is solid: all of it, as it is drawn.
+pub fn tree_hull() -> Vec<Block> {
+    let out: Vec<Block> = []
+    for (path, r) in tree_limbs() { for k in 1..path.len() {
+        let n = 1 + ((r[k] - r[k - 1]).abs() * 0.5).to_u64()
+        for j in 0..n {
+            let (u, v) = (j.to_f64() / n.to_f64(), (j + 1).to_f64() / n.to_f64())
+            out.push(Block.Rod { a: path[k - 1].lerp(path[k], u), b: path[k - 1].lerp(path[k], v), r: 0.97 * mix(r[k - 1], r[k], (u + v) * 0.5) })
+        }
+    } }
+    out
+}
+/// How near a ship is to it, 0 to 1, that is `height` km over the level of the deck there.
+pub fn tree_near(g: Ground, d: math.DVec3, height: f64) -> f64 {
+    let (s, x) = fuse_along(g, g.fuse, d)
+    (1.0 - smoothstep(std.f64.hypot(s - FUSE_LONG, x), 85.0, 150.0)) * (1.0 - smoothstep(height, 118.0, 180.0))
+}
+pub fn tree_stand(g: Ground) -> Stand {
+    let a = FUSE_LONG / g.stretch
+    let d = unit(g.fuse.at.scale(a.cos()).add(g.fuse.ahead.scale(a.sin())))
+    let on = unit(madd(g.fuse.ahead, d, -g.fuse.ahead.dot(d)))
+    Stand { model: TREE_MODEL, at: Xf.of(d.scale(g.stretch - giant_low(g, d.scale(g.stretch)) - TREE_DEEP), from_basis(d.cross(on), d, on), math.DVec3.ONE), size: 200.0, own: 0.2 }
+}
+
+test "every dark giant has a canyon for the light, its gorge stays over the floor, and no wall of it is too steep" {
+    let lat = make_lattice()
+    let (there, lowest, steep, deep) = (0u64, 1.0e9f64, 0.0f64, 1.0e9f64)
+    for seed in 0u32..24 {
+        let g = Ground.new(seed * 977 + 13, 760.0 + 48.0 * seed.to_f64(), 8 + 16 * (5 + 8 * (seed % 8)), false)
+        if !g.fuse.there { continue }
+        there += 1
+        let r = Rng.new(seed + 5)
+        for _ in 0..1500 {
+            let (s, x, t) = (-40.0 + 700.0 * r.next(), 120.0 * r.mid(), 400.0 * r.next())
+            let a = s / g.stretch
+            let d = unit(madd(g.fuse.at.scale(a.cos()).add(g.fuse.ahead.scale(a.sin())), g.fuse.at.cross(g.fuse.ahead), x / g.stretch))
+            let h = giant_relief(g, d.scale(g.stretch), t)
+            let on = giant_relief(g, unit(madd(d, unit(v3(d.y, d.z, d.x)), 0.1 / g.stretch)).scale(g.stretch), t)
+            lowest = std.f64.min(lowest, h)
+            steep = std.f64.max(steep, (on - h).abs() * 10.0)
+            deep = std.f64.min(deep, h - 3.3 - (giant_deep(g, lat, d.scale(g.stretch), d.scale(g.stretch)).height + giant_low(g, d.scale(g.stretch))))
+        }
+    }
+    assert there == 24
+    assert lowest < -60.0 && deep > 3.0
+    assert steep < 9.0
+}
