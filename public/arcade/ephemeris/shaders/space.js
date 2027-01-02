@@ -662,6 +662,7 @@ void main() {
   // 3 which shape it has, from 1 on, if one can fly into it: then it is told which way it faces, and how much of it was inside. (The small one that lights another has .4)
   //   4 to 6 where that one is in it, 7 the color of its light
   int shape = int(told[0].w + .3);
+  float dim = shape == 5 && faces.w < 1.5 ? smoothstep(.30, .97, length(faces.xyz * 2. - 1.)) * .7 + .3 : 1.;
   bool open_ = shape > 0, cut = shape == 1 || shape == 2 || shape == 3 || shape == 6;
   float inside_ = open_ ? faces.w : 0.;
   vec3 within = vec3(0.);
@@ -733,12 +734,13 @@ void main() {
   }
   vec3 flat_ = open_ ? normalize(faces.xyz * 2. - 1.) : l, lean = pit.xyz - flat_ * dot(pit.xyz, flat_), m = normalize(n - mat3(model) * lean / length(model[0].xyz) * .33);
   float day = smoothstep(-.08, .13, dot(n, sun) + .26 * (b - .5));
+  rock *= dim;
   if (open_) {
     // hardly any sun in there, and a light of its own, that comes from the middle and lies in the hollows of the rock
     day *= 1. - .9 * inside_;
     if (!cut) {
       vec3 own = lightOf();
-      float deep_ = smoothstep(.25, 1., inside_), facing = shape == 4 && length(l) < .5 ? .8 : .5 + .5 * dot(flat_, -l / max(.05, length(l))), vein = pow(1. - abs(2. * grain(l * 3.1 + 3.) - 1.), 22.) * smoothstep(.45, .7, grain(l * 1.7 + 21.));
+      float deep_ = smoothstep(.25, 1., inside_) * dim, facing = shape == 4 && length(l) < .5 ? .8 : .5 + .5 * dot(flat_, -l / max(.05, length(l))), vein = pow(1. - abs(2. * grain(l * 3.1 + 3.) - 1.), 22.) * smoothstep(.45, .7, grain(l * 1.7 + 21.));
       // (the kernel of a cage shines by night, the crystals of a geode at their points)
       glow += own * deep_ * (mix(rock, vec3(.34 + .2 * (b - .5)), .45) * (.12 + .46 * facing) + vein * .45) * (shape == 4 ? length(l) < .5 ? 2.6 : .8 : 1.);
       // (and lights its ribs from within)
