@@ -294,7 +294,9 @@ const OVER = (w) => `${w.tinted ? `// 0 past the edge of the world, seen from sp
 // ground. The same for the ball and for the shell, or the one could not take over from the other
 float inside_(vec3 ray) { return 1. - painted() * smoothstep(stretch - 13., stretch - 3., length(cross(model[3].xyz, ray)) / unit${w.lies ? ' - edge_(ray)' : ''}); }
 ` : ''}// how much darker the clouds make what is under them: less and less toward the night
-float shaded_(float c, vec3 up, mat3 back) { return dayAt(up) > 0. ? .45 * smoothstep(0., .4, dayAt(up)) * cover(normalize(back * (up + sun * .012)) * (stretch + ALOFT)) * (1. - c) * painted() : 0.; }
+// (\`over\` is the cover between it and the sun, and \`c\` what lies over it itself)
+float shade_(float over, float c, float day) { return .45 * smoothstep(0., .4, day) * over * (1. - c) * painted(); }
+float shaded_(float c, vec3 up, mat3 back) { float day = dayAt(up); return day > 0. ? shade_(cover(normalize(back * (up + sun * .012)) * (stretch + ALOFT)), c, day) : 0.; }
 // what is seen of a spot of the ball, \`from\` the eye, through its weather and its air
 vec3 aloft(vec3 color, vec3 up, vec3 from, float range) {
   vec3 ray = normalize(from);${w.clouds ? `
@@ -311,7 +313,7 @@ vec3 aloft(vec3 color, vec3 up, vec3 from, float range) {
     float one = cover(normalize(i == 0 ? q : back * (up + sun * .012)) * (stretch + ALOFT));
     if (i == 0) c = one; else dim = one;
   }${w.tinted ? '\n  // (what stands up through it is seen over it)\n  c *= inside_(ray) * (1. - smoothstep(0., 2., r - high));' : ''}${w.tinted ? '\n  // (over the tiles the clouds are laid on a picture that knows nothing brighter than white)\n  color = min(color, vec3(1.));' : ''}
-  color = mix(color * (1. - .45 * smoothstep(0., .4, day) * dim * (1. - c) * painted()), clouded(c, up, ray, range), c * .9);${w.mist ? '\n  color += lights(back * up, up);' : ''}` : ''}
+  color = mix(color * (1. - shade_(dim, c, day)), clouded(c, up, ray, range), c * .9);${w.mist ? '\n  color += lights(back * up, up);' : ''}` : ''}
   return aired(color, up, ray, range);
 }`;
 const SHADOW = `

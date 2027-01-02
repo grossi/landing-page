@@ -8,7 +8,8 @@ import { execFile } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { args, finish, option, picked, say } from './common.mjs';
+import { pathToFileURL } from 'node:url';
+import { finish, option, picked, say } from './common.mjs';
 
 const other = option('--than'), most = Number(option('--most', 11000)), here = resolve(import.meta.dirname, '..');
 const dir = mkdtempSync(join(tmpdir(), 'sizes-'));
@@ -17,7 +18,7 @@ const run = (what, ...rest) => new Promise((done, fail) => execFile(what, rest, 
 
 /** The shaders of a copy of the game, by key: both texts of each. */
 async function textsOf(root) {
-  const web = join(resolve(root), 'web/'), { programsOf } = await import(`${web}shaders/world.js`), { worlds } = await import(`${web}worlds/index.js`), out = new Map();
+  const web = pathToFileURL(join(resolve(root), 'web/')), { programsOf } = await import(new URL('shaders/world.js', web)), { worlds } = await import(new URL('worlds/index.js', web)), out = new Map();
   worlds.forEach((w, kind) => { for (const [name, texts] of Object.entries(programsOf(w))) if (picked(`${name}:${kind}`)) out.set(`${name}:${kind}`, texts); });
   return out;
 }
