@@ -33,7 +33,7 @@ float wellOff(vec3 d) {
   if (dot(d, wellAt_) < 1. - .5 * most * most) return 9.;
   vec2 o = vec2(dot(d, wellA_) / wellIs_.x, dot(d, wellB_) * wellIs_.x); float r = length(o) / wellIs_.y;
   if (r > 3.) return r;
-  return r * (1. + wellIs_.z * dot(vec3(1.), sin(vec3(3., 4., 5.) * atan(o.y, o.x) + wellFrom_)));
+  return r * (1. + wellIs_.z * (1. - smoothstep(2., 2.9, r)) * dot(vec3(1.), sin(vec3(3., 4., 5.) * atan(o.y, o.x) + wellFrom_)));
 }
 float eyeOf(vec3 d) { return signals[30] < .5 ? 0. : 1. - smoothstep(.94, 1.06, wellOff(d)); }
 // the light that runs in a dark one (src/worlds/8_dark.blood): how far along its way a place is, how far aside, and how far from its end, km; and how many

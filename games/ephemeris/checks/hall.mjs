@@ -47,7 +47,10 @@ for (const kind of kinds) for (const { p, w } of some(kind)) {
       const n = g.frame(DT, x, y, burn && !slow(i * DT), { slow: slow(i * DT), look: look(i * DT) });
       const q = frameOf(g); if (!q) break; each?.(q, i);
       told.low = Math.min(told.low, len(q.q) - land(q.q)); told.eye = Math.min(told.eye, len(q.eye) - land(q.eye));
-      if (pillars.length && !each) { told.side = Math.min(told.side, clearOf(pillars, q.q)); told.lens = Math.min(told.lens, clearOf(pillars, q.eye)); }
+      // (over the clouds there is nothing of a lantern, and about a well those lie lower: the ship and the lens each by where it is itself)
+      const hangs = kind === 'lanterns';
+      if (pillars.length && !each && (!hangs || g.debug().deep > 0)) told.side = Math.min(told.side, clearOf(pillars, q.q));
+      if (pillars.length && !each && (!hangs || q.under > 0)) told.lens = Math.min(told.lens, clearOf(pillars, q.eye));
       const step = len(sub(q.q, f.q)); told.way += step; if (step < 0.01) told.met++;
       const arm = sub(q.eye, q.q), high = len(q.q) - level(q.q), now = { far: len(arm), arm: unit(arm), in: g.debug().deep > 0.01 };
       if (was && i > 20) { told.far = Math.max(told.far, Math.exp(Math.abs(Math.log(now.far / was.far))) - 1); told.aside = Math.max(told.aside, len(sub(now.arm, was.arm))); if (now.in !== was.in) told.through++; }

@@ -372,9 +372,11 @@ priv fn pit_floor(r: f64) -> f64 { mix(-31.0 + 9.0 * clamp01((r - 9.0) / 40.0), 
 
 /// A plate of the frozen sheet: its own number, 0..1, how far off its border
 /// is, km, and a number for that border. As `cell`, but it looks at the eight
-/// nearest only: a third of the cost, and now and then a plate with a chip off it.
+/// nearest first, and at others only where they can matter: a third of the cost.
 @derive(Copy)
-struct Plate { id: f64, edge: f64, seam: f64 }
+struct Plate { id: f64, edge: f64, seam: f64
+    /// How much farther the next plate but one is than the next, km: where that is 0 the border is another's.
+    corner: f64 }
 const PLATE: f64 = 0.05
 
 priv fn plate_at(lat: [f32], n: math.DVec3) -> Plate {
@@ -384,28 +386,47 @@ priv fn plate_at(lat: [f32], n: math.DVec3) -> Plate {
     let z = (p.z - 0.5).floor()
     let best = 9.0
     let next = 9.0
+    let third = 9.0
     let id: u64 = 0
     let other: u64 = 0
-    for k in 0..8u64 {
-        let cx = x + (k & 1).to_f64()
-        let cy = y + ((k >> 1) & 1).to_f64()
-        let cz = z + (k >> 2).to_f64()
-        let h = ((cx.to_i64() * 31 + cy.to_i64() * 7919 + cz.to_i64() * 24593) & 65535).to_u64()
-        let dx = cx + 0.5 + 0.36 * lat[h].to_f64() - p.x
-        let dy = cy + 0.5 + 0.36 * lat[(h + 17011) & 65535].to_f64() - p.y
-        let dz = cz + 0.5 + 0.36 * lat[(h + 40127) & 65535].to_f64() - p.z
-        let d = dx * dx + dy * dy + dz * dz
-        if d < best {
-            next = best
-            other = id
-            best = d
-            id = h
-        } else if d < next {
-            next = d
-            other = h
-        }
+    for k in 0..8u64 { plate_point(lat, p, x + (k & 1).to_f64(), y + ((k >> 1) & 1).to_f64(), z + (k >> 2).to_f64(), mut best, mut next, mut third, mut id, mut other) }
+    // Those are nearly always the nearest. A point of a cell farther on can be nearer than the third of them only if its cell reaches that near: so the
+    // few that do are asked as well. (Without them a plate lost its nearest point now and then, and had a cliff there.)
+    let away: [[f64; 4]; 3] = [plate_rows(p.x - x), plate_rows(p.y - y), plate_rows(p.z - z)]
+    for a in 0..4u64 { if away[0][a] < third { for b in 0..4u64 { if away[0][a] + away[1][b] < third { for c in 0..4u64 {
+        if (a == 1 || a == 2) && (b == 1 || b == 2) && (c == 1 || c == 2) { continue }
+        if away[0][a] + away[1][b] + away[2][c] < third { plate_point(lat, p, x - 1.0 + a.to_f64(), y - 1.0 + b.to_f64(), z - 1.0 + c.to_f64(), mut best, mut next, mut third, mut id, mut other) }
+    } } } } }
+    Plate { id: lat[(id + 52021) & 65535].to_f64() * 0.5 + 0.5, edge: (next.sqrt() - best.sqrt()) * 0.5 / PLATE, seam: lat[(id + other) & 65535].to_f64() * 0.5 + 0.5, corner: (third.sqrt() - next.sqrt()) * 0.5 / PLATE }
+}
+/// How near, squared, a point can be along one axis in the row before the two that are looked at, in those, and in the one after: `t` is from the first of those on.
+priv fn plate_rows(t: f64) -> [f64; 4] {
+    let out: [f64; 4] = [0.0; 4]
+    for k in 0..4u64 {
+        let d = std.f64.max(0.0, (k.to_f64() - 0.5 - t).abs() - 0.36)
+        out[k] = d * d
     }
-    Plate { id: lat[(id + 52021) & 65535].to_f64() * 0.5 + 0.5, edge: (next.sqrt() - best.sqrt()) * 0.5 / PLATE, seam: lat[(id + other) & 65535].to_f64() * 0.5 + 0.5 }
+    out
+}
+/// Takes the point of one cell into account.
+@inline
+priv fn plate_point(lat: [f32], p: math.DVec3, cx: f64, cy: f64, cz: f64, mut best: f64, mut next: f64, mut third: f64, mut id: u64, mut other: u64) {
+    let h = ((cx.to_i64() * 31 + cy.to_i64() * 7919 + cz.to_i64() * 24593) & 65535).to_u64()
+    let dx = cx + 0.5 + 0.36 * lat[h].to_f64() - p.x
+    let dy = cy + 0.5 + 0.36 * lat[(h + 17011) & 65535].to_f64() - p.y
+    let dz = cz + 0.5 + 0.36 * lat[(h + 40127) & 65535].to_f64() - p.z
+    let d = dx * dx + dy * dy + dz * dz
+    if d < best {
+        third = next
+        next = best
+        other = id
+        best = d
+        id = h
+    } else if d < next {
+        third = next
+        next = d
+        other = h
+    } else if d < third { third = d }
 }
 
 /// Levels and hollows the ground for what stands at place `i`. `h` is over the
@@ -594,7 +615,8 @@ pub fn choir_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.D
         // plates have of their own, `seam`, changes at once where a third comes nearer than the second)
         let ridge = own * (5.5 + 4.0 * noise(lat, n, 0.021) + 1.6 * noise(lat, n, 0.3)) * (1.0 - plate.edge / 5.0) - 0.6
         if ridge > h {
-            h = ridge
+            // (its foot goes down to whatever lies there, or it would be a step where the ground is deep)
+            h = mix(h, ridge, smoothstep(5.0 - plate.edge, 0.0, 1.2))
             matter = mix(matter, 0.4, smoothstep(ridge, -0.2, 0.3))
         }
     }
@@ -602,7 +624,8 @@ pub fn choir_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.D
         let press = clamp01(2.0 * (plate.seam - 0.45)) * smoothstep(noise(lat, n, 0.011), 0.02, 0.3)
         let ridge = (1.2 + 1.6 * press + 0.8 * noise(lat, n, 0.3)) * (1.0 - plate.edge / 2.2) * smoothstep(press, 0.02, 0.2) - 0.5
         if ridge > h {
-            h = ridge
+            // (its foot too; and its end, at a corner where three meet: from there on the border is another's, and as high as that)
+            h = mix(h, ridge, smoothstep(2.2 - plate.edge, 0.0, 0.3) * smoothstep(plate.corner, 0.0, 0.4) * smoothstep(0.3 - h, 0.0, 0.1))
             matter = mix(matter, 0.62, smoothstep(ridge, -0.2, 0.15))
         }
     }
@@ -2540,5 +2563,29 @@ test "a cut only goes down, as far as it says, and its plants stand on its facet
             assert (g.evened(d.scale(g.stretch + h + 9.0)).length() - g.stretch - 9.0).abs() < 1.0e-6
         }
         assert most <= 0.0 && most > -0.04 * g.stretch && least > -CUT_DEEP * g.stretch && least < -0.18 * g.stretch
+    }
+}
+
+test "the ground of a Choir has no step in it that stands out of the ice, at home and beyond" {
+    let lat = make_lattice()
+    for k in 0..5u32 {
+        let g = if k == 0 { Ground.of_home(3) } else { Ground.new(4177 * k + 9, 620.0, 3 + 16 * (k - 1), false) }
+        let r = Rng.new(77 + k)
+        let most = 0.0f64
+        for _ in 0..120u64 {
+            let d = unit(v3(r.mid(), r.mid(), r.mid()))
+            let way = unit(d.cross(v3(r.mid(), r.mid(), r.mid())))
+            let (was, edge) = (1.0e9f64, 0.0f64)
+            for i in 0..500u64 {
+                let p = unit(madd(d, way, i.to_f64() * 0.02 / g.stretch))
+                let now = std.f64.max(g.probe(lat, p).land.height, choir_flood(TIDE_SECONDS).level + choir_wave(g.form, p.scale(g.stretch), 0.0, 0.0))
+                let f = facet_at(g.form, p)
+                // (the steepest walls are some 800 m in 20. And where the second deepest cut changes, the way to the edge of a facet does too, in the shader as well)
+                if was < 1.0e8 && (f.edge - edge).abs() < 0.1 { most = std.f64.max(most, (now - was).abs()) }
+                was = now
+                edge = f.edge
+            }
+        }
+        assert most > 0.01 && most < 1.0
     }
 }

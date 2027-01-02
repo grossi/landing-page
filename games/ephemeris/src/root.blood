@@ -774,10 +774,14 @@ pub fn eph_along_hull(kind: u32, model: u32, mut out: [f64]) -> u32 {
 /// What stands or hangs in a hall: of each its model (from 0 the lanterns', from 16 the pillars'), where it is, and its three axes, as long as it is large. Says how many.
 @export("eph_pillars")
 pub fn eph_pillars(seed: u32, make: u32, radius: f64, mut out: [f64]) -> u32 {
+    stands_told(hung_or_stood(Ground.new(seed, radius, make, false), make_lattice()), LANTERN_FROM, mut out)
+}
+/// Each of them as thirteen numbers, its model counted from `first`; the tree of a dark giant is the last of what halls have.
+priv fn stands_told(all: [Stand], first: u64, mut out: [f64]) -> u32 {
     let n: u64 = 0
-    for t in hung_or_stood(Ground.new(seed, radius, make, false), make_lattice()) {
+    for t in all {
         if (n + 1) * 13 > out.len() { break }
-        out[n * 13] = (if t.model == TREE_MODEL { LANTERN_MODELS + PILLAR_MODELS } else { t.model - LANTERN_FROM }).to_f64()
+        out[n * 13] = (if t.model == TREE_MODEL { LANTERN_MODELS + PILLAR_MODELS } else { t.model - first }).to_f64()
         put_at(mut out, n * 13 + 1, t.at.t)
         put_at(mut out, n * 13 + 4, t.at.x)
         put_at(mut out, n * 13 + 7, t.at.y)
@@ -799,6 +803,15 @@ pub fn eph_light(seed: u32, make: u32, radius: f64, mut out: [f64]) -> u32 {
     for i in 0..more.len() { out[6 + i] = more[i] }
     12
 }
+
+/// The same of the large things on a like of a home world, each with the number of its model there.
+@export("eph_likes")
+pub fn eph_likes(seed: u32, make: u32, radius: f64, mut out: [f64]) -> u32 {
+    stands_told(like_stands(Ground.new(seed, radius, make, false), make_lattice()), LIKE_FROM, mut out)
+}
+/// And their hulls.
+@export("eph_like_hull")
+pub fn eph_like_hull(kind: u32, model: u32, mut out: [f64]) -> u32 { hull_numbers(like_hull(kind, model.to_u64()), mut out) }
 
 /// The hull of one of its models, as `eph_hull` has that of a crop's.
 @export("eph_pillar_hull")

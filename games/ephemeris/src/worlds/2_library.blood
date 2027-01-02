@@ -1986,7 +1986,7 @@ pub struct LibraryLife {
     lee: [f64; 8] = [0.0; 8]
     /// How far the seeds in the stacks have been fooled, 0..1.
     warm: f64 = 0.0
-    /// Over which of the ways into the stacks trees stand. Not looked at yet: none said.
+    /// Over which of the ways into the stacks trees stand. Not looked at yet: none said. (Kept in a place of its own: `Game.put_down` in src/keep.blood)
     @Keep(skip) ways: Vec<bool> = []
     nested: bool = false
     /// Full of a nest's seed, and sinking.
@@ -1999,6 +1999,9 @@ pub struct LibraryLife {
 /// How far the ship is with the gate here, for checks/gates.mjs: 1 with seed
 /// aboard, 2 once the wind has dropped.
 pub fn LibraryLife.trial(l: LibraryLife) -> f64 { if l.calm > 0.0 { 2.0 } else if l.seed > 0.0 { 1.0 } else { 0.0 } }
+
+/// Whether the ways into the stacks are another thing than they would be for one who comes: some trees stand there, or are owed and waited with.
+pub fn LibraryLife.minds(l: LibraryLife) -> bool { l.ways.len() > 0 && (l.warm > 0.0 || l.ways.any() { w => w }) }
 
 /// Seconds of seed in a pod, and in a nest.
 const LIB_SOWN: f64 = 16.0
