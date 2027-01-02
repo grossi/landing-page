@@ -194,7 +194,7 @@ vec3 horizon(vec3 ray) {
   return mix(GLOOM * 1.1 + AIR * .035, AIR * .72 + vec3(.2, .19, .15), day)
     + dusk * vec3(.95, .42, .17) * (.18 + .8 * toward) + vec3(.45, .31, .2) * pow(toward, 6.) * day${w.sunside ? ` + ${w.sunside}` : ''};
 }
-float pressure() { return AIRS${w.thins ? ` * ${w.thins}` : ''} * (1. - smoothstep(9., 152., altitude / unit)); }
+${w.thins ? 'float thins_ = 1.; // `thins`, worked out once\n' : ''}float pressure() { return AIRS${w.thins ? ' * thins_' : ''} * (1. - smoothstep(9., 152., altitude / unit)); }
 // From a height the edge of the world lies under level: this far, as a sine.
 float dip() { float r = radius / (radius + max(0., altitude)); return sqrt(1. - r * r); }
 // How high a ray stands over that edge: 0 there, 1 overhead.
@@ -1010,7 +1010,7 @@ ${faded(e)}` : `${DEPTH} ${kit} in vec3 eye; uniform float params[16]; ${faded(e
   for (const key of Object.keys(out)) if (!key.startsWith('shadow') && !key.endsWith('Laid')) {
     out[key][1] = `${out[key][1].replace('void main()', 'void drawn_()')}
 void main() {
-  ${w.begins ? 'begins();' : ''}
+  ${w.begins ? 'begins();' : ''}${w.thins && !/^ground(Fuller|Meets)?$/.test(key) ? ` thins_ = ${w.thins};` : '' /* (1 from as high as a ball is seen) */}
   drawn_();
   ${w.begins ? (key === 'air' ? 'pixel.a *= AIRS;' : '') : `if (seed > 0.) {
     float a = 6.2832 * fract(seed * .381966), dull = .15 + .35 * fract(seed * .7549);
