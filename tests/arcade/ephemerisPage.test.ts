@@ -167,7 +167,7 @@ describe('the shelf', () => {
     const bytes = Uint8Array.from({ length: 20000 }, (_, i) => i * 7);
     const kept = storage();
     expect(createShelf(kept, '20261127').put(bytes, 5)).toBe(true);
-    const shelf = createShelf(kept, '20261127'), it = shelf.get();
+    const shelf = createShelf(kept, '20261127'), [it] = shelf.offers();
     expect(it).toMatchObject({ world: 5, day: '20261127' });
     expect(shelf.bytes(it)).toEqual(bytes);
   });
@@ -175,7 +175,7 @@ describe('the shelf', () => {
   it.each([undefined, -1, 1.5, 9])('takes no world from what is not one: %j', (world) => {
     const kept = storage();
     createShelf(kept, '20261127').put(some, world);
-    expect(createShelf(kept, '20261127').get()!.world).toBe(-1);
+    expect(createShelf(kept, '20261127').offers()[0].world).toBe(-1);
   });
 
   it('clears away junk, and all that the loop kept but the places', () => {
@@ -191,12 +191,12 @@ describe('the shelf', () => {
     for (const day of ['20261125', '20261126', '20261124']) { createShelf(kept, day).put(some, -1); vi.advanceTimersByTime(1000); }
     vi.useRealTimers();
     const shelf = createShelf(kept, '20261127');
-    expect([shelf.get(), shelf.elsewhere()!.day]).toEqual([null, '20261124']);
+    expect(shelf.offers()[0].day).toBe('20261124');
   });
 
   it('lets a page replace only its own flight', () => {
     const kept = storage(), one = createShelf(kept, '20261127'), other = createShelf(kept, '20261127');
-    const there = () => other.get()?.world;
+    const there = () => other.offers()[0]?.world;
     one.put(some, 1);
     // begun anew in the other page: the first does not write over it
     other.drop();
@@ -204,7 +204,7 @@ describe('the shelf', () => {
     other.put(some, 2);
     expect([one.put(some, 1), there()]).toEqual([false, 2]);
     // gone on with in the first: now it is that one's
-    one.take(one.get()!);
+    one.take(one.offers()[0]);
     expect(one.put(some, 3)).toBe(true);
     expect([other.moved(), other.put(some, 4), there()]).toEqual([true, false, 3]);
     // given up there, it does not come back

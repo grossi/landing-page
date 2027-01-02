@@ -22,12 +22,11 @@ export function createShelf(storage, day) {
   /** Whether a later build has laid it down in a way of its own: that is no junk. */
   const later = (name) => { try { return JSON.parse(storage.getItem(name)).v > VERSION; } catch { return false; } };
   const remove = (name) => { try { storage.removeItem(name); } catch { /* it stays, or nothing lies there */ } };
-  const drop = (of = day) => { remove(key(of)); remove(plain(of)); };
+  const drop = () => { remove(key(day)); remove(plain(day)); };
   const names = () => { try { return Object.keys(storage); } catch { return []; } };
   const all = () => names().filter((name) => KEY.test(name)).map((name) => [name, read(name)]);
   const newest = (list) => list.filter(Boolean).sort((a, b) => b.at - a.at);
   const lying = () => newest(all().map(([, it]) => it));
-  const today = () => lying().filter((it) => it.day === day), others = () => lying().filter((it) => it.day !== day);
   // junk goes, and what is left lying for longer than anyone goes back to
   for (const name of names()) if (OF_THE_LOOP.test(name)) remove(name);
   for (const [name, it] of all()) if (!it && !later(name)) remove(name);
@@ -50,7 +49,6 @@ export function createShelf(storage, day) {
         return true;
       } catch { return false; }
     },
-    get: () => today()[0] ?? null,
     drop,
     /** Whether the flight of this page was given up, begun anew or gone on with in another. */
     moved,
@@ -58,10 +56,8 @@ export function createShelf(storage, day) {
     take({ id, name }) { own = { id, name }; },
     /** No flight is this page's any more: what lies there is for whoever goes on with it. */
     letGo() { own = null; },
-    /** The one last left in the system of another day. */
-    elsewhere: () => others()[0] ?? null,
     /** All that were left, in the order in which they are to be offered: those of this day first, and the last one before the others. */
-    offers: () => [...today(), ...others()],
+    offers() { const all = lying(); return [...all.filter((it) => it.day === day), ...all.filter((it) => it.day !== day)]; },
     bytes(it) {
       try { return Uint8Array.from(atob(it.state), (c) => c.charCodeAt(0)); } catch { return new Uint8Array(0); }
     },
