@@ -3,7 +3,7 @@
 //   node checks/open.mjs [deal meshes shell halves bored cage geode nest]     --day D   another day
 import { args, finish, option, picked, say } from '../tools/common.mjs';
 import { HEAD, STRIDE } from '../web/layout.js';
-import { SHAPES, dealt, meshes, openMoons, rock } from '../tools/open.mjs';
+import { SHAPES, dealt, meshes, openMoons, rock, shipRoom } from '../tools/open.mjs';
 import { Game, e } from './core.mjs';
 
 const DAY = option('--day', '20270102'), DT = 1 / 60, len = (v) => Math.hypot(...v), sub = (a, b) => a.map((c, i) => c - b[i]), dot = (a, b) => a.reduce((s, c, i) => s + c * b[i], 0), cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -90,10 +90,10 @@ for (const [shape, name] of SHAPES.entries()) {
     for (const p of eyes.slice(0, 40)) count(look(shape, p, all.filter((_, k) => k % 3 === 0)));
     // From far outside, straight at it on the burn and never letting go: into its rock nobody comes, nor through it between two frames
     let hit = 1e9, leap = 0, fast = 0; for (const d of round(8)) { put(d.map((c) => c * 60), [0, 0, 0]); let was = now().ship; for (let i = 0; i < 1500; i++) { const D = g.debug(), q = now(), to = sub(q.at, D.p), l = len(to), w = to.map((c) => c / l); if (len(q.ship) < 1.4 && i % 3 === 0) { const n = 12, on = rock(shape, Array.from({ length: n }, (_, k) => was.map((c, j) => c + ((q.ship[j] - c) * (k + 1)) / n))); if (Math.min(...on) < 0 && len(sub(q.ship, was)) > 0.1) leap++; } was = q.ship; hit = Math.min(hit, q.off * o.r); if (len(q.ship) < 2) fast = Math.max(fast, D.speed); if (i > 600 && len(q.ship) > 3) break; const aim = len(q.ship) > 1.2 ? w : D.nose; g.frame(DT, Math.max(-1, Math.min(1, 3 * dot(aim, cross(D.nose, D.crown)))), Math.max(-1, Math.min(1, 3 * dot(aim, D.crown))), true); } }
-    // (between two crystals there is not always as much room as a ship is held off by: then it is in the middle. But never as near as the picture may stand out of the sum, that share of the radius)
+    // (all the room that a ship is held off by; but between two crystals of a geode there is not always so much, and then it is in the middle. But never as near as the picture may stand out of the sum, that share of the radius)
     // (the small one in a nest moves who is in its way, and that is all that may)
     say(apart < 2e-3 && !back && !hole, `${name} of ${o.r.toFixed(0)} km: ship and eye are ${(apart * o.r).toFixed(3)} km from where the picture has them; in ${all.length} ways from ${8 + eyes.length} places inside and from before each way in the back of a wall is seen ${back || 'no'} time${back === 1 ? '' : 's'}, and sky through no way in ${hole || 'never'}`);
-    say(drift < (shape === 5 ? 0.8 * o.r : 0.05) && !pressed && slow < 4 && Math.min(least, hit) > 0.1 + 0.012 * o.r && !leap && eye > 0 && out === tried && some.length > 4,
+    say(drift < (shape === 5 ? 0.8 * o.r : 0.05) && !pressed && slow < 4 && Math.min(least, hit) > (shape === 4 ? 0.1 + 0.012 * o.r : 0.98 * shipRoom(o.r)) && !leap && eye > 0 && out === tried && some.length > 4,
       `${name} of ${o.r.toFixed(0)} km: at rest it moves ${drift.toFixed(2)} km in 25 s, ${pressed ? 'pressed along the wall' : `never nearer the wall than ${wall.toFixed(1)}`}; S stops it in ${slow.toFixed(1)} s; on the burn ${least.toFixed(2)} km from rock at the least and the eye ${eye.toFixed(2)}; out from ${out} of ${tried} places, in ${longest.toFixed(0)} s at the longest; from outside on the burn ${hit.toFixed(2)} at the least, and ${leap || 'never'} through a wall, at ${fast.toFixed(0)} km/s within two radii`);
     e.eph_free(g.h);
   }
