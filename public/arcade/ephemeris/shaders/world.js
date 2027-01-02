@@ -46,6 +46,7 @@
 //   roofed   true if no sun falls on the ground under its flood
 //   gapless  true if its flood closes the gaps to the sky that would be near the edge of the world,
 //            where hills stand out of it that the mesh far off does not have
+//   stays    true if its flood never stands as high as its clouds do elsewhere, so that these need not ask for it
 //   last     true if `surface` may turn the spot it was given into another one, that is seen past
 //            something, and `vec3 last(vec3 color)` has a say in what comes of that
 //   scenery  GLSL: `void scenery(vec3 from, inout vec3 color, inout float glow)`, or
@@ -430,7 +431,7 @@ const groundMain = `
 const groundDecl = (w) => `layout(location = 2) in vec4 slope4; layout(location = 3) in vec2 aux; layout(location = 4) in vec4 elder; layout(location = 5) in vec2 elderLand; layout(location = 6) in vec2 gaps; ${groundVertex(w)}`;
 /** How high the clouds are, local km over the datum: over a tide that stands higher
  *  than they do elsewhere, they ride up. */
-const DECK = (w) => `const float ALOFT = 16.;\nfloat deckAt(vec3 up) { return stuff > .5 ? max(ALOFT, level + wave(up * stretch) + 3.) : ALOFT${w.lies ? ' + lie(up)' : ''}; }`;
+const DECK = (w) => `const float ALOFT = 16.;\nfloat deckAt(vec3 up) { return ${w.stays ? 'ALOFT' : `stuff > .5 ? max(ALOFT, level + wave(up * stretch) + 3.) : ALOFT${w.lies ? ' + lie(up)' : ''}`}; }`;
 const waves = (w) => w.wave || 'float wave(vec3 q) { return 0.; }';
 
 const site = `

@@ -57,7 +57,7 @@ const net = /* glsl */ `
 #ifndef CANYONS
 #define CANYONS
 struct Reach { float along, off, wide; vec3 down; }; // 'down' is the way 'along' grows
-Reach r_;
+Reach r_, here_;
 float best_, sum_;
 void stretch_(vec3 w, vec3 up, vec4 a, vec4 b, float wide_a, float wide_b) {
   vec3 e = b.xyz - a.xyz, p = w - a.xyz;
@@ -306,6 +306,7 @@ vec3 strata(float h, float span) {
 }`;
 
 export default {
+  stays: true,
   air: [0.9, 0.6, 0.58], night: [0.17, 0.125, 0.22], thick: 0.8, leans: true,
   // the first water in is red with all it has picked up; yesterday's, and what comes later, is clear
   murkAt: 'mix(vec3(.34, .12, .07), vec3(.05, .3, .3), max(smoothstep(54., 50., tide), smoothstep(130., 215., tide)))', murky: 0.12,
@@ -328,7 +329,6 @@ float surge(float x, float since, float bed) {
   float crest = 3.4 * exp(-u * u) + .8 * sin(1.25 * x + .6) * exp(-behind / 13.) - 1.8 * exp(-behind * behind * .05);
   return mix(-22., body + crest, smoothstep(3., 5., x));
 }
-Reach here_;
 vec3 at_ = vec3(1e9);
 float behind_ = -99., since_ = -99.; // km behind the front and seconds after it, where last asked
 // the last of yesterday's sea, going down the hole on the other side: the same as rw_drain
@@ -349,7 +349,12 @@ float wave(vec3 q) {
   }
   // neighbours are asked about together: only the first looks at the canyons
   vec3 off = q - at_;
+#if defined(WHOLE) && !defined(MESH)
+  // (a ball asks for the one spot that \`surface\` has just looked at)
+  off = vec3(0.);
+#else
   if (dot(off, off) > 1.) { here_ = canyon(normalize(q)); at_ = q; off = vec3(0.); }
+#endif
   if (here_.off > 62.) return -22. - HIGH;
   float side = clamp(here_.off / (here_.wide - .6), 0., 1.);
   float along = here_.along + dot(off, here_.down) - 3. * side * side * side;
@@ -380,6 +385,7 @@ float plates(vec2 p) {
 float stone_(vec3 p, float f, float px) { float k = seen(1. / f, px); return k <= 0. ? .5 : mix(.5, px < .004 ? .5 + .5 * sure(p * f) : grain(p * f), k); }
 void surface(inout Site s, inout Skin k) {
   Reach r = canyon(s.up);
+  here_ = r;
   float px = s.grainy, known, mesh = tiled > .5 ? mix(heightAt(-eye), s.height, smoothstep(60., 120., s.range)) : s.height, h = mesh;
   // near, on a wall, the bands have to lie level on what is drawn; everywhere else the sum knows better than the mesh
   float wall = smoothstep(.93, .75, s.flat_), far_ = smoothstep(9., 22., s.range);
