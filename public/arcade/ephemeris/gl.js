@@ -12,6 +12,7 @@ import { createHeavens, holeSeen } from './heavens.js';
 import { createLooks } from './kits.js';
 import { EXTRA, HEAD, MESH, PLANET, PROGRAM, SIGNALS, STRIDE } from './layout.js';
 import { createMeshes } from './meshes.js';
+import { nightOf, seeNights } from './nights.js';
 import { createNoise } from './noise.js';
 import { createPrograms } from './programs.js';
 import { createRehearsal } from './rehearse.js';
@@ -168,6 +169,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       else gl.uniform1f(u[name], d[at + k]);
     }
     if (u.signals) gl.uniform1fv(u.signals, d, at + SIGNALS, 32);
+    if (u.nightTone) gl.uniform3fv(u.nightTone, nightOf(d, at));
     if (u.params) gl.uniform1fv(u.params, d, at + PLANET.params, 16);
     if (u.skinA) skins.tell(u, d, at, s);
     if (u.drift) {
@@ -211,6 +213,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     meshes.ground.indexes = s.terrain;
     const { list: d, count, hidden } = looks.unfold(given, many, s, canvas.height);
     s.cover = sunCover(d, count);
+    seeNights(d, count);
     noise.use();
     sun.paint(d, count, s);
     const wall = wallOf(d, count);

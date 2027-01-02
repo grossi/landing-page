@@ -93,7 +93,8 @@
 //
 //   begins   GLSL: `void begins()`, run first in every shader of a world that is not one
 //            world but many: it sets AIR, NIGHT and AIRS (how much air there is, 0..1)
-//            from the planet's number, `seed`
+//            from the planet's number, `seed`, and may set what else is its own by night: NEBULA, what
+//            lights it there from space; OWN, a line along its edge; HUES, how much color its ground keeps
 //
 // A planet beyond home has a `seed` that is not 0. It reads its noise elsewhere than
 // the home world of its kind, and all its colors are turned to a hue of its own.
@@ -123,8 +124,8 @@ uniform mat4 model;
 const KIT = (w) => `
 ${UNIFORMS} ${NOISE} ${ELSEWHERE}
 ${w.tinted ? '' : 'const '}vec3 CLOUD = ${vec(w.cloud ?? [1, 0.95, 0.86])};
-${w.begins ? `vec3 AIR = ${vec(w.air)}, NIGHT = ${vec(w.night)}; float AIRS = 1.;
-${w.begins}` : `const vec3 AIR = ${vec(w.air)}, NIGHT = ${vec(w.night)}; const float AIRS = 1.;`}${w.lies ? `
+${w.begins ? `vec3 AIR = ${vec(w.air)}, NIGHT = ${vec(w.night)}, NEBULA = vec3(.5, .6, .9), OWN = vec3(0.); float AIRS = 1., HUES = 1.;
+${w.begins}` : `const vec3 AIR = ${vec(w.air)}, NIGHT = ${vec(w.night)}, NEBULA = vec3(.5, .6, .9), OWN = vec3(0.); const float AIRS = 1.;`}${w.lies ? `
 ${w.lies}
 ${EDGE}` : ''}
 #define MURK (${w.murkAt ?? vec(w.murk ?? [0.02, 0.1, 0.14])})
@@ -256,6 +257,7 @@ vec3 aired(vec3 color, vec3 up, vec3 ray, float range) {
 #endif
   float rim = 1. - clamp(-dot(up, ray), 0., 1.);
   color += AIR * (.12 * rim * rim + .7 * pow(rim, 4.)) * (.05 + .95 * dayAt(up)) * (1. - pressure());
+  color += OWN * pow(rim, 4.) * (1. - dayAt(up)) * (1. - pressure()); // (by night a line of its own color along its edge: 0 at home)
   return mix(color, horizon(ray), veil(range) * (1. - INSIDE));
 }
 // the light a flood has at night, seen from space
@@ -273,7 +275,7 @@ float painted() { return smoothstep(75., 185., altitude / unit); }
 vec3 clouded(float c, vec3 up, vec3 ray, float range) {
   float day = dayAt(up), high = dot(up, sun), light = clamp(dot(sun, ray), 0., 1.), much = painted();
   // from space: a white top, lit by where the sun stands over it
-  vec3 top = NIGHT * .8 + vec3(.1, .13, .2) + mix(vec3(1., .62, .42), vec3(1., .98, .94), smoothstep(.05, .5, high)) * day * (.25 + .85 * max(0., high)) * (.78 + .22 * c);
+  vec3 top = ${w.begins ? `mix(NIGHT, ${vec(w.night)}, day)` : 'NIGHT'} * .8 + vec3(.1, .13, .2) + mix(vec3(1., .62, .42), vec3(1., .98, .94), smoothstep(.05, .5, high)) * day * (.25 + .85 * max(0., high)) * (.78 + .22 * c);
 ${w.tinted ? '  top *= CLOUD;\n' : ''}  if (much == 1.) return top;
   vec3 near_ = mix(NIGHT * 1.6 + vec3(.02, .025, .05), CLOUD * (.62 + .3 * c + light * .3) + AIR * .14, day);
   return mix(mix(near_, horizon(ray), smoothstep(30., 170., range)), top, much);
@@ -317,7 +319,7 @@ vec3 lit(vec3 color, vec3 n, vec3 up, float shine, vec3 from, float sunny) {
   float direct = max(0., facing * .94 + .06) * smoothstep(-.12, .1, dot(up, sun)) * sunny;
   vec3 sky = mix(NIGHT, AIR * .34 + vec3(.1), day);
   vec3 bounce = sky * (.62 + .38 * dot(n, up)) + AIR * .05 * day;
-  vec3 out_ = color * (bounce + 1.18 * direct * sunColor(max(0., dot(up, sun)) * 2.))${w.water || w.hall ? ' * reaching(from)' : ''};
+${w.begins ? '  // (by night the color of the ground steps back before that of the light)\n  vec3 dark_ = mix(vec3(dot(color, vec3(.3, .6, .1))), color, mix(HUES, 1., day));\n  vec3 out_ = (dark_ * bounce + color * 1.18 * direct * sunColor(max(0., dot(up, sun)) * 2.))' : '  vec3 dark_ = color, out_ = color * (bounce + 1.18 * direct * sunColor(max(0., dot(up, sun)) * 2.))'}${w.water || w.hall ? ' * reaching(from)' : ''};
   vec3 eye = -normalize(from);
   if (shine > 0.) {
     float glint = pow(max(0., dot(reflect(-sun, n), eye)), mix(12., 90., shine));
@@ -326,7 +328,7 @@ vec3 lit(vec3 color, vec3 n, vec3 up, float shine, vec3 from, float sunny) {
   }
   out_ += lamp(from, n, 1. - sunny) * (.12 + .95 * color);
   // the nebula lights what the sun does not, seen from space
-  out_ += color * vec3(.5, .6, .9) * .62 * max(0., .4 + .6 * dot(n, vec3(-.79, .6, .13))) * (1. - pressure());
+  out_ += dark_ * ${w.begins ? 'mix(NEBULA, vec3(.5, .6, .9), day)' : 'NEBULA'} * .62 * max(0., .4 + .6 * dot(n, vec3(-.79, .6, .13))) * (1. - pressure());
 ${w.beside ? '  out_ += color * beside(n, up, 1.18 * direct * sunColor(max(0., dot(up, sun)) * 2.));\n' : ''}  // and the brightest parts roll off instead of burning out
   return out_ / (1. + max(vec3(0.), out_ - .55) * .55);
 }`;
@@ -792,7 +794,7 @@ ${w.hall || w.rounds ? '  if (dot(round_, round_) > 0.) n = normalize(round_);\n
   vec3 out_ = lit(c, n, up, .06, from, sunny) + c * g * there * (1.25 - .55 * dayAt(up))${w.grown ? ' + through(c, n, from, sunny)' : ''};${w.rounds ? '\n  // (glass has no light of its surface: what comes of it is what it mirrors, and what comes through)\n  if (clear_.a > 0.) out_ = clear_.rgb;' : ''}
   float range = length(from) / unit, rim = 1. - clamp(-dot(up, normalize(from)), 0., 1.);
 ${w.mist ? '  out_ = misted(out_, from);\n' : ''}  // from over the air it has the same lit rim as the ground (\`aired\`)
-  out_ += AIR * (.12 * rim * rim + .7 * pow(rim, 4.)) * (.05 + .95 * dayAt(up)) * (1. - pressure());
+  out_ += (AIR * (.12 * rim * rim + .7 * pow(rim, 4.)) * (.05 + .95 * dayAt(up)) + OWN * pow(rim, 4.) * (1. - dayAt(up))) * (1. - pressure());
   out_ = mix(out_, horizon(normalize(from)), veil(range${w.hall ? ' * above_' : ''}, normalize(from)) * (1. - min(.6, g * .4)) * (1. - smoothstep(0., .2, under)));
 ${w.pierces ? `  // The clouds are a shell with no thickness, and what stands up through it would be cut in two at one
   // height. So it takes on their color bit by bit, on the side of them where the eye is. Only what a like
