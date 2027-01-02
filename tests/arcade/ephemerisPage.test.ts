@@ -151,16 +151,20 @@ describe('the hands', () => {
   });
 });
 
+/** What the browser gives, but for each test its own, and with room for so many letters. */
+const storage = (room = Infinity) => {
+  const kept: Record<string, string> = {};
+  return Object.defineProperties(kept, {
+    getItem: { value: (key: string) => kept[key] ?? null },
+    setItem: { value: (key: string, value: string) => {
+      if (Object.keys(kept).reduce((sum, name) => sum + (name === key ? 0 : kept[name].length), value.length) > room) throw new Error('QuotaExceededError');
+      kept[key] = value;
+    } },
+    removeItem: { value: (key: string) => { delete kept[key]; } },
+  });
+};
+
 describe('the shelf', () => {
-  /** What the browser gives, but for each test its own. */
-  const storage = () => {
-    const kept: Record<string, string> = {};
-    return Object.defineProperties(kept, {
-      getItem: { value: (key: string) => kept[key] ?? null },
-      setItem: { value: (key: string, value: string) => { kept[key] = value; } },
-      removeItem: { value: (key: string) => { delete kept[key]; } },
-    });
-  };
   const some = new Uint8Array([1, 2, 3]);
 
   it('gives a flight back as it was laid down', () => {
@@ -217,14 +221,6 @@ describe('the shelf', () => {
 });
 
 describe('the flights that were left', () => {
-  const storage = () => {
-    const kept: Record<string, string> = {};
-    return Object.defineProperties(kept, {
-      getItem: { value: (key: string) => kept[key] ?? null },
-      setItem: { value: (key: string, value: string) => { kept[key] = value; } },
-      removeItem: { value: (key: string) => { delete kept[key]; } },
-    });
-  };
   const today = '20261127', plain = (day: string) => `ephemeris.flight.${day}`;
   /** As a build lays one down: its first byte is the version, and the second is 0 where it is damaged. */
   const lay = (kept: Storage, key: string, at: number, bytes: number[]) => kept.setItem(key, JSON.stringify({ v: 2, id: `${at}`, at, world: -1, state: btoa(String.fromCharCode(...bytes)) }));
@@ -270,6 +266,48 @@ describe('the flights that were left', () => {
     expect(one.takeUp(one.left!)).toBe(true);
     flies = true;
     expect([one.moved, one.keep(), one.moved, Object.keys(kept)]).toEqual([false, true, false, [`${plain(today)}.6`]]);
+  });
+
+  it('stay, if a page of a build from before that laid one down while this page flies', () => {
+    const kept = storage(), now = Date.now();
+    let flies = true;
+    const one = page(kept, () => flies);
+    expect(one.keep()).toBe(true);
+    // the other page has begun one of its own there, and lays it down now and then
+    lay(kept, plain(today), now + 60000, [6, 1, 2]);
+    expect([one.moved, one.keep(), one.keep(), Object.keys(kept).length]).toEqual([false, true, true, 2]);
+    flies = false;
+    const next = page(kept);
+    next.look();
+    expect(next.left?.at).toBe(now + 60000);
+    // and the other way round, when this page was the last to lay one down
+    lay(kept, plain(today), now - 60000, [6, 1, 2]);
+    next.look();
+    expect(next.left?.at).toBeGreaterThanOrEqual(now);
+  });
+
+  it('are kept for eight days, and a day with two of them is one', () => {
+    const kept = storage();
+    for (let day = 20; day < 28; day++) lay(kept, `${plain(`202611${day}`)}.6`, day, [6, 1, 1]);
+    lay(kept, plain(today), 40, [6, 1, 1]);
+    createShelf(kept, today);
+    expect(Object.keys(kept)).toHaveLength(9);
+    lay(kept, plain('20261128'), 41, [6, 1, 1]);
+    createShelf(kept, today);
+    expect([Object.keys(kept).length, kept.getItem(`${plain('20261120')}.6`)]).toEqual([9, null]);
+  });
+
+  it('are replaced where they lie, if there is no room for two', () => {
+    const kept = storage(120);
+    lay(kept, plain(today), 5, [6, 1, 1]);
+    let flies = false;
+    const one = page(kept, () => flies);
+    one.look();
+    one.takeUp(one.left!);
+    flies = true;
+    const was = kept.getItem(plain(today));
+    expect([one.keep(), one.moved, one.keep(), Object.keys(kept)]).toEqual([true, false, true, [plain(today)]]);
+    expect(kept.getItem(plain(today))).not.toBe(was);
   });
 
   it('are found behind one that is whole and cannot be gone on with', () => {

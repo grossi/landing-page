@@ -30,7 +30,9 @@ export function createShelf(storage, day) {
   // junk goes, and what is left lying for longer than anyone goes back to
   for (const name of names()) if (OF_THE_LOOP.test(name)) remove(name);
   for (const [name, it] of all()) if (!it && !later(name)) remove(name);
-  for (const it of lying().slice(MOST)) remove(it.name);
+  // (of a day there may be two: one that a build from before the names had a format has laid down, and one of this)
+  const days = [...new Set(lying().map((it) => it.day))].slice(0, MOST);
+  for (const it of lying()) if (!days.includes(it.day)) remove(it.name);
   // the flight of this page: the one that it went on with or laid down last
   let own = null;
   const moved = () => own !== null && read(own.name)?.id !== own.id;
@@ -41,13 +43,17 @@ export function createShelf(storage, day) {
       if (moved()) return false;
       let state = '';
       for (let i = 0; i < bytes.length; i += 8192) state += String.fromCharCode(...bytes.subarray(i, i + 8192));
-      try {
-        const at = Date.now(), id = `${at} ${Math.random()}`;
-        storage.setItem(key(day), JSON.stringify({ v: VERSION, id, at, world, state: btoa(state) }));
-        own = { id, name: key(day) };
-        remove(plain(day));
+      const at = Date.now(), id = `${at} ${Math.random()}`, it = JSON.stringify({ v: VERSION, id, at, world, state: btoa(state) });
+      // The first time it takes the place of what lies under the old name too, or goes there if there is no room for both. After that, what comes to lie
+      // there is of a page of an older build, and that one's own
+      const first = own?.name !== key(day);
+      for (const name of first ? [key(day), plain(day)] : [key(day)]) {
+        try { storage.setItem(name, it); } catch { continue; }
+        own = { id, name };
+        if (first && name === key(day)) remove(plain(day));
         return true;
-      } catch { return false; }
+      }
+      return false;
     },
     drop,
     /** Whether the flight of this page was given up, begun anew or gone on with in another. */
