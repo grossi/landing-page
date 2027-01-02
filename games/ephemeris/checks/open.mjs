@@ -23,15 +23,17 @@ if (picked('deal')) for (const day of [DAY, '20270103', '20270104', '20261231'])
 }
 
 if (picked('meshes')) {
-  // Every fixed number is sent once, or by one that sends it afresh each time; and who comes near one before its shape is made has it made at once
+  // Every fixed number is sent once, or by one that sends it afresh each time; and who comes near one before its shape is made has it made
   const g = new Game(DAY), sent = new Map(), made = () => [0, 1, 2, 3, 4, 5].every((k) => sent.has(70 + k));
   g.on = { mesh: (id, stride, points, faces) => { if (id >= 50 && id < 100) (sent.get(id) ?? sent.set(id, []).get(id)).push(`${stride}/${points.length}/${faces.length}`); } };
   let n = 0; while (n < 3000 && !made()) { g.frame(DT, 0, 0, false); n++; }
   for (let i = 0; i < 60; i++) g.frame(DT, 0, 0, false);
   const twice = [...sent].filter(([, l]) => l.length > 1).map(([id]) => id);
   say(!twice.length && made(), `each of the ${sent.size} fixed meshes from 50 on has a number of its own${twice.length ? `, but not ${twice.join(', ')}` : ''}; the six shapes are made in the first ${n} frames`);
-  let seen = 0, tried = 0; for (const o of dealt(DAY, 2).flatMap((c) => c.open).slice(0, 12)) { const h = new Game(DAY); h.start(-1); for (const far of [900, 300]) { e.eph_warp(h.h, o.at[0] + far * o.r, o.at[1], o.at[2], ...o.at); h.frame(DT, 0, 0, false); for (const q of openMoons(h)) { const d = len(sub(q.at, h.debug().p)); if (q.r > 0.001 * d) { tried++; if (!q.made) seen++; } } } e.eph_free(h.h); }
-  say(!seen && tried > 12, `of ${tried} that stand in the view by more than a pixel right after a jump ${seen || 'none'} ${seen === 1 ? 'is' : 'are'} still a ball`);
+  // (right after a jump, as where a flight is taken up: what stands larger than some three pixels is whole at once, the rest within seconds, and no frame waits for all of them)
+  let seen = 0, tried = 0, late = 0, longest = 0; for (const o of dealt(DAY, 2).flatMap((c) => c.open).slice(0, 6)) for (const far of [900, 200]) { const h = new Game(DAY); h.start(-1); e.eph_warp(h.h, o.at[0] + far * o.r, o.at[1], o.at[2], ...o.at); const balls = (least) => openMoons(h).filter((q) => q.r / len(sub(q.at, h.debug().p)) > least).map((q) => q.made);
+    h.frame(DT, 0, 0, false); const near = balls(0.0015); tried += near.length; seen += near.filter((m) => !m).length; let k = 0; for (; k < 400 && balls(0.0008).some((m) => !m); k++) h.frame(DT, 0, 0, false); longest = Math.max(longest, k); if (balls(0.0008).some((m) => !m)) late++; e.eph_free(h.h); }
+  say(!seen && tried > 5 && !late, `of ${tried} that stand in the view by more than three pixels right after a jump ${seen || 'none'} ${seen === 1 ? 'is' : 'are'} still a ball, and of all larger than one pixel none is after ${longest} frames`);
   const times = []; { const h = new Game(DAY); for (let i = 0; i < n - 5; i++) { const t = performance.now(); h.frame(DT, 0, 0, false); if (i > 2) times.push(performance.now() - t); } e.eph_free(h.h); } times.sort((a, b) => a - b);
   console.log(`     a frame meanwhile takes ${times[times.length >> 1].toFixed(2)} ms, one in a hundred ${times[Math.floor(times.length * 0.99)].toFixed(2)}`);
   e.eph_free(g.h);

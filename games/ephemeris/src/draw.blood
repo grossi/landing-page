@@ -495,12 +495,14 @@ priv fn draw_bodies(mut g: Game, p: u64, aspect: f64, mut rings: u32, mut out: V
     }
 }
 
+/// A sector comes in as it is streamed: the page lets what is drawn of it through a grain at a time, never black.
+/// (And it goes as it came, by how far off its cell is: where the next border is crossed it is let go, `Game.stream`, and by then there is nothing left to see)
+priv fn shown_of(g: Game, c: Content) -> f64 { smooth(clamp01(c.age / 1.4)) * (if c.uid == 0 { 1.0 } else { kept_in(c, g.absolute()) }) }
+
 priv fn draw_nodes(g: Game, c: Content, mood: Mood, mut out: Vec<Draw>) {
     // home and its finds are lit by the sun, a sector by its own star if it has one
     let near = if c.uid == 0 { 0u64 } else { g.index_of(c.uid) ?? 0 }
-    // a sector comes in as it is streamed: the page lets what is drawn of it through a grain at a time, never black
-    // (and it goes as it came, by how far off its cell is: where the next border is crossed it is let go, `Game.stream`, and by then there is nothing left to see)
-    let shown = smooth(clamp01(c.age / 1.4)) * (if c.uid == 0 { 1.0 } else { kept_in(c, g.absolute()) })
+    let shown = shown_of(g, c)
     // what goes round a sun with planets comes in with it, and stands by it where it is drawn.
     // (Cinders do not: they are too small to see from there, and a rock comes in by itself, a grain at a time)
     let aside = math.DVec3.ZERO
@@ -523,7 +525,7 @@ priv fn draw_nodes(g: Game, c: Content, mood: Mood, mut out: Vec<Draw>) {
         let size = if p.program == P_FLARE && n.parent > 0 { p.size * c.nodes[n.parent.to_u64()].world.x.length() } else { p.size }
         // a moon is round however near it is
         let mesh = if p.mesh == M_ROCK && n.world.x.length() > 0.04 * dist(g.cam, n.world.t) { M_MOON } else { p.mesh }
-        // (an open one is a ball till its shape is made: by then it is a dot, `NET_DUE`)
+        // (an open one is a ball till its shape is made: till then it is a dot, `NET_SEEN`)
         if mesh >= M_HOLLOW && mesh < M_HOLLOW + HOLLOWS.to_u32() { if g.hollow_made >> (mesh - M_HOLLOW).to_u64() & 1 == 0 {
             mesh = M_MOON
             extra[3] = 0.0
@@ -777,8 +779,11 @@ priv fn far_dots(g: Game) -> Vec<f32> {
             if left < 0.004 { continue }
             shine = (1.0 + left).to_f32()
         } else if shine < 0.0 {
-            // and that of a sector without one as what is in there comes
-            shine = -shine * (1.0 - kept_at(cell_at(at.add(g.cam).add(g.origin)), false, g.absolute())).to_f32()
+            // and that of a sector without one as what is in there comes, which may not be there yet
+            let cell = cell_at(at.add(g.cam).add(g.origin))
+            let shown = 0.0f64
+            for c in g.places { if c.uid != 0 && !c.grand && c.cell == cell { shown = shown_of(g, c) } }
+            shine = (-shine.to_f64() * (1.0 - shown)).to_f32()
             if shine < 0.004 { continue }
         }
         push3(mut dots, at)

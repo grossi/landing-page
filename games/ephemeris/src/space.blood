@@ -40,13 +40,18 @@ priv fn build_cell(mut g: Game, c: (i64, i64, i64)) {
     g.places.push(move made)
 }
 
+/// Lets go of a sector, and of every mesh that is its own.
+pub fn Game.drop_sector(mut g: Game, i: u64) {
+    let gone = g.places.remove(i) ?? return
+    for m in gone.owned { g.depot.free(m) }
+    for b in gone.bodies { if b.mesh != 0 { g.depot.free(b.mesh) } }
+}
+
 /// How much of a sector is left to see, 1 to 0, from `p`, absolute: none where it is about to be let go. That is when the ship goes into a cell with
 /// another one between the two; with two between them if it has something to see from afar.
-pub fn kept_in(c: Content, p: math.DVec3) -> f64 { kept_at(c.cell, c.grand, p) }
-/// The same of a cell, with something grand in it or not.
-pub fn kept_at(cell: (i64, i64, i64), grand: bool, p: math.DVec3) -> f64 {
-    let far = std.f64.max(cell_short(cell.0, p.x), std.f64.max(cell_short(cell.1, p.y), cell_short(cell.2, p.z)))
-    let most = if grand { 2.0 * SECTOR } else { SECTOR }
+pub fn kept_in(c: Content, p: math.DVec3) -> f64 {
+    let far = std.f64.max(cell_short(c.cell.0, p.x), std.f64.max(cell_short(c.cell.1, p.y), cell_short(c.cell.2, p.z)))
+    let most = if c.grand { 2.0 * SECTOR } else { SECTOR }
     1.0 - smoothstep(far, most - 0.25 * SECTOR, most - 0.01 * SECTOR)
 }
 
@@ -60,9 +65,7 @@ pub fn Game.stream(mut g: Game, now: bool) {
         while i < g.places.len() {
             let far = gap(g.places[i].cell, here)
             if far > 2 || (far == 2 && !g.places[i].grand) {
-                let gone = g.places.remove(i) ?? Content.new(0, (0, 0, 0), "")
-                for m in gone.owned { g.depot.free(m) }
-                for b in gone.bodies { if b.mesh != 0 { g.depot.free(b.mesh) } }
+                g.drop_sector(i)
             } else {
                 i += 1
             }

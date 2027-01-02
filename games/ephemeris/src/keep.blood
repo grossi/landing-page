@@ -20,6 +20,7 @@
 /// anew: a ship that is under one is on top of it in its first frame. See `Ground.lie`.)
 namespace eph
 
+/// (A new one, or another number beside it like the two below, wants a new `FORMAT` in web/shelf.js: by that an older page does not touch what it does not know)
 const KEEP_VERSION: u64 = 6
 /// Of a flight that has a moon with a ground about it (`moon_ground`): a game from before those would take it up and stop, for it does not know that body. So it is told that
 /// this is another version's, and lets go of it. `KEEP_ONE` is from when only one moon a day had any. Here all three are known.
@@ -332,11 +333,7 @@ priv fn sector_again(mut c: Content, k: KeptSector, time: f64, epoch: f64) {
 
 /// Drops what is streamed in, and has the kept sectors built in their order.
 priv fn sectors_again(mut g: Game, kept: Vec<KeptSector>) {
-    while g.places.len() > 1 {
-        let gone = g.places.remove(1) ?? return
-        for m in gone.owned { g.depot.free(m) }
-        for b in gone.bodies { if b.mesh != 0 { g.depot.free(b.mesh) } }
-    }
+    while g.places.len() > 1 { g.drop_sector(1) }
     let epoch = clock_offset(g.seed)
     for i in 0..kept.len() {
         if i > 0 {
@@ -377,7 +374,7 @@ priv fn Surface.pages(mut s: Surface, mut b: Pages) {
 }
 
 /// Where the lens had got to. This came later, and stands behind the rest, outside its shape: so a flight that was
-/// kept before it, and ends there, is still taken up. (More of it would want a new `KEEP_VERSION`, or a place behind this)
+/// kept before it, and ends there, is still taken up. (More of it would want a new `KEEP_VERSION`, or a place behind this: `ducks` has one, where it is not 0, and the Library's `ways` behind that)
 priv fn Surface.lens_pages(mut s: Surface, mut b: Pages) {
     b.both(mut s.eased)
     b.both(mut s.seen)
@@ -492,6 +489,11 @@ pub fn Game.put_down(mut g: Game) -> Vec<u8> {
     g.pages(mut b)
     let look = b.look
     g.surface.lens_pages(mut b)
+    // (on its way out from under a roof, and only then: so every other flight is as long as it was. And where what comes behind it is there, or that would be read for this)
+    let minds = g.surface.life.library.minds()
+    if g.surface.ducks > 0.0 || minds { b.both(mut g.surface.ducks) }
+    // (and over which of the ways into the stacks of the Library trees stand, only if that is not what one would find who comes there for the first time)
+    if minds { b.both(mut g.surface.life.library.ways) }
     let head = Pages.new()
     let version = if g.places.any({ c => grounded_moon(c).is_some() }) { KEEP_MOON } else { KEEP_VERSION }
     for x in [version, look, g.seed.to_u64(), sum_of(b.bytes)] { head.put(x, 8) }
@@ -521,11 +523,15 @@ pub fn Game.take_up(mut g: Game, kept: [u8]) -> bool {
     g.start(.None)
     g.pages(mut b)
     if b.at < kept.len() { g.surface.lens_pages(mut b) } else { g.surface.near = g.surface.proximity }
+    if b.at < kept.len() { b.both(mut g.surface.ducks) }
+    if b.at < kept.len() { b.both(mut g.surface.life.library.ways) }
     if b.bad || b.at != kept.len() || g.solid.place >= g.places.len() || g.nearest.place >= g.places.len() {
         g.start(.None)
         g.menu()
         return false
     }
+    // (builds up to 2027-01-02 noted a circle for who stopped out where there is none yet, and the hole drew them in. One round a star is a real one)
+    if g.stands() && !g.hole_holds() && !star_near(g).is_some() { g.hole.held_at = 0.0 }
     stand_clear(mut g)
     stand_free(mut g)
     g.hud_changed = true
@@ -582,7 +588,7 @@ priv fn stand_free(mut g: Game) {
         if g.places[p].bodies[i].ground is .Some(gr) {
             if (gr.long.kind == 0 && gr.hall() == NO_HALL) || dist(g.rig.pos, anchor.t) > gr.radius * 1.2 { continue }
             let q = turn(spin_of(anchor).conjugate(), g.rig.pos.sub(anchor.t)).scale(1.0 / gr.scale)
-            if (if gr.hall() == NO_HALL { long_frees(gr, g.lat, q) } else { hall_frees(gr, g.lat, q) }) is .Some(to) { by = turn(spin_of(anchor), to.sub(q)).scale(gr.scale) }
+            if (if gr.hall() == NO_HALL { long_frees(gr, g.lat, q) } else { hall_frees(gr, g.lat, q, clouds_over(gr, q, g.tide(), g.age())) }) is .Some(to) { by = turn(spin_of(anchor), to.sub(q)).scale(gr.scale) }
         }
         if by.length_sq() == 0.0 { continue }
         g.rig.pos = g.rig.pos.add(by)
@@ -603,12 +609,42 @@ test "a flight is put down and taken up again to the last bit, and flies on the 
     for i in 0..400u64 { g.frame(1.0 / 60.0, Hands { px: 0.2, py: -0.1, burn: i % 90 < 60 }, 1280.0, 720.0) }
     let kept = g.put_down()
     let h = Game.new(seed_of("20261127"), Vec.filled<bool>(PLACE_ROOM, false))
+    // (a page that was itself on the way out from under a roof has nothing of that left)
+    h.surface.ducks = 0.2
     assert h.take_up(kept) && h.put_down() == kept
     for _ in 0..300 {
         g.frame(1.0 / 60.0, Hands { px: -0.3, burn: true }, 1280.0, 720.0)
         h.frame(1.0 / 60.0, Hands { px: -0.3, burn: true }, 1280.0, 720.0)
     }
     assert h.absolute() == g.absolute() && h.vel == g.vel && h.put_down() == g.put_down()
+}
+
+test "no tree comes to stand over a way into the stacks because a flight was left and taken up again" {
+    let g = Game.new(seed_of("20261127"), Vec.filled<bool>(PLACE_ROOM, false))
+    g.start(.None)
+    let .Some(gr) = g.places[0].bodies[3].ground else { assert false; return }
+    let up = gr.sites[6].up
+    let deg = std.f64.PI / 180.0
+    g.park(2, up.y.asin() / deg, up.x.atan2(up.z) / deg, 60.0, 0.0, -80.0)
+    for _ in 0..5 { g.frame(1.0 / 60.0, Hands { slow: true }, 1280.0, 720.0) }
+    // nobody sowed here: nothing is said of the ways, and an older page can read it
+    let plain = g.put_down().len()
+    assert g.surface.life.library.ways.len() == 12 && !g.surface.life.library.minds()
+    // and now it has been: some trees stand, the others wait until nobody looks
+    g.surface.life.library.warm = 1.0
+    for k in 0..12u64 { g.surface.life.library.ways[k] = k % 5 == 0 }
+    let kept = g.put_down()
+    assert kept.len() > plain
+    let h = Game.new(seed_of("20261127"), Vec.filled<bool>(PLACE_ROOM, false))
+    assert h.take_up(kept) && h.surface.life.library.ways == g.surface.life.library.ways && h.put_down() == kept
+    // (also on its way out from under a roof)
+    g.surface.ducks = 0.2
+    assert h.take_up(g.put_down()) && h.surface.ducks == 0.2 && h.surface.life.library.ways == g.surface.life.library.ways
+    g.surface.ducks = 0.0
+    // (one that was kept before ends without it)
+    g.surface.life.library.warm = 0.0
+    g.surface.life.library.ways = []
+    assert g.put_down().len() == plain && h.take_up(g.put_down()) && h.surface.life.library.ways.len() == 0
 }
 
 test "what is not a flight, or not of this day, is refused, and nothing comes of it" {

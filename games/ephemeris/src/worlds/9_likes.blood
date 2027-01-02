@@ -59,6 +59,8 @@ pub fn like_stands(g: Ground, lat: [f32]) -> Vec<Stand> {
     let n = std.num.min(LIKE_MOST, (4.0 * std.f64.PI * g.stretch * g.stretch / (LIKE_APART * LIKE_APART)).to_u64())
     let from = std.f64.TAU * r.next()
     let feet = [like_feet(g.kind, i) for i in 0..LIKE_MODELS]
+    // (where the great trees of a Library are: asked once for all of them, for it takes a while)
+    let great: [math.DVec3] = if g.kind == 2 { [t.at.t for t in library_stands(g)] } else { [] }
     for i in 0..n {
         // evenly round it, and each a little off
         let y = 1.0 - (2.0 * i.to_f64() + 1.0) / n.to_f64()
@@ -72,10 +74,10 @@ pub fn like_stands(g: Ground, lat: [f32]) -> Vec<Stand> {
         // (on a Choir that is cut otherwise, straight up from its facet)
         let at = upright(if g.is_cut() { choir_cut(g, d).1 } else { d }, d.scale(g.stretch + like_floor(g, lat, d))).mul(Xf.of(math.DVec3.ZERO, math.DQuat.from_rotation_y(turned), math.DVec3.splat(size)))
         if r.next() < 0.15 { continue }
-        if !like_holds(g, lat, at, feet[model], model) {
+        if !like_holds(g, lat, at, feet[model], model, great) {
             // (in a Library and on a Choir what cannot stand there gives way to the other)
             model = if model == one { two } else { one }
-            if (g.kind != 2 && g.kind != 3) || !like_holds(g, lat, at, feet[model], model) { continue }
+            if (g.kind != 2 && g.kind != 3) || !like_holds(g, lat, at, feet[model], model, great) { continue }
         }
         out.push(Stand { model: LIKE_FROM + model, at, size: LIKE_SIZE * size, own: r.next() })
     }
@@ -112,7 +114,7 @@ priv fn works_over(g: Ground, lat: [f32], q: math.DVec3) -> f64 {
 
 /// Whether one may stand at `at`, on `feet`: on a Sea all of them in open water, clear of reefs and land at low tide; on a
 /// Dial where the ground under it is nearly level, and each foot under the sand at the ebb as well.
-priv fn like_holds(g: Ground, lat: [f32], at: Xf, feet: [math.DVec3], model: u64) -> bool {
+priv fn like_holds(g: Ground, lat: [f32], at: Xf, feet: [math.DVec3], model: u64, great: [math.DVec3]) -> bool {
     // (clear of the fans of a Choir and of its pit, that are there on all of them)
     if g.kind == 3 {
         for t in choir_stands(g) { if dist(t.at.t, at.t) < 150.0 { return false } }
@@ -134,7 +136,7 @@ priv fn like_holds(g: Ground, lat: [f32], at: Xf, feet: [math.DVec3], model: u64
     }
     if g.kind == 2 {
         // (not where a great tree is)
-        for t in library_stands(g) { if dist(t.at.t, at.t) < 95.0 { return false } }
+        for t in great { if dist(t, at.t) < 95.0 { return false } }
         // the trunk lies in open water: or a wood would stand in the way through it
         if model == 0 { for k in 0..28u64 { for z in [-9.0f64, 0.0, 9.0] { if g.probe(lat, unit(at.at(madd(wood_along(k.to_f64() / 27.0), math.DVec3.Z, z)))).land.height > -0.6 { return false } } } }
         // and so does the stump: one would grow up through its pool

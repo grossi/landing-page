@@ -1097,6 +1097,9 @@ priv fn held(blocks: [Block], p: math.DVec3, r: f64) -> bool {
     false
 }
 
+/// Whether anything of the large things there can be that near to `q`: those are higher than all else, and are solid up to their tops.
+pub fn Scatter.reaches(s: Scatter, q: math.DVec3, r: f64) -> bool { s.likes.any() { t => dist(t.at.t, q) < s.reach * t.at.x.length() + r } }
+
 /// Moves `q`, a ball of radius `r`, local km, out of what stands there and has a hull.
 /// Answers whether it had to.
 pub fn Scatter.clear(s: Scatter, mut q: math.DVec3, r: f64) -> bool {

@@ -13,16 +13,20 @@ export function wellOf(p) {
 }
 
 const hulls = new Map();
-const hullOf = (model) => { if (!hulls.has(model)) { let n = 0; const v = numbers([], 7 * 1200, (a, c, o, m) => { n = e.eph_pillar_hull(model, o, m); }); hulls.set(model, Array.from({ length: n }, (_, i) => v.slice(i * 7, i * 7 + 7))); } return hulls.get(model); };
-/** The pillars of a planet, each with its axes, and its limbs as rods in the planet's own frame: `a`, `b` and how thick. */
-export function pillarsOf(p) {
+const hullOf = (name, fn) => { if (!hulls.has(name)) { let n = 0; const v = numbers([], 7 * 1200, (a, c, o, m) => { n = fn(o, m); }); hulls.set(name, Array.from({ length: n }, (_, i) => v.slice(i * 7, i * 7 + 7))); } return hulls.get(name); };
+/** What stands about as `fn` lists it, each with its axes, and its limbs as rods in the planet's own frame: `a`, `b` and how thick. */
+function standsOf(fn, hull) {
   let n = 0;
-  const v = numbers([], 13 * 600, (a, c, o, m) => { n = e.eph_pillars(p.seed, p.dealt ?? p.make, p.radius, o, m); });
+  const v = numbers([], 13 * 600, (a, c, o, m) => { n = fn(o, m); });
   return Array.from({ length: n }, (_, i) => {
     const t = v.slice(i * 13, i * 13 + 13), size = Math.hypot(...t.slice(4, 7)), to = (q) => [0, 1, 2].map((j) => t[1 + j] + t[4 + j] * q[0] + t[7 + j] * q[1] + t[10 + j] * q[2]);
-    return { model: t[0], at: t.slice(1, 4), axes: [t.slice(4, 7), t.slice(7, 10), t.slice(10, 13)], size, rods: hullOf(t[0]).map((r) => ({ a: to(r.slice(0, 3)), b: to(r.slice(3, 6)), r: r[6] * size })) };
+    return { model: t[0], at: t.slice(1, 4), axes: [t.slice(4, 7), t.slice(7, 10), t.slice(10, 13)], size, to, rods: hull(t[0]).map((r) => ({ a: to(r.slice(0, 3)), b: to(r.slice(3, 6)), r: r[6] * size })) };
   });
 }
+/** The pillars of a planet, or its lanterns. */
+export const pillarsOf = (p) => standsOf((o, m) => e.eph_pillars(p.seed, p.dealt ?? p.make, p.radius, o, m), (model) => hullOf(model, (o, m) => e.eph_pillar_hull(model, o, m)));
+/** The large things of a like of a home world, without what of them is no rod. */
+export const largeOf = (p) => standsOf((o, m) => e.eph_likes(p.seed, p.dealt ?? p.make, p.radius, o, m), (model) => hullOf(`${p.make % 16} ${model}`, (o, m) => e.eph_like_hull(p.make % 16, model, o, m)).filter((r) => r[6] > 0));
 /** How far `q` is from the nearest of them, local km: under 0 inside. */
 export function clearOf(pillars, q) {
   let least = 30;

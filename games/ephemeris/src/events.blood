@@ -4,8 +4,7 @@ namespace eph
 
 // ---- a comet lets go a piece ----
 
-/// Seconds from one piece of a comet to the next, and how long each lasts.
-const SHED_EVERY: f64 = 50.0
+/// Seconds that each piece of a comet lasts.
 const SHED_LASTS: f64 = 150.0
 /// A tail holds a ship from a comet of this size on, km: those of its pieces do not.
 pub const HOLDS: f32 = 14.0
