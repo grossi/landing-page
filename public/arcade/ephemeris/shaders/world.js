@@ -303,8 +303,14 @@ vec3 aloft(vec3 color, vec3 up, vec3 from, float range) {
   float r = length(q), high = stretch + deckAt(q / r), b = dot(q, way);
   // (what stands up through it has the clouds of its own place)
   if (r < high) q -= way * (b + sqrt(b * b + (high - r) * (high + r)));
-  float c = cover(normalize(q) * (stretch + ALOFT));${w.tinted ? '\n  // (what stands up through it is seen over it)\n  c *= inside_(ray) * (1. - smoothstep(0., 2., r - high));' : ''}${w.tinted ? '\n  // (over the tiles the clouds are laid on a picture that knows nothing brighter than white)\n  color = min(color, vec3(1.));' : ''}
-  color = mix(color * (1. - shaded_(c, up, back)), clouded(c, up, ray, range), c * .9);${w.mist ? '\n  color += lights(back * up, up);' : ''}` : ''}
+  // the clouds over this spot, and those between it and the sun: one loop, for \`cover\` is most of this shader
+  float c = 0., dim = 0., day = dayAt(up);
+  for (int i = 0; i < 2; i++) {
+    if (i > 0 && (day <= 0. || painted() <= 0.)) break;
+    float one = cover(normalize(i == 0 ? q : back * (up + sun * .012)) * (stretch + ALOFT));
+    if (i == 0) c = one; else dim = one;
+  }${w.tinted ? '\n  // (what stands up through it is seen over it)\n  c *= inside_(ray) * (1. - smoothstep(0., 2., r - high));' : ''}${w.tinted ? '\n  // (over the tiles the clouds are laid on a picture that knows nothing brighter than white)\n  color = min(color, vec3(1.));' : ''}
+  color = mix(color * (1. - .45 * smoothstep(0., .4, day) * dim * (1. - c) * painted()), clouded(c, up, ray, range), c * .9);${w.mist ? '\n  color += lights(back * up, up);' : ''}` : ''}
   return aired(color, up, ray, range);
 }`;
 const SHADOW = `
