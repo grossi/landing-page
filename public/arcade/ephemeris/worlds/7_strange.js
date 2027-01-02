@@ -126,6 +126,7 @@ vec3 markAt() { return vec3(signals[19], signals[20], signals[21]); }
 // where the eye is in the planet's frame, for whoever is at it (\`eyeAt\` counts from \`anchor\`)
 vec3 eyeHere() { return anchor + eyeAt; }
 float eyeHigh() { return length(eyeHere()) - stretch; }
+uniform vec3 nightTone;
 void begins() {
   // (not in an array: a chip keeps one in memory, and writes it for every pixel)
   MOST = tone(0); ELSE_ = tone(1); MARKS = tone(2); STONE = tone(3); FIRE = tone(4); AIR = tone(5);
@@ -133,7 +134,12 @@ void begins() {
   CLOUD = unpacked(signals[26]);
   CLOUD = mix(CLOUD, vec3(dot(CLOUD, vec3(.36))), .28) * vec3(.86, .84, .82);
   AIRS = signals[1];
+  // Its night has a color of its own (nights.js). A great moon has the light of its planet instead
+  // (its light on the ground may be strong, for stone has to be seen there: its sky and its clouds are in that color too, and as dark as all nights are)
+  if (signals[28] >= 0.) { NIGHT = .182 * nightTone; GLOOM = NIGHT * min(.182 / dot(NIGHT, vec3(.3, .6, .1)), .28 / max(NIGHT.r, max(NIGHT.g, NIGHT.b))); NEBULA = .6 * nightTone; OWN = .22 * nightTone * AIRS; HUES = .85; }
 }
+// what glows low down is one large figure from afar: the same light in the same place, and only brighter, by night, the higher one is
+float figure() { return smoothstep(30., 800., altitude / unit); }
 // what the planet of a moon throws on it, in its own color (\`tell_planet\`): the more the more of its lit side is turned here, and that is most by night. It is so
 // wide that its light comes round an edge, and goes down by and by
 vec3 beside(vec3 n, vec3 up, vec3 shone) {
@@ -274,7 +280,9 @@ void frozen(in Site s, inout Skin k) {
   }
   // the sea under it is not quite dark, and by night it shows where the lid is thin
   float dark_ = 1. - dayAt(normalize(mat3(model) * s.up));
-  k.glow += mix(raft, FIRE, .6) * (stain * .22 + web * .12) * dark_;
+  // (its cracks, that is: where there are many they are a field of light from afar. A great moon keeps the night it had)
+  if (signals[28] < 0.) k.glow += mix(raft, FIRE, .6) * (stain * .22 + web * .12) * dark_;
+  else k.glow += mix(raft, FIRE, .8) * (stain * .38 + web * .15) * dark_ * (1. + .3 * figure());
 }
 void burning(in Site s, inout Skin k) {
   float broad = drift_(s.q, .013), patch_ = drift_(s.q + 210., .045), grit = drift_(s.q + 30., .3);
@@ -344,7 +352,8 @@ void common_(in Site s, int sort, inout Skin k) {
     shine = mix(shine, mix(.45, .95, seen(1.2, s.grainy)), pool);
     rough *= 1. - pool;
     float dark_ = 1. - dayAt(normalize(mat3(model) * s.up));
-    k.glow += FIRE * pool * (sort == SINKS ? .10 + .20 * smoothstep(.5, 1., s.wear) : .05) * (.45 + .55 * dark_);
+    k.glow += FIRE * pool * (sort == SINKS ? .10 + .20 * smoothstep(.5, 1., s.wear) : .05) * (.45 + .55 * dark_)
+      + FIRE * dark_ * (sort == SINKS ? 1.1 * figure() * mix(pool, smoothstep(.03, .32, s.wear), smoothstep(.4, 2., s.grainy)) : sort == SPRINGS ? pool * (.08 + .34 * figure()) : 0.);
     // (the brine of a vein has a light in it: there alone a place is both, wet and salt)
     if (sort == SALT && signals[12] < 0.) {
       // (its edge as wide as it can be: the ground is drawn on a grid, and where the brine goes down a step a sharper one has teeth)
@@ -352,6 +361,9 @@ void common_(in Site s, int sort, inout Skin k) {
       k.glow += FIRE * vein * (.10 + .34 * dark_ + .30 * slow * dark_) + FIRE * (lit_ * (.25 + .75 * dark_) * (.8 * vein + 1.3 * color) + color * .30 * dark_ * smoothstep(.02, .16, s.matter) * s.wear);
       still_ = 1. - vein;
     }
+    // (a pan is lit along its rim, and hardly in the middle: a net of light. From so far that the two are no more to be told apart there is what they come to. A vein
+    // has its own: in a pan what is wet and what is rim come to 1 at most, by a vein to more. And a great moon keeps the night it had)
+    if (sort == SALT && signals[28] >= 0.) k.glow += FIRE * dark_ * (1. - smoothstep(1.03, 1.13, s.matter + s.wear)) * mix(.24 * marked, marked * (.06 + 2.2 * (1. - marked)), seen(7., s.grainy)) * (1. + .9 * figure());
     // (and by night the lake lights the walls of its shaft)
     if (sort == SINKS) k.glow += FIRE * color * (.10 + .55 * dark_) * smoothstep(.1, .8, s.matter) * (1. - pool);
   }
@@ -377,10 +389,11 @@ void common_(in Site s, int sort, inout Skin k) {
     // it is as black as it is deep, and the rings are thin enough for light to go through
     color = mix(MOST * (.7 + .5 * broad), ELSE_, s.wear * .8);
     color = mix(color, MARKS, s.matter * s.matter * .55 * (signals[12] < 0. ? mix(.3, 1., smoothstep(.12, 1.1, s.grainy)) : 1.));
-    k.glow += FIRE * (.10 * s.matter * s.matter + .05 * s.wear) * (.35 + .65 * (1. - dayAt(normalize(mat3(model) * s.up))));
+    float dark_ = 1. - dayAt(normalize(mat3(model) * s.up));
+    k.glow += FIRE * (.10 * s.matter * s.matter + .05 * s.wear) * (.35 + .65 * dark_) + FIRE * .6 * s.wear * dark_ * figure();
     // where a stone skipped it is hotter from crown to crown, and the stone lights all about it (src/worlds/7_skips.blood)
     if (signals[12] < 0.) {
-      float dark_ = 1. - dayAt(normalize(mat3(model) * s.up)), heat = smoothstep(.5, 1., s.matter), wake = smoothstep(.46, 1., s.wear);
+      float heat = smoothstep(.5, 1., s.matter), wake = smoothstep(.46, 1., s.wear);
       // (and its rings are brighter than those of all other crowns: from orbit they are one wake)
       // (from low down they are waves with light on them, and little more)
       wake *= mix(.22, 1., smoothstep(.12, 1.1, s.grainy));
@@ -564,7 +577,7 @@ float above(float h) {
 }
 // (And in the dust between the beds, and between the columns, one must still see what stands there.)
 float misty(vec3 q) { int sort = sort_(); return (sort == SINKS ? .15 : sort == LAYERED ? .07 : sort == COLUMNS ? .12 : .42) * smoothstep(.36, .62, grain(q * .011 + vec3(0., time * .002, 0.))); }
-vec3 mistColor(vec3 up) { float day = dayAt(up); return mix(NIGHT * 1.15 + AIR * .05, (AIR * .30 + vec3(.52)) * sunColor(day), day); }
+vec3 mistColor(vec3 up) { float day = dayAt(up); return mix(GLOOM * 1.15 + AIR * .05, (AIR * .30 + vec3(.52)) * sunColor(day), day); }
 vec3 misted(vec3 color, vec3 from) {
   if (signals[28] <= 0.) return color;
   mat3 back = transpose(mat3(model));
@@ -660,7 +673,7 @@ float cover(vec3 q) {
 vec3 heaven(vec3 ray, vec3 up, float day) {
   float h = max(0., dot(up, ray));
   vec3 noon = AIR * vec3(.32, .52, .7) + vec3(.016, .036, .089);
-  vec3 c = mix(horizon(ray), mix(NIGHT * .5 + vec3(.004, .008, .03), noon, day), pow(h, .58));
+  vec3 c = mix(horizon(ray), mix(GLOOM * .5 + vec3(.004, .008, .03), noon, day), pow(h, .58));
   int sort = sort_();
   float low = dot(sun, up), off = acos(clamp(dot(ray, sun), -1., 1.));
   if (sort == SALT || sort == FROZEN || sort == GLACIERS) {
