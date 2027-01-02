@@ -232,7 +232,10 @@ priv fn weather_of(g: Ground) -> ([f64; 5], f64) {
 }
 
 /// Whether there is anything in its sky that is seen from over it.
-pub fn strange_sky(g: Ground) -> bool { g.sort == FROZEN || g.sort == SPLASHED || g.sort == GLACIERS || weather_of(g).0[0] > 0.0 }
+pub fn strange_sky(g: Ground) -> bool { polar_lights(g) || weather_of(g).0[0] > 0.0 }
+/// Whether light hangs in the air over its magnetic poles: where there is ice or glass, be it on one of two lands. It is one answer for all of a planet, from wherever it is seen.
+pub fn polar_lights(g: Ground) -> bool { lights_over(g.sort) || (g.other != ALONE && lights_over(g.other)) }
+priv fn lights_over(sort: u32) -> bool { sort == FROZEN || sort == SPLASHED || sort == GLACIERS }
 
 /// Its landmark and its weather, for the shaders: from `signals[18]` on.
 pub fn tell_marks(g: Ground, dust: u32, marks: u32, mut out: [f32; 32]) {
@@ -244,7 +247,7 @@ pub fn tell_marks(g: Ground, dust: u32, marks: u32, mut out: [f32; 32]) {
     // `ahead`, from a way that both can work out)
     let side = unit(m.at.cross(if m.at.y.abs() < 0.8 { UP } else { math.DVec3.X }))
     let turned = std.f64.atan2(m.ahead.dot(m.at.cross(side)), m.ahead.dot(side))
-    let told: [f64; 14] = [m.kind.to_f64(), m.at.x, m.at.y, m.at.z, if m.kind == RIFT { turned } else { m.wide }, m.tall, w[0], w[1] + more, tint.to_f64(), w[3], w[4], wind.x, wind.y, wind.z]
+    let told: [f64; 14] = [m.kind.to_f64(), m.at.x, m.at.y, m.at.z, if m.kind == RIFT { turned } else { m.wide }, m.tall, w[0] + (if polar_lights(g) { 0.25 } else { 0.0 }), w[1] + more, tint.to_f64(), w[3], w[4], wind.x, wind.y, wind.z]
     for i in 0..14u64 { out[18 + i] = told[i].to_f32() }
     // (of the body under a landmark the landmark's own number tells: `body_under`. One without a landmark tells of its
     // body in the place of that: its first axis, its kind, and how deep it goes)
