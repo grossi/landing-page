@@ -391,6 +391,12 @@ priv fn Surface.lens_pages(mut s: Surface, mut b: Pages) {
     b.both(mut s.tug)
 }
 
+/// Over which of the ways into the stacks of the Library trees stand, and only if that is not what one would find who comes there for the first time:
+/// a place behind the lens, which a flight that was kept before it ends without.
+priv fn Surface.ways_pages(mut s: Surface, mut b: Pages) {
+    if b.reading || s.life.library.minds() { b.both(mut s.life.library.ways) }
+}
+
 /// (What grows there the next step makes again, all at once: it is the same wherever it is made.)
 priv fn ground_again(mut g: Game) {
     let .Some(at) = g.landed() else { return }
@@ -492,6 +498,7 @@ pub fn Game.put_down(mut g: Game) -> Vec<u8> {
     g.pages(mut b)
     let look = b.look
     g.surface.lens_pages(mut b)
+    g.surface.ways_pages(mut b)
     let head = Pages.new()
     let version = if g.places.any({ c => grounded_moon(c).is_some() }) { KEEP_MOON } else { KEEP_VERSION }
     for x in [version, look, g.seed.to_u64(), sum_of(b.bytes)] { head.put(x, 8) }
@@ -521,6 +528,7 @@ pub fn Game.take_up(mut g: Game, kept: [u8]) -> bool {
     g.start(.None)
     g.pages(mut b)
     if b.at < kept.len() { g.surface.lens_pages(mut b) } else { g.surface.near = g.surface.proximity }
+    if b.at < kept.len() { g.surface.ways_pages(mut b) }
     if b.bad || b.at != kept.len() || g.solid.place >= g.places.len() || g.nearest.place >= g.places.len() {
         g.start(.None)
         g.menu()
@@ -609,6 +617,30 @@ test "a flight is put down and taken up again to the last bit, and flies on the 
         h.frame(1.0 / 60.0, Hands { px: -0.3, burn: true }, 1280.0, 720.0)
     }
     assert h.absolute() == g.absolute() && h.vel == g.vel && h.put_down() == g.put_down()
+}
+
+test "no tree comes to stand over a way into the stacks because a flight was left and taken up again" {
+    let g = Game.new(seed_of("20261127"), Vec.filled<bool>(PLACE_ROOM, false))
+    g.start(.None)
+    let .Some(gr) = g.places[0].bodies[3].ground else { assert false; return }
+    let up = gr.sites[6].up
+    let deg = std.f64.PI / 180.0
+    g.park(2, up.y.asin() / deg, up.x.atan2(up.z) / deg, 60.0, 0.0, -80.0)
+    for _ in 0..5 { g.frame(1.0 / 60.0, Hands { slow: true }, 1280.0, 720.0) }
+    // nobody sowed here: nothing is said of the ways, and an older page can read it
+    let plain = g.put_down().len()
+    assert g.surface.life.library.ways.len() == 12 && !g.surface.life.library.minds()
+    // and now it has been: some trees stand, the others wait until nobody looks
+    g.surface.life.library.warm = 1.0
+    for k in 0..12u64 { g.surface.life.library.ways[k] = k % 5 == 0 }
+    let kept = g.put_down()
+    assert kept.len() > plain
+    let h = Game.new(seed_of("20261127"), Vec.filled<bool>(PLACE_ROOM, false))
+    assert h.take_up(kept) && h.surface.life.library.ways == g.surface.life.library.ways && h.put_down() == kept
+    // (one that was kept before ends without it)
+    g.surface.life.library.warm = 0.0
+    g.surface.life.library.ways = []
+    assert g.put_down().len() == plain && h.take_up(g.put_down()) && h.surface.life.library.ways.len() == 0
 }
 
 test "what is not a flight, or not of this day, is refused, and nothing comes of it" {

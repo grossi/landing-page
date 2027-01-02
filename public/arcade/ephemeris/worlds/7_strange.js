@@ -830,7 +830,7 @@ void scenery(vec3 from_, inout vec3 color, inout float glow) {
   float night_ = 0.;
   vec3 tint = MARKS;
   if (crystal) {
-    vec3 up_ = normalize(from_ - model[3].xyz), m = normalize(face_);
+    vec3 up_ = skyUp, m = normalize(face_);
     if (dot(m, from_) > 0.) m = -m;
     night_ = 1. - smoothstep(.02, .5, dayAt(up_));
     glow *= night_ * (.07 + .93 * smoothstep(.27, .42, grain(q * .12 + 90.))) * smoothstep(.18, .62, grain(q * 1.1)) * min(1.9, glow * glow * 1.5);

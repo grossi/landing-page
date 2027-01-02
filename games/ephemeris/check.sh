@@ -64,6 +64,7 @@ run 5-open-a node checks/open.mjs deal meshes shell halves
 run 5-open-b node checks/open.mjs bored cage
 run 5-open-c node checks/open.mjs geode nest
 run 5-fields node checks/fields.mjs
+run 5-solid node checks/solid.mjs
 run 5-memory-space node checks/soak.mjs space
 run 6-memory-ground node checks/soak.mjs ground
 run 7-memory-holes node checks/soak.mjs holes

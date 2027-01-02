@@ -2,10 +2,11 @@
 //   node checks/solid.mjs [--day D]
 // The highest limbs of the highest of them are flown at level, from four sides, on the burn. Nobody gets into one, and nobody is thrown.
 // And over the clouds that lanterns hang from there is nothing of them: one flies right over where each has its root.
+// The camera stays out of the rock too, where a cliff comes up out of the water behind the ship.
 import { finish, option, say } from '../tools/common.mjs';
 import { frameOf, over, putAt, steer } from '../tools/long.mjs';
 import { near } from '../tools/planets.mjs';
-import { e, numbers } from './core.mjs';
+import { Game, e, numbers } from './core.mjs';
 
 const DT = 1 / 60, HIGH = 78, len = (v) => Math.hypot(...v), unit = (v) => v.map((c) => c / len(v)), sub = (a, b) => a.map((c, i) => c - b[i]), dot = (a, b) => a.reduce((s, c, i) => s + c * b[i], 0), cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const list = (size, fn) => { let n = 0; const v = numbers([], 13 * 600, (a, c, o, m) => { n = fn(o, m); }); return Array.from({ length: n }, (_, i) => v.slice(i * size, i * size + size)); };
@@ -63,5 +64,11 @@ for (const [what, day, pick] of [['pillars of a giant', option('--day', '2026112
     e.eph_free(g.h);
   }
   say(tried > 7 && past === tried, `${past} of ${tried} ships fly over the root of a lantern, five of its km over the clouds, as if nothing were there${past < tried ? `; one comes no nearer than ${nearest.toFixed(1)} km` : ''}`);
+}
+{ const g = new Game('20261231'), R = 1950, k = e.eph_baker(0, 6, 1, R), into = (q) => numbers(unit(q), 3, (a, n, o, m) => e.eph_land(k, a, n, o, m))[0] - (len(q) - R); let inn = 0, seen = 0;
+  g.start(6); g.park(6, -14.81, 37, -0.4, 180, 0);
+  for (let i = 0; i < 90; i++) { g.frame(DT, 0, 0, false, { slow: true }); const f = frameOf(g); if (f && i > 10) { seen++; if (into(f.eye) > 0.02) inn++; } }
+  e.eph_free(g.h); e.eph_baker_free(k);
+  say(seen > 60 && !inn, `beside a cliff under water the camera is in the rock in ${inn} of ${seen} frames`);
 }
 finish();

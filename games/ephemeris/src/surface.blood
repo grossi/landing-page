@@ -274,6 +274,9 @@ priv fn over_ground(g: Ground, lat: [f32], q: math.DVec3, room: f64) -> math.DVe
     if n < least { q.scale(least / n) } else { q }
 }
 
+/// Whether the lens has room over the ground at `q`.
+priv fn over_rock(g: Ground, lat: [f32], q: math.DVec3) -> bool { q.length() > g.probe(lat, unit(q)).height / g.scale + 0.05 }
+
 /// Keeps `q` out of the blocks of the place it is nearest to.
 priv fn clear_blocks(mut s: Surface, g: Ground, mut q: math.DVec3, margin: f64) -> bool {
     let near: u64 = 99
@@ -653,6 +656,17 @@ pub fn Surface.chase(mut s: Surface, g: Ground, lat: [f32], anchor: Xf, rig: Rig
         r = if s.lens_in { std.f64.min(r, top - 0.05) } else { std.f64.max(r, top + 0.05) }
         s.held = r - own
         p = p.scale(r / own)
+        // Where a cliff comes up out of the water the way down from over it ends in rock. There the lens comes in toward the ship, on its side of the surface, until it is out
+        if s.lens_in && !over_rock(g, lat, p) {
+            let from = p
+            for n in 1..21u64 {
+                p = from.lerp(s.q, n.to_f64() * 0.05)
+                let high = g.stretch + surface_at(g, s.flood, p, t, age) - 0.05
+                if p.length() > high { p = p.scale(high / p.length()) }
+                if over_rock(g, lat, p) { break }
+            }
+            top = g.stretch + surface_at(g, s.flood, p, t, age)
+        }
         s.cam_deep = std.f64.max(0.0, top - p.length())
     }
     if s.flood.stuff == .Vapor {
