@@ -50,7 +50,6 @@ describe('the module of EPHEMERIS', () => {
     other.frame(0, 0, 0, false);
     return other;
   };
-  const apart = (a: Game, b: Game) => Math.hypot(...a.debug().p.map((c: number, i: number) => c - b.debug().p[i]));
 
   it('goes on braking where a flight was left that was being slowed', () => {
     const game = new Game('20261127');
