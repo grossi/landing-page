@@ -163,11 +163,20 @@ float fine(in Site s, float f) { return mix(.5, grain(s.p * f), seen(1. / f, s.g
 float pixel_ = 0.; // km across a pixel here
 // each octave is turned against the last, so that no grid shows through
 const mat3 TURN = mat3(0., .8, .6, -.8, .36, -.48, -.6, -.48, .64);
+// (one loop, and not five sums: Direct3D's compiler writes this out at each of the many places that call it. It goes round
+// five times whatever is to be seen: one that ends early had the giants 15 to 25% dearer on an M4)
 float drift_(vec3 q, float f) {
-  vec3 p = q * f, p2 = TURN * p * 2.07 + 13., p3 = TURN * p2 * 2.03, p4 = TURN * p3 * 2.05 + 5.;
-  float n = .51 * mix(.5, grain(p), seen(1. / f, pixel_)) + .26 * mix(.5, grain(p2), seen(.48 / f, pixel_));
-  n += .14 * mix(.5, grain(p3), seen(.24 / f, pixel_)) + .065 * mix(.5, grain(p4), seen(.12 / f, pixel_));
-  return n + .025 * mix(.5, grain(TURN * p4 * 2.1), seen(.055 / f, pixel_));
+  vec3 p = q * f;
+  float n = 0., much = .51, size = 1. / f;
+  // what each octave after the first has: how much of the sum it is, its lumps, and how much finer and how far aside it is read
+  vec4 parts = vec4(.26, .14, .065, .025), sizes = vec4(.48, .24, .12, .055) / f, finer = vec4(2.07, 2.03, 2.05, 2.1), aside = vec4(13., 0., 5., 0.);
+  for (int i = 0; i < 5; i++) {
+    n += much * mix(.5, grain(p), seen(size, pixel_));
+    p = TURN * p * finer.x + aside.x;
+    much = parts.x; size = sizes.x;
+    parts = parts.yzww; sizes = sizes.yzww; finer = finer.yzww; aside = aside.yzww;
+  }
+  return n;
 }
 // a place, stirred: noise read at it runs in curls and shreds. \`f\` lumps a km, by \`far\` km
 vec3 stirred(vec3 q, float f, float far) { return q + far * (vec3(grain(q * f), grain(q.yzx * f + 7.3), grain(q.zxy * f + 3.1)) * 2. - 1.); }
