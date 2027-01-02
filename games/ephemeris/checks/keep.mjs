@@ -5,7 +5,7 @@
 import { args, finish, picked, say } from '../tools/common.mjs';
 import { clear, firstLong, frameOf, over as above, putAt } from '../tools/long.mjs';
 import { pillarsOf, wellOf } from '../tools/hall.mjs';
-import { SHAPES, dealt, openMoons } from '../tools/open.mjs';
+import { SHAPES, dealt, openMoons, rock, shipRoom } from '../tools/open.mjs';
 import { groundedMoon, near } from '../tools/planets.mjs';
 import { Game, e } from './core.mjs';
 import { DT, add, len, sub, toward, unit } from './gates.mjs';
@@ -123,13 +123,16 @@ if (picked('left where a vein is now')) {
   e.eph_free(g.h); e.eph_free(again.h);
 }
 if (picked('left where an open moon is now')) {
-  // A flight from before there were any may have been left where one's rock is now: it is out of that before its first picture, ship and eye, no farther than it has to be, and who is in nobody's way stays
-  const again = new Game(DAY); run(again, 5, () => [0, 0, false]); let n = 0, rock = 0, wrong = 0, far = 0;
+  // A flight from before there were any may have been left where one's rock is now: it is out of that before its first picture, ship and eye. Who was beside it, but nearer than a ship is held off, is moved
+  // by what is wanting, and who was clear of it is where it was, to the last bit
+  const again = new Game(DAY); run(again, 5, () => [0, 0, false]); let n = 0, sunk = 0, wrong = 0, far = 0, longest = 0;
+  /** How far the nearest place with so much room is, in radii. */
+  const all = Array.from({ length: 240 }, (_, k) => { const y = 1 - (2 * k + 1) / 240, s = Math.sqrt(1 - y * y); return [s * Math.cos(2.4 * k), y, s * Math.sin(2.4 * k)]; }), nearest = (at, shape, room) => { for (let t = 0.004; t < 0.8; t += 0.004) if (rock(shape, all.map((d) => at.map((c, i) => c + t * d[i]))).some((o) => o >= room)) return t; return 0.8; };
   for (const shape of SHAPES) for (let k = 0; k < 12; k++) {
     const g = new Game(DAY), y = 1 - (2 * k + 1) / 12, s = Math.sqrt(1 - y * y), now = inOpen(g, shape, [s * Math.cos(2.4 * k), y, s * Math.sin(2.4 * k)].map((c) => c * (0.3 + 0.07 * k))), q = now(), was = g.debug().p, kept = g.putDown();
-    n++; if (q.off < 0) rock++; if (!again.takeUp(kept)) { wrong++; e.eph_free(g.h); continue; } again.frame(0, 0, 0, false); const p = openMoons(again).find((o) => Math.abs(o.r - q.r) < 1e-9), by = len(sub(again.debug().p, was)); far = Math.max(far, by / q.r); if (p.off * p.r < 0.55 || p.eye < 0 || (q.off * q.r > 0.7 && by > 0.05)) wrong++; e.eph_free(g.h);
+    n++; if (q.off < 0) sunk++; if (!again.takeUp(kept)) { wrong++; e.eph_free(g.h); continue; } again.frame(0, 0, 0, false); const p = openMoons(again).find((o) => Math.abs(o.r - q.r) < 1e-9), by = len(sub(again.debug().p, was)); far = Math.max(far, by / q.r); const room = shipRoom(q.r), clear = q.off * q.r >= room, near = clear ? 0 : nearest(q.ship, q.shape, room / q.r) * q.r; longest = Math.max(longest, by - near); if (p.off * p.r < 0.99 * room || p.eye < 0 || (clear && by > 1e-6) || by > 1.5 * near + 0.5) wrong++; e.eph_free(g.h);
   }
-  say(!wrong && rock > 5, `left where an open moon is now: of ${n} flights ${rock} were in its rock; ${wrong || 'none'} ${wrong === 1 ? 'is' : 'are'} still, or moved for nothing, and the farthest was moved by ${far.toFixed(2)} of its radius`);
+  say(!wrong && sunk > 5, `left where an open moon is now: of ${n} flights ${sunk} were in its rock; ${wrong || 'none'} ${wrong === 1 ? 'is' : 'are'} still, or moved for nothing, and the farthest was moved by ${far.toFixed(2)} of its radius, and at most ${longest.toFixed(2)} km farther than to the nearest place with room`);
   e.eph_free(again.h);
 }
 if (picked('the version by a moon')) {

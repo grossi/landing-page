@@ -6,6 +6,8 @@ const ROOM = 100, EACH = 17, ONE = 8, CELL = 7 + 20 * ONE, room = e.blood_alloc(
 const f64 = (at, n) => Array.from(new Float64Array(e.memory.buffer, at, n));
 /** As `eph_open_moons` has them. */
 export const openMoons = (g) => { const v = f64(room, e.eph_open_moons(g.h, room, ROOM * EACH) * EACH), out = []; for (let i = 0; i < v.length; i += EACH) out.push({ at: v.slice(i, i + 3), r: v[i + 3], shape: v[i + 4], off: v[i + 5], eye: v[i + 6], made: !!v[i + 7], ship: v.slice(i + 8, i + 11), small: v.slice(i + 11, i + 14), lens: v.slice(i + 14, i + 17) }); return out; };
+/** How far off the rock of one of that radius a ship is held, km: `ship_room` in src/hollow.blood. */
+export const shipRoom = (r) => 0.45 + 0.012 * r;
 /** The suns and lone planets within so many cells of home as a day deals them, the nearest first: each with its `open` moons. */
 export function dealt(day, far = 3) {
   const g = new Game(day), all = [];
