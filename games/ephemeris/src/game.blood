@@ -838,7 +838,7 @@ priv fn world_limit(g: Game, nose: math.DVec3, soon: f64) -> f64 {
     least
 }
 
-/// How large an open moon may stand in the view, its radius by how far it is, before its mesh is there: about a pixel. Till then it is drawn as a ball.
+/// How large an open moon may stand in the view, its radius by how far it is, before its mesh is wanted: about a pixel. Till it is made it is drawn as a ball.
 const NET_DUE: f64 = 0.0008
 /// And how large before one sees that it was one: under three pixels. (At seven a bright ball turned into a dark cage before one's eyes)
 const NET_SEEN: f64 = 0.0015
