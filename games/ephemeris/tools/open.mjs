@@ -52,6 +52,8 @@ export function meshes(day) {
       }
       return best < Infinity ? { far: best, front } : null;
     };
-    return { P, n, ray };
+    /** How many of its edges have a face on one side only: where a mesh is torn or cut off. */
+    const torn = () => { const at = (i) => `${P[i].toFixed(6)},${P[i + 1].toFixed(6)},${P[i + 2].toFixed(6)}`, all = new Map(); for (let t = 0; t < n; t++) { const c = [0, 3, 6].map((k) => at(t * 9 + k)); for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) { const k = c[a] < c[b] ? `${c[a]}|${c[b]}` : `${c[b]}|${c[a]}`; all.set(k, (all.get(k) ?? 0) + 1); } } return [...all.values()].filter((v) => v === 1).length; };
+    return { P, n, ray, torn };
   });
 }

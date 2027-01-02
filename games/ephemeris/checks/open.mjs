@@ -37,6 +37,11 @@ if (picked('meshes')) {
   e.eph_free(g.h);
 }
 
+if (picked('meshes')) {
+  // (the crystals of a geode have open feet, six edges to each, deep in the wall)
+  const torn = meshes(DAY).map((m) => m.torn()); say(torn.every((n, k) => (k === 4 ? n % 6 === 0 && n < 500 : n === 0)), `none of the six meshes is torn or cut off: open edges ${torn.join(' ')}`);
+}
+
 /** A game with the ship by that moon. All of it goes by the picture: the axes are those of its model, as it is drawn, and `see` tells where ship and eye are for that,
  *  in its radii. (Ask the sum alone, and nobody notices that it holds the ship off a rock that lies otherwise than the one in the picture.) */
 function by(o) {

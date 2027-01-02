@@ -665,6 +665,15 @@ void main() {
   bool open_ = shape > 0, cut = shape == 1 || shape == 2 || shape == 3 || shape == 6;
   float inside_ = open_ ? faces.w : 0.;
   vec3 within = vec3(0.);
+  if (shape == 5 && inside_ > 1.5) {
+    // a crystal of a geode: flat sides, lit from its foot on up to the point, and one sees the light that is behind it
+    float up = inside_ - 2.; vec3 c = normalize(mat3(model) * (faces.xyz * 2. - 1.)), to = normalize(eye), own = lightOf();
+    // (dark at its foot, and no two of its sides alike)
+    float rim = pow(1. - clamp(dot(c, to), 0., 1.), 2.), veil = grain(local * vec3(17.) + 3.), side = .5 + .5 * dot(faces.xyz * 2. - 1., normalize(vec3(.5, .7, -.5))), sheen = pow(max(0., dot(reflect(-to, c), sun)), 30.);
+    side *= side;
+    pixel = vec4(own * (.035 + .20 * side + (1.05 * up * up + .22 * up) * (.25 + .85 * side)) * (.6 + .8 * veil) + mix(own, vec3(1.), .55) * (.55 * rim * (.15 + up) * up + sheen * .6), alpha);
+    return;
+  }
   if (open_) { n = normalize(mat3(model) * (faces.xyz * 2. - 1.)); l = local; }
   // (a cut begins at its rim, and that is asked at each pixel: by corners it would be torn)
   if (cut) inside_ = max(smoothstep(.04, .30, .95 - length(l)), 1. - smoothstep(.55, .80, dot(normalize(faces.xyz * 2. - 1.), normalize(l))));
@@ -734,7 +743,6 @@ void main() {
       glow += own * deep_ * (mix(rock, vec3(.34 + .2 * (b - .5)), .45) * (.12 + .46 * facing) + vein * .45) * (shape == 4 ? length(l) < .5 ? 2.6 : .8 : 1.);
       // (and lights its ribs from within)
       if (shape == 4) glow += own * rock * .55 * max(0., dot(flat_, -normalize(l))) * smoothstep(.25, .5, length(l));
-      if (shape == 5) glow += own * inside_ * smoothstep(.72, .45, length(l)) * .9;
     }
   }
   if (told[0].w > .2 && told[0].w < .5) { float v = pow(1. - abs(2. * grain(l * 2.3 + 5.) - 1.), 6.); glow += vec3(1., .78, .45) * (rock * .5 + .25 + .7 * v); }
