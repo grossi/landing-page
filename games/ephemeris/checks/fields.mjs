@@ -46,7 +46,7 @@ let borders = { n: 0, worst: 0 }, plain = { n: 0, worst: 0 };
 for (const c of cells) {
   if (borders.n >= 5 && plain.n >= 5) break;
   const mid = c.map((v) => (v + 0.5) * SECTOR); e.eph_warp(g.h, ...mid, ...mid.map((v) => v + 1)); g.frame(2, 0, 0, false, { slow: true });
-  const here = g.text(2).filter((q) => q.x >= c[0] * SECTOR && q.x < (c[0] + 1) * SECTOR && q.y >= c[1] * SECTOR && q.y < (c[1] + 1) * SECTOR && q.z >= c[2] * SECTOR && q.z < (c[2] + 1) * SECTOR), field = here.find((q) => q.kind === 0 || /CLUSTER/.test(q.name)); if (!field) continue;
+  const here = g.text(2).filter((q) => q.x >= c[0] * SECTOR && q.x < (c[0] + 1) * SECTOR && q.y >= c[1] * SECTOR && q.y < (c[1] + 1) * SECTOR && q.z >= c[2] * SECTOR && q.z < (c[2] + 1) * SECTOR), field = here.find((q) => /CLUSTER/.test(q.name)); if (!field) continue;
   const at = [field.x, field.y, field.z];
   if (borders.n < 5) { const r = go(g, lists, [(c[0] + 2) * SECTOR - 20 * STEP - 3400, at[1], at[2]], [1, 0, 0], 180, at); borders = { n: borders.n + 1, worst: Math.max(borders.worst, r.worst), seen: Math.max(borders.seen ?? 0, r.seen) }; }
   if (plain.n < 5) { const r = go(g, lists, [at[0] + 3200, at[1], at[2]], [1, 0, 0], 170, at); plain = { n: plain.n + 1, worst: Math.max(plain.worst, r.worst), seen: Math.max(plain.seen ?? 0, r.seen) }; }

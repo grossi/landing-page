@@ -19,7 +19,8 @@ export const MARKS = ['none', 'basin', 'rift', 'peak', 'half', 'crown', 'tower',
 export function markOf(p) {
   if (p.make % 16 !== 7) return { mark: 'none', sky: 'clear' };
   const [kind, x, y, z, wide, tall, sky, , ...pole] = numbers([], 11, (a, n, o, m) => e.eph_mark(p.seed, p.make, p.radius, o, m));
-  return { mark: MARKS[kind], way: [x, y, z], pole, wide, tall, sky: SKIES[sky] };
+  // (a quarter more than the number of its clouds says that it has polar lights: `polar_lights` in src/worlds/7_marks.blood)
+  return { mark: MARKS[kind], way: [x, y, z], pole, wide, tall, sky: SKIES[Math.floor(sky)] };
 }
 /** `3` is `sort03`; any other name is itself. */
 export const sortName = (text) => (/^\d+$/.test(text) ? `sort${text.padStart(2, '0')}` : text);
