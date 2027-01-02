@@ -12,6 +12,7 @@ import { createHeavens, holeSeen } from './heavens.js';
 import { createLooks } from './kits.js';
 import { EXTRA, HEAD, MESH, PLANET, PROGRAM, SIGNALS, STRIDE } from './layout.js';
 import { createMeshes } from './meshes.js';
+import { nightOf, seeNights } from './nights.js';
 import { createNoise } from './noise.js';
 import { createPrograms } from './programs.js';
 import { createRehearsal } from './rehearse.js';
@@ -31,7 +32,7 @@ const SAMPLES = 4;
 const WELL = 30;
 // What a planet's programs are told of what its draw says: the uniform, its place, and how many numbers it is.
 const TOLD = Object.entries({ seed: 1, radius: 1, unit: 1, altitude: 1, skyUp: 3, lampPosition: 3, shipAt: 3, lampDirection: 3, stretch: 1, level: 1, stuff: 1, under: 1, anchor: 3, tiled: 1,
-  sunWide: 1, eyeAt: 3, shipDir: 3, minWidth: 1, addGlow: 1, stands: 3, span: 2, thins: 1, foots: 1 }).map(([name, size]) => [name, PLANET[name], size]);
+  sunWide: 1, eyeAt: 3, shipDir: 3, addGlow: 1, stands: 3, span: 2, thins: 1, foots: 1 }).map(([name, size]) => [name, PLANET[name], size]);
 
 /** `kept` is the geometry of a renderer whose context was lost, to go on with. */
 export function createRenderer(canvas, kept = new Map(), phone = false) {
@@ -168,6 +169,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       else gl.uniform1f(u[name], d[at + k]);
     }
     if (u.signals) gl.uniform1fv(u.signals, d, at + SIGNALS, 32);
+    if (u.nightTone) gl.uniform3fv(u.nightTone, nightOf(d, at));
     if (u.params) gl.uniform1fv(u.params, d, at + PLANET.params, 16);
     if (u.skinA) skins.tell(u, d, at, s);
     if (u.drift) {
@@ -196,7 +198,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
   }
   /** Goes on with a program, for the draws of this frame. */
   const begin = (p, s) => { gl.useProgram(p.program); frameUniforms(p, s); };
-  const draw = (p, d, at, s) => { drawUniforms(p, d, at, s); meshes.draw(d, at); };
+  const draw = (p, d, at, s) => { drawUniforms(p, d, at, s); if (p.at.whose) drawLands(p.at, d, at); else meshes.draw(d, at); };
 
   // ---- a frame ----
   // what those draw with that have a file of their own
@@ -211,6 +213,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
     meshes.ground.indexes = s.terrain;
     const { list: d, count, hidden } = looks.unfold(given, many, s, canvas.height);
     s.cover = sunCover(d, count);
+    seeNights(d, count);
     noise.use();
     sun.paint(d, count, s);
     const wall = wallOf(d, count);
@@ -347,8 +350,7 @@ export function createRenderer(canvas, kept = new Map(), phone = false) {
       programs.turn(most);
       return programs.done === programs.of;
     },
-    /** How far along they are, 0 to 1; and those that a flight waits for. */
-    get made() { return programs.done / programs.of; },
+    /** How far along those are that a flight waits for, 0 to 1. */
     get fitness() { return programs.fitness; },
     /** ms the GPU took for a frame lately, or null where it does not say. */
     get took() { return clock.took; },

@@ -24,19 +24,23 @@ const CLOSES = 0.3, THICK = 30, AHEAD = 3, ROUNDED = 3;
  * the way through them, 80 m each time, where they change sides, and the nearest shreds of thick ones go by. And how much of the picture
  * must have clouds on it from over them, and from under them, or nothing was looked at. */
 const BALL = 0.005, LEAP = 0.15, SEEN = 0.02, UNDER = 0.01;
+/** By how much clouds may make a picture brighter at most, of 255, where the sun is so far under the horizon (as a sine). */
+const SHINE = 56, DARK = -0.3;
 if (out) mkdirSync(out, { recursive: true });
 const all = near(day, 4).filter((p) => p.radius > 90), cloudy = all.filter((p) => p.make % 16 === 7 && p.sky !== 'clear');
 const found = (word) => (/^\d$/.test(word) ? { name: `home world ${word}`, home: Number(word) } : all.find((p) => (p.sort === word || `${p.sort}/${p.make >> 4}` === word) && (!/^sort|^more|^pair/.test(word) || p.sky !== 'clear')) ?? cloudy.find((p) => p.sky === word || p.body === word));
 const wanted = (args.length ? args : ['2', '5', '6', 'like2', 'storm', 'puffs', 'halves', 'corners', 'egg']).map((word) => [word, found(word)]);
 
-async function look([p, W, H, keep]) {
-  const b = window.__EPHEMERIS_BLOOD, r = b.renderer, gl = r.gl, whole = r.render, { HEAD, PROGRAM, MESH, STRIDE } = await import('/arcade/ephemeris/layout.js'), { exports: e, game } = b, last = {};
+async function look([p, W, H, keep, DARK]) {
+  const b = window.__EPHEMERIS_BLOOD, r = b.renderer, gl = r.gl, whole = r.render, { EXTRA, HEAD, PLANET, PROGRAM, MESH, STRIDE } = await import('/arcade/ephemeris/layout.js'), { exports: e, game } = b, last = {};
   const unit = (a) => { const n = Math.hypot(...a); return a.map((v) => v / n); }, cross = (a, c) => [a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]];
   const list = () => { r.render = (d, n, s) => Object.assign(last, { d: d.slice(0, n * STRIDE), n, s: { ...s } }); b.step(0); r.render = whole; };
-  const only = (keeps, more = []) => { const rows = []; for (let at = 0; at < last.d.length; at += STRIDE) { const row = last.d.subarray(at, at + STRIDE); if (keeps(row)) rows.push(row); } rows.push(...more); const d = new Float32Array(rows.length * STRIDE); rows.forEach((row, i) => d.set(row, i * STRIDE)); return d; };
+  const only = (keeps, more = []) => { const rows = []; for (let at = 0; at < last.d.length; at += STRIDE) { const row = last.d.subarray(at, at + STRIDE); if (keeps(row)) rows.push(row); } rows.push(...more); return rowsOf(rows); };
+  const rowsOf = (rows) => { const d = new Float32Array(rows.length * STRIDE); rows.forEach((row, i) => d.set(row, i * STRIDE)); return d; };
   const picture = (d) => { whole(d, d.length / STRIDE, { ...last.s }); const c = new Uint8Array(W * H * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, c); return c; };
   const shot = (d) => { whole(d, d.length / STRIDE, { ...last.s }); return document.getElementById('view').toDataURL('image/png'); };
   const its = (row) => row[0] === PROGRAM.SHIP || row[0] === PROGRAM.PLUME || (row[0] === PROGRAM.STREAM && (row[HEAD.mesh] === MESH.FIRE || row[HEAD.mesh] === MESH.MIST)), hull = (row) => row[0] === PROGRAM.SHIP;
+  const light_ = (a, i) => 0.3 * a[i] + 0.6 * a[i + 1] + 0.1 * a[i + 2];
   const apart = (a, c, i) => Math.max(Math.abs(a[i] - c[i]), Math.abs(a[i + 1] - c[i + 1]), Math.abs(a[i + 2] - c[i + 2]));
   // (the sun is the first of the list, and the seven of home come after it)
   const where = () => { const all = JSON.parse(b.text(2)), off = (q) => Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z); return p.home !== undefined ? all[p.home + 1] : all.filter((q) => q.name === p.name).sort((a, c) => off(a) - off(c))[0]; };
@@ -63,9 +67,12 @@ async function look([p, W, H, keep]) {
     list();
     // (without what stands on the ground, and the specks in the air: they are no cloud, and by night a few of them before a dark ship are 6% of it)
     const world = (row) => !its(row) && row[0] !== PROGRAM.SCENERY && row[0] !== PROGRAM.MOTES, bare = only(world), ship = [...Array(last.n).keys()].map((i) => last.d.subarray(i * STRIDE, (i + 1) * STRIDE)).filter(hull);
+    // (how much they hide goes by two ships, a black one and a bright one: what is left of the difference between those comes through, whatever color the
+    // clouds have and whatever is behind. By how a ship stands out from the sky behind it, dark clouds would be thin ones)
+    const lit = (light) => (row) => { if (!hull(row)) return row; const own = row.slice(); own[EXTRA + 3] = light; return own; }, two = [0, 3].map((light) => { const all = []; for (let at = 0; at < last.d.length; at += STRIDE) { const row = last.d.subarray(at, at + STRIDE); if (world(row) || hull(row)) all.push(lit(light)(row)); } return [picture(rowsOf(all)), picture(only(world, ship.map(lit(light))))]; }), [[dark, darkOver], [light, lightOver]] = two;
     const none = picture(bare), as = picture(only((row) => world(row) || hull(row))), over = picture(only(world, ship));
     let sum = 0, clear = 0, points = 0, round = 0; const mask = new Uint8Array(W * H);
-    for (let i = 0; i < W * H; i++) { const a = apart(over, none, i * 4); if (a > 0) mask[i] = 1; if (a > 24) { clear += a; sum += apart(as, none, i * 4); points++; } }
+    for (let i = 0; i < W * H; i++) { if (apart(over, none, i * 4) > 0) mask[i] = 1; const a = apart(lightOver, darkOver, i * 4); if (a > 24) { clear += a; sum += apart(light, dark, i * 4); points++; } }
     // (by 1 of 255 a point may differ for no more than the rounding of its color: nobody sees that)
     for (let i = 0; i < W * H; i++) if (!mask[i] && apart(as, none, i * 4) > 1) round++;
     const hidden = points > 40 ? 1 - sum / clear : null;
@@ -80,17 +87,21 @@ async function look([p, W, H, keep]) {
   };
   // where they are thickest, of a hundred places: there where the ship is in the picture, on the same way as it will fly
   const MANY = 96, [x0, x1, y0, y1] = [0.42, 0.58, 0.22, 0.48].map((v, i) => Math.round(v * (i < 2 ? W : H)));
-  let best = { mean: -1 };
+  let best = { mean: -1 }, night = -1;
+  const sunAt = () => { const d = last.d, at = [...Array(last.n).keys()].map((k) => k * STRIDE).find((k) => d[k] === PROGRAM.CLOUDS); return at === undefined ? 0 : [0, 1, 2].reduce((sum, k) => sum + d[at + PLANET.sunDirection + k] * d[at + PLANET.skyUp + k], 0); };
   for (let i = 0; i < MANY; i++) {
     const z = 1 - (2 * i + 1) / MANY, a = i * 2.399963, s = Math.sqrt(1 - z * z), d = [s * Math.cos(a), z, s * Math.sin(a)];
     if (!sound(d)) continue;
     put(d, 13.5, 0.7); fly(2, [0, 0, 0, 1]); list();
     const c = picture(only((row) => !its(row))), n = picture(only((row) => !its(row) && row[0] !== PROGRAM.CLOUDS));
-    let much = 0; for (let y = y0; y < y1; y += 2) for (let x = x0; x < x1; x += 2) much += apart(c, n, (y * W + x) * 4);
-    const mean = much / (((x1 - x0) * (y1 - y0)) / 4); if (mean > best.mean) best = { d, ground, mean };
+    let much = 0, more = 0; for (let y = y0; y < y1; y += 2) for (let x = x0; x < x1; x += 2) { const o = (y * W + x) * 4; much += apart(c, n, o); more += light_(c, o) - light_(n, o); }
+    const mean = much / (((x1 - x0) * (y1 - y0)) / 4), high = sunAt();
+    // (by day, for there the brightest are the thickest. And where it is night, by how much they make the picture brighter, in whatever color: clouds do not shine)
+    if (high > 0.1 && mean > best.mean) best = { d, ground, mean };
+    if (high < DARK) night = Math.max(night, more / (((x1 - x0) * (y1 - y0)) / 4));
   }
   ground = best.ground;
-  const got = { cloud: best.mean, runs: {}, shots: [] };
+  const got = { cloud: best.mean, night, runs: {}, shots: [] };
   const run = (name, moments) => { const rows = []; for (const _ of moments) { const m = measure(); rows.push(m); if (keep && rows.length > 1 && Math.abs((m.hidden ?? 0) - (rows.at(-2).hidden ?? 0)) > 0.02 && got.shots.length < 60) got.shots.push([`${name}-${rows.length}`, shot(last.d)]); } got.runs[name] = rows; };
   run('up on the burn', (function* () { put(best.d, 6, 0.9); fly(25, [0, 0, 1]); for (let i = 0; i < 90 && !(state.altitude / state.scale > 45); i++) { fly(1, [0, 0, 1]); yield i; } })());
   run('down on the burn', (function* () { put(best.d, 60, -0.9); fly(40, [0, 0, 1]); for (let i = 0; i < 110 && state.altitude / state.scale > 6; i++) { fly(1, [0, -0.1, 1]); yield i; } })());
@@ -142,7 +153,7 @@ for (const [word, p] of wanted) {
   if (!p) { say(false, `${word}: none near home`); continue; }
   const page = await openGame(browser, await serve(root), { size: [W, H], seed: day });
   await page.evaluate(() => { const b = window.__EPHEMERIS_BLOOD; b.stop(); b.pin(1); b.step(0); });
-  const got = await page.evaluate(look, [p, W, H, !!out]), faults = [], told = [];
+  const got = await page.evaluate(look, [p, W, H, !!out, DARK]), faults = [], told = [];
   if (process.env.SAY) for (const [name, rows] of Object.entries(got.runs)) console.log(`  ${name}: ${rows.filter((_, i) => i % 6 === 0).map((m) => `${m.high.toFixed(1)}:${m.hidden === null ? '-' : (m.hidden * 100).toFixed(0)}/${m.points}`).join(' ')}`);
   for (const [name, rows] of Object.entries(got.runs)) {
     const limit = name.includes('burn') ? STROKE : name.includes('stop') ? STILL : name.includes('under') ? 1 : STEP, most = Math.max(0, ...rows.map((m) => m.hidden ?? 0));
@@ -170,8 +181,9 @@ for (const [word, p] of wanted) {
   }
   const ever = Math.max(0, ...Object.values(got.runs).flat().map((m) => m.hidden ?? 0));
   if (got.runs['up by and by'][50].ahead > AHEAD && got.cloud > THICK && ever < CLOSES) faults.push(`no more than ${(ever * 100).toFixed(0)}% of the ship is ever hidden`);
+  if (got.night > SHINE) faults.push(`where it is night the clouds make it brighter by ${got.night.toFixed(0)} of 255`);
   if (got.error) faults.push(`an error of the GPU, ${got.error}`);
-  say(!faults.length, `${word}, ${p.name}${p.sky ? `, ${p.sort}, ${p.sky}, ${p.body ?? ''}` : ''} (clouds ${got.cloud?.toFixed(0)} of 255, the ship ${got.runs['up by and by'][50].ahead.toFixed(1)} km ahead): ${[...faults, ...told].join('; ')}`);
+  say(!faults.length, `${word}, ${p.name}${p.sky ? `, ${p.sort}, ${p.sky}, ${p.body ?? ''}` : ''} (clouds ${got.cloud?.toFixed(0)} of 255, by night ${got.night < 0 ? 'not seen' : got.night.toFixed(0)}, the ship ${got.runs['up by and by'][50].ahead.toFixed(1)} km ahead): ${[...faults, ...told].join('; ')}`);
   if (out) got.shots.forEach(([name, url]) => writeFileSync(`${out}/${word}-${name.replaceAll(' ', '-')}.png`, Buffer.from(url.split(',')[1], 'base64')));
   await page.context().close();
 }

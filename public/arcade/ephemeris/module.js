@@ -4,7 +4,7 @@ import { MOST_DRAWS, STRIDE, TILE_FLOATS, TILE_INDEX } from './layout.js';
 
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 /** How many numbers of a frame there is room for, and how many bytes of text and of a flight that is kept. */
-const NUMBERS = 96, TEXT = 1 << 16, KEPT = 1 << 18, VERTS = 8 << 20, INDEX = 4 << 20, PLANETS = 1000, HANDS = 11;
+const NUMBERS = 96, TEXT = 1 << 16, KEPT = 1 << 18, VERTS = 8 << 20, INDEX = 4 << 20, PLANETS = 200, OF_PLANET = 12, HANDS = 11; // (115 planets in range are the most of 963 places)
 
 /** `e` are the exports of an instance that nobody has used yet. */
 export function openModule(e) {
@@ -14,7 +14,7 @@ export function openModule(e) {
     if (!p) throw new Error('out of memory');
     return p;
   };
-  const room = { hands: take(HANDS * 8), state: take(NUMBERS * 8), text: take(TEXT), draws: take(MOST_DRAWS * STRIDE * 4), planets: take(PLANETS * 8), verts: take(VERTS), index: take(INDEX), head: take(32), kept: take(KEPT) };
+  const room = { hands: take(HANDS * 8), state: take(NUMBERS * 8), text: take(TEXT), draws: take(MOST_DRAWS * STRIDE * 4), planets: take(PLANETS * OF_PLANET * 8), verts: take(VERTS), index: take(INDEX), head: take(32), kept: take(KEPT) };
   // the module's memory can move when it grows, so views are made per use
   const u8 = (p, n) => new Uint8Array(e.memory.buffer, p, n), u32 = (p, n) => new Uint32Array(e.memory.buffer, p, n);
   const f32 = (p, n) => new Float32Array(e.memory.buffer, p, n), f64 = (p, n) => new Float64Array(e.memory.buffer, p, n);
@@ -85,9 +85,9 @@ export function openModule(e) {
     },
     /** The planets in range, the largest on screen first. */
     planets(game) {
-      const n = e.eph_planets(game, room.planets, PLANETS), v = f64(room.planets, n * 12), out = [];
+      const n = e.eph_planets(game, room.planets, PLANETS * OF_PLANET), v = f64(room.planets, n * OF_PLANET), out = [];
       for (let i = 0; i < n; i++) {
-        const [tag, seed, kind, home, radius, pixels, x, y, z, high, make, kit] = v.subarray(i * 12, i * 12 + 12);
+        const [tag, seed, kind, home, radius, pixels, x, y, z, high, make, kit] = v.subarray(i * OF_PLANET, (i + 1) * OF_PLANET);
         out.push({ tag, seed, kind, home, radius, pixels, way: [x, y, z], high, make, kit });
       }
       return out.sort((p, q) => q.pixels - p.pixels);

@@ -63,6 +63,8 @@ export class Game {
   /** The flight as it is kept, all of it; and goes on with one. */
   putDown() { return module.putDown(this.h); }
   takeUp(bytes, gently = false) { return module.takeUp(this.h, bytes, gently); }
+  /** The planets in range, as the page is told of them. */
+  planets() { return module.planets(this.h); }
   text(what) { return JSON.parse(module.text(this.h, what)); }
   /** The places found, as they are stored. */
   found() { return module.text(this.h, 1); }

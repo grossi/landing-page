@@ -225,8 +225,6 @@ html:has(.eph-page) { overflow: hidden; scrollbar-gutter: auto; }
 .eph-pause .eph-sub { margin-top: 18px; }
 /* only a phone has it: a keyboard has Esc */
 .eph-page .eph-stop { position: absolute; left: var(--inset); top: max(2vh, env(safe-area-inset-top)); font-size: 11px; }
-@media (orientation: portrait) {
-}
 @media (orientation: portrait) and (max-height: 655px) {
   .eph-menu { padding-bottom: max(40px,env(safe-area-inset-bottom)); }
   .eph-burn:not(.eph-slow) { width: 76px; height: 76px; }

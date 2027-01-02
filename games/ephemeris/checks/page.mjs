@@ -603,9 +603,13 @@ async function landing() {
   await above(page, 6);
   await page.waitForTimeout(5000);
   const { frames, cost } = await page.evaluate(async () => {
-    const b = window.__EPHEMERIS_BLOOD, from = b.stats().frames;
+    // (the pictures that were drawn: a step without one is a stutter)
+    const b = window.__EPHEMERIS_BLOOD, r = b.renderer, render = r.render;
+    let frames = 0;
+    r.render = (...all) => { frames++; return render(...all); };
     await new Promise((r) => setTimeout(r, 3000));
-    return { frames: b.stats().frames - from, cost: [...b.cost].sort((x, y) => x - y) };
+    r.render = render;
+    return { frames, cost: [...b.cost].sort((x, y) => x - y) };
   });
   check('a landing keeps up with the screen', frames >= 150, `${(frames / 3).toFixed(0)} fps, module ${cost[cost.length >> 1].toFixed(2)} ms a frame, worst ${cost.at(-1).toFixed(1)}`);
 }

@@ -12,7 +12,7 @@ import { apart, largest } from './vectors.js';
 
 // (from FIRST_SORT on a kit is that of one sort of bare planet, of two that meet, or of one with its second family of things: `kit_of` in src/kit.blood)
 export const KINDS = 48;
-const PLACES = 7, GIANT = 8, FIRST_SORT = 9, OWN = 9, LIKE_FROM = 124; // (OWN: the part that only the likes of a home world have, and LIKE_FROM the first of the movers in it, as in src/worlds/9_likes.blood)
+const PLACES = 7, BARE = 7, GIANT = 8, FIRST_SORT = 9, OWN = 9, LIKE_FROM = 124; // (OWN: the part that only the likes of a home world have, and LIKE_FROM the first of the movers in it, as in src/worlds/9_likes.blood)
 const NEAR = 55, FAR = 28; // pixels of a world's radius from which its models are had, and let go
 const EASE = 0.45; // seconds for what came late, or stands there all at once, to come in
 const COARSE = 1.1; // pixels of coarseness from which the finer likeness begins to come, and by twice that is there
@@ -24,9 +24,9 @@ const FINER = [[0], [1, 3, 2, 0], [2, 0], [3, 2, 0]], FINER_BUILT = [[0], [1, 0]
 
 export const isKit = (id) => id >= KIT.FIRST;
 const kindOf = (id) => Math.floor((id - KIT.FIRST) / KIT.ROOM);
-/** 0 what grows, 1 what moves, from 2 on the places. */
 /** What stands at a place: the coarsest of that is kept for good. */
 const isPlace = (part) => part >= 2 && part !== OWN;
+/** 0 what grows, 1 what moves, from 2 on the places. */
 const partOf = (id) => { const at = (id - KIT.FIRST) % KIT.ROOM; return at < 512 ? 0 : at < 1024 ? 1 : 2 + Math.floor((at - 1024) / 4); };
 /** Whether it is one of the large things that stand on the likes of a home world. */
 const isLike = (id) => kindOf(id) < 7 && partOf(id) === 1 && (id - KIT.FIRST) % KIT.ROOM - 512 >= 4 * LIKE_FROM;
@@ -71,6 +71,8 @@ export function createKits({ ask, renderer }) {
     /** For every frame. `planets` are those in range, the largest on the screen first. */
     turn(planets, now) {
       clock = now;
+      // (the world says that it is a bare planet, and which of their kits it has the planet at hand does)
+      if (first === BARE) first = planets.find((p) => p.kind === BARE)?.kit ?? first;
       const seen = new Map();
       for (const p of planets) seen.set(p.kit, Math.max(seen.get(p.kit) ?? 0, p.pixels));
       for (let kind = 0; kind < KINDS; kind++) {
