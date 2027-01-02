@@ -31,33 +31,96 @@ priv fn joined(a: f64, b: f64, k: f64) -> f64 { let h = clamp01(0.5 + 0.5 * (b -
 /// What is left of `a` if `b` is taken out of it.
 priv fn without(a: f64, b: f64, k: f64) -> f64 { -joined(-a, b, k) }
 
-/// The crystals of a geode: which way each stands, and how long it is.
-const GEODE: [[f64; 4]; 21] = [
-    [0.576923077, 0.689177542, -0.438399451, 0.22]
-    [0.500000000, -0.224822770, 0.836334097, 0.36]
-    [0.423076923, -0.417626276, -0.804110820, 0.28]
-    [0.346153846, 0.881250944, 0.321829596, 0.20]
-    [0.269230769, -0.890213978, 0.367469544, 0.34]
-    [0.192307692, 0.415932731, -0.888829407, 0.26]
-    [0.115384615, 0.297287310, 0.947790402, 0.18]
-    [0.038461538, -0.864572405, -0.501034197, 0.32]
-    [-0.038461538, 0.975952472, -0.214563469, 0.24]
-    [-0.115384615, -0.571285463, 0.812600339, 0.38]
-    [-0.192307692, -0.126115350, -0.973197138, 0.30]
-    [-0.269230769, 0.736417143, 0.620648519, 0.22]
-    [-0.346153846, -0.937376458, 0.038767127, 0.36]
-    [-0.423076923, 0.642263272, -0.639143025, 0.28]
-    [-0.500000000, -0.039999190, 0.865101188, 0.20]
-    [-0.576923077, -0.523333140, -0.627122148, 0.34]
-    [-0.653846154, 0.749870881, 0.100890383, 0.26]
-    [-0.730769231, -0.560336116, 0.389871477, 0.18]
-    [-0.807692308, 0.129404102, -0.575228402, 0.32]
-    [-0.884615385, 0.231848298, 0.404601023, 0.24]
-    [-0.961538462, -0.261676913, -0.083480417, 0.38]
+/// The crystals of a geode: where each stands on the wall, which way it points, how long it is, and how far its six sides are from its middle.
+const GEODE: [[f64; 8]; 34] = [
+    [0.35400, -0.68065, -0.44116, -0.44826, 0.79105, 0.41630, 0.35284, 0.04307]
+    [0.40834, -0.63390, -0.46330, -0.12290, 0.91832, 0.37628, 0.19913, 0.01891]
+    [0.42138, -0.65456, -0.42097, -0.08971, 0.81072, 0.57852, 0.19765, 0.02251]
+    [0.23600, 0.84115, -0.14141, -0.35121, -0.87965, 0.32074, 0.22776, 0.02696]
+    [0.11800, -0.53957, 0.69149, -0.10084, 0.55990, -0.82240, 0.40608, 0.06977]
+    [0.01885, -0.55671, 0.68771, -0.49739, 0.44769, -0.74309, 0.17802, 0.02147]
+    [0.04856, -0.61119, 0.63821, -0.38726, 0.18088, -0.90405, 0.19678, 0.02420]
+    [0.18193, -0.56401, 0.65728, 0.31448, 0.30519, -0.89887, 0.15838, 0.03268]
+    [0.19203, -0.50310, 0.70231, 0.28532, 0.70693, -0.64718, 0.22759, 0.02160]
+    [0.09310, -0.47925, 0.73816, -0.27456, 0.87552, -0.39759, 0.14318, 0.02939]
+    [0.00000, -0.06986, -0.88224, -0.04381, -0.12043, 0.99175, 0.28531, 0.04364]
+    [0.00181, 0.00509, -0.88498, 0.01190, 0.55736, 0.83018, 0.16974, 0.02180]
+    [-0.05777, -0.02200, -0.88284, -0.36986, 0.37169, 0.85150, 0.15096, 0.01915]
+    [-0.11800, 0.64167, 0.59796, 0.27475, -0.64356, -0.71438, 0.20214, 0.02910]
+    [-0.23600, -0.85292, -0.00727, 0.30832, 0.95118, -0.01428, 0.40851, 0.07094]
+    [-0.24800, -0.84389, 0.09780, 0.15891, 0.87306, 0.46099, 0.28228, 0.03749]
+    [-0.34093, -0.81663, 0.01060, -0.09719, 0.99334, 0.06188, 0.13068, 0.03261]
+    [-0.30365, -0.82879, -0.06431, -0.15901, 0.94091, -0.29900, 0.28477, 0.03207]
+    [-0.19696, -0.86021, -0.06687, 0.42773, 0.85911, -0.28103, 0.18036, 0.03301]
+    [-0.14434, -0.87314, -0.00444, 0.63029, 0.77610, 0.01980, 0.21944, 0.02369]
+    [-0.35400, 0.60274, -0.54279, 0.27212, -0.75127, 0.60128, 0.34768, 0.04467]
+    [-0.28541, 0.61242, -0.57158, 0.70145, -0.55402, 0.44836, 0.19371, 0.02469]
+    [-0.35087, 0.55103, -0.59706, 0.38366, -0.89889, 0.21164, 0.18013, 0.02419]
+    [-0.47200, -0.07180, 0.74518, 0.37084, 0.07435, -0.92571, 0.20885, 0.03052]
+    [-0.59000, -0.39688, -0.52689, 0.66382, 0.42288, 0.61686, 0.45004, 0.06525]
+    [-0.52855, -0.40202, -0.58502, 0.93145, 0.32233, 0.16884, 0.25631, 0.02829]
+    [-0.52011, -0.47579, -0.53510, 0.83427, 0.14538, 0.53184, 0.16086, 0.02210]
+    [-0.64126, -0.42998, -0.43258, 0.53033, 0.33117, 0.78044, 0.16886, 0.03880]
+    [-0.63857, -0.35016, -0.50283, 0.33885, 0.65156, 0.67871, 0.17485, 0.02202]
+    [-0.58192, -0.32707, -0.58105, 0.65525, 0.67238, 0.34431, 0.20755, 0.03670]
+    [-0.70800, 0.52208, 0.09694, 0.79254, -0.60969, -0.01283, 0.28793, 0.03904]
+    [-0.73829, 0.48651, 0.03824, 0.62162, -0.69094, -0.36905, 0.19073, 0.01759]
+    [-0.74100, 0.48199, 0.04279, 0.60791, -0.71260, -0.35020, 0.17594, 0.01939]
+    [-0.82600, -0.26952, 0.16824, 0.97505, 0.21091, 0.06920, 0.22764, 0.03295]
 ]
 
-/// How far `p` is from the rock of a shape.
+/// The middle of a side of a crystal and the way along that, both across it.
+priv fn crystal_sides(a: math.DVec3) -> (math.DVec3, math.DVec3) { let u = unit(a.cross(if a.y.abs() < 0.9 { math.DVec3.Y } else { math.DVec3.X }))
+    (u, a.cross(u)) }
+/// The share of a crystal that is its point.
+const POINTED: f64 = 0.3
+/// How far `p` is from a crystal: six sides, and six more that close to a point.
+priv fn crystal_at(c: [f64; 8], p: math.DVec3) -> f64 {
+    let a = v3(c[3], c[4], c[5])
+    let q = p.sub(v3(c[0], c[1], c[2]))
+    // (what is not near one needs no better than this)
+    let round = madd(q, a, -0.5 * c[6]).length() - 0.5 * c[6] - 1.2 * c[7]
+    if round > 0.06 { return round }
+    let (u, v) = crystal_sides(a)
+    let (up, x, y) = (q.dot(a), q.dot(u), q.dot(v))
+    let out = std.f64.max(x.abs(), std.f64.max((0.5 * x + 0.8660254 * y).abs(), (0.5 * x - 0.8660254 * y).abs()))
+    let tip = POINTED * c[6]
+    std.f64.max(std.f64.max(out - c[7], -up), (out - c[7] * (c[6] - up) / tip) * tip / std.f64.hypot(tip, c[7]))
+}
+priv fn rim_way(u: math.DVec3, v: math.DVec3, t: f64) -> math.DVec3 { u.scale(t.cos()).add(v.scale(t.sin())) }
+/// Their corners: no net could draw an edge so sharp. For what is inside they have 2 and how far up it is, of their length.
+priv fn lay_crystals(mut verts: Vec<f32>, mut tris: Vec<u32>) {
+    for c in GEODE {
+        let (foot, a) = (v3(c[0], c[1], c[2]), v3(c[3], c[4], c[5]))
+        let (u, v) = crystal_sides(a)
+        let slope = std.f64.hypot(POINTED * c[6], c[7])
+        for k in 0..6u64 {
+            let part = std.f64.TAU / 6.0
+            let mid = k.to_f64() * part
+            let (one, two) = (rim_way(u, v, mid - 0.5 * part).scale(c[7] / 0.8660254), rim_way(u, v, mid + 0.5 * part).scale(c[7] / 0.8660254))
+            let (low, high) = (foot, madd(foot, a, (1.0 - POINTED) * c[6]))
+            let tip = madd(foot, a, c[6])
+            let (side, top) = (rim_way(u, v, mid), rim_way(u, v, mid).scale(POINTED * c[6] / slope).add(a.scale(c[7] / slope)))
+            let from = (verts.len() / 8).to_u32()
+            for (p, n, up) in [(low.add(one), side, 0.0f64), (low.add(two), side, 0.0), (high.add(two), side, 1.0 - POINTED), (high.add(one), side, 1.0 - POINTED), (high.add(one), top, 1.0 - POINTED), (high.add(two), top, 1.0 - POINTED), (tip, top, 1.0)] {
+                push3(mut verts, p)
+                push3(mut verts, n.scale(0.5).add(v3(0.5, 0.5, 0.5)))
+                verts.push((2.0 + up).to_f32())
+                verts.push(0.0)
+            }
+            for t in [0u32, 1, 2, 0, 2, 3, 4, 5, 6] { tris.push(from + t) }
+        }
+    }
+}
+
+/// How far `p` is from the rock of a shape, and from what stands in it.
 pub fn hollow_at(lat: [f32], shape: u64, p: math.DVec3) -> f64 {
+    let out = hollow_rock(lat, shape, p)
+    if shape == H_GEODE { for c in GEODE { out = std.f64.min(out, crystal_at(c, p)) } }
+    out
+}
+/// The rock alone, which the nets are laid about.
+priv fn hollow_rock(lat: [f32], shape: u64, p: math.DVec3) -> f64 {
     let n = p.length()
     let rough = 0.045 * noise(lat, p.add(v3(3.0 * shape.to_f64(), 7.0, 1.0)), 2.3) + 0.018 * noise(lat, p, 6.1)
     let ball = n - 0.97 + rough
@@ -70,7 +133,7 @@ pub fn hollow_at(lat: [f32], shape: u64, p: math.DVec3) -> f64 {
         // (three bridges hold them together)
         let bridge = std.f64.hypot(p.y - 0.30, p.z + 0.42) - 0.075
         let other = std.f64.hypot(p.y + 0.52, p.z - 0.10) - 0.06
-        return std.f64.min(without(ball, gap, 0.04), std.f64.max(ball, std.f64.min(bridge, other)))
+        return joined(without(ball, gap, 0.04), std.f64.max(ball, std.f64.min(bridge, other)), 0.05)
     }
     if shape == H_BORED {
         // (it bends on its way, is wide at both ends, and is as good as polished)
@@ -91,25 +154,16 @@ pub fn hollow_at(lat: [f32], shape: u64, p: math.DVec3) -> f64 {
         return std.f64.min(out, n - 0.24) + 0.7 * rough
     }
     if shape == H_GEODE {
-        let out = without(without(ball, n - 0.80 - rough, 0.04), axis_off(p, math.DVec3.X) - 0.62 + 0.9 * rough - (if p.x > 0.0 { 0.0 } else { 1.0e3 }), 0.10)
-        // crystals stand on its inside, each toward the middle and sharp there
-        for c in GEODE {
-            let d = v3(c[0], c[1], c[2])
-            let along = p.dot(d)
-            // (none reaches as far as that, so one over there is not the nearest to anything)
-            if along < 0.2 { continue }
-            let (up, off) = (0.84 - along, axis_off(p, d))
-            let one = if up > c[3] { std.f64.hypot(off, up - c[3]) } else { std.f64.max(off - 0.062 * std.f64.min(1.0, (c[3] - up) / 0.09), along - 0.94) }
-            out = std.f64.min(out, one)
-        }
-        return out
+        // (one wide mouth: over against it the wall is whole)
+        let mouth = if p.x > 0.0 { axis_off(p, math.DVec3.X) - 0.62 + 0.9 * rough } else { std.f64.hypot(n, 0.62) }
+        return without(without(ball, n - 0.77 - rough, 0.04), mouth, 0.10)
     }
     // (two holes that are not over against each other: who comes in by one sees the other light the side)
     let one = std.f64.max(axis_off(p, math.DVec3.X) - 0.46, -p.x)
     let d = unit(v3(-0.5, 0.3, 0.81))
     let other = std.f64.max(axis_off(p, d) - 0.36, -p.dot(d))
     // (its walls are hollowed out, so that they have shadows when the small one goes by)
-    without(without(ball, n - 0.74 - rough - 0.08 * noise(lat, p, 3.1), 0.05), std.f64.min(one, other) + 0.6 * rough, 0.14)
+    without(without(ball, n - 0.70 - rough - 0.04 * (1.0 + noise(lat, p, 3.1)), 0.05), std.f64.min(one, other) + 0.6 * rough, 0.14)
 }
 
 /// Which way is out of the rock at `p`.
@@ -135,10 +189,28 @@ pub fn hollow_holds(lat: [f32], shape: u64, mut p: math.DVec3, room: f64) -> boo
 /// The same with how far it is from there.
 priv fn hollow_slope(lat: [f32], shape: u64, p: math.DVec3) -> (f64, math.DVec3) {
     let e = 0.004
-    let here = hollow_at(lat, shape, p)
-    let n = v3(hollow_at(lat, shape, p.add(v3(e, 0.0, 0.0))) - here, hollow_at(lat, shape, p.add(v3(0.0, e, 0.0))) - here, hollow_at(lat, shape, p.add(v3(0.0, 0.0, e))) - here)
+    let here = hollow_rock(lat, shape, p)
+    let n = v3(hollow_rock(lat, shape, p.add(v3(e, 0.0, 0.0))) - here, hollow_rock(lat, shape, p.add(v3(0.0, e, 0.0))) - here, hollow_rock(lat, shape, p.add(v3(0.0, 0.0, e))) - here)
     (here, if n.length() < 1.0e-9 { unit(p) } else { unit(n) })
 }
+/// How far off the rock ship and eye are held, in radii: so many km, and a share of the radius, for between its corners the picture of it stands out of the sum by up to that.
+pub fn ship_room(r: f64) -> f64 { 0.45 / r + 0.012 }
+pub fn eye_room(r: f64) -> f64 { 0.2 / r + 0.008 }
+/// Where the eye comes to on its way from the ship back to where it would be: to there, or before the first rock.
+pub fn eye_clear(lat: [f32], shape: u64, ship: math.DVec3, eye: math.DVec3, room: f64) -> math.DVec3 {
+    let long = dist(ship, eye)
+    if long < 1.0e-9 { return eye }
+    let way = eye.sub(ship).scale(1.0 / long)
+    let t = 0.0f64
+    for _ in 0..80 {
+        let free = hollow_at(lat, shape, madd(ship, way, t)) - room
+        if free < 0.0005 { return madd(ship, way, t) }
+        t += std.f64.max(0.7 * free, 0.002)
+        if t >= long { return eye }
+    }
+    madd(ship, way, t)
+}
+
 /// A grid of so many cells each way is laid about a shape, and so many of its points make a block.
 const NETS: u64 = 46
 const BLOCK: u64 = 4
@@ -179,7 +251,10 @@ pub fn Nets.go_on(mut n: Nets, lat: [f32], most: u64) -> bool {
                 continue }
             spent += n.set_corner(lat)
         } else {
-            if n.at == NETS * NETS * NETS { return true }
+            if n.at == NETS * NETS * NETS {
+                if n.shape == H_GEODE { lay_crystals(mut n.verts, mut n.tris) }
+                return true
+            }
             n.lay_faces()
             spent += 3
         }
@@ -190,10 +265,10 @@ pub fn Nets.go_on(mut n: Nets, lat: [f32], most: u64) -> bool {
 /// Asks at the points of a block, or only once if all of them are far from the surface.
 priv fn Nets.ask_block(mut n: Nets, lat: [f32]) -> u64 {
     let (a, b, c) = (n.at / (BLOCKS * BLOCKS) * BLOCK, n.at / BLOCKS % BLOCKS * BLOCK, n.at % BLOCKS * BLOCK)
-    let mid = hollow_at(lat, n.shape, grid_point(a.to_f64() + 1.5, b.to_f64() + 1.5, c.to_f64() + 1.5))
+    let mid = hollow_rock(lat, n.shape, grid_point(a.to_f64() + 1.5, b.to_f64() + 1.5, c.to_f64() + 1.5))
     let whole = mid.abs() > 0.18
     for i in a..std.num.min(a + BLOCK, NETS + 1) { for j in b..std.num.min(b + BLOCK, NETS + 1) { for k in c..std.num.min(c + BLOCK, NETS + 1) {
-        n.all[net(i, j, k)] = (if whole { mid } else { hollow_at(lat, n.shape, grid_point(i.to_f64(), j.to_f64(), k.to_f64())) }).to_f32()
+        n.all[net(i, j, k)] = (if whole { mid } else { hollow_rock(lat, n.shape, grid_point(i.to_f64(), j.to_f64(), k.to_f64())) }).to_f32()
     } } }
     ASKED * (if whole { 1 } else { 65 })
 }
@@ -249,7 +324,7 @@ test "the picture of an open moon lies where its rock holds, every face looks ou
         while !nets.go_on(lat, 30000) { steps += 1 }
         assert steps > 20 && steps < 200
         for k in 0..nets.all.len() { if k % 7 == shape { let p = grid_point((k / ((NETS + 1) * (NETS + 1))).to_f64(), (k / (NETS + 1) % (NETS + 1)).to_f64(), (k % (NETS + 1)).to_f64())
-            assert (nets.all[k] < 0.0) == (hollow_at(lat, shape, p) < 0.0) } }
+            assert (nets.all[k] < 0.0) == (hollow_rock(lat, shape, p) < 0.0) } }
         let (w, faces) = (nets.verts, nets.tris)
         let tris = faces.len() / 3
         assert tris > 2000 && tris < 40000

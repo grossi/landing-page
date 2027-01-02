@@ -421,18 +421,18 @@ pub fn eph_open_at(shape: u32, x: [f64], mut out: [f64]) -> u32 {
     for i in 0..x.len() / 3 { out[i] = hollow_at(lat, shape.to_u64(), v3(x[i * 3], x[i * 3 + 1], x[i * 3 + 2])) }
     (x.len() / 3).to_u32()
 }
-/// The open moons in range, fourteen numbers each: where, absolute, how large, which shape, how far ship and eye are from its rock, in its radii, whether its mesh is made,
-/// and, in its own frame and radii, where the ship is and the smaller moon in it.
+/// The open moons in range, seventeen numbers each: where, absolute, how large, which shape, how far ship and eye are from its rock, in its radii, whether its mesh is made,
+/// and, in its own frame and radii, where the ship is, the smaller moon in it, and the eye.
 @export("eph_open_moons")
 pub fn eph_open_moons(h: u64, mut out: [f64]) -> u32 {
     std.hot.with_box<App, u32>(h) { a =>
         let n: u64 = 0
         for c in a.game.places { for it in c.hollows {
-            if (n + 1) * 14 > out.len() { break }
+            if (n + 1) * 17 > out.len() { break }
             let at = c.at(it.node).add(a.game.origin)
             let (ship, eye, small) = (in_hollow(c, it, a.game.rig.pos), in_hollow(c, it, a.game.cam), if it.small > 0 { in_hollow(c, it, c.at(it.small)) } else { math.DVec3.ZERO })
-            let v = [at.x, at.y, at.z, it.r, it.shape.to_f64(), hollow_at(a.game.lat, it.shape, ship), hollow_at(a.game.lat, it.shape, eye), (a.game.hollow_made >> it.shape & 1).to_f64(), ship.x, ship.y, ship.z, small.x, small.y, small.z]
-            for j in 0..14u64 { out[n * 14 + j] = v[j] }
+            let v = [at.x, at.y, at.z, it.r, it.shape.to_f64(), hollow_at(a.game.lat, it.shape, ship), hollow_at(a.game.lat, it.shape, eye), (a.game.hollow_made >> it.shape & 1).to_f64(), ship.x, ship.y, ship.z, small.x, small.y, small.z, eye.x, eye.y, eye.z]
+            for j in 0..17u64 { out[n * 17 + j] = v[j] }
             n += 1
         } }
         n.to_u32()

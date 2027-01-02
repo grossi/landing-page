@@ -827,7 +827,7 @@ priv fn world_limit(g: Game, nose: math.DVec3, soon: f64) -> f64 {
             for way in [nose, course] { least = std.f64.min(least, swell_limit(d, to.dot(way) / d, radius)) }
         }
     }
-    // (in a small moon that is open one goes as far in a second as a thirteenth of it)
+    // (a small moon that is open one crosses in some thirteen seconds, however large it is)
     for c in g.places { for h in c.hollows {
         let to = c.at(h.node).sub(at)
         let d = to.length()
@@ -881,9 +881,14 @@ pub fn open_to_space(g: Game) -> f64 {
     for c in g.places { for h in c.hollows { least = std.f64.min(least, smoothstep(dist(g.rig.pos, c.at(h.node)) / h.r, 0.9, 1.3)) } }
     least
 }
-/// Where `q` is for a hollow moon, in its radii; and a place of its own as it lies in space.
-pub fn in_hollow(c: Content, h: Hollow, q: math.DVec3) -> math.DVec3 { turn(spin_of(c.nodes[h.node].world).conjugate(), q.sub(c.at(h.node))).scale(1.0 / h.r) }
-priv fn from_hollow(c: Content, h: Hollow, p: math.DVec3) -> math.DVec3 { c.at(h.node).add(turn(spin_of(c.nodes[h.node].world), p.scale(h.r))) }
+/// Where `q` is for an open moon, in its radii; a place of its own as it lies in space; and a way of its own there. All by the very axes that it is drawn with, which are as long as its radius.
+pub fn in_hollow(c: Content, h: Hollow, q: math.DVec3) -> math.DVec3 {
+    let w = c.nodes[h.node].world
+    let to = q.sub(w.t)
+    v3(to.dot(w.x), to.dot(w.y), to.dot(w.z)).scale(1.0 / (h.r * h.r))
+}
+priv fn from_hollow(c: Content, h: Hollow, p: math.DVec3) -> math.DVec3 { c.nodes[h.node].world.at(p) }
+priv fn way_of_hollow(c: Content, h: Hollow, p: math.DVec3) -> math.DVec3 { unit(c.nodes[h.node].world.dir(p)) }
 /// Keeps the ship out of the rock of hollow moons.
 priv fn hold_hollows(mut g: Game) {
     for i in 1..g.places.len() { for k in 0..g.places[i].hollows.len() {
@@ -892,7 +897,7 @@ priv fn hold_hollows(mut g: Game) {
         // (who is in the way of the smaller one is moved aside by it, no faster than it goes)
         if h.small > 0 {
             let out = g.rig.pos.sub(g.places[i].at(h.small))
-            let room = 0.15 * h.r + 0.6
+            let room = (0.15 + ship_room(h.r)) * h.r
             if out.length() < room {
                 let to = out.scale(room / std.f64.max(1.0e-6, out.length()) - 1.0)
                 g.rig.pos = g.rig.pos.add(to)
@@ -901,11 +906,11 @@ priv fn hold_hollows(mut g: Game) {
         }
         let p = in_hollow(g.places[i], h, g.rig.pos)
         let was = p
-        if !hollow_holds(g.lat, h.shape, mut p, 0.6 / h.r) { continue }
+        if !hollow_holds(g.lat, h.shape, mut p, ship_room(h.r)) { continue }
         let to = from_hollow(g.places[i], h, p)
         g.rig.cam = g.rig.cam.add(to.sub(g.rig.pos))
         g.rig.pos = to
-        let n = turn(spin_of(g.places[i].nodes[h.node].world), unit(p.sub(was)))
+        let n = way_of_hollow(g.places[i], h, p.sub(was))
         g.vel = madd(g.vel, n, -std.f64.min(0.0, g.vel.dot(n)))
     } }
 }
@@ -917,11 +922,7 @@ priv fn lens_of_hollows(mut g: Game) {
         let h = g.places[i].hollows[k]
         if dist(g.rig.pos, g.places[i].at(h.node)) > 1.3 * h.r { continue }
         let (ship, eye) = (in_hollow(g.places[i], h, g.rig.pos), in_hollow(g.places[i], h, g.rig.cam))
-        let p = eye
-        for n in 1..13u64 {
-            if hollow_at(g.lat, h.shape, p) > 0.15 / h.r { break }
-            p = eye.lerp(ship, n.to_f64() / 12.0)
-        }
+        let p = eye_clear(g.lat, h.shape, ship, eye, eye_room(h.r))
         if p != eye { g.rig.cam = from_hollow(g.places[i], h, p) }
     } }
 }
