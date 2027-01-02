@@ -483,7 +483,8 @@ vec3 walled(in Site s, vec3 q, float rel, vec4 f) {
 vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   // (from in the clouds no wall of the canyon is seen, or its edges would be lines in them)
   float in_ = fuses() ? smoothstep(1., 10., under) : 0.;
-  if (in_ >= 1.) return vec4(fogged(ray), 1.);
+  vec3 fog_ = in_ > 0. ? fogged(ray) : vec3(0.);
+  if (in_ >= 1.) return vec4(fog_, 1.);
   int set = set_() * 4;
   float y = s.up.y, many = signals[1], storm = 0., great = 0., arms = 0.;
   // (what its form settles is said in the text, where a program is for the dark ones alone, FULLER, or for all but them, PLAIN: Direct3D's compiler
@@ -508,7 +509,7 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
       float rel = shapedBy_;
       gorge_ = smoothstep(-12., -22., rel) * smoothstep(750., 220., s.range) * smoothstep(-20., 20., run_.x) * smoothstep(650., 610., run_.x) * smoothstep(90., 60., abs(run_.y));
       if (gorge_ > 0.) walls_ = walled(s, q, rel, run_);
-      if (gorge_ >= 1.) return vec4(in_ > 0. ? mix(walls_, fogged(ray), in_) : walls_, 1.);
+      if (gorge_ >= 1.) return vec4(in_ > 0. ? mix(walls_, fog_, in_) : walls_, 1.);
     }
   }
   // some are stirred through and through
@@ -625,7 +626,7 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
     lit_ += mix(own, vec3(1.), .3) * flash * (1.3 * exp(-run_.z * run_.z / 5200.) + .45 * exp(-run_.z / 120.) * smoothstep(258., 130., run_.z)) * (.6 + .8 * h) + own * .25 * exp(-run_.z * run_.z / 1800.);
   }
   lit_ = mix(lit_, walls_, gorge_);
-  if (in_ > 0.) lit_ = mix(lit_, fogged(ray), in_);
+  if (in_ > 0.) lit_ = mix(lit_, fog_, in_);
   // lightning, somewhere, now and then
   vec3 cell_ = floor(q * .006);
   float spark = pow(max(0., sin(time * .9 + hash(dot(cell_, vec3(1., 57., 113.))) * 400.)), 220.) * (.6 + .4 * sin(time * 41.));
