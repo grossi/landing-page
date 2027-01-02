@@ -19,7 +19,7 @@ export function drained(through) {
 }
 
 export function createSound() {
-  let ctx, master, desk, scene, resting, player, volume = 0.55, active = false, running = false, anew = true, retry = 0, broken = false, flown = 0, rise = null, through = 0, rate = 1;
+  let ctx, master, desk, scene, resting, player, volume = 0.55, active = false, running = false, anew = true, free = false, retry = 0, broken = false, flown = 0, rise = null, through = 0, rate = 1;
   const audible = () => active && running && volume > 0;
   /** The song runs as fast as the hole lets it, whoever is listening. */
   function pace() {
@@ -27,6 +27,35 @@ export function createSound() {
     if (Math.abs(want - rate) < 0.002 && want !== 1 || want === rate) return;
     rate = want;
     if (player) player.playbackRate = rate;
+  }
+  /** Makes all there is to hear with, once. False if the browser refuses: the game goes on without. */
+  function make() {
+    if (ctx) return true;
+    try { ctx = new window.AudioContext(); } catch { return false; }
+    desk = createDesk(ctx);
+    ({ master } = desk);
+    const near = ctx.createBiquadFilter(), level = ctx.createGain();
+    near.type = 'lowpass';
+    near.Q.value = 0.4;
+    const lid = ctx.createBiquadFilter(), drain = ctx.createGain(), left = drained(through);
+    lid.type = 'lowpass';
+    lid.Q.value = 0.5;
+    lid.frequency.value = left.bright;
+    drain.gain.value = left.level;
+    near.connect(level).connect(lid).connect(drain).connect(desk.music);
+    const at = swell(flown);
+    near.frequency.value = at.bright;
+    level.gain.value = at.level;
+    rise = { near: dial(ctx, near.frequency, 0.5), level: dial(ctx, level.gain, 0.5), lid: dial(ctx, lid.frequency, 0.05), drain: dial(ctx, drain.gain, 0.05), veil: dial(ctx, desk.veil.gain, 0.03) };
+    const song = ctx.createGain();
+    song.gain.value = 0.62;
+    player = new Audio(new URL('./music/hearth.mp3', import.meta.url));
+    player.loop = true;
+    // slower is lower, as on a tape
+    player.preservesPitch = player.webkitPreservesPitch = player.mozPreservesPitch = false;
+    player.playbackRate = rate;
+    ctx.createMediaElementSource(player).connect(song).connect(near);
+    return true;
   }
   function sync() {
     if (!audible()) {
@@ -40,36 +69,9 @@ export function createSound() {
       }, 70);
       return;
     }
-    if (!window.AudioContext) return;
     clearTimeout(resting);
     resting = 0;
-    if (!ctx) {
-      // a browser may refuse, and the game goes on without
-      try { ctx = new AudioContext(); } catch { return; }
-      desk = createDesk(ctx);
-      ({ master } = desk);
-      const near = ctx.createBiquadFilter(), level = ctx.createGain();
-      near.type = 'lowpass';
-      near.Q.value = 0.4;
-      const lid = ctx.createBiquadFilter(), drain = ctx.createGain(), left = drained(through);
-      lid.type = 'lowpass';
-      lid.Q.value = 0.5;
-      lid.frequency.value = left.bright;
-      drain.gain.value = left.level;
-      near.connect(level).connect(lid).connect(drain).connect(desk.music);
-      const at = swell(flown);
-      near.frequency.value = at.bright;
-      level.gain.value = at.level;
-      rise = { near: dial(ctx, near.frequency, 0.5), level: dial(ctx, level.gain, 0.5), lid: dial(ctx, lid.frequency, 0.05), drain: dial(ctx, drain.gain, 0.05), veil: dial(ctx, desk.veil.gain, 0.03) };
-      const song = ctx.createGain();
-      song.gain.value = 0.62;
-      player = new Audio(new URL('./music/hearth.mp3', import.meta.url));
-      player.loop = true;
-      // slower is lower, as on a tape
-      player.preservesPitch = player.webkitPreservesPitch = player.mozPreservesPitch = false;
-      player.playbackRate = rate;
-      ctx.createMediaElementSource(player).connect(song).connect(near);
-    }
+    if (!make()) return;
     // each flight has it from the start
     if (anew) player.currentTime = 0;
     anew = false;
@@ -88,6 +90,13 @@ export function createSound() {
       scene?.end();
       scene = null;
       sync();
+    },
+    /** From within a tap or a key, for some browsers let music begin from nowhere else: tried with each until it plays. In the pause it is only
+     *  let in, and keeps still. */
+    unlock() {
+      if (!active || !volume || !make() || (audible() ? !player.paused && ctx.state === 'running' : free)) return;
+      ctx.resume().catch(() => {});
+      player.play().then(() => { free = true; if (!audible()) { player.pause(); ctx.suspend().catch(() => {}); } }, () => {});
     },
     running(value) { if (value !== running) { running = value; sync(); } },
     volume(value) { volume = value; sync(); },

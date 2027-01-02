@@ -1,6 +1,6 @@
 // EPHEMERIS leaves out what stands wholly behind a world. Nothing of it may be in sight.
 import { expect, it } from 'vitest';
-import { HEAD, PLANET, PROGRAM, STRIDE } from '../../public/arcade/ephemeris/layout.js';
+import { HEAD, PLANET, PROGRAM, SIGNALS, STRIDE } from '../../public/arcade/ephemeris/layout.js';
 import { behind, wallOf, worldsBehind } from '../../public/arcade/ephemeris/wall.js';
 
 type Vec = [number, number, number];
@@ -48,4 +48,17 @@ it('is no wall for who looks through a sea', () => {
   const d = listOf([[0, 0, -800], 600, 1]);
   d[PLANET.under] = 3;
   expect(wallOf(d, 1)).toBeNull();
+});
+
+it('hides less behind a planet that is no ball', () => {
+  const d = listOf([[0, 0, -2000], 600, 1], [[900, 0, -5500], 250, 2]), EGG = 7;
+  expect([...worldsBehind(wallOf(d, 2), d, 2)]).toEqual([2]);
+  d[PLANET.kind] = 7;
+  expect([...worldsBehind(wallOf(d, 2), d, 2)]).toEqual([2]);
+  d[SIGNALS + 22] = EGG;
+  expect(worldsBehind(wallOf(d, 2), d, 2).size).toBe(0);
+  // (one with a landmark tells of its body in another number)
+  d[SIGNALS + 22] = 0;
+  d[SIGNALS + 18] = 3 + 16 * EGG + 256 + 0.25;
+  expect(worldsBehind(wallOf(d, 2), d, 2).size).toBe(0);
 });

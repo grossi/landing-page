@@ -79,7 +79,7 @@ export function createPrograms(gl, { prologue, units, rehearse }) {
     /** How much of that there is, 0 to 1. */
     get fitness() { let done = 0, of = 0; for (const p of all.values()) if (!p.light) { of++; done += p.ready; } return of ? done / of : 1; },
     /** Goes on with them; for every frame, before it is drawn. `most` is how many
-     *  may be drawn with for the first time: each can hold up a picture. */
+     *  may be drawn with for the first time: each can hold up a picture. With 0 none is begun either. */
     turn(most = 1) {
       // one that is gone answers no to everything, and no shader is to blame
       if (count === all.size || gl.isContextLost()) return;
@@ -92,14 +92,14 @@ export function createPrograms(gl, { prologue, units, rehearse }) {
         // the frame after belongs to whoever has something to upload
         return;
       }
-      while (line.length && linking.size < LANES) begin(all.get(line.shift()));
+      while (most > 0 && line.length && linking.size < LANES) begin(all.get(line.shift()));
       for (const p of linking) {
         if (side && !gl.getProgramParameter(p.program, side.COMPLETION_STATUS_KHR)) continue;
         linking.delete(p);
         linked.add(p);
         if (!side) break; // nobody can say, so the page may have to wait, but for one at a time
       }
-      trying = [...linked].sort((a, b) => a.rank - b.rank).slice(0, side ? most : 1);
+      trying = [...linked].sort((a, b) => a.rank - b.rank).slice(0, side ? most : Math.min(1, most));
       if (!trying.length) return;
       // all of the asking before any of the drawing: what is asked after a first draw waits for it
       // (it may be lost at any of these)
