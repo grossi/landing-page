@@ -27,7 +27,7 @@ const fail = (error) => {
 const give = (error) => { fail(error); return new Promise(() => {}); };
 const loading = createLoading();
 /** Of the first wait, what the module is and what the shaders are; and about how many bytes it has. */
-const MODULE = 0.15, BYTES = 2.9e6;
+const MODULE = 0.15, BYTES = 3.6e6; // (a test holds it to the module: tests/arcade/ephemeris.test.ts)
 
 // ---- the module ----
 const fetched = await WebAssembly.instantiateStreaming(fetch(new URL('./ephemeris.wasm', import.meta.url)).then((r) => (r.ok ? counted(r, BYTES, (share) => loading.tell(share * MODULE, null)) : r)), {}).catch(give);
@@ -256,7 +256,8 @@ function frame(at) {
   last = at;
   beat = late;
   usual += (Math.min(late, 100) - usual) * 0.05;
-  if (lost || document.hidden) return;
+  // (a GPU may be lost some frames before the page is told)
+  if (lost || document.hidden || renderer.gl.isContextLost()) return;
   // (a window that goes to another screen has other pixels in the same size)
   if (density !== devicePixelRatio) sized = false;
   if (menu.open) {
@@ -337,6 +338,8 @@ const play = guard(step);
 frame = guard(frame);
 /** Told with every frame, and when there are none. */
 function syncSound() { sound.running(!document.hidden && !menu.open && !lost && !held && !poised); }
+// A phone lets music start only from a whole tap, and not from the finger coming down
+for (const type of ['pointerup', 'touchend', 'click', 'keydown']) addEventListener(type, () => { syncSound(); sound.unlock(); });
 document.addEventListener('visibilitychange', () => { syncSound(); if (document.hidden) flights.keepIfFlown(); });
 addEventListener('pagehide', flights.keepIfFlown);
 

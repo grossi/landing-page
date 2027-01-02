@@ -7,7 +7,7 @@ The rules are here; the page that shows them is in [public/arcade/ephemeris](../
 ```sh
 ./build.sh              # web/ephemeris.wasm, a few seconds
 node serve.mjs          # http://127.0.0.1:4180/arcade/ephemeris/ (?seed=20261127 for that day)
-./check.sh              # every check, side by side: a few minutes
+./check.sh              # every check, four at a time, or JOBS=8 of them
 ```
 
 `build.sh` needs Blood, a Clang that targets wasm32 and `wasm-ld`: `brew install llvm lld`. Without lld it borrows the linker from a Rust toolchain. Clang 23 before 23.1.8 can miscompile loops, and Blood warns of it: build what is to be published with another one. The browser checks need the repository's `npm ci`, and a Chromium for Playwright (`CHROMIUM_PATH` if it is not the usual one).
