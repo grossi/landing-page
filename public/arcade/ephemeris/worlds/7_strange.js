@@ -110,6 +110,8 @@ vec3 unpacked(float c) { int v = int(c); return vec3(ivec3(v >> 16, v >> 8, v) &
 vec3 tone(int i) { return unpacked(signals[2 + i]); }
 // most of the ground, what else there is of it, its marks, its stone, and what glows
 vec3 MOST, ELSE_, MARKS, STONE, FIRE;
+// by how much more a light in glass has to shine where that is nearly white: beside blue glass its own light is gray, and tells one less
+float pale_() { return 1. + .5 * smoothstep(.4, .8, dot(MARKS, vec3(.3, .6, .1))); }
 uniform vec3 eyeAt;
 #ifdef MEETS
 // A planet of two lands: its ground is drawn once for each (gl.js), with the signals of that land,
@@ -386,6 +388,9 @@ void common_(in Site s, int sort, inout Skin k) {
       float black_ = 1. - smoothstep(.03, .10, dot(MOST, vec3(.35, .5, .15)));
       color = mix(color, mix(MARKS, vec3(1.), .6 * black_) * (.8 + .4 * broad), wake * mix(.85, 1., black_));
       k.glow += (FIRE * (.07 + .17 * dark_) + .16 * black_ * (1. - dark_)) * wake;
+      // (by night the floor of a crown has a little of the light in its foot, so wide and weak that it has no edge: its bowl was a hole. The other crowns' have it
+      // too, for they are of the same glass, but not from far off, where the wake is to be seen and not they)
+      k.glow += FIRE * dark_ * pale_() * .26 * s.matter * s.matter * (1. - .5 * heat) * (1. - smoothstep(.12, 1.1, s.grainy)) * (.6 + .8 * broad);
       k.glow += FIRE * (heat * heat * .34 * (.35 + .65 * dark_) + lamplight(s.q) * (.10 + 1.1 * color) * (.35 + .65 * dark_));
     }
   }
@@ -733,20 +738,26 @@ void glassy(vec3 from_, vec3 faces, vec3 q, float px, inout vec3 color, inout fl
   if (dot(m, eye) < 0.) m = -m;
   round_ = m;
   float night_ = 1. - dayAt(skyUp), on = clamp(dot(m, eye), 0., 1.), edge = pow(1. - on, 3.), lamp_ = lamplight(q);
-  if (glow > 2.) {
-    // hottest in threads that wind about, duller between them and toward its edges
-    float a = 1. - abs(2. * grain(q * .55 + 1.4 * grain(q * .9) + vec3(0., time * .02, 0.)) - 1.), b = 1. - abs(2. * grain(q * 1.7 + 30.) - 1.);
-    float heat = clamp(.18 + .75 * pow(a, 3.) + .35 * pow(b, 4.) - .35 * edge, 0., 1.);
-    color = mix(mix(FIRE * FIRE * .35, FIRE, smoothstep(.1, .55, heat)), mix(FIRE, vec3(1., .96, .86), .8), smoothstep(.55, 1., heat));
-    glow = .55 + 1.1 * heat;
-    return;
-  }
   if (glow > 1.2) {
-    color = STONE * (.35 + .5 * grain(q * 1.1) + .3 * (mix(.5, grain(q * 4.7), seen(.2, px)) - .5));
-    // (what is hot below lights their sides toward the cracks, and shows in finer ones that run on across some of them)
-    float crack_ = 1. - abs(2. * grain(q * .42 + .5 * grain(q * 1.3) + 70.) - 1.), fine_ = smoothstep(.90 - .5 * px, .985, crack_) * smoothstep(.42, .62, grain(q * .23 + 20.)) * seen(.4, px);
-    color = mix(color, FIRE, fine_ * .8);
-    glow = .33 * smoothstep(1.75, 2., glow) * (.3 + .7 * night_) * grain(q * .8) + 1.1 * fine_;
+    // (the edge between its plates and what is hot under them wanders, or one would see the corners that it goes along: so little that nothing comes off it.
+    // And it is as soft as a pixel)
+    glow += max(0., 1. - 2.2 * abs(glow - 2.)) * (.13 * (grain(q * .8 + 3.) - .45) + .20 * (mix(.5, grain(q * 1.9 + 9.), seen(.53, px)) - .45) + .08 * (mix(.5, grain(q * 5.3), seen(.19, px)) - .5));
+    float hot_ = clamp((glow - 2.) / max(fwidth(glow), 1e-4) + .5, 0., 1.), lit_ = glow;
+    color = vec3(0.); glow = 0.;
+    if (hot_ > 0.) {
+      // hottest in threads that wind about, duller between them and toward its edges
+      float a = 1. - abs(2. * grain(q * .55 + 1.4 * grain(q * .9) + vec3(0., time * .02, 0.)) - 1.), b = 1. - abs(2. * grain(q * 1.7 + 30.) - 1.);
+      float heat = clamp(.18 + .75 * pow(a, 3.) + .35 * pow(b, 4.) - .35 * edge, 0., 1.);
+      color = mix(mix(FIRE * FIRE * .35, FIRE, smoothstep(.1, .55, heat)), mix(FIRE, vec3(1., .96, .86), .8), smoothstep(.55, 1., heat)) * hot_;
+      glow = (.55 + 1.1 * heat) * hot_;
+    }
+    if (hot_ < 1.) {
+      vec3 plate_ = STONE * (.35 + .5 * grain(q * 1.1) + .3 * (mix(.5, grain(q * 4.7), seen(.2, px)) - .5));
+      // (what is hot below lights their sides toward the cracks, and shows in finer ones that run on across some of them)
+      float crack_ = 1. - abs(2. * grain(q * .42 + .5 * grain(q * 1.3) + 70.) - 1.), fine_ = smoothstep(.90 - .5 * px, .985, crack_) * smoothstep(.42, .62, grain(q * .23 + 20.)) * seen(.4, px);
+      color += mix(plate_, FIRE, fine_ * .8) * (1. - hot_);
+      glow += (.33 * smoothstep(1.75, 2., lit_) * (.3 + .7 * night_) * grain(q * .8) + 1.1 * fine_) * (1. - hot_);
+    }
     return;
   }
   float thin_ = clamp(glow, 0., 1.), heat = other_ ? 0. : near_ ? params[0] : lot_ < 1. ? .02 + .34 * lot_ * lot_ : 0., day = dayAt(skyUp), sunlit = smoothstep(-.1, .15, dot(skyUp, sun));
@@ -764,6 +775,9 @@ void glassy(vec3 from_, vec3 faces, vec3 q, float px, inout vec3 color, inout fl
   all_ += FIRE * own * 1.5 + FIRE * tint * min(lamp_, 3.) * (.015 + .13 * rim_ + .05 * thin_ * thin_) * (.4 + .6 * night_);
   // (and by night a faint edge of light on every one, so that the next is found from the one before)
   all_ += mix(FIRE, tint, .5) * night_ * (other_ ? .3 : 1.) * (.42 * rim_ + .17 * thin_ * thin_);
+  // and by night each drop on its rim is a small lamp (with its thread and the tip of its stem: nothing else is as thin), and its foot has a light in it, far
+  // fainter: more so the more heat it has kept. (Where the glass is nearly white a lamp as bright as that would be a white disc)
+  if (!other_) all_ += FIRE * night_ * (.6 + 1.4 * heat) * (smoothstep(.97, 1., thin_) * (2. - pale_()) * (.7 + 1.5 * on * on) + .75 * pale_() * exp(-7. * thin_) * (.6 + .8 * grain(q * .21)));
   clear_ = vec4(all_, 1.);
   color = tint; glow = near_ ? -params[0] : 0.;
 }

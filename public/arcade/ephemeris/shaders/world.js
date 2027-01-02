@@ -932,20 +932,29 @@ ${w.mist ? '  vec3 light_ = much > 0. ? lights(transpose(turn) * up_, up_) * muc
   pixel = vec4(aired(clouded(c, up_, ray, range), up_, ray, range) * a${w.mist ? ' + light_' : ''}, 1. - (1. - a) * (1. - dim));
 }`).replace('out vec4 pixel;', 'layout(location = 0) out vec4 pixel; layout(location = 1) out vec4 where_;')];
   // (on a world that may be no ball, by how high they lie where the eye is: far under the height they have over a ball, maybe)
-  if (w.clouds) out.cloudsLaid = w.lies ? [out.clouds[0].replace('void main() {', `flat out float over_;
-// a corner of the shell (mesh.blood cuts it in 160 round and 100 from pole to pole), and how far out its flat faces lie on
-// the way up \`d\`: up to a km from where the clouds would be without them
+  if (w.clouds) out.cloudsLaid = w.lies ? [out.clouds[0].replace('void main() {', `flat out vec4 face_; flat out float near_;
+// a corner of the shell (mesh.blood cuts it in 160 round and 100 from pole to pole), and the flat face of it on the way up \`d\`: which
+// way it looks, out, and how far out it lies there: up to a km from where the clouds would be without such faces
 vec3 corner(vec2 at) { at *= 3.14159265 / vec2(80., 100.); vec3 d = vec3(-cos(at.x) * sin(at.y), cos(at.y), sin(at.x) * sin(at.y)); return d * (stretch + deckAt(d)); }
-float shellAt(vec3 d) {
+vec4 faceAt(vec3 d) {
   vec2 at = floor(vec2(fract(atan(d.z, -d.x) * .159154943), acos(clamp(d.y, -1., 1.)) * .318309886) * vec2(160., 100.));
   vec3 a = corner(at), b = corner(at + vec2(0., 1.)), c = corner(at + vec2(1., 0.)), cut = cross(b, c);
   if (dot(cut, d) * dot(cut, a) <= 0.) a = corner(at + 1.);
-  vec3 n = cross(b - a, c - a);
-  return dot(n, a) / dot(n, d);
+  vec3 n = normalize(cross(b - a, c - a));
+  if (dot(n, d) < 0.) n = -n;
+  return vec4(n, dot(n, a) / dot(n, d));
 }
 void main() {
-  over_ = length(model[3].xyz) / unit > shellAt(normalize(transpose(mat3(model)) * -model[3].xyz)) ? 1. : 0.;`),
-  fragment(`${DEPTH} flat in float over_; ${laid.replace('{', '{ if (gl_FrontFacing != (over_ > .5)) discard;')}`)] : [out.clouds[0], fragment(`${DEPTH} ${laid}`)];
+  // that face as the eye has it, in space: all of it is where dot(face_.xyz, place) is face_.w, which is under 0 for who is over it
+  vec3 up_ = normalize(transpose(mat3(model)) * -model[3].xyz);
+  face_ = faceAt(up_);
+  face_ = vec4(normalize(mat3(model) * face_.xyz), (face_.w * unit - length(model[3].xyz)) * dot(face_.xyz, up_));
+  near_ = depth.y / (1. - depth.x) * (depth.x == 0. ? 1. : -1.);`),
+  // (who is over them sees the outside, and who is under them the inside. But what is nearer than \`near_\` is not drawn: some meters from that
+  // face one looks through it, and sees the other side of those beyond, where they lie aslant. All clouds were gone for that moment)
+  fragment(`${DEPTH} in vec3 eye; flat in vec4 face_; flat in float near_; ${laid.replace('{', `{
+  float cut = face_.w / -dot(face_.xyz, eye) / gl_FragCoord.w;
+  if (gl_FrontFacing != ((face_.w < 0.) != (cut > 0. && cut < near_))) discard;`)}`)] : [out.clouds[0], fragment(`${DEPTH} ${laid}`)];
   // an effect fades with `alpha` as its world comes near, whatever it paints
   const faded = ({ fragment: text, over }) => `${text.replace('void main()', 'void painted_()')}\nvoid main() { painted_(); pixel${over ? '' : '.a'} *= alpha; }`;
   (w.effects ?? []).forEach((e, i) => {

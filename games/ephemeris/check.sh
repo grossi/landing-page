@@ -75,6 +75,7 @@ try 93-ground node checks/ground.mjs
 try 93-hops node checks/hops.mjs
 try 93-comes node checks/comes.mjs
 try 93-clouds node checks/clouds.mjs
+try 93-through node checks/through.mjs
 try 94-tour node tools/tour.mjs
 cat "$logs"/[0-9]*
 [ ! -e "$logs/failed" ] || { echo "FAILED: $(tr '\n' ' ' < "$logs/failed")"; exit 1; }
