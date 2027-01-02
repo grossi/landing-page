@@ -71,6 +71,7 @@ run 7-memory-holes node checks/soak.mjs holes
 run 8-sound node tools/listen.mjs --check
 wait $jobs
 # these want the machine to themselves
+try 90-hitch node checks/hitch.mjs
 try 91-cost node tools/cost.mjs
 try 92-fall node checks/fall.mjs
 try 92-page node checks/page.mjs

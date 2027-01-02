@@ -776,6 +776,10 @@ priv fn far_dots(g: Game) -> Vec<f32> {
             // (the least that shows: any fainter, and 1 + left is 1 again, a whole one)
             if left < 0.004 { continue }
             shine = (1.0 + left).to_f32()
+        } else if shine < 0.0 {
+            // and that of a sector without one as what is in there comes
+            shine = -shine * (1.0 - kept_at(cell_at(at.add(g.cam).add(g.origin)), false, g.absolute())).to_f32()
+            if shine < 0.004 { continue }
         }
         push3(mut dots, at)
         dots.push(shine)

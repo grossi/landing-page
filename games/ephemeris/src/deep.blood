@@ -223,10 +223,10 @@ pub fn rock_field(mut c: Content, mut d: Depot, rocks: Vec<Xf>, crumbs: u64, loo
     }
     let paint = rock_paint(look)
     for i in 0..SHAPES {
-        for level in 0..4u64 { listed(mut c, mut d, M_STONE + (level % 3 * SHAPES + i).to_u32(), lots[level * SHAPES + i].clone(), Paint { near: edge, fades: FADES * edge, ..paint }) }
+        for level in 0..4u64 { listed(mut c, mut d, M_STONE + (level % 3 * SHAPES + i).to_u32(), lots[level * SHAPES + i].clone(), near_by(paint, edge)) }
     }
     for i in 0..SHAPES {
-        listed(mut c, mut d, M_STONE + i.to_u32(), afar[i].clone(), Paint { far: (1.0 - FADES) * edge, fades: FADES * edge, ..paint })
+        listed(mut c, mut d, M_STONE + i.to_u32(), afar[i].clone(), from_afar(paint, edge))
         for level in 0..3u64 { listed(mut c, mut d, M_STONE + (level * SHAPES + i).to_u32(), great[level * SHAPES + i].clone(), paint) }
     }
 }
@@ -507,6 +507,9 @@ pub fn small_field(mut c: Content, mut d: Depot, rocks: Vec<Xf>, at: math.DVec3)
 const PLAIN: f64 = 5200.0
 /// And over such a part of the way there the fine ones come in, over the plain ones; only when all of them are there do those go, over as much again.
 const FADES: f64 = 0.15
+/// A paint for what is drawn only from nearer than `edge`, km, and one for what stands for it from farther off.
+pub fn near_by(p: Paint, edge: f64) -> Paint { Paint { near: edge, fades: FADES * edge, ..p } }
+priv fn from_afar(p: Paint, edge: f64) -> Paint { Paint { far: (1.0 - FADES) * edge, fades: FADES * edge, ..p } }
 
 /// How much of a node is drawn from this far: nothing, if it is not worth it.
 pub fn shows_from(p: Paint, away: f64) -> f64 {
@@ -961,9 +964,9 @@ pub fn ash_ring(mut c: Content, mut d: Depot, far: f64, size: f64) {
         list(mut lots[i % 3], Xf.of(turn(lean, at), anywhere(mut r), math.DVec3.splat(s)), r.next(), r.mid() * 0.4, r.next(), r.next())
     }
     for i in 0..3u64 {
-        listed(mut c, mut d, M_STONE + i.to_u32(), lots[i].clone(), Paint { near: PLAIN, ..rock_paint(CINDERS) })
+        listed(mut c, mut d, M_STONE + i.to_u32(), lots[i].clone(), near_by(rock_paint(CINDERS), PLAIN))
         // from afar a few faces each will do
-        listed(mut c, mut d, M_CHIP + (PIECE_SHAPES + i).to_u32(), lots[i].clone(), Paint { far: PLAIN, ..rock_paint(CINDERS) })
+        listed(mut c, mut d, M_CHIP + (PIECE_SHAPES + i).to_u32(), lots[i].clone(), from_afar(rock_paint(CINDERS), PLAIN))
     }
 }
 

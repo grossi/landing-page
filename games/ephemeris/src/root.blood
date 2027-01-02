@@ -654,14 +654,14 @@ priv fn put_at(mut out: [f64], i: u64, v: math.DVec3) {
 }
 
 /// The landmark of a planet beyond home, and its weather: kind (0 for none), the way to its middle
-/// in the planet's own frame, how wide, how tall, then the kind of its clouds and how much there is.
+/// in the planet's own frame, how wide, how tall, then the kind of its clouds (without what else that number tells, `polar_lights`) and how much there is.
 @export("eph_mark")
 pub fn eph_mark(seed: u32, make: u32, radius: f64, mut out: [f64]) -> u32 {
     let g = Ground.new(seed, radius, make, false)
     if g.kind != STRANGE_BARE || out.len() < 8 { return 0 }
     let told = strange_signals(g)
     let at = if g.mark.kind == RIFT || g.mark.kind == HALF || g.mark.kind == MEET { g.mark.ahead } else { g.mark.at }
-    let v = [g.mark.kind.to_f64(), at.x, at.y, at.z, g.mark.wide, g.mark.tall, told[24].to_f64(), told[25].to_f64()]
+    let v = [g.mark.kind.to_f64(), at.x, at.y, at.z, g.mark.wide, g.mark.tall, told[24].to_f64().floor(), told[25].to_f64()]
     for i in 0..8u64 { out[i] = v[i] }
     // (and the pole of the circle that a rift or a border runs along)
     if out.len() >= 11 { put_at(mut out, 8, g.mark.at) }
