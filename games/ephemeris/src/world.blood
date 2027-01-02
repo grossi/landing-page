@@ -1155,7 +1155,6 @@ pub const STRETCH: f64 = (12000.0 - 400.0 - 4.22 * 280.0) / 9000.0
 /// Reach of a moon system, in planet radii, after the same budget.
 pub const MOON_REACH: f64 = 800.0 * STRETCH / 280.0 - 1.1
 pub const HOME_EXTENT: f64 = 9000.0 * STRETCH + MOON_REACH * 280.0
-pub const HOME_SUN: u64 = 0
 /// Radians a second a home world turns: an eighth of a day in one tide.
 pub const HOME_SPIN: f64 = 0.0033
 pub const WATCH_RATE: f64 = 0.0044

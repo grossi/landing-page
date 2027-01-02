@@ -523,7 +523,7 @@ priv fn draw_nodes(g: Game, c: Content, mood: Mood, mut out: Vec<Draw>) {
         let size = if p.program == P_FLARE && n.parent > 0 { p.size * c.nodes[n.parent.to_u64()].world.x.length() } else { p.size }
         // a moon is round however near it is
         let mesh = if p.mesh == M_ROCK && n.world.x.length() > 0.04 * dist(g.cam, n.world.t) { M_MOON } else { p.mesh }
-        // (an open one is a ball till its shape is made: by then it is a dot, `NET_DUE`)
+        // (an open one is a ball till its shape is made: till then it is a dot, `NET_SEEN`)
         if mesh >= M_HOLLOW && mesh < M_HOLLOW + HOLLOWS.to_u32() { if g.hollow_made >> (mesh - M_HOLLOW).to_u64() & 1 == 0 {
             mesh = M_MOON
             extra[3] = 0.0

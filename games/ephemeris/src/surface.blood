@@ -136,6 +136,7 @@ pub fn Surface.reset(mut s: Surface, mut depot: Depot) {
     s.span = 1.0
     s.held = 0.0
     s.tug = 0.0
+    s.ducks = 0.0
 }
 
 pub fn spin_of(m: Xf) -> math.DQuat { from_basis(m.x, m.y, m.z) }

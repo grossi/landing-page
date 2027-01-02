@@ -78,6 +78,9 @@ const MOMENTS = {
 /** One planet of the day that has a long thing, or null. */
 const VEINED = firstLong(near(DAY, 4), 1);
 MOMENTS['in a vein of salt'] = (g) => { const { p, l } = VEINED, a = l.on(0, 0.1), up = a.d.map((c) => c * (l.R + l.land([a.d])[0][0] + 3)); g.start(-1); e.eph_warp(g.h, p.x + p.radius * 1.6, p.y, p.z, p.x, p.y, p.z); run(g, 3, () => [0, 0, false]); putAt(g, p, up, up.map((c, i) => c + 20 * a.way[i])); run(g, 200, low); };
+/** Nose up on the burn under the roofs of a covered way, in the quarter of a second in which the ship comes down before it slips out (`ducks` in src/surface.blood). */
+const ROOFED = firstLong(near(DAY, 4), 3);
+MOMENTS['on the way out from under a roof'] = (g) => { const { p, l } = ROOFED, { d, way } = l.on(0, 0.786562), side = [d[1] * way[2] - d[2] * way[1], d[2] * way[0] - d[0] * way[2], d[0] * way[1] - d[1] * way[0]], at = d.map((c, i) => c * (l.R + l.land([d])[0][0] + 6.923) + side[i] * 0.781); g.start(-1); e.eph_warp(g.h, p.x + p.radius * 1.6, p.y, p.z, p.x, p.y, p.z); run(g, 3, () => [0, 0, false]); putAt(g, p, at, at.map((c, i) => c + (way[i] * Math.cos(0.667) + side[i] * Math.sin(0.667)) * 0.7 + d[i] * 0.7), null); run(g, 31, () => [0, 0, true]); };
 /** Against a pillar under the clouds of a giant, on the burn; and down in a gap of a core. */
 const halled = (kind, at) => (g) => { const p = near(DAY, 6).find((q) => wellOf(q)?.kind === kind), w = wellOf(p), [from, to] = at(p, w); g.start(-1); e.eph_warp(g.h, p.x + p.radius * 1.6, p.y, p.z, p.x, p.y, p.z); run(g, 3, () => [0, 0, false]); putAt(g, p, from, to); run(g, 240, () => [0, 0, true]); };
 MOMENTS['against a pillar'] = halled('pillars', (p) => { const r = pillarsOf(p)[9].rods[8], up = unit(r.a), a = unit([up[1], -up[0], 0.1]); return [r.a.map((c, i) => c + 50 * a[i]), r.a]; });
