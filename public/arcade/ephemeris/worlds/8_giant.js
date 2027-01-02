@@ -424,7 +424,8 @@ vec2 cells(vec3 d, float f) {
   return vec2(smoothstep(.0, .34, sqrt(z) - sqrt(a)), own);
 }
 // The walls of the canyon that the light runs in. Their folds stay where they are, dark ones and lit ones, and fly past; threads of lightning run in them with the
-// front, lengthways, each in kinks, and jump nine times a second. \`f\` is \`fuse_\` of the place, \`rel\` how far down it is
+// front, lengthways, each in kinks. There are two lots of them, and while the one goes out the other comes, each two and a half times a second: nothing that fills the
+// picture may blink faster than three times, which is hard on the eyes and harms some. \`f\` is \`fuse_\` of the place, \`rel\` how far down it is
 vec3 walled(in Site s, vec3 q, float rel, vec4 f) {
   vec3 own = LIGHTS[set_()], pale = mix(own, vec3(1.), .7), up = mat3(model) * s.up; float te = fuseEnd_(), flash = max(1. - smoothstep(.8, 4.2, te), smoothstep(FUSE_EVERY - .4, FUSE_EVERY, te));
   // (\`wide_\` goes from one wall through the middle to the other: no seam where they meet)
@@ -436,9 +437,10 @@ vec3 walled(in Site s, vec3 q, float rel, vec4 f) {
   if (gone < 110. || come < 20.) {
     float thread = 0.;
     if (gone < 110.) {
-      float beat = floor(time * 9.) * .37, jag = .75 * (grain(vec3(gone * .5, rel * .2, beat)) - .5), fine_ = clamp(s.grainy * .5, 0., .06);
-      float one = 1. - abs(2. * grain(vec3(gone * .035 + .3 * beat, rel * .13 + jag, wide_ * .09 + .5 * beat)) - 1.), two = 1. - abs(2. * grain(vec3(gone * .06 + 5., rel * .24 + 1.4 * jag, wide_ * .17 - .8 * beat)) - 1.);
-      thread = (smoothstep(.955 - fine_, .998, one) + .55 * smoothstep(.965 - fine_, .999, two)) * exp(-gone / 30.) * smoothstep(-2., -20., rel);
+      vec2 turn_ = time * 2.5 + vec2(0., .5), beat = floor(turn_) * .37, lit = sin(3.14159 * fract(turn_)); lit *= lit * 1.5; beat += fract(turn_) * .05;
+      float jag = .75 * (grain(vec3(gone * .5, rel * .2, time * .6)) - .5), fine_ = clamp(s.grainy * .5, 0., .06);
+      float one = 1. - abs(2. * grain(vec3(gone * .035 + .3 * beat.x, rel * .13 + jag, wide_ * .09 + .5 * beat.x)) - 1.), two = 1. - abs(2. * grain(vec3(gone * .06 + 5., rel * .24 + 1.4 * jag, wide_ * .17 - .8 * beat.y)) - 1.);
+      thread = (lit.x * smoothstep(.955 - fine_, .998, one) + .75 * lit.y * smoothstep(.965 - fine_, .999, two)) * exp(-gone / 30.) * smoothstep(-2., -20., rel);
     }
     c += on * (own * tail * (.05 + .95 * fold) * (.70 * exp(-x / 22.) + .16 * exp(-x / 60.)) + pale * 1.5 * thread + pale * head * (.35 + .9 * fold) * 1.7 * exp(-x / 15.));
   }
