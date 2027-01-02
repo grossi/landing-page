@@ -12,7 +12,7 @@ pub fn clock_offset(seed: u32) -> f64 { (seed % 1400).to_f64() / 10.0 }
 
 // ---- space, streamed ----
 
-priv fn cell_at(p: math.DVec3) -> (i64, i64, i64) {
+pub fn cell_at(p: math.DVec3) -> (i64, i64, i64) {
     ((p.x / SECTOR).floor().to_i64(), (p.y / SECTOR).floor().to_i64(), (p.z / SECTOR).floor().to_i64())
 }
 
@@ -45,6 +45,16 @@ pub fn Game.drop_sector(mut g: Game, i: u64) {
     let gone = g.places.remove(i) ?? return
     for m in gone.owned { g.depot.free(m) }
     for b in gone.bodies { if b.mesh != 0 { g.depot.free(b.mesh) } }
+}
+
+/// How much of a sector is left to see, 1 to 0, from `p`, absolute: none where it is about to be let go. That is when the ship goes into a cell with
+/// another one between the two; with two between them if it has something to see from afar.
+pub fn kept_in(c: Content, p: math.DVec3) -> f64 { kept_at(c.cell, c.grand, p) }
+/// The same of a cell, with something grand in it or not.
+pub fn kept_at(cell: (i64, i64, i64), grand: bool, p: math.DVec3) -> f64 {
+    let far = std.f64.max(cell_short(cell.0, p.x), std.f64.max(cell_short(cell.1, p.y), cell_short(cell.2, p.z)))
+    let most = if grand { 2.0 * SECTOR } else { SECTOR }
+    1.0 - smoothstep(far, most - 0.25 * SECTOR, most - 0.01 * SECTOR)
 }
 
 /// Keeps the 27 cells round the ship alive: two new ones a frame, or all of
@@ -91,7 +101,8 @@ pub fn Game.stream(mut g: Game, now: bool) {
 }
 
 /// Dots for the sectors past the streamed ones. That of a star stays until the star's own light
-/// is there, and counts one more than how much of it is seen.
+/// is there, and counts one more than how much of it is seen. That of a sector with nothing grand in it, less than nothing here, stays
+/// until what is in there has come (`far_dots`).
 priv fn find_beacons(mut g: Game, here: (i64, i64, i64)) {
     g.beacons.clear()
     for dx in -2i64..3 { for dy in -2i64..3 { for dz in -2i64..3 {
@@ -100,9 +111,10 @@ priv fn find_beacons(mut g: Game, here: (i64, i64, i64)) {
         let r = cell_stream(c, g.seed)
         let head = draw_header(mut r, c)
         let star = head.kind == SUN_KIND || head.kind == PAIR_KIND
-        if gap(c, here) < 2 && !star { continue }
+        let grand = is_grand(head.kind)
+        if gap(c, here) < 2 && grand && !star { continue }
         push3(mut g.beacons, head.at.sub(g.origin))
-        g.beacons.push(if star { 2.0 } else { beacon_brightness(head.kind).to_f32() })
+        g.beacons.push(if star { 2.0 } else if grand { beacon_brightness(head.kind).to_f32() } else { -beacon_brightness(head.kind).to_f32() })
     } } }
 }
 

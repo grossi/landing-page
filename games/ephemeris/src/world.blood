@@ -66,6 +66,8 @@ pub struct Paint {
     /// than the other, km.
     pub near: f64 = 0.0
     pub far: f64 = 0.0
+    /// Over so many km it comes or goes there, a grain at a time: short of the one, and of the other.
+    pub fades: f64 = 0.0
 }
 
 @derive(Copy)
@@ -155,8 +157,6 @@ pub struct Poi {
 pub struct Stone {
     pub at: math.DVec3
     pub r: f64
-    /// How far it goes up and down from there, for one that stands.
-    pub tall: f64 = 0.0
     /// For one that is drawn out: from its middle to where the ball at its end has its own.
     pub long: math.DVec3 = math.DVec3.ZERO
 }
@@ -201,7 +201,7 @@ pub struct Content {
     pub owned: Vec<u32>
     /// It holds a planet or a star, and is seen from further off.
     pub grand: bool
-    /// Seconds since it streamed in, for the fade up from black.
+    /// Seconds since it streamed in: what is in it comes in over the first of them.
     pub age: f64
 }
 
@@ -485,7 +485,7 @@ priv fn make_hollow(mut c: Content, moon: u64, one: Dealt) {
         // (the smaller one in it has a light of its own)
         let own = Rng.new(c.salt ^ 0x51d)
         // (no stone: that would throw a ship. It only moves who is in its way, `hold_hollows`)
-        small = moonlet(mut c, moon, math.DVec3.splat(r * 0.15), c.nodes[moon].paint, r * 0.40, 0.06, own.next() * std.f64.TAU, 0.5 * own.mid())
+        small = moonlet(mut c, moon, math.DVec3.splat(r * SMALL_MOON), c.nodes[moon].paint, r * 0.40, 0.06, own.next() * std.f64.TAU, 0.5 * own.mid())
         c.nodes[small].paint.mesh = M_MOON
         c.nodes[small].paint.told[3] = 0.4
         drop_stone(mut c, small)

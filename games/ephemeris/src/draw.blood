@@ -371,12 +371,13 @@ priv fn draw_pieces(mut g: Game, ring: Ring, told: [f32; 52], aspect: f64, mut r
     let sees = 1.0 / (1.0 + high * high * (1.0 + aspect * aspect)).sqrt()
     let id = M_PIECES + rings * PIECE_LISTS
     let any = false
-    for made in ring_pieces(ring, g.pieces, g.lat, g.cam, turn(g.cam_q, FORWARD), sees) {
-        let count = made.1.len() / LIST_STRIDE.to_u64()
+    let all = ring_pieces(ring, g.pieces, g.lat, g.cam, turn(g.cam_q, FORWARD), sees)
+    for i in 0..all.len() {
+        let count = all[i].1.len() / LIST_STRIDE.to_u64()
         if count > 0 {
             any = true
-            g.depot.put(id, LIST_STRIDE, made.1.clone(), [])
-            out.push(Draw { program: P_PIECE, mesh: made.0, cull: CULL_BACK, list: id, count, extra: told })
+            g.depot.put(id, LIST_STRIDE, std.mem.take(mut all[i].1), [])
+            out.push(Draw { program: P_PIECE, mesh: all[i].0, cull: CULL_BACK, list: id, count, extra: told })
         }
         id += 1
     }
@@ -498,7 +499,8 @@ priv fn draw_nodes(g: Game, c: Content, mood: Mood, mut out: Vec<Draw>) {
     // home and its finds are lit by the sun, a sector by its own star if it has one
     let near = if c.uid == 0 { 0u64 } else { g.index_of(c.uid) ?? 0 }
     // a sector comes in as it is streamed: the page lets what is drawn of it through a grain at a time, never black
-    let shown = smooth(clamp01(c.age / 1.4))
+    // (and it goes as it came, by how far off its cell is: where the next border is crossed it is let go, `Game.stream`, and by then there is nothing left to see)
+    let shown = smooth(clamp01(c.age / 1.4)) * (if c.uid == 0 { 1.0 } else { kept_in(c, g.absolute()) })
     // what goes round a sun with planets comes in with it, and stands by it where it is drawn.
     // (Cinders do not: they are too small to see from there, and a rock comes in by itself, a grain at a time)
     let aside = math.DVec3.ZERO
@@ -512,7 +514,8 @@ priv fn draw_nodes(g: Game, c: Content, mood: Mood, mut out: Vec<Draw>) {
         let p = n.paint
         if p.program == P_NONE || n.hidden || (n.parent > 0 && c.nodes[n.parent.to_u64()].hidden) { continue }
         let alpha = p.alpha * (if p.program == P_FLARE && p.told[6] > 0.0 { lamp_answers(g, n) } else { 1.0 }) * (if n.by_star && p.program != P_ROCK { whole } else { 1.0 }) * (if p.program != P_MOON { shown } else if c.uid == 0 || n.by_star { 1.0 } else { moon_in(g, c, n.world.t) })
-        if alpha <= 0.0 || !shows_from(p, dist(g.cam, n.world.t)) || belt_hides(n, g.cam) { continue }
+        alpha *= shows_from(p, dist(g.cam, n.world.t))
+        if alpha <= 0.0 || belt_hides(n, g.cam) { continue }
         let blend = if p.additive { ADD } else if is_solid(p.program) { OPAQUE } else if alpha < 1.0 || is_volume(p.program) { ALPHA } else { OPAQUE }
         let cull = if is_volume(p.program) { CULL_FRONT } else if p.program == P_ROCK || p.program == P_MOON { CULL_BACK } else { CULL_NONE }
         let extra = node_told(g, c, n, g.sun_over(near, n.world.t), mood)
@@ -773,6 +776,10 @@ priv fn far_dots(g: Game) -> Vec<f32> {
             // (the least that shows: any fainter, and 1 + left is 1 again, a whole one)
             if left < 0.004 { continue }
             shine = (1.0 + left).to_f32()
+        } else if shine < 0.0 {
+            // and that of a sector without one as what is in there comes
+            shine = -shine * (1.0 - kept_at(cell_at(at.add(g.cam).add(g.origin)), false, g.absolute())).to_f32()
+            if shine < 0.004 { continue }
         }
         push3(mut dots, at)
         dots.push(shine)

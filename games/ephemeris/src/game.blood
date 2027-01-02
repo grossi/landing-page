@@ -914,7 +914,7 @@ priv fn hold_hollows(mut g: Game) {
         // (who is in the way of the smaller one is moved aside by it, no faster than it goes)
         if h.small > 0 {
             let out = g.rig.pos.sub(g.places[i].at(h.small))
-            let room = (0.15 + ship_room(h.r)) * h.r
+            let room = (SMALL_MOON + ship_room(h.r)) * h.r
             if out.length() < room {
                 let to = out.scale(room / std.f64.max(1.0e-6, out.length()) - 1.0)
                 g.rig.pos = g.rig.pos.add(to)
@@ -939,7 +939,7 @@ priv fn lens_of_hollows(mut g: Game) {
         let h = g.places[i].hollows[k]
         if dist(g.rig.pos, g.places[i].at(h.node)) > 1.3 * h.r { continue }
         let (ship, eye) = (in_hollow(g.places[i], h, g.rig.pos), in_hollow(g.places[i], h, g.rig.cam))
-        let p = eye_clear(g.lat, h.shape, ship, eye, eye_room(h.r))
+        let p = eye_clear(g.lat, h.shape, ship, eye, eye_room(h.r), if h.small > 0 { .Some(in_hollow(g.places[i], h, g.places[i].at(h.small))) } else { .None })
         if p != eye { g.rig.cam = from_hollow(g.places[i], h, p) }
     } }
 }

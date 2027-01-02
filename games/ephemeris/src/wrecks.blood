@@ -280,7 +280,7 @@ priv fn tank_train(mut c: Content, mut d: Depot) {
         let way = unit(v3(0.5 * r.mid(), 0.75 + 0.5 * r.mid(), 0.7 * r.mid() + 0.2))
         list(mut lots[i % 2], Xf.of(from.add(way.scale(far)), anywhere(mut r), math.DVec3.splat(1.0 + 7.0 * r.next() * r.next() * r.next())), r.next(), r.mid() * 0.5, r.next(), r.next())
     }
-    for i in 0..2u64 { listed(mut c, mut d, M_STONE + i.to_u32(), lots[i].clone(), Paint { near: PLAIN, ..rock_paint(ICE) }) }
+    for i in 0..2u64 { listed(mut c, mut d, M_STONE + i.to_u32(), lots[i].clone(), near_by(rock_paint(ICE), PLAIN)) }
     beacons(mut c, [train_at(0.0).add(v3(-14.0, 34.0, 0.0)), train_at(1.0).add(v3(6.0, 0.0, 0.0))], 46.0, 0xff5a3a)
     answers(mut c, train_at(0.0).add(v3(-14.0, 34.0, 0.0)), 0xff5a3a)
 }

@@ -45,14 +45,30 @@ pub struct Star {
     pub fire: f64
     pub long: f64
     pub axis: math.DVec3
+    /// How much farther out than that its picture may stand here and there, a share of it: a great one is never quite round.
+    pub rough: f64
     uid: u32
     node: u64
 }
 
 /// How far out its fire stands on the side `way`: as its shader has it (`star`, web/shaders/space.js).
 pub fn Star.edge(s: Star, way: math.DVec3) -> f64 {
-    let to = smoothstep(way.dot(s.axis), 0.45, 1.0)
-    s.fire * (1.0 + s.long * to * to)
+    if s.long <= 0.0 { return s.fire }
+    // (the shader moves each point of a ball outward along the axis, and in toward it: so which of them is seen on that side is looked for)
+    let goal = std.f64.clamp(way.dot(s.axis), -1.0, 1.0)
+    let (low, high) = (-1.0f64, 1.0f64)
+    for _ in 0..22u64 {
+        let mid = 0.5 * (low + high)
+        let p = s.drawn_out(mid)
+        if p.0 < goal * std.f64.hypot(p.0, p.1) { low = mid } else { high = mid }
+    }
+    let p = s.drawn_out(high)
+    s.fire * std.f64.hypot(p.0, p.1)
+}
+/// Where the point of its ball is drawn that is at `x` along the axis: how far along, and how far from it, in parts of `fire`.
+priv fn Star.drawn_out(s: Star, x: f64) -> (f64, f64) {
+    let to = smoothstep(x, 0.45, 1.0)
+    (x + s.long * to * to, std.f64.max(0.0, 1.0 - x * x).sqrt() * (1.0 - 0.30 * to))
 }
 /// How much of the ship is the star's, this far out.
 pub fn star_has(r: f64) -> f64 { 1.0 - smoothstep(r, STAR_HOLDS, STAR_REACH) }
@@ -73,11 +89,12 @@ priv fn stars_of(c: Content, mut out: Vec<Star>) {
         if b.ground.is_some() { continue }
         let drawn = if c.uid == 0 { 1.0 } else { b.drawn() }
         let m = c.nodes[b.node].world
-        out.push(Star { at: m.t, radius: b.radius * std.f64.max(1.0, drawn), fire: b.radius * drawn, long: if c.uid != 0 && b.sort == STAR_EATEN { 0.30 } else { 0.0 }, axis: unit(m.x), uid: c.uid, node: b.node })
+        out.push(Star { at: m.t, radius: b.radius * std.f64.max(1.0, drawn), fire: b.radius * drawn, long: if c.uid != 0 { b.long() } else { 0.0 }, axis: unit(m.x), rough: if c.uid != 0 && b.sort == STAR_GIANT { 0.0675 } else { 0.0 }, uid: c.uid, node: b.node })
     }
     if c.kind == PULSAR_KIND { for p in c.pois {
         let m = c.nodes[p.node].world
-        out.push(Star { at: m.t, radius: p.radius, fire: m.x.length(), long: 0.0, axis: math.DVec3.X, uid: c.uid, node: p.node })
+        // (it beats, but its disc is as large as ever: `flare` in web/shaders/deep.js)
+        out.push(Star { at: m.t, radius: p.radius, fire: FLARE_DISC * c.nodes[p.node].paint.size, long: 0.0, axis: math.DVec3.X, rough: 0.0, uid: c.uid, node: p.node })
     } }
 }
 
@@ -294,7 +311,7 @@ priv fn hold_eye(mut g: Game) {
         let out = g.rig.cam.sub(s.at)
         let d = out.length()
         if d > s.radius * 1.5 || d < 1.0e-6 { continue }
-        let least = s.edge(out.scale(1.0 / d)) + 5.0
+        let least = s.edge(out.scale(1.0 / d)) + s.fire * s.rough + 5.0
         if d < least { g.rig.cam = madd(s.at, out, least / d) }
     }
 }
@@ -343,6 +360,27 @@ priv fn test_burns(mut g: Game, most: u64, h: Hands) -> Option<f64> {
         if g.dying() { return .Some(i.to_f64() / 60.0) }
     }
     .None
+}
+
+test "a star's fire ends where it is drawn, on every side, also of one that is drawn out" {
+    let s = Star { at: math.DVec3.ZERO, radius: 500.0, fire: 470.0, long: 0.30, axis: math.DVec3.X, rough: 0.0, uid: 1, node: 0 }
+    for i in 0..200u64 {
+        // a point of the ball, where the shader moves it: `star` in web/shaders/space.js
+        let a = std.f64.PI * (i.to_f64() + 0.5) / 200.0
+        let to = smoothstep(a.cos(), 0.45, 1.0)
+        let p = v3(a.cos() + 0.30 * to * to, a.sin() * (1.0 - 0.30 * to), 0.0).scale(s.fire)
+        assert (s.edge(unit(p)) - p.length()).abs() < 0.5
+    }
+    // and a pulsar's with its disc, at any time of its beat
+    let c = one_of(PULSAR_KIND, 0)
+    let last: f64 = -1.0
+    for t in [0.0f64, 0.2, 0.5, 0.8] {
+        c.step(0.0, t, 0.0)
+        let all: Vec<Star> = []
+        stars_of(c, mut all)
+        assert all.len() == 1 && (last < 0.0f64 || all[0].fire == last)
+        last = all[0].fire
+    }
 }
 
 test "who comes to the sun dies in its fire, and a new flight begins where every flight does" {
