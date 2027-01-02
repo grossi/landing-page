@@ -431,13 +431,15 @@ pub fn hall_hull(g: Ground, i: u64) -> Vec<Block> { if g.hall() == LANTERNS { la
 
 /// Whether a ship at `q`, local km, is in the floor of a hall or in a pillar; and where it is out of that: for a flight that was
 /// left where one is now. (What this version kept is never in one.) Out of a pillar it goes to its side, for that stands
-/// through the deck.
-pub fn hall_frees(g: Ground, lat: [f32], q: math.DVec3) -> Option<math.DVec3> {
+/// through the deck. A lantern ends at the clouds, which `q` is `under` by so much: there it goes up, where that is nearer.
+pub fn hall_frees(g: Ground, lat: [f32], q: math.DVec3, under: f64) -> Option<math.DVec3> {
     if g.hall() == NO_HALL { return .None }
     let p = q
     let near: Vec<Stand> = []
-    for t in hung_or_stood(g, lat) { if dist(t.at.t, q) < PILLAR_REACH * 1.5 { near.push(t.clone()) } }
-    let first = if g.hall() == LANTERNS { LANTERN_FROM } else { PILLAR_FROM }
+    let hangs = g.hall() == LANTERNS
+    // (and who rests on top of one sinks in by no more than the clouds go up and down in a frame)
+    if !hangs || under > 0.5 { for t in hung_or_stood(g, lat) { if dist(t.at.t, q) < PILLAR_REACH * 1.5 { near.push(t.clone()) } } }
+    let first = if hangs { LANTERN_FROM } else { PILLAR_FROM }
     let hulls: Vec<Vec<Block>> = [if near.len() > 0 { hall_hull(g, i) } else { [] } for i in 0..PILLAR_MODELS]
     // (one that only leans on a pillar stays where it is, to the last bit)
     let inside = q.length() < g.stretch + g.probe(lat, unit(q)).land.height
@@ -472,6 +474,7 @@ pub fn hall_frees(g: Ground, lat: [f32], q: math.DVec3) -> Option<math.DVec3> {
         // (where a limb leads it into another, or into the floor: up as well)
         if n > 8 { p = madd(p, d, 1.2) }
     }
+    if hangs && near.len() > 0 && dist(p, q) > under + 1.0 { p = madd(q, unit(q), under + 1.0) }
     .Some(p)
 }
 
@@ -623,15 +626,15 @@ test "a flight that was left where a pillar or a plate is now is moved out of it
                 let t = all[k % all.len()]
                 t.at.at(pillar_limbs(t.model - PILLAR_FROM)[0].0[6 + (k % 9)])
             }
-            let .Some(p) = hall_frees(g, lat, q) else { assert false ; continue }
+            let .Some(p) = hall_frees(g, lat, q, 60.0) else { assert false ; continue }
             moved += 1
-            assert hall_frees(g, lat, p).is_none()
+            assert hall_frees(g, lat, p, 60.0).is_none()
             assert dist(p, q) < 120.0
         }
         assert moved == 60
         // (well clear of both it stays)
         let d = well_of(g).at
-        assert hall_frees(g, lat, d.scale(g.stretch - 60.0)).is_none()
+        assert hall_frees(g, lat, d.scale(g.stretch - 60.0), 60.0).is_none()
     }
 }
 

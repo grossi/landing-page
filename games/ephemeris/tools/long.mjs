@@ -41,7 +41,7 @@ export function frameOf(g) {
   const w = row(PROGRAM.GROUND, true), v = row(PROGRAM.SHIP); if (!w || !v) return null;
   const M = [0, 4, 8].map((c) => [w[HEAD.model + c], w[HEAD.model + c + 1], w[HEAD.model + c + 2]]), l2 = dot(M[0], M[0]), ground = [0, 1, 2].map((i) => w[HEAD.place + i]), ship = [0, 1, 2].map((i) => v[HEAD.place + i]), at = g.debug().p, inn = (x) => M.map((c) => dot(c, sub(x, ground)) / l2 / w[PLANET.unit]);
   // (`told`: what the shaders are told of a lamp, `tell_lamp` in src/worlds/7_long.blood)
-  return { q: inn(ship), eye: inn([0, 0, 0]), told: [9, 13, 12, 16].map((i) => w[SIGNALS + i]), world: (q) => [0, 1, 2].map((i) => at[i] - ship[i] + ground[i] + w[PLANET.unit] * (M[0][i] * q[0] + M[1][i] * q[1] + M[2][i] * q[2])) };
+  return { q: inn(ship), eye: inn([0, 0, 0]), under: w[PLANET.under], told: [9, 13, 12, 16].map((i) => w[SIGNALS + i]), world: (q) => [0, 1, 2].map((i) => at[i] - ship[i] + ground[i] + w[PLANET.unit] * (M[0][i] * q[0] + M[1][i] * q[1] + M[2][i] * q[2])) };
 }
 /** Puts the ship of a game at `from` looking at `to`, both in the frame of planet `p`, and lets `last` seconds go by after. */
 export function putAt(g, p, from, to, last = 0) {

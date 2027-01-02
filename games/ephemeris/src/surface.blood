@@ -173,15 +173,21 @@ pub fn Surface.sow(mut s: Surface, spot: Spot, g: Ground, lat: [f32], fresh: boo
 
 /// Moves `q` out of what stands about on the world at hand: `Scatter.clear`.
 /// Of a lantern there is nothing over the clouds that it hangs from, neither to be seen (`lantern` in web/worlds/8_giant.js) nor to fly into. They lie
-/// lower about a well, and what sinks into them over its root is stopped on top of that, `up`, where the way out to its side is longer.
-priv fn Surface.clear_things(s: Surface, g: Ground, mut q: math.DVec3, r: f64, up: bool) -> bool {
+/// lower about a well. What sinks into them over its root is stopped on top of that, where the way out to its side is longer: the ship, and the lens of one
+/// that is over them or stands there. (That of a ship beside it, under them, goes to its side: on top the clouds would be between the two)
+priv fn Surface.clear_things(s: Surface, g: Ground, mut q: math.DVec3, r: f64) -> bool {
     let .Some(spot) = s.spot else { return false }
     let .Some(i) = s.garden(spot.key()) else { return false }
     if g.hall() != LANTERNS { return s.gardens[i].scatter.clear(mut q, r) }
     let was = q
-    let under = g.stretch + surface_at(g, s.flood, q, s.now.0, s.now.1) - q.length()
-    if under < 0.0 || !s.gardens[i].scatter.clear(mut q, r) { return false }
-    if up && dist(q, was) > under { q = was.scale(1.0 + under / was.length()) }
+    let under = clouds_over(g, q, s.now.0, s.now.1)
+    let ship = r == HULL_ROOM
+    let about = s.q
+    let over = !ship && (s.deep == 0.0 || (s.deep < HULL_ROOM && s.gardens[i].scatter.clear(mut about, 0.5 * HULL_ROOM)))
+    // (the lens keeps its room from the top of it as well)
+    let room = if over { r } else { 0.0 }
+    if under < -room || !s.gardens[i].scatter.clear(mut q, r) { return false }
+    if (ship || over) && dist(q, was) > under + room { q = was.scale(1.0 + (under + room) / was.length()) }
     true
 }
 
@@ -258,6 +264,9 @@ priv fn surface_at(g: Ground, f: Flood, q: math.DVec3, t: f64, age: f64) -> f64 
     f.level + wave_of(g.kind, g.form, at, t, age) - giant_low(g, at) + giant_relief(g, at, age)
 }
 
+/// How far `q` is under the clouds of a giant as they lie there at `t` of the tide and `age` of the world, local km.
+pub fn clouds_over(g: Ground, q: math.DVec3, t: f64, age: f64) -> f64 { g.stretch + surface_at(g, flood_of(g.kind, t), q, t, age) - q.length() }
+
 /// Which way the ground faces under `d`, in the planet's frame. Over a flood or
 /// the crown of a tree it is taken as level.
 priv fn face_of(g: Ground, lat: [f32], d: math.DVec3, level: bool) -> math.DVec3 {
@@ -294,7 +303,7 @@ priv fn clear_blocks(mut s: Surface, g: Ground, mut q: math.DVec3, margin: f64) 
             near = i
         }
     }
-    let met = s.clear_things(g, mut q, margin, margin == HULL_ROOM)
+    let met = s.clear_things(g, mut q, margin)
     if near == 99 { return met }
     if s.blocks_of != near {
         s.blocks = blocks_of(g.kind, near)
@@ -445,7 +454,7 @@ pub fn Surface.step(
     let about = q
     // (so high stands nothing but the large things, and those are asked for wherever one is in reach)
     let among = low < 75.0 || s.by_large(q)
-    let most = if among && s.clear_things(g, mut about, HULL_ROOM, true) { SOFT } else { 1.0 }
+    let most = if among && s.clear_things(g, mut about, HULL_ROOM) { SOFT } else { 1.0 }
     if among && clear_blocks(mut s, g, mut q, HULL_ROOM) {
         let off = turn(spin, unit(q.sub(was)))
         rig.pos = s.center.add(turn(spin, q.scale(g.scale)))
@@ -559,7 +568,7 @@ priv fn open_way(s: Surface, g: Ground, lat: [f32], to: math.DVec3) -> f64 {
             let p = g.sites[s.blocks_of].local(q)
             for b in s.blocks { if !shut && b.clear(mut p, 0.03) { shut = true } }
         }
-        if !shut && s.clear_things(g, mut q, 0.03, false) { shut = true }
+        if !shut && s.clear_things(g, mut q, 0.03) { shut = true }
         if shut { return (i.to_f64() - 1.0) / steps.to_f64() }
     }
     1.0
@@ -606,6 +615,14 @@ priv fn Surface.lens_side(mut s: Surface, ship_in: bool, r: f64, top: f64) -> f6
     smoothstep(s.apart, PARTED, 2.0 * PARTED)
 }
 
+/// The lens comes no nearer to the ship than such a part of its arm: there is nothing to see from there but the ship.
+const LENS_NEAR: f64 = 0.34
+/// `p`, or the place right under it that is just in the flood.
+priv fn sunk_to(s: Surface, g: Ground, p: math.DVec3, t: f64, age: f64) -> math.DVec3 {
+    let high = g.stretch + surface_at(g, s.flood, p, t, age) - 0.05
+    if p.length() > high { p.scale(high / p.length()) } else { p }
+}
+
 /// Takes the lens out of what is solid.
 /// What stands along a long thing, or hangs in a hall, is made of many blocks side by side: out of one it may be in the next, or in the ground. Then once more, and if it finds no room
 /// at all there it comes in toward the ship, which is in none of them. One that lies against stone as near as it may is free: half the room is asked for
@@ -636,11 +653,25 @@ pub fn Surface.chase(mut s: Surface, g: Ground, lat: [f32], anchor: Xf, rig: Rig
     let p = turn(s.inverse, cam.sub(s.center)).scale(k)
     // in within a few frames, and out again slowly; but never by more than two
     // thirds, for nearer than that there is nothing to see but the ship
-    let free = std.f64.max(0.34, if s.altitude * k < 40.0 { open_way(s, g, lat, p) } else { 1.0 })
+    let whole = dist(p, s.q)
+    let free = std.f64.max(LENS_NEAR, if s.altitude * k < 40.0 { open_way(s, g, lat, p) } else { 1.0 })
     s.arm = if free < s.arm { mix(s.arm, free, 0.35) } else { std.f64.min(free, s.arm + 0.015) }
     if s.arm < 1.0 { p = s.q.lerp(p, s.arm) }
     p = over_ground(g, lat, p, 0.16)
     lens_out(mut s, g, lat, mut p)
+    if g.hall() == LANTERNS && s.deep < HULL_ROOM {
+        // over a root the lens is held on top of it. Under a ship that looks up from there that would be on the ship: then it goes aside, to where the ship's back is
+        let (up, off, least) = (unit(s.q), p.sub(s.q), LENS_NEAR * whole)
+        if off.length() < least {
+            let back = turn(s.inverse, turn(rig.q, UP))
+            let high = off.dot(up)
+            let flat = madd(madd(off, up, -high), madd(back, up, -back.dot(up)), 0.2 * least)
+            if flat.length() > 1.0e-6 {
+                p = madd(madd(s.q, up, high), unit(flat), (least * least - high * high).sqrt())
+                let _ = clear_blocks(mut s, g, mut p, LENS_ROOM)
+            }
+        }
+    }
     if s.flood.stuff == .Liquid {
         // never half in: the picture is drawn as from over the water or as from under it, all of it. The lens goes
         // through where its own way does, and is not put on the other side as soon as the ship is there
@@ -661,14 +692,35 @@ pub fn Surface.chase(mut s: Surface, g: Ground, lat: [f32], anchor: Xf, rig: Rig
         r = if s.lens_in { std.f64.min(r, top - 0.05) } else { std.f64.max(r, top + 0.05) }
         s.held = r - own
         p = p.scale(r / own)
-        // Where a cliff comes up out of the water the way down from over it ends in rock. There the lens comes in toward the ship, on its side of the surface, until it is out
-        if s.lens_in && !over_rock(g, lat, p) {
-            let from = p
-            for n in 1..21u64 {
-                p = from.lerp(s.q, n.to_f64() * 0.05)
-                let high = g.stretch + surface_at(g, s.flood, p, t, age) - 0.05
-                if p.length() > high { p = p.scale(high / p.length()) }
-                if over_rock(g, lat, p) { break }
+        // (what it was held down by must not draw it into the ground, once it is out)
+        if !s.lens_in && s.tug < -1.0e-3 { p = over_ground(g, lat, p, 0.05) }
+        // Where a cliff comes up out of the water the way down from over it ends in rock. There the lens comes in toward the ship until it is out: within a few
+        // frames, and back out slowly
+        let (reach, way) = (1.0f64, p.sub(s.q))
+        if s.lens_in {
+            let least = std.f64.min(1.0, LENS_NEAR * whole / std.f64.max(1.0e-6, way.length()))
+            let free = over_rock(g, lat, p)
+            let n: u64 = 0
+            while !free && reach > least {
+                n += 1
+                reach = std.f64.max(least, 1.0 - 0.04 * n.to_f64())
+                free = over_rock(g, lat, sunk_to(s, g, madd(s.q, way, reach), t, age))
+            }
+            // (and where there is but rock so near as well, round the ship by as little as it takes)
+            let from = way
+            n = 0
+            while !free && n < 72 {
+                n += 1
+                way = turn(math.DQuat.from_axis_angle(unit(s.q), (if n % 2 == 0 { -0.0436 } else { 0.0436 }) * (n + 1).to_f64()), from)
+                free = over_rock(g, lat, sunk_to(s, g, madd(s.q, way, reach), t, age))
+            }
+        }
+        s.span = if reach < s.span { mix(s.span, reach, 0.35) } else { std.f64.min(reach, s.span + 0.015) }
+        if s.span < 1.0 {
+            p = madd(s.q, way, s.span)
+            if s.lens_in { p = sunk_to(s, g, p, t, age) } else {
+                p = over_ground(g, lat, p, 0.16)
+                p = p.scale(std.f64.max(1.0, (g.stretch + surface_at(g, s.flood, p, t, age) + 0.05) / p.length()))
             }
             top = g.stretch + surface_at(g, s.flood, p, t, age)
         }
