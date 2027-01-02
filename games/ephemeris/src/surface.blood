@@ -171,13 +171,17 @@ pub fn Surface.sow(mut s: Surface, spot: Spot, g: Ground, lat: [f32], fresh: boo
 }
 
 /// Moves `q` out of what stands about on the world at hand: `Scatter.clear`.
-priv fn Surface.clear_things(s: Surface, g: Ground, mut q: math.DVec3, r: f64) -> bool {
-    // (over the clouds nothing is seen of a lantern that hangs from them, so there is nothing of it: `lantern` in web/worlds/8_giant.js)
-    if g.hall() == LANTERNS {
-        if q.length() - g.stretch > surface_at(g, s.flood, q, s.now.0, s.now.1) { return false }
-    }
-    if s.spot is .Some(spot) { if s.garden(spot.key()) is .Some(i) { return s.gardens[i].scatter.clear(mut q, r) } }
-    false
+/// Of a lantern there is nothing over the clouds that it hangs from, neither to be seen (`lantern` in web/worlds/8_giant.js) nor to fly into. They lie
+/// lower about a well, and what sinks into them over its root is stopped on top of that, `up`, where the way out to its side is longer.
+priv fn Surface.clear_things(s: Surface, g: Ground, mut q: math.DVec3, r: f64, up: bool) -> bool {
+    let .Some(spot) = s.spot else { return false }
+    let .Some(i) = s.garden(spot.key()) else { return false }
+    if g.hall() != LANTERNS { return s.gardens[i].scatter.clear(mut q, r) }
+    let was = q
+    let under = g.stretch + surface_at(g, s.flood, q, s.now.0, s.now.1) - q.length()
+    if under < 0.0 || !s.gardens[i].scatter.clear(mut q, r) { return false }
+    if up && dist(q, was) > under { q = was.scale(1.0 + under / was.length()) }
+    true
 }
 
 /// Whether one of the large things of the world at hand may be there: `Scatter.reaches`.
@@ -289,7 +293,7 @@ priv fn clear_blocks(mut s: Surface, g: Ground, mut q: math.DVec3, margin: f64) 
             near = i
         }
     }
-    let met = s.clear_things(g, mut q, margin)
+    let met = s.clear_things(g, mut q, margin, margin == HULL_ROOM)
     if near == 99 { return met }
     if s.blocks_of != near {
         s.blocks = blocks_of(g.kind, near)
@@ -440,7 +444,7 @@ pub fn Surface.step(
     let about = q
     // (so high stands nothing but the large things, and those are asked for wherever one is in reach)
     let among = low < 75.0 || s.by_large(q)
-    let most = if among && s.clear_things(g, mut about, HULL_ROOM) { SOFT } else { 1.0 }
+    let most = if among && s.clear_things(g, mut about, HULL_ROOM, true) { SOFT } else { 1.0 }
     if among && clear_blocks(mut s, g, mut q, HULL_ROOM) {
         let off = turn(spin, unit(q.sub(was)))
         rig.pos = s.center.add(turn(spin, q.scale(g.scale)))
@@ -554,7 +558,7 @@ priv fn open_way(s: Surface, g: Ground, lat: [f32], to: math.DVec3) -> f64 {
             let p = g.sites[s.blocks_of].local(q)
             for b in s.blocks { if !shut && b.clear(mut p, 0.03) { shut = true } }
         }
-        if !shut && s.clear_things(g, mut q, 0.03) { shut = true }
+        if !shut && s.clear_things(g, mut q, 0.03, false) { shut = true }
         if shut { return (i.to_f64() - 1.0) / steps.to_f64() }
     }
     1.0

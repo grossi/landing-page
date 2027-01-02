@@ -11,6 +11,8 @@ import { Game, e, numbers } from './core.mjs';
 const DT = 1 / 60, HIGH = 78, len = (v) => Math.hypot(...v), unit = (v) => v.map((c) => c / len(v)), sub = (a, b) => a.map((c, i) => c - b[i]), dot = (a, b) => a.reduce((s, c, i) => s + c * b[i], 0), cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const list = (size, fn) => { let n = 0; const v = numbers([], 13 * 600, (a, c, o, m) => { n = fn(o, m); }); return Array.from({ length: n }, (_, i) => v.slice(i * size, i * size + size)); };
 const hulls = new Map(), hull = (name, fn) => { if (!hulls.has(name)) hulls.set(name, list(7, fn)); return hulls.get(name); };
+/** The lanterns and pillars of a giant: which, where its middle is, how large, and its rods in the planet's own frame, local km. */
+const things13 = (p) => list(13, (o, m) => e.eph_pillars(p.seed, p.dealt, p.radius, o, m)).map((t) => { const size = len(t.slice(4, 7)), to = (q) => [0, 1, 2].map((j) => t[1 + j] + t[4 + j] * q[0] + t[7 + j] * q[1] + t[10 + j] * q[2]); return { model: t[0], root: t.slice(1, 4), size, rods: hull(`8:${t[0]}`, (o, m) => e.eph_pillar_hull(t[0], o, m)).filter((r) => r[6] > 0).map((r) => ({ a: to(r.slice(0, 3)), b: to(r.slice(3, 6)), r: r[6] * size })) }; });
 /** Each large thing of a planet as rods in the planet's own frame, local km. */
 function things(p) {
   const giant = p.make % 16 === 8;
@@ -64,6 +66,21 @@ for (const [what, day, pick] of [['pillars of a giant', option('--day', '2026112
     e.eph_free(g.h);
   }
   say(tried > 7 && past === tried, `${past} of ${tried} ships fly over the root of a lantern, five of its km over the clouds, as if nothing were there${past < tried ? `; one comes no nearer than ${nearest.toFixed(1)} km` : ''}`);
+}
+{ let tried = 0, down = 0, deepest = 9, thrown = 0; // and from over it down into the clouds right there, or beside its middle. (How deep one is in it goes by the shorter way out: to its side, or up)
+  for (const p of near('20261127', 4).filter((q) => q.make % 16 === 8)) {
+    const list_ = things13(p).filter((t) => t.model < 16); if (!list_.length || tried > 15) continue;
+    const g = over('20261127', p);
+    for (const t of list_.filter((_, i) => i % 9 === 4).slice(0, 8)) {
+      const up = unit(t.root), side = unit(cross(up, [0.3, 0.2, 0.9])), R = len(t.root) + 92 * t.size, by = (tried % 3) * 2, at = (h) => up.map((c, i) => c * (R + h) + side[i] * by);
+      putAt(g, p, at(0), at(-60)); tried++; let last = 99, touch = false;
+      for (let i = 0; i < 700; i++) { const f = frameOf(g); if (!f) break; g.frame(DT, ...steer(g, f, at(-60)), i < 90); const now = frameOf(g), step = now ? len(sub(now.q, f.q)) : 0;
+        if (step > last + 0.6) thrown = Math.max(thrown, step); last = Math.max(step, last * 0.9); if (now && g.debug().deep > 0) deepest = Math.min(deepest, Math.max(off(t.rods, now.q), -g.debug().deep)); if (now && g.debug().deep > 0 && off(t.rods, now.q) < 0.5) touch = true; if (now && len(now.q) < R - 27 * t.size) break; }
+      if (touch) down++;
+    }
+    e.eph_free(g.h);
+  }
+  say(tried > 7 && down > 0.5 * tried && deepest > -0.3 && !thrown, `${tried} ships go down into the clouds over the root of one, and ${down} come to it: none gets farther into it than ${Math.max(0, -deepest).toFixed(2)} km, and ${thrown ? `one is thrown ${thrown.toFixed(1)} km in a frame` : 'none is thrown'}`);
 }
 { const g = new Game('20261231'), R = 1950, k = e.eph_baker(0, 6, 1, R), into = (q) => numbers(unit(q), 3, (a, n, o, m) => e.eph_land(k, a, n, o, m))[0] - (len(q) - R); let inn = 0, seen = 0;
   g.start(6); g.park(6, -14.81, 37, -0.4, 180, 0);

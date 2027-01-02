@@ -616,7 +616,7 @@ pub fn choir_land(g: Ground, lat: [f32], q: math.DVec3, n: math.DVec3, d: math.D
         let ridge = own * (5.5 + 4.0 * noise(lat, n, 0.021) + 1.6 * noise(lat, n, 0.3)) * (1.0 - plate.edge / 5.0) - 0.6
         if ridge > h {
             // (its foot goes down to whatever lies there, or it would be a step where the ground is deep)
-            h = mix(h, ridge, smoothstep(5.0 - plate.edge, 0.0, 1.2) * smoothstep(own, 0.0, 0.1))
+            h = mix(h, ridge, smoothstep(5.0 - plate.edge, 0.0, 1.2))
             matter = mix(matter, 0.4, smoothstep(ridge, -0.2, 0.3))
         }
     }

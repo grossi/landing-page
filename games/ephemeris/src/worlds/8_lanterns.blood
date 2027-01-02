@@ -9,8 +9,6 @@ pub const LANTERN_FROM: u64 = 96
 pub const LANTERN_MODELS: u64 = 16
 /// Its place is so far under the clouds that it hangs from; and nothing of one is farther than this from there, local km.
 const LANTERN_MID: f64 = -75.0
-/// And the clouds go up and down by about so much.
-const LANTERN_CLOUD: f64 = 3.0
 pub const LANTERN_REACH: f64 = 110.0
 /// Km from one to the next, about, and the most of them on a planet, about: on a large one they hang farther apart.
 const LANTERNS_APART: f64 = 190.0
@@ -417,11 +415,7 @@ pub fn lantern_hull(i: u64) -> Vec<Block> {
         let n = 1 + ((r[k] - r[k - 1]).abs() * 0.5).to_u64()
         for j in 0..n {
             let (u, v) = (j.to_f64() / n.to_f64(), (j + 1).to_f64() / n.to_f64())
-            let (from, to) = (path[k - 1].lerp(path[k], u), path[k - 1].lerp(path[k], v))
-            // (over the clouds there is nothing of it to be seen, and nothing to fly into: its root goes up to them and no farther)
-            let room = -LANTERN_MID - LANTERN_CLOUD - std.f64.max(from.y, to.y)
-            let thick = std.f64.min((if lit > 0.8 { 0.98 } else { 0.9 }) * mix(r[k - 1], r[k], (u + v) * 0.5), room)
-            if thick > 0.0 { out.push(Block.Rod { a: from, b: to, r: thick }) }
+            out.push(Block.Rod { a: path[k - 1].lerp(path[k], u), b: path[k - 1].lerp(path[k], v), r: (if lit > 0.8 { 0.98 } else { 0.9 }) * mix(r[k - 1], r[k], (u + v) * 0.5) })
         }
     } }
     for p in made.pods {
