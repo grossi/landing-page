@@ -165,7 +165,6 @@ priv fn star_field(seed: u32) -> Vec<f32> {
 
 pub fn Game.absolute(g: Game) -> math.DVec3 { g.rig.pos.add(g.origin) }
 
-priv fn body_node(g: Game, body: u64) -> u64 { g.places[0].bodies[body].node }
 
 /// Behind the title only the outer world and the open sky.
 priv fn show_system(mut g: Game, show: bool) {
@@ -296,7 +295,8 @@ priv fn step_pace(mut g: Game, slow: bool, dt: f64) {
         g.pace = std.f64.INFINITY
         g.hole.wish = false
     }
-    g.press = if g.slows { std.f64.min(1.0, g.press + dt / 0.3) } else { 0.0 }
+    // (in a moment of no time nobody lets go: whoever comes back to a flight finds it braking as it was)
+    if g.slows { g.press = std.f64.min(1.0, g.press + dt / 0.3) } else if dt > 0.0 { g.press = 0.0 }
     let yields = g.hole_yields()
     let circle: Option<f64> = if g.slows { star_circle(g) } else { .None }
     if circle is .Some(at) && at > 0.0 {
@@ -316,7 +316,8 @@ priv fn step_pace(mut g: Game, slow: bool, dt: f64) {
         // (never far below what the ship does: one that was thrown cannot stop yet)
         let pace = std.f64.max(std.f64.min(g.pace, speed) - shed * dt, speed - 0.3 * shed)
         g.pace = if pace < CRAWL * g.usual { 0.0 } else { pace }
-        if g.stands() { g.hole.held_at = if yields || circle.is_some() { 0.0 } else { g.stops_at() } }
+        // (from so far out that there is no circle round the hole yet, one stops where one is, and stays: it draws only who drifts)
+        if g.stands() { g.hole.held_at = if yields || circle.is_some() || !g.hole_holds() { 0.0 } else { g.stops_at() } }
     }
     let want = if g.pace == std.f64.INFINITY { 0.0 } else { 1.0 - clamp01(g.pace / g.usual) }
     // (as it goes on, one steers again as fast as the ship gathers speed)
@@ -837,22 +838,38 @@ priv fn world_limit(g: Game, nose: math.DVec3, soon: f64) -> f64 {
     least
 }
 
-/// How large an open moon may stand in the view, its radius by how far it is, before its mesh is there: about a pixel. Till then it is drawn as a ball.
+/// How large an open moon may stand in the view, its radius by how far it is, before its mesh is wanted: about a pixel. Till it is made it is drawn as a ball.
 const NET_DUE: f64 = 0.0008
-/// So much of a mesh is made in a frame (`Nets.go_on`): some tenths of a millisecond, and behind the title, where nobody flies, four times that.
+/// And how large before one sees that it was one: under three pixels. (At seven a bright ball turned into a dark cage before one's eyes)
+const NET_SEEN: f64 = 0.0015
+/// So much of a mesh is made in a frame (`Nets.go_on`): some tenths of a millisecond; three times that while one in view waits for its own, and twelve times behind
+/// the title, where nobody flies: there all of them are done within a second.
 const NET_STEPS: u64 = 30000
-/// Makes the shapes of open moons, a little in each frame from the title on. One that is near already, in a flight that is taken up, is made at once.
+/// Makes the shapes of open moons, a little in each frame from the title on, the one that stands largest in the view first: behind the title, in the view from where
+/// a flight begins. One that is near already, in a flight that is taken up, is made at once. (All that are due were once made at once: who was off early waited 80 ms
+/// for a frame)
 priv fn step_nets(mut g: Game) {
     if g.hollow_made == (1 << HOLLOWS) - 1 { return }
-    // (behind the title the page has still to make its shaders, and nobody is near one)
-    if g.phase != .Title { for c in g.places { for h in c.hollows {
-        if g.hollow_made >> h.shape & 1 == 1 || h.r < NET_DUE * dist(g.rig.cam, c.at(h.node)) { continue }
-        let n = Nets.new(h.shape)
-        while !n.go_on(g.lat, 1 << 40) { }
-        put_net(mut g.depot, mut g.hollow_made, move n)
-    } } }
+    let (next, largest, goes_on) = (HOLLOWS, NET_DUE, false)
+    let title = g.phase == .Title
+    let eye = if title { SPAWN.sub(g.origin) } else { g.rig.cam }
+    for c in g.places { for h in c.hollows {
+        if g.hollow_made >> h.shape & 1 == 1 { continue }
+        let size = h.r / std.f64.max(1.0, dist(eye, c.at(h.node)))
+        if size >= NET_SEEN && !title {
+            let n = Nets.new(h.shape)
+            while !n.go_on(g.lat, 1 << 40) { }
+            put_net(mut g.depot, mut g.hollow_made, move n)
+        } else if size > largest {
+            next = h.shape
+            largest = size
+        }
+        if size > NET_DUE && h.shape == g.nets.shape && (g.nets.part > 0 || g.nets.at > 0) { goes_on = true }
+    } }
+    // (one that is begun is finished first, if it is in view as well)
+    if next < HOLLOWS && g.hollow_made >> next & 1 == 0 && !(goes_on && g.hollow_made >> g.nets.shape & 1 == 0) { if g.nets.shape != next { g.nets = Nets.new(next) } }
     if g.hollow_made >> g.nets.shape & 1 == 0 {
-        if !g.nets.go_on(g.lat, NET_STEPS * (if g.phase == .Title { 4 } else { 1 })) { return }
+        if !g.nets.go_on(g.lat, NET_STEPS * (if title { 12 } else if next < HOLLOWS { 3 } else { 1 })) { return }
         put_net(mut g.depot, mut g.hollow_made, std.mem.replace(mut g.nets, Nets.new(0)))
     }
     for k in 0..HOLLOWS { if g.hollow_made >> k & 1 == 0 {

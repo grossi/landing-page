@@ -1986,7 +1986,7 @@ pub struct LibraryLife {
     lee: [f64; 8] = [0.0; 8]
     /// How far the seeds in the stacks have been fooled, 0..1.
     warm: f64 = 0.0
-    /// Over which of the ways into the stacks trees stand. Not looked at yet: none said. (Kept in a place of its own: `ways_pages` in src/keep.blood)
+    /// Over which of the ways into the stacks trees stand. Not looked at yet: none said. (Kept in a place of its own: `Game.put_down` in src/keep.blood)
     @Keep(skip) ways: Vec<bool> = []
     nested: bool = false
     /// Full of a nest's seed, and sinking.
