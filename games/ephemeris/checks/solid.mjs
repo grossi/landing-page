@@ -83,15 +83,24 @@ for (const [what, day, pick] of [['pillars of a giant', option('--day', '2026112
   say(!refused && moved < 0.01, `${n} ships that rest over the root of one are left and gone on with: none is moved by more than ${moved.toFixed(2)} km`);
   say(leap < 1.25 && least > 0.2, `and their camera comes no nearer than ${least.toFixed(2)} km, and never by more than ${leap.toFixed(2)} in a frame`);
 }
-{ // beside a cliff under water, from a hundred spots
-  const g = new Game('20261231'), R = 1950, k = e.eph_baker(0, 6, 1, R), into = (q) => numbers(unit(q), 3, (a, n, o, m) => e.eph_land(k, a, n, o, m))[0] - (len(q) - R); let inn = 0, seen = 0, least = 9, leap = 1, s = 11; const r = () => (s = (s * 48271) % 2147483647) / 2147483647;
+{ // beside a cliff under water: round one spot, so near to it that there is hardly room for a lens, and farther and farther about
+  const g = new Game('20261231'), R = 1950, k = e.eph_baker(0, 6, 1, R), into = (q) => numbers(unit(q), 3, (a, n, o, m) => e.eph_land(k, a, n, o, m))[0] - (len(q) - R); let s = 11; const r = () => (s = (s * 48271) % 2147483647) / 2147483647;
   g.start(6);
-  for (let i = 0; i < 100; i++) {
-    const wide = i % 2 ? 0.003 : 0.03, x = r(), y = r(), z = r(), a = r(), b = r(); let was = 0;
-    g.park(6, -14.81 + (i && wide * (2 * x - 1)), 37 + (i && wide * (2 * y - 1)), i ? -0.2 - 1.3 * z : -0.4, i ? 360 * a : 180, i && -30 + 60 * b);
-    for (let j = 0; j < 90; j++) { g.frame(DT, i % 3 === 1 ? 0.6 : 0, 0, false, { slow: i % 3 !== 2 }); const f = frameOf(g); if (!f || j < 11) continue; if (into(f.q) > -0.05) { was = 0; continue; } const arm = len(sub(f.eye, f.q)); seen++; if (into(f.eye) > 0.02) inn++; least = Math.min(least, arm); if (was) leap = Math.max(leap, arm / was, was / arm); was = arm; }
+  for (const [wide, many, deep] of [[0.006, 60, () => -0.1 - 0.2 * r()], [0.003, 50, () => -0.2 - 1.3 * r()], [0.03, 50, () => -0.2 - 1.3 * r()]]) {
+    let inn = 0, seen = 0, least = 9, leap = 1, swing = 0;
+    for (let i = 0; i < many; i++) {
+      const la = -14.81 + wide * (2 * r() - 1), lo = 37 + wide * (2 * r() - 1), at = deep(); let was = null;
+      g.park(6, la, lo, at, 360 * r(), -25 + 50 * r());
+      for (let j = 0; j < 100; j++) {
+        g.frame(DT, i % 4 === 1 ? 0.6 : 0, i % 4 === 2 ? 0.3 : 0, false, { slow: i % 4 !== 3 }); const f = frameOf(g); if (!f || j < 11) continue;
+        // (not while the ship lies in the surface itself, where the lens is on its way from one side of it to the other)
+        if (into(f.q) > -0.05 || g.debug().deep < 0.05) { was = null; continue; }
+        const off = sub(f.eye, f.q), arm = len(off), way = unit(off); seen++; if (into(f.eye) > 0.02) inn++; least = Math.min(least, arm);
+        if (was) { leap = Math.max(leap, arm / was.arm, was.arm / arm); swing = Math.max(swing, 2 * Math.asin(Math.min(1, len(sub(way, was.way)) / 2)) * 180 / Math.PI); } was = { arm, way };
+      }
+    }
+    say(seen > 50 * many && !inn && least > 0.15 && leap < 1.25 && swing < 12, `within ${wide} degrees of a cliff under water, ${many} starts: the camera is in the rock in ${inn} of ${seen} frames, comes no nearer to the ship than ${least.toFixed(2)} km, and never by more than ${leap.toFixed(2)} or round it by ${swing.toFixed(0)} degrees in a frame`);
   }
   e.eph_free(g.h); e.eph_baker_free(k);
-  say(seen > 5000 && !inn && least > 0.15 && leap < 1.25, `beside a cliff under water the camera is in the rock in ${inn} of ${seen} frames, comes no nearer to the ship than ${least.toFixed(2)} km, and never by more than ${leap.toFixed(2)} in a frame`);
 }
 finish();

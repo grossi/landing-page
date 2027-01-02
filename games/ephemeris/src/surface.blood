@@ -696,7 +696,7 @@ pub fn Surface.chase(mut s: Surface, g: Ground, lat: [f32], anchor: Xf, rig: Rig
         if !s.lens_in && s.tug < -1.0e-3 { p = over_ground(g, lat, p, 0.05) }
         // Where a cliff comes up out of the water the way down from over it ends in rock. There the lens comes in toward the ship until it is out: within a few
         // frames, and back out slowly
-        let (reach, way) = (1.0f64, p.sub(s.q))
+        let (reach, way, swung) = (1.0f64, p.sub(s.q), false)
         if s.lens_in {
             let least = std.f64.min(1.0, LENS_NEAR * whole / std.f64.max(1.0e-6, way.length()))
             let free = over_rock(g, lat, p)
@@ -714,9 +714,13 @@ pub fn Surface.chase(mut s: Surface, g: Ground, lat: [f32], anchor: Xf, rig: Rig
                 way = turn(math.DQuat.from_axis_angle(unit(s.q), (if n % 2 == 0 { -0.0436 } else { 0.0436 }) * (n + 1).to_f64()), from)
                 free = over_rock(g, lat, sunk_to(s, g, madd(s.q, way, reach), t, age))
             }
+            swung = n > 0 && free
+            if n > 0 && !free { way = from }
         }
-        s.span = if reach < s.span { mix(s.span, reach, 0.35) } else { std.f64.min(reach, s.span + 0.015) }
-        if s.span < 1.0 {
+        let next = if reach < s.span { mix(s.span, reach, 0.35) } else { std.f64.min(reach, s.span + 0.015) }
+        // (on its way back out it waits before what rock there is between)
+        if !(s.lens_in && next > s.span && !over_rock(g, lat, sunk_to(s, g, madd(s.q, way, next), t, age))) { s.span = next }
+        if s.span < 1.0 || swung {
             p = madd(s.q, way, s.span)
             if s.lens_in { p = sunk_to(s, g, p, t, age) } else {
                 p = over_ground(g, lat, p, 0.16)
