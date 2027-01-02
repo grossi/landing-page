@@ -52,13 +52,14 @@ const draw = (g, test) => { const d = g.list(); for (let i = 0; i < g.draws; i++
 for (const sort of sorts) {
   const { crop, mid, way, roof } = HALLS[sort], p = all.find((q) => q.make === 7 + 16 * sort), models = likenesses(9 + sort, crop), hulls = [0, 1, 2].map((m) => { let n = 0; const v = numbers([], 7 * 800, (a, l, o, c) => { n = e.eph_hull(p.make, crop, m, o, c); }); return Array.from({ length: n }, (_, i) => v.slice(i * 7, i * 7 + 7)); });
   // ---- 0: how they lie ----
-  { let many = 0, seats = 0, off = 0, close = 0, worst = 0, among = 0, across = 0, others = 0, snow = 0; let points = 0; const wide = { 12: 1, 13: 1.16, 14: 1, 15: 1.38 }[sort];
+  { let many = 0, seats = 0, off = 0, sunk = 0, lowest = 0, close = 0, worst = 0, among = 0, across = 0, others = 0, snow = 0; let points = 0; const wide = { 12: 1, 13: 1.16, 14: 1, 15: 1.38 }[sort];
     for (const o of all.filter((w) => w.make % 16 === 7 && (w.make >> 4 === sort || w.sort === `more${{ 13: '07', 15: '10' }[sort]}`)).slice(0, 14)) {
       const k = e.eph_baker(o.seed, o.dealt, 0, o.radius), R = o.radius / Math.min(1, o.radius / 620), over = o.mark === 'none' ? unit([0.61, 0.5, 0.615]) : unit(o.way), high = numbers(over, 3, (a, c, w, m) => e.eph_land(k, a, c, w, m))[0]; let n = 0;
       // (over the landmark, if it has one)
       const v = numbers(over.map((c) => c * (R + high + 25)), 60000, (a, c, w, m) => { n = e.eph_things(k, o.make, a, c, w, m); }), its = Array.from({ length: n }, (_, i) => v.slice(i * 12, i * 12 + 12)).filter((t) => t[0] === crop);
       const rim = its.flatMap((t) => Array.from({ length: 16 }, (_, i) => { const a = i * 0.3927, l = sort === 13 || sort === 15 ? [0.45 * Math.sin(a) * t[9], 0, (sort === 13 ? 1 : 1.25) * Math.cos(a) * t[9]] : [(sort === 12 ? 0.95 : 0.5) * Math.sin(a) * t[9], 0, (sort === 12 ? 0.95 : 0.5) * Math.cos(a) * t[9]]; return turn(t.slice(5, 9), l).map((c, j) => c + t[2 + j]); }));
-      if (rim.length) { const high = []; for (let i = 0; i < rim.length; i += 2000) { const some = rim.slice(i, i + 2000); high.push(...numbers(some.flatMap((q) => unit(q)), some.length * 3, (a, c, w, m) => e.eph_land(k, a, c, w, m))); } rim.forEach((q, i) => { const t = its[i >> 4], up = (long(q) - R - high[i * 3]) / t[9]; worst = Math.max(worst, up); if (up > 0.17) off++; }); }
+      // (and is as good as on it: half of its rim no more than that under the ground)
+      if (rim.length) { const high = [], ups = []; for (let i = 0; i < rim.length; i += 2000) { const some = rim.slice(i, i + 2000); high.push(...numbers(some.flatMap((q) => unit(q)), some.length * 3, (a, c, w, m) => e.eph_land(k, a, c, w, m))); } rim.forEach((q, i) => { const t = its[i >> 4], up = (long(q) - R - high[i * 3]) / t[9]; worst = Math.max(worst, up); if (up > 0.17) off++; ups[i & 15] = up; if ((i & 15) === 15) { const mid = [...ups].sort((a, b) => a - b)[8]; lowest = Math.min(lowest, mid); if (mid < -0.17) sunk++; } }); }
       its.forEach((a, i) => { for (const b of its.slice(i + 1)) if (long(sub(a.slice(2, 5), b.slice(2, 5))) < wide * (a[9] + b[9])) close++; });
       // (what else has a hull and stands in one of them, or so near that it goes into its wall)
       const FOOT = { 12: [0.7], 13: [0.85, 1.15], 14: [0.95], 15: [0.5, 1.34] }[sort], own_ = (h, q) => turn([-h[5], -h[6], -h[7], h[8]], sub(q, h.slice(2, 5))).map((c) => c / h[9]);
@@ -68,7 +69,7 @@ for (const sort of sorts) {
       if (sort === 15) for (let t = 0; t < 110; t += 5) for (const q of airs(k, over.map((c) => c * (R + high + 6)), 3000 + t)) if ((near_.get(at_(q).join()) ?? []).some((h) => { const l = own_(h, q); return Math.abs(l[0]) < 0.45 && Math.abs(l[2]) < 1.3 && l[1] < 0.45; })) snow++;
       many += its.length; points += rim.length; seats++; e.eph_baker_free(k);
     }
-    say(many > 0 && off < points / (sort === 13 ? 1500 : 2000) && !close && !among && !across && !snow, `sort ${sort}: ${many} halls on ${seats} planets; ${off} of ${points} points of their rims hang more than a sixth of their size over the ground (at most ${worst.toFixed(2)}), ${close} touch another, and of ${others} other large things ${among} stand in one and ${across} in its wall${sort === 15 ? `; ${snow} puffs of avalanches are in one` : ''}`); }
+    say(many > 0 && off < points / (sort === 13 ? 1500 : 2000) && !sunk && !close && !among && !across && !snow, `sort ${sort}: ${many} halls on ${seats} planets; ${off} of ${points} points of their rims hang more than a sixth of their size over the ground (at most ${worst.toFixed(2)}), ${sunk} are sunk into it (at most ${(-lowest).toFixed(2)}), ${close} touch another, and of ${others} other large things ${among} stand in one and ${across} in its wall${sort === 15 ? `; ${snow} puffs of avalanches are in one` : ''}`); }
   if (how) continue;
   // ---- 1: hull and walls, in parts of its size ----
   for (let m = 0; m < 3; m++) {

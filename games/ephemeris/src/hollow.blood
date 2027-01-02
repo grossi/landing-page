@@ -17,6 +17,8 @@ const H_CAGE: u64 = 3
 const H_GEODE: u64 = 4
 /// A shell with two holes, and a smaller moon that goes round in it.
 pub const H_NEST: u64 = 5
+/// How large that is, of the radius of the one it is in.
+pub const SMALL_MOON: f64 = 0.15
 
 /// One of them: the node that it is, its radius, and which.
 @derive(Copy)
@@ -25,11 +27,8 @@ pub struct Hollow { pub node: u64, pub r: f64, pub shape: u64
     pub small: u64 }
 
 priv fn axis_off(p: math.DVec3, a: math.DVec3) -> f64 { madd(p, a, -p.dot(a)).length() }
-/// The lesser of the two, rounded off where they meet, over `k`.
-priv fn joined(a: f64, b: f64, k: f64) -> f64 { let h = clamp01(0.5 + 0.5 * (b - a) / k)
-    mix(b, a, h) - k * h * (1.0 - h) }
 /// What is left of `a` if `b` is taken out of it.
-priv fn without(a: f64, b: f64, k: f64) -> f64 { -joined(-a, b, k) }
+priv fn without(a: f64, b: f64, k: f64) -> f64 { -soft_min(-a, b, k) }
 
 /// The crystals of a geode: where each stands on the wall, which way it points, how long it is, and how far its six sides are from its middle.
 const GEODE: [[f64; 8]; 52] = [
@@ -151,7 +150,7 @@ priv fn hollow_rock(lat: [f32], shape: u64, p: math.DVec3) -> f64 {
         // (three bridges hold them together)
         let bridge = std.f64.hypot(p.y - 0.30, p.z + 0.42) - 0.075
         let other = std.f64.hypot(p.y + 0.52, p.z - 0.10) - 0.06
-        return joined(without(ball, gap, 0.04), std.f64.max(ball, std.f64.min(bridge, other)), 0.05)
+        return soft_min(without(ball, gap, 0.04), std.f64.max(ball, std.f64.min(bridge, other)), 0.05)
     }
     if shape == H_BORED {
         // (it bends on its way, is wide at both ends, and is as good as polished)
@@ -167,8 +166,8 @@ priv fn hollow_rock(lat: [f32], shape: u64, p: math.DVec3) -> f64 {
         let part = std.f64.TAU / 9.0
         let off = (round - (round / part).round() * part) * far
         out = std.f64.hypot(off, n - 0.88) - 0.075
-        out = joined(out, std.f64.hypot(p.y, far - 0.88) - 0.055, 0.06)
-        for side in [1.0f64, -1.0] { out = joined(out, v3(p.x, p.y - 0.83 * side, p.z).length() - 0.17, 0.10) }
+        out = soft_min(out, std.f64.hypot(p.y, far - 0.88) - 0.055, 0.06)
+        for side in [1.0f64, -1.0] { out = soft_min(out, v3(p.x, p.y - 0.83 * side, p.z).length() - 0.17, 0.10) }
         return std.f64.min(out, n - 0.24) + 0.7 * rough
     }
     if shape == H_GEODE {
@@ -184,13 +183,14 @@ priv fn hollow_rock(lat: [f32], shape: u64, p: math.DVec3) -> f64 {
     without(without(ball, n - 0.70 - rough - 0.04 * (1.0 + noise(lat, p, 3.1)), 0.05), std.f64.min(one, other) + 0.6 * rough, 0.14)
 }
 
-/// Which way is out of the rock at `p`.
-pub fn hollow_out(lat: [f32], shape: u64, p: math.DVec3) -> math.DVec3 {
+/// Which way `how_far` grows fastest at `p`, where it is `here`.
+priv fn steepest(p: math.DVec3, here: f64, how_far: (math.DVec3) -> f64) -> math.DVec3 {
     let e = 0.004
-    let here = hollow_at(lat, shape, p)
-    let n = v3(hollow_at(lat, shape, p.add(v3(e, 0.0, 0.0))) - here, hollow_at(lat, shape, p.add(v3(0.0, e, 0.0))) - here, hollow_at(lat, shape, p.add(v3(0.0, 0.0, e))) - here)
+    let n = v3(how_far(p.add(v3(e, 0.0, 0.0))) - here, how_far(p.add(v3(0.0, e, 0.0))) - here, how_far(p.add(v3(0.0, 0.0, e))) - here)
     if n.length() < 1.0e-9 { unit(p) } else { unit(n) }
 }
+/// Which way is out of the rock at `p`.
+pub fn hollow_out(lat: [f32], shape: u64, p: math.DVec3) -> math.DVec3 { steepest(p, hollow_at(lat, shape, p)) { q => hollow_at(lat, shape, q) } }
 
 /// Holds a ball of radius `room` (in radii) at `p` out of the rock. Answers whether it had to.
 pub fn hollow_holds(lat: [f32], shape: u64, mut p: math.DVec3, room: f64) -> bool {
@@ -204,24 +204,25 @@ pub fn hollow_holds(lat: [f32], shape: u64, mut p: math.DVec3, room: f64) -> boo
     hit
 }
 
-/// The same with how far it is from there.
+/// The same of the rock alone, without its crystals, with how far it is from there.
 priv fn hollow_slope(lat: [f32], shape: u64, p: math.DVec3) -> (f64, math.DVec3) {
-    let e = 0.004
     let here = hollow_rock(lat, shape, p)
-    let n = v3(hollow_rock(lat, shape, p.add(v3(e, 0.0, 0.0))) - here, hollow_rock(lat, shape, p.add(v3(0.0, e, 0.0))) - here, hollow_rock(lat, shape, p.add(v3(0.0, 0.0, e))) - here)
-    (here, if n.length() < 1.0e-9 { unit(p) } else { unit(n) })
+    (here, steepest(p, here) { q => hollow_rock(lat, shape, q) })
 }
 /// How far off the rock ship and eye are held, in radii: so many km, and a share of the radius, for between its corners the picture of it stands out of the sum by up to that.
 pub fn ship_room(r: f64) -> f64 { 0.45 / r + 0.012 }
 pub fn eye_room(r: f64) -> f64 { 0.2 / r + 0.008 }
 /// Where the eye comes to on its way from the ship back to where it would be: to there, or before the first rock.
-pub fn eye_clear(lat: [f32], shape: u64, ship: math.DVec3, eye: math.DVec3, room: f64) -> math.DVec3 {
+/// (`small`: the smaller moon that goes round in it, if it has one. That is as good as a rock, `SMALL_MOON` wide.)
+pub fn eye_clear(lat: [f32], shape: u64, ship: math.DVec3, eye: math.DVec3, room: f64, small: Option<math.DVec3> = .None) -> math.DVec3 {
     let long = dist(ship, eye)
     if long < 1.0e-9 { return eye }
     let way = eye.sub(ship).scale(1.0 / long)
     let t = 0.0f64
     for _ in 0..80 {
-        let free = hollow_at(lat, shape, madd(ship, way, t)) - room
+        let p = madd(ship, way, t)
+        let free = hollow_at(lat, shape, p) - room
+        if small is .Some(at) { free = std.f64.min(free, dist(p, at) - SMALL_MOON - room) }
         if free < 0.0005 { return madd(ship, way, t) }
         t += std.f64.max(0.7 * free, 0.002)
         if t >= long { return eye }
@@ -333,6 +334,21 @@ priv fn Nets.lay_faces(mut n: Nets) {
         }
         if c[0] == 0xffffffff || c[1] == 0xffffffff || c[2] == 0xffffffff || c[3] == 0xffffffff { continue }
         for t in if here { [0u64, 1, 2, 0, 2, 3] } else { [0u64, 2, 1, 0, 3, 2] } { n.tris.push(c[t]) }
+    }
+}
+
+test "the eye does not come into the smaller moon of a nest, wherever that is" {
+    let lat = make_lattice()
+    let room = eye_room(40.0)
+    for k in 0..24u64 {
+        let a = 0.3 + k.to_f64()
+        let at = v3(0.40 * a.cos(), 0.05, 0.40 * a.sin())
+        // the ship on one side of it, and the eye as far behind as it goes
+        for side in [1.0f64, -1.0] {
+            let ship = madd(at, unit(v3(-a.sin(), 0.2 * side, a.cos())), side * (SMALL_MOON + ship_room(40.0) + 0.01))
+            let p = eye_clear(lat, H_NEST, ship, at.scale(2.0).sub(ship), room, .Some(at))
+            assert dist(p, at) >= SMALL_MOON + 0.9 * room
+        }
     }
 }
 

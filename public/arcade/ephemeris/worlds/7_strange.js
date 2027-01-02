@@ -604,7 +604,8 @@ float mistOver(vec3 ray) { return signals[28] <= 0. ? 0. : .96 * (1. - exp(-abov
 // Light in the air round its magnetic poles, where the ice and the glass are. \`d\` is a way
 // up on the planet: the same from under it and from space.
 // (not over a moon: it has no air that could, and those numbers say where its planet is)
-bool lit_() { int s = sort_(); return signals[28] >= 0. && (s == FROZEN || s == SPLASHED || s == GLACIERS); }
+// (\`polar_lights\` in src/worlds/7_marks.blood: a quarter more than the number of its clouds. Of two lands each has its own sort here, and this is one for both)
+bool lit_() { return signals[28] >= 0. && fract(signals[24]) > .1; }
 // (one light over all of a planet, whichever land is under it)
 #ifdef MEETS
 vec3 tint_() { return unpacked(across.y); }

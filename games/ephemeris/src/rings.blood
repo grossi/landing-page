@@ -325,7 +325,7 @@ pub fn ring_pieces(r: Ring, pieces: [Piece], lat: [f32], cam: math.DVec3, nose: 
     for i in 0..lists.len() {
         let shape = i % PIECE_SHAPES
         let mesh = match i / PIECE_SHAPES { 0 => M_CHIP + shape.to_u32(), 1 => M_CHIP + (PIECE_SHAPES + shape).to_u32(), 2 => M_STONE + shape.to_u32(), 3 => M_STONE_MID + shape.to_u32(), _ => M_STONE_FINE + shape.to_u32() }
-        out.push((mesh, lists[i].clone()))
+        out.push((mesh, std.mem.take(mut lists[i])))
     }
     out
 }
