@@ -1493,7 +1493,7 @@ priv fn companion_push(c: Content, ship: math.DVec3, dt: f64) -> math.DVec3 {
 /// The sector of this cell on the day the checks are about, half a minute in.
 priv fn on_the_day(cell: (i64, i64, i64)) -> Content {
     let d = Depot.new()
-    let c = build_sector(cell, seed_of("20261127"), math.DVec3.ZERO, 1, mut d)
+    let c = build_sector(cell, seed_of("20261127"), math.DVec3.ZERO, 1, Deal {}, mut d)
     c.step(0.5, 30.0, 0.0)
     c
 }
@@ -1975,7 +1975,7 @@ test "the moons beyond home keep clear of rings and of other planets, and nothin
                     assert r - std.f64.max(reach_of(c, node), std.f64.max(s.x, s.y)) > clear
                 } else {
                     // (and what goes round a moon is off that)
-                    assert r - c.nodes[node].size.x > c.nodes[of].size.x * 1.05
+                    assert r - c.nodes[node].size.x > c.nodes[of].size.x * 1.05 || c.hollows.any() { h => h.small == node }
                 } }
                 if m is .Orbit { node, r, speed: _, phase: _, tilt: _ } { if kind == 2 { assert r - std.f64.max(reach_of(c, node), c.nodes[node].size.x) > clear } }
             }
@@ -1997,7 +1997,7 @@ test "the moons beyond home keep clear of rings and of other planets, and nothin
             let (one, two) = if ways[0].0 < ways[1].0 { (ways[0], ways[1]) } else { (ways[1], ways[0]) }
             assert two.0 - two.2 > one.1 + one.2
         }
-        if ways.len() > 0 && kind == 2 { for m in c.motions { if m is .Round { node, of, r, speed: _, phase: _, tilt: _, stone: _ } { if of == c.bodies[0].node { for w in ways { assert w.0 - w.2 > r + c.nodes[node].size.x } } } } }
+        if ways.len() > 0 && kind == 2 { for m in c.motions { if m is .Round { node, of, r, speed: _, phase: _, tilt: _, stone: _ } { if of == c.bodies[0].node { for w in ways { assert w.0 - w.2 > r + c.nodes[node].size.x || r - c.nodes[node].size.x > w.1 + w.2 } } } } }
         // whoever is in one is put out of it, wherever that goes meanwhile
         if c.stones.len() == 0 || touched > 40 { continue }
         let i = (x.abs() + 2 * y.abs()).to_u64() % c.stones.len()

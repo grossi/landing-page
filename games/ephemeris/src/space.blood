@@ -35,7 +35,7 @@ priv fn gap(a: (i64, i64, i64), b: (i64, i64, i64)) -> i64 {
 pub fn is_grand(kind: u64) -> bool { kind == 2 || kind == 3 || kind == 4 || kind == 6 }
 
 priv fn build_cell(mut g: Game, c: (i64, i64, i64)) {
-    let made = build_sector(c, g.seed, g.origin, g.next_uid, mut g.depot)
+    let made = build_sector(c, g.seed, g.origin, g.next_uid, g.deal, mut g.depot)
     g.next_uid += 1
     g.places.push(move made)
 }

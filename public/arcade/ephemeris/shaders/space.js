@@ -61,8 +61,8 @@ float clearAir() { float d = 5.5e-5 * (reach - 1.); return exp(-d * d); }
 void main() { writeDepth(); ${body} }`);
 const SOFT = `float soft(vec2 p) { float r = length(p) * 2.; return r < .35 ? mix(1., .8, r / .35) : mix(.8, 0., min(1., (r - .35) / .65)); }`;
 /** For balls: the normal, turned but not moved, and the way to the eye. */
-const ball = vertex('local = position; radial = mat3(model) * position; eye = -world;', 'out vec3 local, radial, eye;');
-const BALL = `${DEPTH} in vec3 local, radial, eye; uniform float time, alpha; uniform vec3 sun;`;
+const ball = vertex('local = position; radial = mat3(model) * position; eye = -world; faces = vec4(extra.xyz, more.x);', 'layout(location = 2) in vec2 more; out vec3 local, radial, eye; out vec4 faces;');
+const BALL = `${DEPTH} in vec3 local, radial, eye; in vec4 faces; uniform float time, alpha; uniform vec3 sun;`;
 
 /** The colors behind everything, in a direction. It is told what the region
  *  it is in looks like (`sky_told` in src/deep.blood):
@@ -620,22 +620,80 @@ vec4 bowls(vec3 p, int own_) {
   }
   return sum;
 }
+vec3 lightOf() { int hue = int(told[1].w + .5); return hue == 0 ? vec3(1.1, .56, .20) : hue == 1 ? vec3(.22, .85, .80) : hue == 2 ? vec3(.66, .44, 1.15) : hue == 3 ? vec3(.95, .85, .45) : vec3(1.05, .36, .44); }
+// Of an open moon what was inside, each shape in a way of its own: its color with the light that is in there. 'l' is where, in radii, 'out_' which way
+// the rock faces there, 'own' the color of its light, 'bare' of its rock
+vec3 insideOf(int shape, vec3 l, vec3 out_, vec3 n, vec3 own, vec3 bare, float day) {
+  float fine = grain(l * 21. + 4.);
+  if (shape == 2) {
+    // cut through: beds about the middle, one over the other, none as thick as the next, and every third or so still shines
+    float deep = length(l) + .06 * (mist(l * 2.6) - .5) + .012 * (fine - .5), t = deep * 10. + 1.1 * sin(deep * 8. + told[0].y), bed = floor(t), at = t - bed, px = fwidth(deep) * 14. + .04;
+    vec2 h = vec2(hash3(ivec3(int(bed), 5, int(told[0].y))).x, hash3(ivec3(int(bed) + 1, 5, int(told[0].y))).x), third = step(vec2(.5), 1. - min(vec2(1.), abs(mod(vec2(bed, bed + 1.) + floor(told[0].y), 3.) - 1.)));
+    float edge = smoothstep(1. - px, 1., at), one = mix(h.x, h.y, edge), lit = mix(third.x, third.y, edge) * (.25 + 3. * at * (1. - at)), seam = smoothstep(.10 + px, 0., at);
+    vec3 rock = bare * mix(.40, 1.35, one) * (.7 + .6 * fine) * (1. - .5 * seam);
+    // (each lights those beside it)
+    return rock * (.10 + .20 * day + own * (.10 + .22 * (1. - at) * (1. - lit))) + own * (lit * (.16 + .62 * grain(l * 9. + 2.) * (.55 + .9 * mist(l * 24.))) + .6 * smoothstep(.30, .08, deep) * (.5 + fine));
+  }
+  if (shape == 3) {
+    // bored: as smooth as glass, with threads of light along it, that one sees again in its walls
+    vec3 q = l - vec3(0., .16 * sin(2.2 * l.x), .13 * sin(1.7 * l.x + .8));
+    float round_ = atan(q.z, q.y) * .7957747 + .30 * sin(l.x * 3.1), off = abs(fract(round_) - .5) * 1.2566 * length(q.yz);
+    vec3 to = normalize(eye), back = reflect(-to, n), along = normalize(model[0].xyz);
+    float rim = pow(1. - clamp(dot(to, n), 0., 1.), 3.), sheen = pow(abs(dot(back, along)), 18.);
+    return bare * (.05 + .10 * day + .05 * fine) + own * (1.15 * smoothstep(.0075, .002, off) + .30 * exp(-off * 22.) + .30 * rim + .035) + vec3(.55, .62, .75) * sheen * .22;
+  }
+  if (shape == 6) {
+    // the smaller moon in it lights the walls as it goes by, and what it does not reach lies in the dark
+    vec3 to = told[1].xyz - l;
+    float far = length(to), rough = mist(l * 13.), on = smoothstep(-.05, .80, dot(out_, to / far) + .9 * (rough - .5) + .25 * (fine - .5));
+    return bare * (.6 + .5 * rough + .3 * fine) * (vec3(1., .74, .42) * on * 1.15 / (.30 + 2.4 * far * far) + vec3(.030, .026, .034) + .10 * day);
+  }
+  // a shell: dust on its walls, and a few veins that light it
+  float vein = pow(1. - abs(2. * grain(l * 3.1 + 3.) - 1.), 22.) * smoothstep(.40, .62, grain(l * 1.7 + 21.)), facing = .5 - .5 * dot(out_, l / max(.05, length(l)));
+  vec3 rock = bare * (.35 + .5 * mist(l * 6.) + .35 * mist(l * 31.) + .3 * fine);
+  return rock * (.05 + .14 * day) + own * (rock * (.16 + .46 * facing) + vein * .95);
+}
 void main() {
   writeDepth();
   // told: 0 which: dust, ice, two faces, sulphur, iron, grooves or a dark one; and a number of its own
   //       2 whether it is drawn out: then it does not face where a ball would
   int look = int(told[0].x + .5);
   vec3 n = normalize(radial), l = normalize(local);
+  // 3 which shape it has, from 1 on, if one can fly into it: then it is told which way it faces, and how much of it was inside. (The small one that lights another has .4)
+  //   4 to 6 where that one is in it, 7 the color of its light
+  int shape = int(told[0].w + .3);
+  float dim = shape == 5 && faces.w < 1.5 ? smoothstep(.30, .97, length(faces.xyz * 2. - 1.)) * .7 + .3 : 1.;
+  bool open_ = shape > 0, cut = shape == 1 || shape == 2 || shape == 3 || shape == 6;
+  float inside_ = open_ ? faces.w : 0.;
+  vec3 within = vec3(0.);
+  if (shape == 5 && inside_ > 1.5) {
+    // a crystal of a geode: flat sides, lit from its foot on up to the point, and one sees the light that is behind it
+    float up = inside_ - 2.; vec3 c = normalize(mat3(model) * (faces.xyz * 2. - 1.)), to = normalize(eye), own = lightOf();
+    // (dark at its foot, and no two of its sides alike)
+    float rim = pow(1. - clamp(dot(c, to), 0., 1.), 2.), veil = grain(local * vec3(17.) + 3.), side = .5 + .5 * dot(faces.xyz * 2. - 1., normalize(vec3(.5, .7, -.5))), sheen = pow(max(0., dot(reflect(-to, c), sun)), 30.);
+    side *= side;
+    pixel = vec4(own * (.035 + .20 * side + (1.05 * up * up + .22 * up) * (.25 + .85 * side)) * (.6 + .8 * veil) + mix(own, vec3(1.), .55) * (.55 * rim * (.15 + up) * up + sheen * .6), alpha);
+    return;
+  }
+  if (open_) { n = normalize(mat3(model) * (faces.xyz * 2. - 1.)); l = local; }
+  // (a cut begins at its rim, and that is asked at each pixel: by corners it would be torn)
+  if (cut) inside_ = max(smoothstep(.04, .30, .95 - length(l)), 1. - smoothstep(.55, .80, dot(normalize(faces.xyz * 2. - 1.), normalize(l))));
+  if (cut && inside_ > 0.) {
+    vec3 own = lightOf();
+    vec3 bare = look == 1 ? vec3(.62, .70, .78) : look == 2 ? vec3(.52, .47, .42) : look == 3 ? vec3(.72, .58, .34) : look == 4 ? vec3(.62, .34, .22) : look == 6 ? vec3(.34, .33, .40) : vec3(.58, .52, .47);
+    within = insideOf(shape, l, normalize(faces.xyz * 2. - 1.), n, own, bare, smoothstep(-.08, .13, dot(n, sun)));
+    if (inside_ > .995) { pixel = vec4(within, alpha); return; }
+  }
   if (told[0].z > .5) n = normalize(mat3(model) * (local / vec3(dot(model[0].xyz, model[0].xyz), dot(model[1].xyz, model[1].xyz), dot(model[2].xyz, model[2].xyz))));
   float px = length(fwidth(l)) + 1e-6;
   float a = mist(l * 6.), b = mist(l * 32. + a);
-  // finer and finer as it comes nearer, each before it would be missed
+  // finer and finer as it comes nearer, each before it would be missed. (What is inside nothing ever struck)
   vec4 pit = vec4(0.);
-  float dust = 0.;
+  float dust = 0., struck = 1. - smoothstep(.15, .45, inside_);
   for (int i = 0; i < 4; i++) {
     float f = 4.5 * exp2(1.75 * float(i)), seen = 1. - smoothstep(.06, .3, px * f);
     if (seen <= 0.) break;
-    pit += bowls(l * f + 7. * float(i), 40 * i) * seen * (1. - .16 * float(i));
+    if (struck > 0.) pit += bowls(l * f + 7. * float(i), 40 * i) * seen * struck * (1. - .16 * float(i));
     dust += (mist(l * f * 9.) - .5) * seen * .5;
   }
   vec3 rock = mix(vec3(.35, .24, .23), vec3(1., .85, .68), smoothstep(.39, .76, a * .7 + b * .5 + dust * .16));
@@ -674,9 +732,23 @@ void main() {
     }
     rock *= clamp(1. - .22 * pit.w + dust * .3, .4, 1.3);
   }
-  vec3 lean = pit.xyz - l * dot(pit.xyz, l), m = normalize(n - mat3(model) * lean / length(model[0].xyz) * .33);
+  vec3 flat_ = open_ ? normalize(faces.xyz * 2. - 1.) : l, lean = pit.xyz - flat_ * dot(pit.xyz, flat_), m = normalize(n - mat3(model) * lean / length(model[0].xyz) * .33);
   float day = smoothstep(-.08, .13, dot(n, sun) + .26 * (b - .5));
-  pixel = vec4(rock * (.075 + day * (.22 + .76 * max(0., dot(m, sun)))) + vec3(.01, .012, .04) + glow, alpha);
+  rock *= dim;
+  if (open_) {
+    // hardly any sun in there, and a light of its own, that comes from the middle and lies in the hollows of the rock
+    day *= 1. - .9 * inside_;
+    if (!cut) {
+      vec3 own = lightOf();
+      float deep_ = smoothstep(.25, 1., inside_) * dim, facing = shape == 4 && length(l) < .5 ? .8 : .5 + .5 * dot(flat_, -l / max(.05, length(l))), vein = pow(1. - abs(2. * grain(l * 3.1 + 3.) - 1.), 22.) * smoothstep(.45, .7, grain(l * 1.7 + 21.));
+      // (the kernel of a cage shines by night, the crystals of a geode at their points)
+      glow += own * deep_ * (mix(rock, vec3(.34 + .2 * (b - .5)), .45) * (.12 + .46 * facing) + vein * .45) * (shape == 4 ? length(l) < .5 ? 2.6 : .8 : 1.);
+      // (and lights its ribs from within)
+      if (shape == 4) glow += own * rock * .55 * max(0., dot(flat_, -normalize(l))) * smoothstep(.25, .5, length(l));
+    }
+  }
+  if (told[0].w > .2 && told[0].w < .5) { float v = pow(1. - abs(2. * grain(l * 2.3 + 5.) - 1.), 6.); glow += vec3(1., .78, .45) * (rock * .5 + .25 + .7 * v); }
+  pixel = vec4(mix(rock * (.075 + day * (.22 + .76 * max(0., dot(m, sun)))) + vec3(.01, .012, .04) + glow, within, cut ? inside_ : 0.), alpha);
 }`)],
   // lays in a flood that was painted small, over the sky that is behind it. Its color
   // is multiplied by its cover, so an edge is as soft as a texel is wide. Depth that

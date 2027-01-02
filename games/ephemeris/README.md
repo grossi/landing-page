@@ -123,6 +123,13 @@ The great moon of a lone planet has a ground to fly over and land on (`moon_grou
 - `checks/moons.mjs` rests over all of a day, and burns down at each: the ship stays where it is, and comes away.
 - A flight that is kept near it says that it is of another version (`KEEP_MOON`), for a game from before would stop on it.
 
+On every fourth planet or so there is a small moon that one can fly into (`src/hollow.blood`), of one of six shapes: a shell, two halves, one bored through, a cage, a geode, and one with a smaller moon in it. Most of them are new, by planets that had none; none is on a planet's list.
+- A shape is one sum, `hollow_at`: how far a place is from its rock. The mesh is drawn from it and the ship is held off by it (`hold_hollows`), so a change of it changes both. Its paint is `insideOf` in `web/shaders/space.js`.
+- Which shape, skin and light each gets is dealt from home outward (`Deal`). It is planned first which places get one at all, by building each once: about 10 ms when a game is made.
+- The meshes are made a little in each frame from the title on (`step_nets`). Until then one is drawn as a ball, and by then it is less than a pixel, or else it is made at once.
+- Who is in one goes where it goes, and nothing else takes or pushes the ship there: no great moon that comes by, no beam, no ring (`open_to_space`). So its way may not come near a star (`STAR_CLEAR`).
+- `checks/open.mjs` asks for all of that, and flies out of each from everywhere. It goes by the picture: the mesh that is sent and the matrix it is drawn with. Once the rock that held the ship was turned some 25 degrees from the one that is drawn, and a check that asked the sum about itself found nothing. (`spin_of` wants axes of length one; those of a small moon are as long as its radius.)
+
 ## A ring from near by
 
 From far a ring is a sheet, painted by how far out it is. That sheet is flat, so near its plane it would fill half the screen; it thins out within 1,300 km of the eye instead (nearer round a small planet), and what is left are pieces, up to 1,900 in view (`src/rings.blood`). They come in five sizes, each strewn over a square that repeats. A piece has one place and one size, and is let in at a pixel or so. A ring does not turn with its planet, and a ship in it goes along with it, so that one can stop among the pieces (but not in that of a moon). A ring beyond home gets its numbers from Blood, not from a sine in the shader, which can differ between GPUs and even between frames. In the thick of a ring this costs about 1 ms a frame at 1920 x 1080 on an M4.
