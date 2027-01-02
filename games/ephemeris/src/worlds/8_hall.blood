@@ -84,7 +84,8 @@ pub fn Well.off(w: Well, d: math.DVec3) -> f64 {
     let r = std.f64.hypot(x, y) / w.wide
     if r > 3.0 { return r }
     let a = std.f64.atan2(y, x)
-    r * (1.0 + w.bent * ((3.0 * a + w.from).sin() + (4.0 * a + w.fourth).sin() + (5.0 * a + w.fifth).sin()))
+    // (the waves of its edge die out on the way there, or the deck would have a cliff where they end)
+    r * (1.0 + w.bent * (1.0 - smoothstep(r, 2.0, 2.9)) * ((3.0 * a + w.from).sin() + (4.0 * a + w.fourth).sin() + (5.0 * a + w.fifth).sin()))
 }
 /// How open the deck is there: 1 in the eye, 0 where there is cloud.
 pub fn well_open(off: f64) -> f64 { 1.0 - smoothstep(off, 0.94, 1.06) }
@@ -472,6 +473,28 @@ pub fn hall_frees(g: Ground, lat: [f32], q: math.DVec3) -> Option<math.DVec3> {
         if n > 8 { p = madd(p, d, 1.2) }
     }
     .Some(p)
+}
+
+test "the deck round a well has no cliff in it, also where its edge is as good as round" {
+    let halls: u64 = 0
+    for seed in 0..400u32 {
+        let g = Ground.new(seed * 131 + 7, 900.0, 8 + 16 * (seed % 64), false)
+        if g.hall() == NO_HALL { continue }
+        halls += 1
+        let w = well_of(g)
+        for i in 0..24u64 {
+            let a = ring_at(i, 24)
+            let way = w.a.scale(a.cos()).add(w.b.scale(a.sin()))
+            let was: f64 = -1000.0
+            for k in 0..90u64 {
+                let far = (1.2 + 0.03 * k.to_f64()) * w.wide
+                let high = well_deck(w.off(unit(madd(w.at, way, far))), 20.0)
+                assert was < -999.0 || (high - was).abs() < 3.2
+                was = high
+            }
+        }
+    }
+    assert halls > 20
 }
 
 test "a hall has its well in the light, no two alike, and a deck over it that is open there and nowhere else" {

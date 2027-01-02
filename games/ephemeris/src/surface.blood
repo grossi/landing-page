@@ -41,6 +41,8 @@ pub struct Surface {
     pub altitude: f64
     pub proximity: f64
     pub flood: Flood
+    /// The tide's clock and the world's, as of this frame.
+    now: (f64, f64)
     /// Local km the ship, and the camera, are under a sea.
     pub deep: f64
     pub cam_deep: f64
@@ -102,7 +104,7 @@ pub struct Surface {
 pub fn Surface.new() -> Surface {
     Surface {
         spot: .None, tiles: Tiles.new(), center: math.DVec3.ZERO, was: math.DVec3.ZERO, inverse: math.DQuat.IDENTITY
-        up: UP, dir: UP, q: math.DVec3.ZERO, altitude: std.f64.INFINITY, proximity: 0.0, flood: Flood {}, deep: 0.0, cam_deep: 0.0, sunk: false
+        up: UP, dir: UP, q: math.DVec3.ZERO, altitude: std.f64.INFINITY, proximity: 0.0, flood: Flood {}, now: (0.0, 0.0), deep: 0.0, cam_deep: 0.0, sunk: false
         launch_ready: false, gardens: [], crops: [], blocks: [], blocks_of: 99, life: Life.new()
         show: Show { parts: [], movers: [] }, wind: math.DVec3.ZERO, grip: 1.0, shake: 0.0, song: 0.0, wrong: 0.0, hit: 0.0, wake: Wake.new(), lore: Lore.new(), over_sea: false, arm: 1.0, was_deep: false
         eased: -1.0, seen: 0.0, near: 0.0, last: 0.0, lens_in: false, lens_known: false, apart: 0.0, span: 1.0, held: 0.0, tug: 0.0, ducks: 0.0, tick: 0.0
@@ -169,8 +171,18 @@ pub fn Surface.sow(mut s: Surface, spot: Spot, g: Ground, lat: [f32], fresh: boo
 }
 
 /// Moves `q` out of what stands about on the world at hand: `Scatter.clear`.
-priv fn Surface.clear_things(s: Surface, mut q: math.DVec3, r: f64) -> bool {
+priv fn Surface.clear_things(s: Surface, g: Ground, mut q: math.DVec3, r: f64) -> bool {
+    // (over the clouds nothing is seen of a lantern that hangs from them, so there is nothing of it: `lantern` in web/worlds/8_giant.js)
+    if g.hall() == LANTERNS {
+        if q.length() - g.stretch > surface_at(g, s.flood, q, s.now.0, s.now.1) { return false }
+    }
     if s.spot is .Some(spot) { if s.garden(spot.key()) is .Some(i) { return s.gardens[i].scatter.clear(mut q, r) } }
+    false
+}
+
+/// Whether one of the large things of the world at hand may be there: `Scatter.reaches`.
+priv fn Surface.by_large(s: Surface, q: math.DVec3) -> bool {
+    if s.spot is .Some(spot) { if s.garden(spot.key()) is .Some(i) { return s.gardens[i].scatter.reaches(q, HULL_ROOM) } }
     false
 }
 
@@ -274,7 +286,7 @@ priv fn clear_blocks(mut s: Surface, g: Ground, mut q: math.DVec3, margin: f64) 
             near = i
         }
     }
-    let met = s.clear_things(mut q, margin)
+    let met = s.clear_things(g, mut q, margin)
     if near == 99 { return met }
     if s.blocks_of != near {
         s.blocks = blocks_of(g.kind, near)
@@ -307,6 +319,7 @@ pub fn Surface.step(
     let spin = spin_of(anchor)
     s.inverse = spin.conjugate()
     s.flood = flood_of(g.kind, clock.t)
+    s.now = (clock.t, clock.age)
 
     // the world has its way with the ship first
     let k = 1.0 / g.scale
@@ -422,8 +435,10 @@ pub fn Surface.step(
     } }
     let was = q
     let about = q
-    let most = if low < 75.0 && s.clear_things(mut about, HULL_ROOM) { SOFT } else { 1.0 }
-    if low < 75.0 && clear_blocks(mut s, g, mut q, HULL_ROOM) {
+    // (so high stands nothing but the large things, and those are asked for wherever one is in reach)
+    let among = low < 75.0 || s.by_large(q)
+    let most = if among && s.clear_things(g, mut about, HULL_ROOM) { SOFT } else { 1.0 }
+    if among && clear_blocks(mut s, g, mut q, HULL_ROOM) {
         let off = turn(spin, unit(q.sub(was)))
         rig.pos = s.center.add(turn(spin, q.scale(g.scale)))
         let into = -vel.dot(off)
@@ -536,7 +551,7 @@ priv fn open_way(s: Surface, g: Ground, lat: [f32], to: math.DVec3) -> f64 {
             let p = g.sites[s.blocks_of].local(q)
             for b in s.blocks { if !shut && b.clear(mut p, 0.03) { shut = true } }
         }
-        if !shut && s.clear_things(mut q, 0.03) { shut = true }
+        if !shut && s.clear_things(g, mut q, 0.03) { shut = true }
         if shut { return (i.to_f64() - 1.0) / steps.to_f64() }
     }
     1.0
