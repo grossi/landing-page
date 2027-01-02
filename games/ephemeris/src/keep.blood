@@ -340,7 +340,7 @@ priv fn sectors_again(mut g: Game, kept: Vec<KeptSector>) {
     let epoch = clock_offset(g.seed)
     for i in 0..kept.len() {
         if i > 0 {
-            let made = build_sector(kept[i].cell, g.seed, g.origin, kept[i].uid, mut g.depot)
+            let made = build_sector(kept[i].cell, g.seed, g.origin, kept[i].uid, g.deal, mut g.depot)
             g.places.push(move made)
         }
         sector_again(mut g.places[i], kept[i], g.time, epoch)
@@ -568,8 +568,10 @@ priv fn stand_clear(mut g: Game) {
                 moved = true
             }
         }
-        if !moved { return }
+        if !moved { break }
     }
+    // (and out of the rock of an open moon, where there was none or a ball: there is mostly room beside it, inside or out)
+    clear_of_hollows(mut g)
 }
 /// The same for a flight that was left over a bare planet, where a long thing runs now (src/worlds/7_long.blood): ship and camera are lifted
 /// straight up out of its ground and of what stands along it, together.

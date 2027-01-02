@@ -414,6 +414,69 @@ pub fn eph_planets(h: u64, mut out: [f64]) -> u32 {
     }
 }
 
+/// How far each of some places is from the rock of a shape of open moon, in its radii: three numbers in, one out.
+@export("eph_open_at")
+pub fn eph_open_at(shape: u32, x: [f64], mut out: [f64]) -> u32 {
+    let lat = make_lattice()
+    for i in 0..x.len() / 3 { out[i] = hollow_at(lat, shape.to_u64(), v3(x[i * 3], x[i * 3 + 1], x[i * 3 + 2])) }
+    (x.len() / 3).to_u32()
+}
+/// The open moons in range, seventeen numbers each: where, absolute, how large, which shape, how far ship and eye are from its rock, in its radii, whether its mesh is made,
+/// and, in its own frame and radii, where the ship is, the smaller moon in it, and the eye.
+@export("eph_open_moons")
+pub fn eph_open_moons(h: u64, mut out: [f64]) -> u32 {
+    std.hot.with_box<App, u32>(h) { a =>
+        let n: u64 = 0
+        for c in a.game.places { for it in c.hollows {
+            if (n + 1) * 17 > out.len() { break }
+            let at = c.at(it.node).add(a.game.origin)
+            let (ship, eye, small) = (in_hollow(c, it, a.game.rig.pos), in_hollow(c, it, a.game.cam), if it.small > 0 { in_hollow(c, it, c.at(it.small)) } else { math.DVec3.ZERO })
+            let v = [at.x, at.y, at.z, it.r, it.shape.to_f64(), hollow_at(a.game.lat, it.shape, ship), hollow_at(a.game.lat, it.shape, eye), (a.game.hollow_made >> it.shape & 1).to_f64(), ship.x, ship.y, ship.z, small.x, small.y, small.z, eye.x, eye.y, eye.z]
+            for j in 0..17u64 { out[n * 17 + j] = v[j] }
+            n += 1
+        } }
+        n.to_u32()
+    }
+}
+
+/// The planets of a cell and their small moons, as they are dealt in this game: how many planets, whether they are a sun's, how many open moons and how many plain round ones, and where the place
+/// lies; and then of each open one where it is, its radius, its shape, how far it goes round from its planet, the radius of that, and how near its way comes to the line over a landmark, in angle, or 9.
+@export("eph_cell_moons")
+pub fn eph_cell_moons(h: u64, x: i32, y: i32, z: i32, mut out: [f64]) -> u32 {
+    let cell = (x.to_i64(), y.to_i64(), z.to_i64())
+    std.hot.with_box<App, u32>(h) { a =>
+        let head = draw_header(mut cell_stream(cell, a.game.seed), cell)
+        if head.kind != 2 && head.kind != 3 || is_kept(cell) { 0 } else {
+            let d = Depot.new()
+            let c = build_sector(cell, a.game.seed, math.DVec3.ZERO, 1, a.game.deal, mut d)
+            c.step(0.0, 30.0, 0.0)
+            let (planets, plain) = (0u64, 0u64)
+            for b in c.bodies { if b.ground is .Some(g) { if !g.moon { planets += 1 } } }
+            for m in c.motions {
+                let node = 0u64
+                if m is .Round { node: n, .. } { node = n }
+                if m is .Orbit { node: n, .. } { node = n }
+                let s = c.nodes[node].size
+                if node > 0 && s.x != 1.0 && s.x == s.y && s.x == s.z && c.nodes[node].paint.told[3] == 0.0 { plain += 1 }
+            }
+            let v = [planets.to_f64(), if head.kind == 3 { 1.0 } else { 0.0 }, c.hollows.len().to_f64(), plain.to_f64(), head.at.x, head.at.y, head.at.z]
+            for i in 0..7u64 { out[i] = v[i] }
+            for k in 0..c.hollows.len() {
+                let h = c.hollows[k]
+                let at = c.at(h.node)
+                let w = [at.x, at.y, at.z, h.r, h.shape.to_f64(), 0.0, 0.0, 9.0]
+                for m in c.motions { if m is .Round { node, of, r, tilt, .. } { if node == h.node { for b in 0..c.bodies.len() { if c.bodies[b].node == of {
+                    w[5] = r
+                    w[6] = c.bodies[b].radius
+                    w[7] = way_clear(c, b, r, tilt, h.r)
+                } } } } }
+                for i in 0..8u64 { out[7 + k * 8 + i] = w[i] }
+            }
+            1
+        }
+    }
+}
+
 /// The solid things in range: x, y, z and radius of each, absolute.
 @export("eph_solids")
 pub fn eph_solids(h: u64, mut out: [f64]) -> u32 {
@@ -640,7 +703,7 @@ pub fn eph_cell(seed: u32, x: i32, y: i32, z: i32, mut out: [u8]) -> u32 {
     let cell = (x.to_i64(), y.to_i64(), z.to_i64())
     let r = cell_stream(cell, seed)
     let head = draw_header(mut r, cell)
-    let c = build_sector(cell, seed, math.DVec3.ZERO, 1, mut d)
+    let c = build_sector(cell, seed, math.DVec3.ZERO, 1, Deal {}, mut d)
     c.step(0.5, 100.0, 0.0)
     let text = "{\"name\":\"${c.name}\",\"beacon\":[${head.at.x},${head.at.y},${head.at.z},${beacon_brightness(head.kind)}],\"pois\":["
     for i in 0..c.pois.len() {

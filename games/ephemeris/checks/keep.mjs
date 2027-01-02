@@ -5,6 +5,7 @@
 import { args, finish, picked, say } from '../tools/common.mjs';
 import { clear, firstLong, frameOf, over as above, putAt } from '../tools/long.mjs';
 import { pillarsOf, wellOf } from '../tools/hall.mjs';
+import { SHAPES, dealt, openMoons, rock, shipRoom } from '../tools/open.mjs';
 import { groundedMoon, near } from '../tools/planets.mjs';
 import { Game, e } from './core.mjs';
 import { DT, add, len, sub, toward, unit } from './gates.mjs';
@@ -34,7 +35,12 @@ const to = (name) => (i, g) => { const p = at(g, name), s = toward(g.debug(), [p
 /** Over the moon that has a ground, so many radii from its middle. */
 const MOON = groundedMoon(DAY), atMoon = (g, far) => { const p = MOON.planet; g.start(); e.eph_warp(g.h, p.x + 2.5 * p.radius, p.y, p.z, p.x, p.y, p.z); run(g, 3, () => [0, 0, false]); const q = g.text(2).find((q) => q.name === MOON.moon.name), d = unit([0.3, 0.8, -0.5]); e.eph_warp(g.h, ...[q.x, q.y, q.z].map((c, i) => c + far * q.radius * d[i]), q.x + 2 * q.radius, q.y, q.z); };
 
+/** In the nearest open moon of a shape, `p` radii from its middle, looking that way out. */
+const OPEN = dealt(DAY, 3).flatMap((c) => c.open), inOpen = (g, shape, p) => { const o = OPEN.find((q) => q.shape === SHAPES.indexOf(shape)); g.start(-1); e.eph_warp(g.h, o.at[0] + 900, o.at[1], o.at[2], ...o.at); run(g, 3, () => [0, 0, false]); const now = () => openMoons(g).find((q) => Math.abs(q.r - o.r) < 1e-9), at = now().at; e.eph_warp(g.h, ...at.map((c, i) => c + p[i] * o.r), ...at.map((c, i) => c + 2 * p[i] * o.r)); return now; };
 const MOMENTS = {
+  'at rest in a nest': (g) => { inOpen(g, 'nest', [0.1, 0.25, 0.1]); run(g, 300, () => [0, 0, false, true]); },
+  'on the burn in a shell': (g) => { inOpen(g, 'shell', [0.1, 0.05, 0.1]); run(g, 300); },
+  'against the wall of a bore': (g) => { inOpen(g, 'bored', [0.02, 0.05, 0.02]); run(g, 200, () => [0, 0, true]); },
   'low over a moon': (g) => { atMoon(g, 1.02); run(g, 300, low); },
   'at rest beside a moon': (g) => { atMoon(g, 1.7); run(g, 200, () => [0, 0, false, true]); },
   'just off, on the burn': (g) => { g.start(); run(g, 200, () => [0, 0, true]); },
@@ -115,6 +121,19 @@ if (picked('left where a vein is now')) {
   for (let i = 0; i < 6; i++) { const { d } = l.on(0, l.runs[0][0] + ((i + 0.5) / 6) * (l.runs[0][1] - l.runs[0][0])), r = l.R + l.land([d])[0][0]; look(d.map((c) => c * (r - 2.5))); look(d.map((c) => c * (r + 40)), true); }
   say(!wrong && inside > 10, `left where a vein is now: of ${n} flights ${inside} were in the ground or in a beam; ${wrong || 'none'} ${wrong === 1 ? 'is' : 'are'} still, or moved for nothing, and the farthest was lifted by ${far.toFixed(0)} km`);
   e.eph_free(g.h); e.eph_free(again.h);
+}
+if (picked('left where an open moon is now')) {
+  // A flight from before there were any may have been left where one's rock is now: it is out of that before its first picture, ship and eye. Who was beside it, but nearer than a ship is held off, is moved
+  // by what is wanting, and who was clear of it is where it was, to the last bit
+  const again = new Game(DAY); run(again, 5, () => [0, 0, false]); let n = 0, sunk = 0, wrong = 0, far = 0, longest = 0;
+  /** How far the nearest place with so much room is, in radii. */
+  const all = Array.from({ length: 240 }, (_, k) => { const y = 1 - (2 * k + 1) / 240, s = Math.sqrt(1 - y * y); return [s * Math.cos(2.4 * k), y, s * Math.sin(2.4 * k)]; }), nearest = (at, shape, room) => { for (let t = 0.004; t < 0.8; t += 0.004) if (rock(shape, all.map((d) => at.map((c, i) => c + t * d[i]))).some((o) => o >= room)) return t; return 0.8; };
+  for (const shape of SHAPES) for (let k = 0; k < 12; k++) {
+    const g = new Game(DAY), y = 1 - (2 * k + 1) / 12, s = Math.sqrt(1 - y * y), now = inOpen(g, shape, [s * Math.cos(2.4 * k), y, s * Math.sin(2.4 * k)].map((c) => c * (0.3 + 0.07 * k))), q = now(), was = g.debug().p, kept = g.putDown();
+    n++; if (q.off < 0) sunk++; if (!again.takeUp(kept)) { wrong++; e.eph_free(g.h); continue; } again.frame(0, 0, 0, false); const p = openMoons(again).find((o) => Math.abs(o.r - q.r) < 1e-9), by = len(sub(again.debug().p, was)); far = Math.max(far, by / q.r); const room = shipRoom(q.r), clear = q.off * q.r >= room, near = clear ? 0 : nearest(q.ship, q.shape, room / q.r) * q.r; longest = Math.max(longest, by - near); if (p.off * p.r < 0.99 * room || p.eye < 0 || (clear && by > 1e-6) || by > 1.5 * near + 0.5) wrong++; e.eph_free(g.h);
+  }
+  say(!wrong && sunk > 5, `left where an open moon is now: of ${n} flights ${sunk} were in its rock; ${wrong || 'none'} ${wrong === 1 ? 'is' : 'are'} still, or moved for nothing, and the farthest was moved by ${far.toFixed(2)} of its radius, and at most ${longest.toFixed(2)} km farther than to the nearest place with room`);
+  e.eph_free(again.h);
 }
 if (picked('the version by a moon')) {
   // A game from before there were moons with a ground would take a flight up that has one about it, and stop. So that says that it is of another version, and only that

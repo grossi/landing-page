@@ -194,6 +194,8 @@ pub struct Content {
     pub bodies: Vec<Body>
     /// A moon that has a ring of its own, and its radius. That takes no ship along: no moon does.
     pub moon_ring: Option<(u64, f64)>
+    /// Its small moons that one can fly into.
+    pub hollows: Vec<Hollow>
     pub pois: Vec<Poi>
     /// Meshes to free with it.
     pub owned: Vec<u32>
@@ -204,7 +206,7 @@ pub struct Content {
 }
 
 pub fn Content.new(uid: u32, cell: (i64, i64, i64), move name: str) -> Content {
-    Content { uid, cell, kind: HOME_KIND, salt: 0, form: 0, chapter: 0, small: 0, stones: [], frame: 0, toward: FORWARD, reach: 0.0, name: move name, nodes: [Node { parent: -1 }], motions: [], bodies: [], moon_ring: .None, pois: [], owned: [], grand: false, age: 0.0 }
+    Content { uid, cell, kind: HOME_KIND, salt: 0, form: 0, chapter: 0, small: 0, stones: [], frame: 0, toward: FORWARD, reach: 0.0, name: move name, nodes: [Node { parent: -1 }], motions: [], bodies: [], moon_ring: .None, hollows: [], pois: [], owned: [], grand: false, age: 0.0 }
 }
 
 pub fn Content.add(mut c: Content, n: Node) -> u64 {
@@ -278,6 +280,12 @@ pub fn Content.step(mut c: Content, dt: f64, t: f64, epoch: f64) {
             .Beside { node, of, at } => c.nodes[node].rot = math.DVec3.new(0.0, at - std.f64.atan2(c.nodes[of].pos.z, c.nodes[of].pos.x), 0.0)
         }
     }
+    for h in c.hollows { if h.small > 0 {
+        let to = turn(euler(c.nodes[h.node].rot).conjugate(), c.nodes[h.small].pos.sub(c.nodes[h.node].pos)).scale(1.0 / h.r)
+        c.nodes[h.node].paint.told[4] = to.x.to_f32()
+        c.nodes[h.node].paint.told[5] = to.y.to_f32()
+        c.nodes[h.node].paint.told[6] = to.z.to_f32()
+    } }
     c.age += dt
     c.settle()
 }
@@ -391,8 +399,162 @@ pub fn moon_form(cell: (i64, i64, i64), seed: u32, many: u64) -> u64 {
     (((i % n) + n) % n).to_u64()
 }
 
+/// How large a small moon is at the least, km, for one to fly into it.
+const HOLLOW_LEAST: f64 = 18.0
 /// The number of no stone: past any there are.
 const NO_STONE: u64 = 1 << 40
+/// What an open moon is dealt: its shape, which of the skins of moons it has (`moon_paint`), and of what color the light in it is. None has the skin in bands, that would be all one sees of its cut.
+@derive(Copy)
+struct Dealt { shape: u64 = 0, skin: u64 = 0, light: u64 = 0 }
+const SKINS: [u64; 6] = [0, 4, 1, 6, 3, 2]
+/// What the open moons of each place near home get. Where there are any is planned first, by building each place once; then they are dealt, from home outward: each gets the shape, the skin and the light
+/// whose next like is the farthest off, and not that of the last. So no two of a kind are next to each other.
+pub struct Deal { cells: Vec<((i64, i64, i64), Vec<Dealt>)> = [] }
+/// As far from home as that, in cells.
+const DEALT: i64 = 4
+pub fn Deal.new(day: u32) -> Deal {
+    let all: Vec<(f64, math.DVec3, (i64, i64, i64), u64)> = []
+    let d = Depot.new()
+    for x in -DEALT..DEALT + 1 { for y in -DEALT..DEALT + 1 { for z in -DEALT..DEALT + 1 {
+        let cell = (x, y, z)
+        if is_kept(cell) { continue }
+        let head = draw_header(mut cell_stream(cell, day), cell)
+        if head.kind != 2 && head.kind != SUN_KIND { continue }
+        let many = build_sector(cell, day, math.DVec3.ZERO, 0, Deal {}, mut d).hollows.len()
+        if many > 0 { all.push((head.at.length(), head.at, cell, many)) }
+    } } }
+    all.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } }
+    let (shapes, skins, lights): (Vec<(math.DVec3, u64)>, Vec<(math.DVec3, u64)>, Vec<(math.DVec3, u64)>) = ([], [], [])
+    let out = Deal {}
+    for (_, at, cell, many) in all {
+        let mine: Vec<Dealt> = []
+        for _ in 0..many {
+            let n = day.to_u64() + shapes.len()
+            let (shape, skin, light) = (deal_one(shapes, at, HOLLOWS, n), deal_one(skins, at, 6, 5 * n + n / 6), deal_one(lights, at, 5, 2 * n + n / 5))
+            shapes.push((at, shape))
+            skins.push((at, skin))
+            lights.push((at, light))
+            mine.push(Dealt { shape, skin: SKINS[skin], light })
+        }
+        out.cells.push((cell, move mine))
+    }
+    move out
+}
+/// Of `of` kinds the one whose next like among those `dealt` is the farthest from `at`, and if several are not there yet the first from `from` on.
+priv fn deal_one(dealt: [(math.DVec3, u64)], at: math.DVec3, of: u64, from: u64) -> u64 {
+    let (best, kind) = (-1.0f64, 0u64)
+    for k in 0..of {
+        let one = (from + k) % of
+        if dealt.len() > 0 { if dealt[dealt.len() - 1].1 == one { continue } }
+        let near = 1.0e12
+        for d in dealt { if d.1 == one { near = std.f64.min(near, dist(d.0, at)) } }
+        if near > best { best = near
+            kind = one }
+    }
+    kind
+}
+/// What the open moon `k` of a cell gets. Far from home it goes by the cell.
+priv fn Deal.of(d: Deal, cell: (i64, i64, i64), k: u64) -> Dealt {
+    for c in d.cells { if c.0 == cell && k < c.1.len() { return c.1[k] } }
+    let i = (((cell.0 + 2 * cell.1 + 3 * cell.2) % 36 + 36) % 36).to_u64() + k
+    Dealt { shape: i % HOLLOWS, skin: SKINS[(i * 5 + (cell.0 + cell.2).abs().to_u64()) % 6], light: (2 * i + cell.1.abs().to_u64()) % 5 }
+}
+/// Takes the stone of a small one away. Those after it move up.
+priv fn drop_stone(mut c: Content, moon: u64) {
+    let gone = NO_STONE
+    for m in c.motions { if m is .Round { node, of: _, r: _, speed: _, phase: _, tilt: _, stone } { if node == moon { gone = stone } } }
+    if gone == NO_STONE { return }
+    let _ = c.stones.remove(gone) ?? Stone { at: math.DVec3.ZERO, r: 0.0 }
+    for m in 0..c.motions.len() {
+        if c.motions[m] is .Round { node, of, r, speed, phase, tilt, stone } { if stone != NO_STONE && stone >= gone { c.motions[m] = .Round { node, of, r, speed, phase, tilt, stone: if stone == gone { NO_STONE } else { stone - 1 } } } }
+        if c.motions[m] is .Touch { node, stone } { if stone > gone { c.motions[m] = .Touch { node, stone: stone - 1 } } }
+        if c.motions[m] is .Lane { node, of, far, stone } { if stone > gone { c.motions[m] = .Lane { node, of, far, stone: stone - 1 } } }
+    }
+}
+/// Opens a small moon: its rock is no ball any more, and no stone stands for it.
+priv fn make_hollow(mut c: Content, moon: u64, one: Dealt) {
+    let shape = one.shape
+    let r = c.nodes[moon].size.x
+    c.nodes[moon].paint.mesh = M_HOLLOW + shape.to_u32()
+    c.nodes[moon].paint.told[0] = one.skin.to_f32()
+    c.nodes[moon].paint.told[3] = 1.0 + shape.to_f32()
+    c.nodes[moon].paint.told[7] = one.light.to_f32()
+    drop_stone(mut c, moon)
+    let small = 0u64
+    if shape == H_NEST {
+        // (the smaller one in it has a light of its own)
+        let own = Rng.new(c.salt ^ 0x51d)
+        // (no stone: that would throw a ship. It only moves who is in its way, `hold_hollows`)
+        small = moonlet(mut c, moon, math.DVec3.splat(r * 0.15), c.nodes[moon].paint, r * 0.40, 0.06, own.next() * std.f64.TAU, 0.5 * own.mid())
+        c.nodes[small].paint.mesh = M_MOON
+        c.nodes[small].paint.told[3] = 0.4
+        drop_stone(mut c, small)
+    }
+    c.hollows.push(Hollow { node: moon, r, shape, small })
+}
+/// How clear a way is of what is under it, `r` km out and leaning by `tilt`, for an open moon of `size`: less than 0 if it takes along who is near the ground, or comes over the landmark.
+pub fn way_clear(c: Content, body: u64, r: f64, tilt: f64, size: f64) -> f64 {
+    let b = c.bodies[body]
+    let low = (r - 3.0 * size) / b.radius - 1.25
+    if b.ground is .Some(g) { if g.mark.kind != 0 {
+        let out = v3(0.0, tilt.cos(), -tilt.sin())
+        let wide = std.f64.clamp(1.3 * size / r, 0.0, 1.0).asin() + 0.12
+        let least = 9.0f64
+        // (one that is alone turns)
+        for k in 0..(if c.kind == 2 { 24u64 } else { 1 }) {
+            let rot = c.nodes[b.node].rot
+            rot.y += k.to_f64() * std.f64.TAU / 24.0
+            least = std.f64.min(least, std.f64.clamp(euler(rot).mul_vec3(mark_place(g)).dot(out).abs(), 0.0, 1.0).asin() - wide)
+        }
+        low = std.f64.min(low, least)
+    } }
+    low
+}
+/// How far from the middle of a cell an open moon may go, km: not near the stars of the cells about it, nor into the reach of the hole. Nothing is built for it.
+priv fn way_free(cell: (i64, i64, i64), day: u32) -> f64 {
+    let here = draw_header(mut cell_stream(cell, day), cell).at
+    let near = dist(here, HOLE_HOME) - HOLE_REACH * MOUTH_HOME
+    for x in -1i64..2 { for y in -1i64..2 { for z in -1i64..2 {
+        let c = (cell.0 + x, cell.1 + y, cell.2 + z)
+        if c == cell || is_kept(c) { continue }
+        let head = draw_header(mut cell_stream(c, day), c)
+        if head.kind == SUN_KIND || head.kind == PAIR_KIND || head.kind == PULSAR_KIND { near = std.f64.min(near, dist(head.at, here) - STAR_CLEAR) }
+    } } }
+    near
+}
+/// How near a star an open moon may come: whoever is at rest in it goes where it goes.
+const STAR_CLEAR: f64 = 3000.0
+/// An open moon of its own for a planet that has none, between `from` and `to` km out. It goes no faster than 16 km/s: one is to get into it. Answers whether there is room for one.
+priv fn new_hollow(mut c: Content, body: u64, from: f64, to: f64, one: Dealt) -> bool {
+    let (node, radius) = (c.bodies[body].node, c.bodies[body].radius)
+    let own = Rng.new(c.salt ^ 0x40b)
+    let size = if c.kind == 2 { 34.0 + 40.0 * own.next() } else { std.f64.max(HOLLOW_LEAST + 2.0, radius * (0.13 + 0.10 * own.next())) }
+    let out = std.f64.max(from, 1.27 * radius + 3.0 * size)
+    if out > to - size { return false }
+    let r = mix(out, std.f64.min(to - size, out + 0.4 * radius), own.next())
+    // (the flattest that keeps clear, to one side or the other)
+    let side: f64 = if own.next() < 0.5 { 1.0 } else { -1.0 }
+    let tilt: Option<f64> = .None
+    for k in 0..22u64 { let t = (0.08 + (k / 2).to_f64() * 0.13) * (if k % 2 == 0 { side } else { -side })
+        if way_clear(c, body, r, t, size) > 0.0 { tilt = .Some(t)
+            break } }
+    let tilt = tilt ?? 9.0
+    if tilt == 9.0 { return false }
+    let moon = moonlet(mut c, node, math.DVec3.splat(size), moon_paint(c.salt ^ 0x40b, node), r, std.f64.min(0.02 + 0.02 * own.next(), 16.0 / r), own.next() * std.f64.TAU, tilt)
+    c.nodes[moon].paint.near = 0.0
+    make_hollow(mut c, moon, one)
+    true
+}
+/// Or one that is there is opened, if its way is clear.
+priv fn open_one(mut c: Content, one: Dealt) -> bool {
+    for b in 0..c.bodies.len() { for m in 0..c.motions.len() { if c.motions[m] is .Round { node, of, r, speed: _, phase: _, tilt, stone } {
+        let s = c.nodes[node].size
+        if of != c.bodies[b].node || stone == NO_STONE || s.x != s.y || s.x != s.z || s.x < HOLLOW_LEAST || way_clear(c, b, r, tilt, s.x) <= 0.0 { continue }
+        make_hollow(mut c, node, one)
+        return true
+    } } }
+    false
+}
 
 /// A small one that goes round with `of`, which only a touch tells the ship of. From where it is less
 /// than a tenth of a pixel it is not drawn.
@@ -507,7 +669,7 @@ priv fn give_company(mut c: Content, planet: u64, radius: f64, form: u64, room: 
     by_moon(mut c, moon, form, radius, mut own)
 }
 
-priv fn rogue_planet(mut r: Rng, mut c: Content, day: u32) {
+priv fn rogue_planet(mut r: Rng, mut c: Content, day: u32, deal: Deal) {
     let radius = (60.0 + r.next() * 100.0) * 12.0
     let seed = r.seed()
     let make = strange_make(day, c.cell, 0, radius)
@@ -533,6 +695,13 @@ priv fn rogue_planet(mut r: Rng, mut c: Content, day: u32) {
     let b = body(mut c, planet, seed, radius, .Some(Ground.new(seed, radius, make, false)), ring)
     if ring.is_some() { give_ring(mut c, b, c.form) }
     give_moons(mut c, planet, radius, moons, day)
+    // (who has a swarm has company)
+    // (and one with a single moon has room past that)
+    let form = moon_form(c.cell, day, MOON_FORMS)
+    if moons.len() < 2 && form != MOON_SWARM && (moons.len() == 0 || form != MOON_GREAT) {
+        let from = if moons.len() == 0 { 2.95 } else { 4.4 }
+        let _ = new_hollow(mut c, b, from * radius, std.f64.min((from + 0.9) * radius, way_free(c.cell, day)), deal.of(c.cell, 0))
+    }
     place(mut c, name.clone(), planet, radius, true, true, .Some(b))
     let ground = moon_ground(c.cell, if moons.len() > 0 { c.nodes[moons[0]].size.y } else { 0.0 }, c.salt, day)
     for moon in moons {
@@ -637,7 +806,7 @@ pub fn planets_in(day: u32, cell: (i64, i64, i64), far: f64) -> (u64, u64, bool)
     (2 + (r.next() * 3.0).to_u64(), 1, false)
 }
 
-priv fn mini_system(mut r: Rng, mut c: Content, mut d: Depot, day: u32) {
+priv fn mini_system(mut r: Rng, mut c: Content, mut d: Depot, day: u32, deal: Deal) {
     let name = make_name(mut r)
     let star_radius = (100.0 + r.next() * 80.0) * 3.0
     let star_seed = r.seed()
@@ -683,6 +852,7 @@ priv fn mini_system(mut r: Rng, mut c: Content, mut d: Depot, day: u32) {
     let sort = moon_form(c.cell, day, MOON_GREAT)
     // how far what is round the one before reaches: first the star, that pulls whoever comes near
     let taken = star_radius * 2.6
+    let reach = [if c.bodies[i + 1].ring.is_some() { RING_OUT } else { 1.2 } for i in 0..ways.len()]
     for i in 0..ways.len() {
         let (at, radius) = ways[i]
         let wants = own.next() < 0.75
@@ -696,7 +866,18 @@ priv fn mini_system(mut r: Rng, mut c: Content, mut d: Depot, day: u32) {
         if !wants || c.bodies[i + 1].ring.is_some() || room < 1.8 { continue }
         give_company(mut c, c.bodies[i + 1].node, radius, (sort + 2 * i) % MOON_GREAT, room, mut own)
         taken = at + radius * std.f64.min(room, 3.45)
+        reach[i] = std.f64.min(room, 3.45)
     }
+    // (one of them may have a moon that is open: who has neither ring nor moon a new one, if that keeps clear of all there is round the next ones, or else one that is there is opened)
+    for i in 0..ways.len() {
+        let (at, radius) = ways[i]
+        if c.bodies[i + 1].ring.is_some() || reach[i] > 1.2 { continue }
+        let inner = if i == 0 { star_radius * 2.6 } else { ways[i - 1].0 + ways[i - 1].1 * reach[i - 1] }
+        let outer = if i + 1 < ways.len() { ways[i + 1].0 - ways[i + 1].1 * reach[i + 1] } else { std.f64.INFINITY }
+        let room = std.f64.min(at - inner, outer - at) - 40.0
+        if new_hollow(mut c, i + 1, 1.3 * radius, room, deal.of(c.cell, c.hollows.len())) { reach[i] = std.f64.min(room / radius, 3.45) }
+    }
+    if c.hollows.len() == 0 { let _ = open_one(mut c, deal.of(c.cell, 0)) }
     let x = r.mid() * 0.5
     let y = r.next() * std.f64.PI
     let z = r.mid() * 0.5
@@ -933,7 +1114,7 @@ priv fn form_of(cell: (i64, i64, i64), kind: u64, seed: u32) -> u64 {
 
 pub fn beacon_brightness(kind: u64) -> f64 { KINDS[kind].1 }
 
-pub fn build_sector(cell: (i64, i64, i64), seed: u32, origin: math.DVec3, uid: u32, mut d: Depot) -> Content {
+pub fn build_sector(cell: (i64, i64, i64), seed: u32, origin: math.DVec3, uid: u32, deal: Deal, mut d: Depot) -> Content {
     let r = cell_stream(cell, seed)
     let head = draw_header(mut r, cell)
     let c = Content.new(uid, cell, head.name.clone())
@@ -947,8 +1128,8 @@ pub fn build_sector(cell: (i64, i64, i64), seed: u32, origin: math.DVec3, uid: u
     match head.kind {
         0 => asteroid_cluster(mut r, mut c, mut d)
         1 => nebula(mut r, mut c, mut d)
-        2 => rogue_planet(mut r, mut c, seed)
-        3 => mini_system(mut r, mut c, mut d, seed)
+        2 => rogue_planet(mut r, mut c, seed, deal)
+        3 => mini_system(mut r, mut c, mut d, seed, deal)
         PAIR_KIND => binary_stars(mut r, mut c, mut d)
         5 => monoliths(mut r, mut c, mut d)
         PULSAR_KIND => pulsar(mut r, mut c, mut d)
@@ -1107,8 +1288,8 @@ test "in the middle of a region there is one chapter, and about home all of them
 
 test "a sector is the same every time it is built" {
     let d = Depot.new()
-    let a = build_sector((7, -2, 5), 42, math.DVec3.ZERO, 1, mut d)
-    let b = build_sector((7, -2, 5), 42, math.DVec3.ZERO, 2, mut d)
+    let a = build_sector((7, -2, 5), 42, math.DVec3.ZERO, 1, Deal {}, mut d)
+    let b = build_sector((7, -2, 5), 42, math.DVec3.ZERO, 2, Deal {}, mut d)
     assert a.name == b.name && a.pois.len() == b.pois.len()
     assert dist(a.at(a.pois[0].node), b.at(b.pois[0].node)) == 0.0
 }
