@@ -262,8 +262,7 @@ priv fn marvel_sleeper(mut w: Wonder, mut d: Depot) {
             let a = ring_at(k, 28)
             let b = ring_at(k + 1, 28)
             m.paint(if i > 4 && k % 14 == 7 { 0xa59674 } else { MARVEL_BONE })
-            let dent = 1.0
-            m.quad(skull.at(v3(x0 + a.sin() * h0 * dent, a.cos() * w0 * dent, z0)), skull.at(v3(x0 + b.sin() * h0 * dent, b.cos() * w0 * dent, z0)), skull.at(v3(x1 + b.sin() * h1, b.cos() * w1, z1)), skull.at(v3(x1 + a.sin() * h1, a.cos() * w1, z1)))
+            m.quad(skull.at(v3(x0 + a.sin() * h0, a.cos() * w0, z0)), skull.at(v3(x0 + b.sin() * h0, b.cos() * w0, z0)), skull.at(v3(x1 + b.sin() * h1, b.cos() * w1, z1)), skull.at(v3(x1 + a.sin() * h1, a.cos() * w1, z1)))
         }
     }
     m.paint(0xa89b80)

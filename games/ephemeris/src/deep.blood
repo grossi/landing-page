@@ -223,10 +223,10 @@ pub fn rock_field(mut c: Content, mut d: Depot, rocks: Vec<Xf>, crumbs: u64, loo
     }
     let paint = rock_paint(look)
     for i in 0..SHAPES {
-        for level in 0..4u64 { listed(mut c, mut d, M_STONE + (level % 3 * SHAPES + i).to_u32(), lots[level * SHAPES + i].clone(), Paint { near: edge, ..paint }) }
+        for level in 0..4u64 { listed(mut c, mut d, M_STONE + (level % 3 * SHAPES + i).to_u32(), lots[level * SHAPES + i].clone(), Paint { near: edge, fades: FADES * edge, ..paint }) }
     }
     for i in 0..SHAPES {
-        listed(mut c, mut d, M_STONE + i.to_u32(), afar[i].clone(), Paint { far: edge, ..paint })
+        listed(mut c, mut d, M_STONE + i.to_u32(), afar[i].clone(), Paint { far: (1.0 - FADES) * edge, fades: FADES * edge, ..paint })
         for level in 0..3u64 { listed(mut c, mut d, M_STONE + (level * SHAPES + i).to_u32(), great[level * SHAPES + i].clone(), paint) }
     }
 }
@@ -236,7 +236,7 @@ pub fn rock_field(mut c: Content, mut d: Depot, rocks: Vec<Xf>, crumbs: u64, loo
 /// A turn that takes Y onto `v`.
 priv fn standing(v: math.DVec3) -> math.DQuat { arc(UP, unit(v)) }
 
-/// The rocks of a sector as one of seven things: a heap, a ring that broke, a river of them,
+/// The rocks of a sector as one of its forms: a heap, a ring that broke, a river of them,
 /// a burst, a great one with a court of small ones, one that came apart in two, and a
 /// palisade. The sector has drawn how many there are and how large.
 pub fn asteroids(mut c: Content, mut d: Depot, rocks: Vec<Xf>, spread: f64) {
@@ -505,9 +505,15 @@ pub fn small_field(mut c: Content, mut d: Depot, rocks: Vec<Xf>, at: math.DVec3)
 
 /// Past this, km, a field of rock is drawn plain and all at once.
 const PLAIN: f64 = 5200.0
+/// And over such a part of the way there the fine ones come in, over the plain ones; only when all of them are there do those go, over as much again.
+const FADES: f64 = 0.15
 
-/// Whether a node is worth drawing from this far.
-pub fn shows_from(p: Paint, away: f64) -> bool { (p.near <= 0.0 || away < p.near) && away >= p.far }
+/// How much of a node is drawn from this far: nothing, if it is not worth it.
+pub fn shows_from(p: Paint, away: f64) -> f64 {
+    if (p.near > 0.0 && away >= p.near) || away < p.far - p.fades { return 0.0 }
+    if p.fades <= 0.0 { return 1.0 }
+    (if p.near > 0.0 { 1.0 - smoothstep(away, p.near - p.fades, p.near) } else { 1.0 }) * (if p.far > 0.0 { smoothstep(away, p.far - p.fades, p.far) } else { 1.0 })
+}
 
 /// The belt goes round the sun in so many stretches. What is drawn of its small rocks is
 /// the one stretch of it that is near: the same list for each, of which each has its own
@@ -795,7 +801,7 @@ pub fn monolith_field(mut c: Content, mut d: Depot, slabs: Vec<Xf>, spread: f64)
         if c.form >= COMMON { m = grown(m, 1.5, m.t.scale(1.5)) }
         let side = if i % 2 == 0 { -1.0 } else { 1.0 }
         list(mut out, m, side, (i / 2).to_f64(), r.next(), r.next())
-        c.stones.push(Stone { at: m.t, r: slab_half(m.x.length(), m.z.length()), tall: m.y.length_sq().sqrt() * 0.5 })
+        c.stones.push(Stone { at: m.t, r: slab_half(m.x.length(), m.z.length()) })
     }
     c.reach = spread
     let told: [f32; 28] = [0.0; 28]
@@ -814,18 +820,6 @@ pub fn lined_up(c: Content, ship: math.DVec3) -> f64 {
 pub fn across(toward: math.DVec3) -> math.DVec3 {
     let side = toward.cross(UP)
     if side.length_sq() < 1.0e-6 { math.DVec3.X } else { unit(side) }
-}
-
-/// Where slab `i` stands now, from the middle of the field. The same sum is
-/// in the slab's shader.
-priv fn slab_stand(c: Content, i: u64, k: f64) -> math.DVec3 {
-    let rows = ((c.stones.len() + 1) / 2).to_f64()
-    let row = (i / 2).to_f64()
-    let side = if i % 2 == 0 { -1.0 } else { 1.0 }
-    let own = smooth(clamp01(k * 1.5 - 0.5 * row / rows))
-    let s = c.stones[i]
-    let lane = c.toward.scale((row - (rows - 1.0) * 0.5) * LANE_STEP).add(across(c.toward).scale(side * (LANE_WIDE + s.r)))
-    c.nodes[0].world.dir(s.at).lerp(lane, own)
 }
 
 // ---- gas ----
@@ -973,6 +967,10 @@ pub fn ash_ring(mut c: Content, mut d: Depot, far: f64, size: f64) {
     }
 }
 
+/// How large the disc in the middle of a pulsar's light is, a share of that; and how far out the ball ends that it is from near by, as the shader has it (`flare`).
+const FLARE_CORE: f64 = 0.05
+pub const FLARE_DISC: f64 = 0.5 * 1.095 * FLARE_CORE
+
 /// A pulsar's fittings: a core too bright to look at, and two beams that
 /// lean from the axis `beams` turns about, and so sweep.
 pub fn lighthouse(mut c: Content, mut d: Depot, core: u64, beams: u64) {
@@ -980,7 +978,7 @@ pub fn lighthouse(mut c: Content, mut d: Depot, core: u64, beams: u64) {
     let lamps: [u32; 4] = [0x9fd8ff, 0xc6b4ff, 0x9ffff0, 0xffd6b0]
     let color = lamps[r.below(4)]
     let told: [f32; 28] = [0.0; 28]
-    tell(mut told, 0, color, 0.05)
+    tell(mut told, 0, color, FLARE_CORE)
     told[4] = 1.0
     c.nodes[core].paint = Paint { program: P_FLARE, mesh: M_QUAD, additive: true, size: c.nodes[core].size.x * 34.0, told }
     let tilt = v3(0.0, 0.0, 0.5 + 0.35 * r.next())
@@ -1234,7 +1232,7 @@ pub fn node_told(g: Game, c: Content, n: Node, sun: math.DVec3, mood: Mood) -> [
     e
 }
 
-/// Whether a program comes up out of black rather than out of nothing.
+/// Whether what a program draws is solid: it is let through a grain at a time where it comes or goes, and is never seen through.
 pub fn is_solid(program: u32) -> bool { program == P_ROCK || program == P_SLAB || program == P_CRAFT }
 
 /// Whether a program is drawn from the inside out: the far sides of its box.
@@ -1427,6 +1425,9 @@ pub const STAR_COMPANION: u64 = 4
 /// shader adds may stand out no farther than the point of no return.
 pub fn Body.drawn(b: Body) -> f64 { match b.sort { STAR_GIANT => 1.18, STAR_DWARF => 0.44, STAR_EATEN => 0.94, _ => 1.0 } }
 
+/// How much farther out it is drawn on the side of what eats it, a share of that.
+pub fn Body.long(b: Body) -> f64 { if b.sort == STAR_EATEN { 0.30 } else { 0.0 } }
+
 /// What a star's shader is told: 0 its sort, 1 a number of its own, 2 its radius, 3 how far
 /// it is drawn out along its own X, 4 how much of its air is drawn round it.
 pub fn star_told(b: Body, home: bool, air: f64) -> [f32; 52] {
@@ -1434,7 +1435,7 @@ pub fn star_told(b: Body, home: bool, air: f64) -> [f32; 52] {
     e[0] = (if home { STAR_USUAL } else { b.sort }).to_f32()
     e[1] = ((b.seed % 97).to_f64()).to_f32()
     e[2] = (b.radius * b.drawn()).to_f32()
-    e[3] = if b.sort == STAR_EATEN { 0.30 } else { 0.0 }
+    e[3] = b.long().to_f32()
     e[4] = air.to_f32()
     e
 }
@@ -1524,6 +1525,18 @@ priv fn one_of(kind: u64, form: u64) -> Content {
     on_the_day((0, 0, 2))
 }
 
+/// Where slab `i` stands now, from the middle of the field. The same sum is
+/// in the slab's shader.
+priv fn test_slab_stand(c: Content, i: u64, k: f64) -> math.DVec3 {
+    let rows = ((c.stones.len() + 1) / 2).to_f64()
+    let row = (i / 2).to_f64()
+    let side = if i % 2 == 0 { -1.0 } else { 1.0 }
+    let own = smooth(clamp01(k * 1.5 - 0.5 * row / rows))
+    let s = c.stones[i]
+    let lane = c.toward.scale((row - (rows - 1.0) * 0.5) * LANE_STEP).add(across(c.toward).scale(side * (LANE_WIDE + s.r)))
+    c.nodes[0].world.dir(s.at).lerp(lane, own)
+}
+
 test "what a place looks like does not move it" {
     // the name comes last from the stream: one draw more or less would change it
     let known: [((i64, i64, i64), str, f64); 6] = [
@@ -1574,7 +1587,7 @@ test "monoliths open a lane that carries a ship through, toward home" {
     assert c.toward.dot(unit(c.at(0).neg())) > 0.999
     // nothing stands in the lane once it is open
     for i in 0..c.stones.len() {
-        let at = slab_stand(c, i, 1.0)
+        let at = test_slab_stand(c, i, 1.0)
         assert madd(at, c.toward, -at.dot(c.toward)).length() >= LANE_WIDE + c.stones[i].r - 1.0e-6
     }
     // let go at the mouth, a little off the middle, and drift
@@ -1589,7 +1602,7 @@ test "the lane is open however the slabs stood, and none stands in the next" {
         let c = one_of(5, form)
         assert lined_up(c, c.at(0)) == 1.0
         for i in 0..c.stones.len() {
-            let at = slab_stand(c, i, 1.0)
+            let at = test_slab_stand(c, i, 1.0)
             assert madd(at, c.toward, -at.dot(c.toward)).length() >= LANE_WIDE + c.stones[i].r - 1.0e-6
         }
         // aslant as they stand there, one after the other along the lane

@@ -642,7 +642,8 @@ priv fn grow(mut p: Patch, c: Sown, band: u64, layer: u64, g: Ground, lat: [f32]
                     let drawn = g.drawn(root)
                     plant.wide *= drawn
                     plant.tall *= drawn
-                    plant.sink *= drawn
+                    // (but a shaft is as deep on a body as anywhere, and its roof lies on the plain over it)
+                    if !(g.sort == SINKS && is_hall(g, layer)) { plant.sink *= drawn }
                 }
                 // (on a slope what stands on two feet has them side by side)
                 if steep > 0.03 && plant.aside > 0.0 && plant.faces.is_none() { plant.faces = .Some(unit(falls)) }

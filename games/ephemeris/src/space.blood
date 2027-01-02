@@ -40,6 +40,14 @@ priv fn build_cell(mut g: Game, c: (i64, i64, i64)) {
     g.places.push(move made)
 }
 
+/// How much of a sector is left to see, 1 to 0, from `p`, absolute: none where it is about to be let go. That is when the ship goes into a cell with
+/// another one between the two; with two between them if it has something to see from afar.
+pub fn kept_in(c: Content, p: math.DVec3) -> f64 {
+    let far = std.f64.max(cell_short(c.cell.0, p.x), std.f64.max(cell_short(c.cell.1, p.y), cell_short(c.cell.2, p.z)))
+    let most = if c.grand { 2.0 * SECTOR } else { SECTOR }
+    1.0 - smoothstep(far, most - 0.25 * SECTOR, most - 0.01 * SECTOR)
+}
+
 /// Keeps the 27 cells round the ship alive: two new ones a frame, or all of
 /// them at once after a jump.
 pub fn Game.stream(mut g: Game, now: bool) {
