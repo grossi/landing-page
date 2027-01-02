@@ -379,9 +379,15 @@ pub fn Surface.step(
     }
     // (nor in the canyon where light runs, whose floor lies deep: a ship that stops there is to go round with its planet. And there it is for the law much the same height
     // over something, however deep it is: so a glide goes as fast as the light does, `FUSE_FAST`, and who holds no key stays in it. checks/dark.mjs)
-    if g.fuse.there && height < 20.0 && fuse_deep(g, s.dir) > 1.0 { above = mix(std.f64.min(above, HALL_CLOSE), FUSE_LIKE + FUSE_LESS * (std.f64.min(above, HALL_CLOSE) - FUSE_LIKE), 1.0 - smoothstep(height, -16.0, 2.0)) }
-    // (and about the tree at its end it is near that, up to its top: from 75 km over a floor nothing is asked for that is solid)
-    if g.fuse.there { above = mix(above, std.f64.min(above, HALL_CLOSE), tree_near(g, s.dir, height)) }
+    // (`lofty` is over the level of the clouds there, that lie lower toward the poles of one that is spun flat; and all of it comes and goes bit by bit)
+    if g.fuse.there {
+        let lofty = height + giant_low(g, s.dir.scale(g.stretch))
+        let close = std.f64.min(above, HALL_CLOSE)
+        let like = mix(close, FUSE_LIKE + FUSE_LESS * (close - FUSE_LIKE), 1.0 - smoothstep(lofty, -16.0, 2.0))
+        above = mix(above, like, smoothstep(fuse_deep(g, s.dir), 1.0, 20.0) * (1.0 - smoothstep(lofty, 6.0, 60.0)))
+        // (and about the tree at its end it is near that, up to its top: from 75 km over a floor nothing is asked for that is solid)
+        above = mix(above, std.f64.min(above, HALL_CLOSE), tree_near(g, s.dir, lofty))
+    }
     s.altitude = std.f64.max(above, CLEARANCE) * g.scale
     let low = s.altitude * k
     s.proximity = 1.0 - smoothstep(low, 32.0, 112.0)

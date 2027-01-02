@@ -13,6 +13,6 @@ export function lightOf(p) {
   const mids = Array.from({ length: LONG / 10 + 3 }, (_, k) => { let best = 0, least = 9; for (let x = -60; x <= 60; x += 0.5) { const b = Math.abs(bent(on(k * 10, x).map((c) => c * R))); if (b < least) [least, best] = [b, x]; } return best; });
   const mid = (s) => { const k = Math.max(0, Math.min(mids.length - 2, s / 10)), f = k - Math.floor(k); return mids[Math.floor(k)] * (1 - f) + mids[Math.floor(k) + 1] * f; };
   const up = on(LONG, 0), z = unit(ahead.map((c, i) => c - dot(ahead, up) * up[i]));
-  return { R, LONG, FAST, EVERY, OPEN, on, way: (s, y, x = 0) => { const d = on(s, mid(s) + x); return d.map((c) => c * (R + y - low(d))); }, along: (q) => R * Math.atan2(dot(q, ahead), dot(q, at)), high: (q) => long(q) - R + low(unit(q)), gone: (s, age) => ((((age - s / FAST) % EVERY) + EVERY) % EVERY) * FAST,
+  return { R, flat, LONG, FAST, EVERY, OPEN, on, way: (s, y, x = 0) => { const d = on(s, mid(s) + x); return d.map((c) => c * (R + y - low(d))); }, along: (q) => R * Math.atan2(dot(q, ahead), dot(q, at)), high: (q) => long(q) - R + low(unit(q)), gone: (s, age) => ((((age - s / FAST) % EVERY) + EVERY) % EVERY) * FAST,
     tree: { foot: up.map((c) => c * (R - low(up) - deep)), axes: [cross(up, z), up, z] } };
 }

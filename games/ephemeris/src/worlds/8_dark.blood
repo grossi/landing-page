@@ -69,8 +69,8 @@ priv fn fuse_told(from: math.DVec3, to: math.DVec3) -> Fuse {
 }
 /// Km along it, and aside.
 pub fn fuse_along(g: Ground, f: Fuse, d: math.DVec3) -> (f64, f64) { (g.stretch * std.f64.atan2(d.dot(f.ahead), d.dot(f.at)), g.stretch * d.dot(f.at.cross(f.ahead))) }
-/// How far the cloud is parted where the last front came by `since` seconds ago, 0 to 1: a little before it, and then so long that who holds the burn slides from
-/// the back of the open stretch to its front on the whole of the way; and then it comes together.
+/// How far the cloud is parted where the last front came by `since` seconds ago, 0 to 1: a little before it, and then for some 70 km behind it, where a glide
+/// stays (who holds the burn slides forward through that, and on into the cloud ahead); and then it comes together.
 pub fn fuse_open(since: f64) -> f64 { std.f64.max(1.0 - smoothstep(since, FUSE_OPEN, FUSE_OPEN + 4.0), smoothstep(since, FUSE_EVERY - 1.4, FUSE_EVERY)) }
 /// What it makes of the canyon's depth `base` at `q`. The same sums as `fused` in web/worlds/8_giant.js.
 pub fn fuse_relief(g: Ground, at: math.DVec3, base: f64, age: f64) -> f64 {
@@ -146,11 +146,10 @@ pub fn tree_model() -> Model {
     for (path, thick) in tree_limbs() { pillar_rock(mut m, path, thick, if thick[0] > 6.0 { 28 } else if thick[0] > 2.6 { 14 } else if thick[0] > 1.0 { 8 } else { 5 }, 2.3) }
     m
 }
-/// What of it is solid: all but the twigs, which one flies through.
+/// What of it is solid: all of it, as it is drawn.
 pub fn tree_hull() -> Vec<Block> {
     let out: Vec<Block> = []
     for (path, r) in tree_limbs() { for k in 1..path.len() {
-        if r[k - 1] < 0.9 { continue }
         let n = 1 + ((r[k] - r[k - 1]).abs() * 0.5).to_u64()
         for j in 0..n {
             let (u, v) = (j.to_f64() / n.to_f64(), (j + 1).to_f64() / n.to_f64())

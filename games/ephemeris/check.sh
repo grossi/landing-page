@@ -52,7 +52,7 @@ run 5-along-e node checks/along.mjs every --lie --day 20261231
 run 5-hall-a node checks/hall.mjs core
 run 5-hall-b node checks/hall.mjs pillars
 run 5-hall-c node checks/hall.mjs lanterns
-run 5-dark-a node checks/dark.mjs --part 126
+run 5-dark-a node checks/dark.mjs --part 1267
 run 5-dark-b node checks/dark.mjs --part 345
 run 5-moons node checks/moons.mjs
 run 5-feet node checks/feet.mjs

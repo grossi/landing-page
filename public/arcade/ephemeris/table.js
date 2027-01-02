@@ -70,7 +70,7 @@ const OWN = [
   // (`small` instead, on a world that says so: that is one for the whole screen, and floodLaid lays it)
   { id: P.FLOOD, name: 'flood', small: [NONE], picture: (kind) => (kind === DRY ? [] : SOLID.has(kind) ? [NONE] : worlds[kind].hall ? [OVER, COVER] : [OVER]) },
   { name: 'floodDeep', picture: [OVER] },
-  { name: 'floodFuller', picture: [OVER, COVER] },
+  { name: 'floodFuller', picture: [OVER] },
   { id: P.AIR, name: 'air', bent: true, picture: [ADD] },
   { id: P.WEATHER, name: 'weather', laid: true, plain: [LAID] },
   { name: 'weatherDeep', plain: [LAID] },

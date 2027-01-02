@@ -92,7 +92,7 @@ export function createChoice(programs) {
       }
       const missing = [...need].filter((key) => !programs.get(key));
       if (missing.length) programs.want(missing);
-      return missing.filter((key) => !far || !key.includes(':') || /^(ground(Near)?(Fuller|Meets)?|air|flood):/.test(key));
+      return missing.filter((key) => !far || !key.includes(':') || /^(ground(Near)?(Fuller|Meets)?|air|flood(Fuller)?):/.test(key));
     },
     /** The shaders of these worlds first. */
     hurry: (kinds) => programs.want(kinds.flatMap((kind) => [...whole(kind), ...ofWorld(kind)])),
