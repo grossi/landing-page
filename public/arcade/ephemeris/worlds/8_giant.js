@@ -279,6 +279,7 @@ void halls(inout Site s, inout Skin k) {
     if (tiled > .5) { vec3 from = eyePlace(); float a = overDeck(from), b = overDeck(s.q); way = normalize(mix(from, s.q, clamp((a + 16.) / max(1., a - b), 0., 1.))); }
     if (wellOff(way) > 1.6) { k.color = vec3(0.); return; }
   }
+  if (tiled > .5) s.n = gravel(s, s.n); // (a ball is too far off for it)
   if (signals[25] < 1.5) {
     // The broken core: dark rock in beds, and the light in its gaps, that comes some way up their walls. All of it goes by where the
     // wall itself is: a skin has one height for some hundred meters of ground, and on a wall that is a saw of kilometers
@@ -301,13 +302,11 @@ void halls(inout Site s, inout Skin k) {
     k.glow = hot * up_ * mix(.24 + .4 * rough_, mix(1.3 + 1.2 * vein, .22 + .35 * vein + 1.5 * crack, near_), bed_) * (.8 + .4 * grit) + stone * .10 * (.6 + .8 * bed);
     // (and it lights the walls over it, the lower the more)
     k.glow += k.color * hot * upright * 1.5 * exp(-max(0., low) / 34.);
-    s.n = gravel(s, s.n);
     return;
   }
   if (signals[25] > 2.5) {
     // dark land, and the light of what hangs over it: how much falls here comes with the ground (lantern_light in 8_lanterns.blood)
     float rough_ = drift_(s.q, .07), fine_ = s.range < 90. ? mix(.5, grain(s.q * .7), seen(1.4, s.grainy) * smoothstep(90., 50., s.range)) : .5;
-    s.n = gravel(s, s.n);
     float light = clamp(s.wear, 0., 1.); // (at the edge of a face it may be a little under 0)
     pierces_ = mix(1., .45, light);
     float fallen = pow(light, 1.5) * (.25 + .75 * smoothstep(.45, 1., dot(s.n, s.up)));
@@ -326,23 +325,24 @@ void halls(inout Site s, inout Skin k) {
   k.glow = mix(BANDS[set_() * 4 + 1] * .26, BANDS[set_() * 4 + 2] * .85, shine * smoothstep(.25, .75, billow)) * mix(1.25, .80, seen(5., s.grainy)) * (.55 + .9 * billow) + LIGHTS[set_()] * thread * (.35 + .5 * billow);
   // (and what stands there has its shade on it)
   float shade = 1. - .45 * clamp(s.matter, 0., 1.); k.glow *= shade; k.color *= shade;
-  s.n = gravel(s, s.n);
 }
 void surface(inout Site s, inout Skin k) {
   if (hall_()) {
     // From space a planet is a ball, and its corners are too far apart to go down through the well: there the ball is shut, and each pixel
     // looks on for itself, to where its way comes down to the floor
+    Site t = s; vec3 r = s.up; float to = 0.;
     if (tiled < .5 && under <= 0. && wellOff(s.up) < 1.3) {
-      Site t = s; vec3 p = placeOf(-eye), r = normalize(p - eyePlace()); float b = dot(p, r), deep = length(p) - overDeck(p) - 192., d = b * b - dot(p, p) + deep * deep, to = d > 0. ? -b - sqrt(d) : 900.;
+      vec3 p = placeOf(-eye); r = normalize(p - eyePlace()); float b = dot(p, r), deep = length(p) - overDeck(p) - 192., d = b * b - dot(p, p) + deep * deep; to = d > 0. ? -b - sqrt(d) : 900.;
       t.up = normalize(p + r * to); t.range = s.range + to; looked_ = true;
       vec3 x = dFdx(s.up), y = dFdy(s.up); vec4 one = textureGrad(skinA, t.up, x, y); vec2 two = textureGrad(skinB, t.up, x, y).rg;
       // (from far off there is no skin yet, and it goes by the corners)
       t.n = normalize(mix(s.n, one.xyz * 2. - 1., skinned)); t.matter = mix(s.matter, one.w, skinned); t.height = mix(s.height, two.r, skinned); t.wear = mix(s.wear, two.g, skinned); t.q = t.up * (stretch + t.height); t.p = t.q - anchor; t.flat_ = clamp(dot(t.n, t.up), 0., 1.);
-      halls(t, k);
-      float mist_ = 1. - exp(-to * .0042 * pierces_); pierces_ = 1.; k.color *= .5 * (1. - mist_); k.glow *= 1.5; k.glow = mix(k.glow, hazed(dot(r, skyUp)), mist_);
-      return;
     }
-    halls(s, k); return;
+    halls(t, k); // (in one place, for it is long)
+    if (looked_) {
+      float mist_ = 1. - exp(-to * .0042 * pierces_); pierces_ = 1.; k.color *= .5 * (1. - mist_); k.glow *= 1.5; k.glow = mix(k.glow, hazed(dot(r, skyUp)), mist_);
+    } else s.n = t.n;
+    return;
   }
   float slow = drift_(s.q + vec3(0., time * .2, 0.), .05), vein = pow(1. - abs(2. * grain(s.q * .09 + slow * 2.) - 1.), 5.);
   vec3 tone = BANDS[set_() * 4 + 1];
