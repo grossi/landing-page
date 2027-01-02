@@ -139,7 +139,21 @@ float relief(vec3 q) {
 }
 // a pixel asks for its spot more than once: the first answer is kept
 vec3 shapedAt_ = vec3(1e9); float shapedBy_ = 0.;
+#if defined(WHOLE) && !defined(MESH)
+// (a ball wants its slope as well, by a pixel aside this way and that: all three in one loop)
+mat2x3 aside_; vec2 beside_;
+float shaped_(vec3 q) {
+  vec3 u = normalize(q);
+  aside_[0] = normalize(abs(u.y) < .9 ? vec3(u.z, 0., -u.x) : vec3(0., -u.z, u.y)); aside_[1] = cross(u, aside_[0]);
+  for (int i = 0; i < 3; i++) {
+    float high = relief(i == 0 ? q : q + (i == 1 ? aside_[0] : aside_[1]) * pixel_);
+    if (i == 0) shapedBy_ = high; else if (i == 1) beside_.x = high; else beside_.y = high;
+  }
+  return shapedBy_;
+}
+#else
 float shaped_(vec3 q) { if (q != shapedAt_) { shapedAt_ = q; shapedBy_ = relief(q); } return shapedBy_; }
+#endif
 #endif
 float smooth_(vec3 q) { return -signals[20] * q.y * q.y / stretch; }
 float wave(vec3 q) { return shaped_(q) - signals[20] * q.y * q.y / stretch + 1.5 * sin(dot(q, vec3(.031, .017, .024)) + .06 * time) + 1.1 * sin(dot(q, vec3(-.019, .047, .033)) - .05 * time) + .7 * sin(dot(q, vec3(.071, -.029, .052)) + .08 * time); }`,
@@ -485,7 +499,7 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
     run_ = fuse_(s.up);
     if (tiled > .5 && abs(run_.y) < 90. && run_.x > -20. && run_.x < 650. && s.range < 750.) {
       // (by how far off it is, and not by how much a pixel shows of it: a wall that is seen along itself would be taken for one seen from space)
-      float rel = shaped_(q);
+      float rel = shapedBy_;
       gorge_ = smoothstep(-12., -22., rel) * smoothstep(750., 220., s.range) * smoothstep(-20., 20., run_.x) * smoothstep(650., 610., run_.x) * smoothstep(90., 60., abs(run_.y));
       if (gorge_ > 0.) walls_ = walled(s, q, rel, run_);
       if (gorge_ >= 1.) return vec4(in_ > 0. ? mix(walls_, fogged(ray), in_) : walls_, 1.);
@@ -570,14 +584,12 @@ vec4 flood(in Site s, vec3 n, vec3 ray, float deep) {
   }
   // how far down this is, and the slope of what its deck is shaped like. (From space each pixel looks a step
   // aside for that. The pixels beside it know it for less, but by twos: there a wall had a comb for an edge)
-  float rel = shaped_(q);
+  // (whoever asks for the flood has just asked \`wave\` for this very spot)
+  float rel = shapedBy_;
   vec3 lean = bumped(normalize(mat3(model) * s.up), -eye / unit, rel);
-  if (tiled < .5) {
-    mat2x3 aside; aside[0] = normalize(abs(s.up.y) < .9 ? vec3(s.up.z, 0., -s.up.x) : vec3(0., -s.up.z, s.up.y)); aside[1] = cross(s.up, aside[0]);
-    vec3 slope = s.up;
-    for (int i = 0; i < 2; i++) slope -= aside[i] * (relief(q + aside[i] * s.grainy) - rel) / s.grainy;
-    lean = normalize(mat3(model) * slope);
-  }
+#ifdef WHOLE
+  lean = normalize(mat3(model) * (s.up - (aside_[0] * (beside_.x - rel) + aside_[1] * (beside_.y - rel)) / s.grainy));
+#endif
   float low_ = smoothstep(-6., -40., rel), dent = smoothstep(4., -16., rel);
   // (from space what is a few pixels wide is only hinted at; and where it is rows upon rows, left to the bands)
   float rows = signals[29] < .5 || abs(signals[29] - 2.) < .5 ? smoothstep(1.2, 4.5, s.grainy) * smoothstep(-30., -22., rel) : .55 * smoothstep(3., 11., s.grainy);
